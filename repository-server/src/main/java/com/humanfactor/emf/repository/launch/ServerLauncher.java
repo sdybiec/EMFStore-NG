@@ -260,6 +260,7 @@ public final class ServerLauncher {
         public record Tuning(Integer rateLimitMax, long rateLimitWindowMillis, Integer admissionMaxConcurrent,
                              String logLevel, int tracingSampleRate, String httpProvider, long requestTimeoutMillis,
                              boolean eventsEnabled, boolean presenceEnabled, String presenceRelay,
+                             boolean speculationEnabled,
                              List<String> allowedOrigins, String uiDir, String blobDir,
                              String region, String tenantRegions, String projectTenants,
                              Operations operations) {
@@ -453,6 +454,24 @@ public final class ServerLauncher {
             }
 
             /**
+             * The shape before the speculation channel existed, with it off.
+             *
+             * <p>Off is the only defensible default for a new overload here: this is the channel that fans out
+             * <em>uncommitted model content</em>, and an embedder that was built before it existed cannot have
+             * decided to want that. The same reasoning as the two overloads below, with more at stake.
+             */
+            public Tuning(Integer rateLimitMax, long rateLimitWindowMillis, Integer admissionMaxConcurrent,
+                          String logLevel, int tracingSampleRate, String httpProvider, long requestTimeoutMillis,
+                          boolean eventsEnabled, boolean presenceEnabled, String presenceRelay,
+                          List<String> allowedOrigins, String uiDir, String blobDir,
+                          String region, String tenantRegions, String projectTenants,
+                          Operations operations) {
+                this(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent, logLevel, tracingSampleRate,
+                        httpProvider, requestTimeoutMillis, eventsEnabled, presenceEnabled, presenceRelay,
+                        false, allowedOrigins, uiDir, blobDir, region, tenantRegions, projectTenants, operations);
+            }
+
+            /**
              * The shape before the operational controls were wired. Same reason as the residency overload below:
              * an embedder that built a {@code Tuning} before this component existed must keep compiling, and it
              * gets the documented defaults.
@@ -464,7 +483,7 @@ public final class ServerLauncher {
                           String region, String tenantRegions, String projectTenants) {
                 this(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent, logLevel, tracingSampleRate,
                         httpProvider, requestTimeoutMillis, eventsEnabled, presenceEnabled, presenceRelay,
-                        allowedOrigins, uiDir, blobDir, region, tenantRegions, projectTenants,
+                        false, allowedOrigins, uiDir, blobDir, region, tenantRegions, projectTenants,
                         Operations.defaults());
             }
 
@@ -486,12 +505,14 @@ public final class ServerLauncher {
              * when on the classpath, else the JDK host); 30s timeout; version-event SSE off (opt in with
              * {@code vellum.events.enabled=true} so clients auto-update on commit); presence off (opt in with
              * {@code vellum.presence.enabled=true}, requires the jetty provider); presence fan-out node-local
-             * ({@code vellum.presence.relay=jdbc} for fleet-wide over the shared DB); no static UI; and no blob
+             * ({@code vellum.presence.relay=jdbc} for fleet-wide over the shared DB); speculation off (opt in with
+             * {@code vellum.speculation.enabled=true}, independently of presence because it is the one push channel
+             * that carries uncommitted model content); no static UI; and no blob
              * store, so the attachment endpoints are not routed (opt in with {@code vellum.blob.dir=<path>}).
              */
             public static Tuning none() {
                 return new Tuning(null, 1_000, null, "INFO", 0, HTTP_PROVIDER_AUTO, 30_000, false, false, "none",
-                        List.of(), null, null, null, null, null, Operations.defaults());
+                        false, List.of(), null, null, null, null, null, Operations.defaults());
             }
         }
 
@@ -692,6 +713,7 @@ public final class ServerLauncher {
             boolean eventsEnabled = cfg.getBoolean(VellumConfigKeys.EVENTS_ENABLED, false);
             boolean presenceEnabled = cfg.getBoolean(VellumConfigKeys.PRESENCE_ENABLED, false);
             String presenceRelay = cfg.get(VellumConfigKeys.PRESENCE_RELAY, "none");
+            boolean speculationEnabled = cfg.getBoolean(VellumConfigKeys.SPECULATION_ENABLED, false);
             List<String> allowedOrigins = cfg.find(VellumConfigKeys.ALLOWED_ORIGINS)
                     .filter(s -> !s.isBlank())
                     .map(s -> java.util.Arrays.stream(s.split(","))
@@ -703,7 +725,7 @@ public final class ServerLauncher {
             String blobDir = cfg.find(VellumConfigKeys.BLOB_DIR).filter(s -> !s.isBlank()).orElse(null);
             Tuning tuning = new Tuning(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent, logLevel,
                     tracingSampleRate, httpProvider, requestTimeoutMillis, eventsEnabled, presenceEnabled,
-                    presenceRelay, allowedOrigins, uiDir, blobDir,
+                    presenceRelay, speculationEnabled, allowedOrigins, uiDir, blobDir,
                     cfg.find(VellumConfigKeys.GOVERNANCE_REGION).filter(v -> !v.isBlank()).orElse(null),
                     cfg.find(VellumConfigKeys.GOVERNANCE_TENANT_REGIONS).orElse(null),
                     cfg.find(VellumConfigKeys.GOVERNANCE_PROJECT_TENANTS).orElse(null),
@@ -1597,6 +1619,25 @@ public final class ServerLauncher {
                         (ticket, projectId) -> streamTickets.redeem(ticket, projectId).map(sid -> sid.value()),
                         reauthorizeEvery);
             }
+            if (config.tuning().speculationEnabled()) {
+                // The speculative-shadow channel (offline-client spec §10.6): a peer's UNCOMMITTED operations fanned
+                // out to the project's other editors for live preview. READ-gated at the handshake by the same
+                // session/ACL gate presence uses, and a revoked READ severs the sockets and drops the previews.
+                //
+                // Mounted on its own flag, not presence's. This is the only push channel that carries model content,
+                // and always node-local: the fleet presence relay publishes each change into a shared DB table, and
+                // putting uncommitted content there would break §10.6's two load-bearing promises at once — never
+                // persisted, and an abandoned edit leaves no trace — in the durable store of all places.
+                com.humanfactor.emf.repository.speculation.SpeculationHub speculationHub =
+                        new com.humanfactor.emf.repository.speculation.SpeculationHub();
+                secured.withRevocationListener(speculationHub::disconnect);
+                jettyRepository.withSpeculation(speculationHub,
+                        new com.humanfactor.emf.repository.presence.RepositoryPresenceAuthorizer(secured, sessions),
+                        java.time.Duration.ofSeconds(60), // socket idle timeout, as presence
+                        java.util.Set.copyOf(config.tuning().allowedOrigins()),
+                        (ticket, projectId) -> streamTickets.redeem(ticket, projectId).map(sid -> sid.value()),
+                        reauthorizeEvery);
+            }
             jettyRepository.start();
             JettyHttpServer jettyAdmin = (config.isAdminTls()
                     ? new JettyHttpServer(admin::handle, config.adminPort(), adminTls)
@@ -2261,11 +2302,15 @@ public final class ServerLauncher {
                 && useJetty(config.tuning().httpProvider());
         boolean presenceFleet = presenceOn && "jdbc".equalsIgnoreCase(config.tuning().presenceRelay()) && config.isFleet();
         String presence = presenceOn ? ", presence on (WebSocket" + (presenceFleet ? ", fleet relay)" : ")") : "";
+        // Said on the banner for the same reason [plaintext] is: this is the one channel that puts uncommitted
+        // model content on the wire, and an operator who enabled it by copying a config file should see it.
+        String speculation = config.tuning().speculationEnabled() && useJetty(config.tuning().httpProvider())
+                ? ", speculation on (uncommitted ops previewed, node-local)" : "";
         String durability = durabilityPosture(configuredJdbcUrl, config.jdbcUrl());
         return String.format("Vellum node up — repository :%d %s, admin :%d %s%s (%s)%s%s%s",
                 repositoryPort, config.isRepositoryTls() ? "[TLS]" : "[plaintext]",
                 adminPort, config.isAdminTls() ? "[TLS]" : "[plaintext]",
-                hessian, backend, durability, events, presence + blobs);
+                hessian, backend, durability, events, presence + speculation + blobs);
     }
 
     /**

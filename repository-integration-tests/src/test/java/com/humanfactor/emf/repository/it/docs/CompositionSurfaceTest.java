@@ -110,6 +110,11 @@ class CompositionSurfaceTest {
                 "set by JettyHttpServer.withPresence, which the launcher calls with the interval from "
                         + "vellum.events.reauthorization-interval -- the same value the SSE stream gate gets, "
                         + "so an operator cannot tighten one transport and leave the other open");
+        put("SpeculationWebSocketServlet#withReauthorizationInterval", Kind.BY_DESIGN,
+                "set by JettyHttpServer.withSpeculation, which the launcher calls with the same interval it "
+                        + "passes withPresence -- one key for every long-lived channel's gate, for the reason "
+                        + "given on the presence entry above. The second servlet with this builder is why "
+                        + "withReauthorizationInterval had to join AMBIGUOUS_NAMES");
         put("SecuredRepositoryService#withWindowedQuota", Kind.BY_DESIGN,
                 "quota dimensions beyond identity are registered by name through the admin surface, not by "
                         + "config key -- which of them a deployment wires is a deployment choice "
@@ -150,7 +155,7 @@ class CompositionSurfaceTest {
      */
     private static final Set<String> AMBIGUOUS_NAMES = new TreeSet<>(List.of(
             "withAllowedOrigins", "withGracefulStopSeconds", "withHealth", "withLeaseMillis", "withLegalHolds",
-            "withMetrics", "withNotifications", "withTracer"));
+            "withMetrics", "withNotifications", "withReauthorizationInterval", "withTracer"));
 
     @Test
     void ambiguousBuilderNamesArePinned() throws IOException {

@@ -9,12 +9,13 @@ Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-ActivationPolicy: lazy
 Export-Package: com.vellum.workbench.dev
 Require-Bundle: org.eclipse.ui,
- com.vellum.workbench.ui,
- com.humanfactor.emf.repository-clientkit
+ com.vellum.workbench.ui
 Import-Package: com.humanfactor.emf.repository.api.admin,
  com.humanfactor.emf.repository.change,
  com.humanfactor.emf.repository.client,
  com.humanfactor.emf.repository.client.health,
+ com.humanfactor.emf.repository.clientkit,
+ com.humanfactor.emf.repository.clientkit.diag,
  com.humanfactor.emf.repository.operation,
  com.humanfactor.emf.repository.transport.http.client,
  com.humanfactor.emf.repository.version,

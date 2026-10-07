@@ -47,7 +47,7 @@ public final class ContainmentFragmentingStrategy implements PartitioningStrateg
                 if (fragmentingFeatures.contains(feature)) {
                     containedByAny.addAll(element.references(feature));
                     fragmentTargets.addAll(element.references(feature));
-                } else if (containment.isContainment(feature)) {
+                } else if (containment.isContainment(element.type(), feature)) {
                     containedByAny.addAll(element.references(feature));
                 }
             }
@@ -73,7 +73,8 @@ public final class ContainmentFragmentingStrategy implements PartitioningStrateg
                 }
                 ModelElement element = project.element(id);
                 for (String feature : element.allReferences().keySet()) { // non-fragmenting containment only
-                    if (!fragmentingFeatures.contains(feature) && containment.isContainment(feature)) {
+                    if (!fragmentingFeatures.contains(feature)
+                            && containment.isContainment(element.type(), feature)) {
                         queue.addAll(element.references(feature));
                     }
                 }

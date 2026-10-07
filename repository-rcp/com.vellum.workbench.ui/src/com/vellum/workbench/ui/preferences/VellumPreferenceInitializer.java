@@ -29,6 +29,9 @@ public final class VellumPreferenceInitializer extends org.eclipse.core.runtime.
         store.setDefault(VellumPreferences.REALTIME_ENABLED, true);
         store.setDefault(VellumPreferences.REALTIME_ADMISSION, VellumPreferences.ADMISSION_IMMEDIATE);
         store.setDefault(VellumPreferences.PRESENCE_ENABLED, true);
+        // Off, unlike presence: this one publishes the user's uncommitted operations, not a pointer to where they
+        // are. Sharing somebody's drafts is a choice they make, not a default they discover.
+        store.setDefault(VellumPreferences.SPECULATION_ENABLED, false);
         store.setDefault(VellumPreferences.PRESENCE_HEARTBEAT_SEC, 20); // matches the kit transport's historical default
 
         // Change views

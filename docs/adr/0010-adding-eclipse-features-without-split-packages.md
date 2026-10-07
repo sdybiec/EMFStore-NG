@@ -1,6 +1,9 @@
 # ADR 0010 — Adding Eclipse platform features to the Workbench without split packages
 
-- **Status:** Proposed
+- **Status:** **Accepted — all four phases built.** Phase 2's last item, the redundant `Require-Bundle` on the
+  bnd-wrapped SDK, is now gone from **all seven** RCP bundles rather than the four this ADR names, and the lint
+  holds the invariant. The split `org.eclipse.ui*` trio-plus-one stays a permanent `Require-Bundle` exception, and
+  a Tycho resolve remains the only complete check — it found two more dependencies the lint cannot see.
 - **Date:** 2026-08-16
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0001](0001-repository-module-split.md) (the client/server module split and the SPI-seam discipline
@@ -164,8 +167,8 @@ conflicts rather than remove them.
 
 ## Implementation phases
 
-None committed by this ADR — it records the posture. The concrete, independently-shippable follow-ups it authorizes,
-smallest first:
+The ADR recorded the posture and authorized four concrete, independently-shippable follow-ups; **all four have since
+shipped**, each one annotated below with what a resolve corrected along the way. Smallest first:
 
 1. **Prove the pattern on logging. — DONE.** `com.vellum.workbench.ui.logging.PlatformLog` adapts the OSGi
    `org.osgi.service.log` Log Service, added to the `ui` bundle by `Import-Package` (`org.osgi.service.log`,
@@ -175,10 +178,11 @@ smallest first:
    `LoggerFactory` is resolved via `FrameworkUtil` rather than DS (still pure `Import-Package`); and it degrades to
    `System.Logger` when no log service is present, so a call is always safe. Rolling the same conversion across
    `app` / `emf` / `dev` is folded into phase 2.
-2. **Convert one bundle to `Import-Package`.** Migrate `com.vellum.workbench.ui` (dropping the redundant
-   `Require-Bundle: com.humanfactor.emf.repository-clientkit`), establish the exception list, then roll the same
-   conversion across `app` / `emf` / `dev`. *(The `PlatformLog` logging roll-out across these bundles is **done** — see
-   below; the `Require-Bundle` → `Import-Package` migration of their platform deps is the remaining part.)*
+2. **Convert one bundle to `Import-Package` — DONE, including the SDK half.** Migrate `com.vellum.workbench.ui`
+   (dropping the redundant `Require-Bundle: com.humanfactor.emf.repository-clientkit`), establish the exception list,
+   then roll the same conversion across `app` / `emf` / `dev`. The platform half and the logging roll-out are recorded
+   below; **the SDK half — the parenthesis in this phase's own sentence — was the last thing outstanding, and it is
+   described in its own note at the end of this phase.**
 
    **Logging roll-out — DONE.** Every `System.Logger` and every `Platform.getLog(...).log(new Status(...))` call in the
    workbench now goes through `PlatformLog`: `app` (`WorkbenchApplication`, `AwtFontPrewarm`, `UiFreezeWatchdog`,
@@ -190,8 +194,9 @@ smallest first:
 
    **`Require-Bundle` → `Import-Package` migration — DONE, validated by a Tycho resolve.** Every `org.eclipse.*`
    platform `Require-Bundle` across the four bundles (`ui`, `app`, `emf`, `dev`) is converted to `Import-Package` of the
-   exact packages each bundle uses; the `Require-Bundle`s left are our own bundles (`com.vellum.workbench.ui`,
-   `com.humanfactor.emf.repository-clientkit`) plus one platform exception, `org.eclipse.ui` — see the split-package note
+   exact packages each bundle uses; the `Require-Bundle`s left are our own RCP bundles (`com.vellum.workbench.ui`,
+   and the SDK bundle `com.humanfactor.emf.repository-clientkit` until the SDK note below removed it) plus one platform
+   exception, `org.eclipse.ui` — see the split-package note
    below. Method: enumerate each bundle's `org.eclipse.*` imports, then hunt the implicit dependencies static
    `import` analysis misses — functional-interface SAMs used via lambda (`org.eclipse.swt.events` for `addModifyListener`
    in `ui`; `org.eclipse.jface.operation`'s `IRunnableWithProgress` in `emf`) and types named only through a method
@@ -246,6 +251,34 @@ smallest first:
    bundle (`com.vellum.workbench.tests`) uses `org.eclipse.swtbot.eclipse.finder.SWTWorkbenchBot`, whose bundle
    `Require-Bundle`s `org.eclipse.ui.ide` — so the IDE tier is legitimately in the target and cannot be curated away. Both
    exporters of the trio are always present; `Require-Bundle: org.eclipse.ui` is the standing answer, not a stopgap.
+
+   **The SDK half — DONE, and across seven bundles rather than four.** `Require-Bundle` on a bnd-wrapped SDK bundle is
+   gone from every RCP bundle; each one now names the SDK packages it uses in `Import-Package` (`ui` +12, `app` +3,
+   `emf` +4, `dev` +2, `samples.extlibrary` +1, `samples.extlibrary.tests` +2, `tests` +26). The three beyond this
+   phase's named four are outside its wording and inside its posture: the rule is "the SDK is consumed by package", and
+   leaving three bundles out would have left the thing phase 2 is about still true of them. The `Require-Bundle`s that
+   remain are our own *RCP* bundles plus the `org.eclipse.ui` exception.
+
+   **A resolve found two dependencies the lint cannot see, and the error shape was new.** The 24 packages
+   `com.vellum.workbench.tests` names in a Java `import` were not enough: the Tycho compile failed with **ten
+   `Access restriction: The method 'X.m(...)' is not API`** errors naming `DiagnosticBundle.entries()` and five
+   `RepositoryHttpClient` methods. Both declaring types live in packages the source never imports —
+   `com.humanfactor.emf.repository.clientkit.diag` and `.transport.http.client` — because both are reached through a
+   method chain (`…diagnostics()`, `session.client()`) whose receiver is named only by inference. This is the same
+   lesson phases 2 and 3 learned about the platform, arriving in a different disguise: an unimported SDK package does
+   not fail as `Unresolved requirement`, because the bnd-wrapped jar is still on the compile classpath — it fails as an
+   **access restriction attributed to the method**, which reads like an encapsulation complaint about the SDK rather
+   than a missing manifest line. Worth naming, because that message does not contain the word "package" and the next
+   person to see it will not connect it to a manifest they just edited.
+
+   **Verified by the authoritative check, not the lint.** `python3 repository-rcp/tools/check-split-packages.py` is OK
+   over 7 bundles, and `xvfb-run -a mvn -B -ntp -Ptycho -f repository-rcp clean verify` is BUILD SUCCESS with
+   **93 tests, 0 failures, 0 errors, 0 skipped** (84 in `com.vellum.workbench.tests`, 6 in
+   `samples.extlibrary.tests`, 3 in `minimal.tests`) — the SWTBot tiers the CI resolve stage skips for want of a
+   display. What this cannot say is anything about the *runtime* wiring of the two newly-named packages beyond what
+   those 93 tests exercise: the resolve proves the manifests are satisfiable and the SWTBot run proves the bundles
+   start and drive a workbench, which is a stronger statement than a compile but not a statement about every code path
+   that now crosses the seam by import rather than by bundle.
 3. **Curate the target's excludes — DONE (bounded by a resolve).** The `.target` header now documents the split-package
    firewall, the IU convention, and the `*.compatibility*` exclusion rule where it is enforced. The genuine curation
    win: fold the redundant `eclipse/updates/4.37` location into `releases/2025-09` (Eclipse 2025-09 *is* platform 4.37,
@@ -276,7 +309,13 @@ smallest first:
    encodes this ADR's invariant directly — no split-trio package may appear in any `Import-Package`, a bundle whose
    source uses the trio must name `org.eclipse.ui` in `Require-Bundle`, and every imported platform package is provided
    — so the common regression fails in seconds with a readable message (the bnd `-split-package:=error` spirit, runnable
-   by hand). Then the authoritative stage: a **Tycho resolve + compile** of the whole `-Ptycho` reactor against the
+   by hand). A fourth rule was added when phase 2's SDK half closed, and it is a *pair*: no `Require-Bundle` may name a
+   `com.humanfactor.emf.repository*` bundle, **and** every SDK package a bundle's source imports must appear in its
+   `Import-Package`. Only the pair is a rule — forbidding the `Require-Bundle` alone would move the breakage to the
+   resolve, which is slower and reports it as an access restriction rather than a missing line. The rule exists because
+   nothing failed while four bundles broke it, so nothing would have noticed the fifth. Both halves were falsified: with
+   the SDK `Require-Bundle` re-added to `ui` the lint reds on the first half; with `clientkit.sync` deleted from `ui`'s
+   `Import-Package` while its source still imports it, on the second. Then the authoritative stage: a **Tycho resolve + compile** of the whole `-Ptycho` reactor against the
    pinned `.target`, which is the only complete check — it catches the split (`accessible from more than one module`),
    the transitive supertype (`IAdaptable` via `ViewPart`), and method-chain return types that no static pass can see.
    The UI tests are skipped (they need a display); compiling every bundle is the resolve assertion. This closes the loop

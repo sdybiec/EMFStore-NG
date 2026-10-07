@@ -336,7 +336,7 @@
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../the-durability-setting.md">The durability setting</a></span><span class="src">the-durability-setting.md</span> <span class="v built">built</span></div>
-          <p>One boolean out of 75, and why it behaves unlike the rest: <strong>it changes a guarantee rather
+          <p>One boolean out of 76, and why it behaves unlike the rest: <strong>it changes a guarantee rather
           than a behaviour</strong>, so a node with it on and one with it off are indistinguishable &mdash; same
           throughput, metrics and tests &mdash; until a machine loses power. Every choice follows from
           having to make an invisible setting legible by other means: why the key stays binary while the answer
@@ -569,15 +569,21 @@
       <div class="notes">
         <div class="note spot">
           <div class="top"><span class="name"><a href="../realtime-collaboration.md">What is live, and what is not</a></span><span class="src">realtime-collaboration.md</span></div>
-          <p>Two channels &mdash; version events and presence &mdash; and neither carries model content.
-          <strong>This is not live co-editing</strong>: the authoritative path is commit, merge, version, and
-          everything real-time is awareness around it. The rule both channels obey is <strong>push pointers,
-          never payloads</strong>, best shown by character-level cursors, added by encoding the caret into the
-          opaque pointer the server never interprets &mdash; no wire, hub or relay change. Also why auto-update
-          never merges silently or lands mid-edit, why a burst of peer commits collapses to one catch-up, how a
-          client feature-probes presence (a READ denial is good news), why a channel that cannot send a header
-          gets a short-lived ticket instead of the session id, and the speculative overlay that is built and has
-          no live source.</p>
+          <p>Three channels now &mdash; version events, presence, and speculation. <strong>This is still not live
+          co-editing</strong>: the authoritative path is commit, merge, version, and everything real-time is
+          awareness around it. The rule the first two obey is <strong>push pointers, never payloads</strong>, best
+          shown by character-level cursors, added by encoding the caret into the opaque pointer the server never
+          interprets &mdash; no wire, hub or relay change. The third is the one legitimate exception: the
+          speculative overlay that <em>spent several releases built with no live source</em> now has one, and for
+          it the content <em>is</em> the payload, so it gets its own endpoint behind its own flag, stays node-local
+          always, and is the first channel here for which losing a frame is not free &mdash; a dropped increment
+          leaves a fabricated preview rather than a stale one, so best-effort has to mean fail-closed. Also what
+          that overlay actually <em>shows</em> in a tree editor &mdash; who is editing, what, and whether it
+          collides with your own pending edits, which is the one thing it can say that presence cannot &mdash; and
+          the premise about needing a different kind of editor that nearly left that unbuilt. Plus why
+          auto-update never merges silently or lands mid-edit, why a burst of peer commits collapses to one
+          catch-up, how a client feature-probes presence (a READ denial is good news), and why a channel that
+          cannot send a header gets a short-lived ticket instead of the session id.</p>
         </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../realtime-pubsub-notifications.md">Real-time pub/sub notifications</a></span><span class="src">realtime-pubsub-notifications.md</span></div>

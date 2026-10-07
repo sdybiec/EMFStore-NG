@@ -1,9 +1,14 @@
 # ADR 0006 — Offline-first runtime architecture for the Vellum Workbench
 
 - **Status:** **Accepted — implemented.** All six roadmap phases below have shipped; the roadmap is kept as the
-  record of the order they were built in, not as remaining work. The one thing still genuinely open is the
-  speculative-shadow *transport* (Phase 5, §10.6) — the model is built and tested, the channel to stream a
-  peer's uncommitted ops is not.
+  record of the order they were built in, not as remaining work. The speculative-shadow *transport* (Phase 5,
+  §10.6) — for a long time the one thing genuinely open — is now built end to end: a WebSocket at
+  `/speculation/{id}` behind its own flag, with the shadow keyed per peer and a numbered stream whose gaps drop the
+  preview rather than fabricate one. **The display is built too**, in the form a tree/form editor can give it: not a
+  rendered foreign model state, but who is editing, what they are changing, and — the part only speculation can
+  say — whether their in-flight change *collides* with yours, before they commit. The remaining gap is narrower than
+  it was and is named at the end of Phase 5: painting a peer's edit as model state, and remote text carets, both of
+  which need an editor this workbench does not have.
 - **Date:** 2026-08-13
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the offline client-kit these seams live in),
@@ -254,7 +259,56 @@ half:
     (with client heartbeat), a READ-gated Jetty `PresenceEndpoint` over `PresenceHub`/`PresenceWire`, cross-node
     fan-out through `PresenceRelay`, and the workbench's `PresenceService` "also here" decoration — plus
     per-element granularity and character-level cursors on the same channel. READ revocation drops the socket.
-  - **Speculative shadow (§10.6) — model done, transport still open.** `SpeculativeShadow` is the discardable
-    preview-overlay lifecycle (speculate → reconcile-on-commit → drop-on-abandon), tested. This is the one part
-    of the roadmap that remains: the presence channel now exists, so the blocker is no longer "no bidirectional
-    transport" but the decision to stream uncommitted ops over it.
+  - **Speculative shadow (§10.6) — done, transport included.** `SpeculativeShadow` is the discardable
+    preview-overlay lifecycle (speculate → reconcile-on-commit → drop-on-abandon), and the channel this entry
+    called open has since shipped: `SpeculationFrame`/`SpeculationCodec`, the `SpeculationTransport`/
+    `SpeculationChannel` seam with its `WebSocketSpeculationTransport` binding, `SpeculationRegistry` holding one
+    shadow per peer, and on the server `SpeculationWire`/`SpeculationHub` behind a READ-gated Jetty
+    `SpeculationEndpoint` at `/speculation/{id}`, wired by the launcher on `vellum.speculation.enabled`.
+
+    The decision this entry named — *"the blocker is no longer no bidirectional transport but the decision to
+    stream uncommitted ops over it"* — was settled by **not** streaming them over the presence socket. An
+    uncommitted operation is model content, so this is the one push channel in the server that breaks "push
+    pointers, never payloads"; sharing presence's socket would have made enabling presence enable uncommitted-
+    content fan-out with no way to refuse the second and keep the first. So: a separate endpoint, a separate flag
+    off by default, the payload relayed uninterpreted (the server validates syntax, never semantics), and
+    **node-local always** — relaying it would mean writing uncommitted content into the fleet's shared table,
+    which breaks §10.6's *never persisted* and *no trace on abandon* in the one place a trace is permanent.
+
+    The design consequence worth carrying elsewhere: this is the first channel here whose frames are
+    **increments rather than snapshots**, so losing one does not leave a stale preview but a *fabricated* one — a
+    complete, plausible rendering of an edit that never happened. Hence numbered frames, a receiver that drops the
+    shadow on a gap, a reconnect that resets both directions instead of resuming, and a server that announces its
+    own refusals. *Best-effort has to mean fail-closed once a channel carries increments.*
+
+    **The display — done, and the premise of the old entry was wrong.** This entry used to say the display needed
+    "an editor with somewhere to render a foreign in-progress change", and that the tree/form editors had nowhere.
+    That was reasoning from the Google-Docs picture of the feature. A tree editor cannot paint a peer's model state,
+    but it can perfectly well say **who** is editing, **what** they are changing, and **whether it collides** — and
+    the third of those is the one thing speculation can tell a user that presence cannot, so the most valuable part
+    of the display was the part the premise had ruled out.
+
+    `SpeculativeView` is §10.6's rebase: it merges the peer's speculation (incoming) over the local pending edits
+    (local) on a `Project.copy()`, under `AbortOnHardConflictPolicy` — and **the abort is the finding, not the
+    failure**. On the update path an abort means "stop, a human must resolve this"; here nothing is being applied, so
+    it means "this peer's edit is going to collide with yours". A resolving policy would have produced a clean-looking
+    preview of a decision nobody made, hiding exactly what the user needs. The view also yields the rows to decorate
+    (an operation's whole footprint, so a reference's far end is decorated too) and a present-progressive summary
+    through the same `OperationRenderer` the commit/update/merge/history trees use.
+
+    `SpeculationManager` is the orchestration, and it **publishes as well as receives** — which is what makes a
+    display possible rather than a viewer with nothing to view. Turning the pending list into an increment stream is
+    the subtle part: the list is not append-only (a commit empties it, an undo shortens it, `canonizePending`
+    rewrites it in place at the same length), so the rule is a **prefix check**, not a length check. A length check
+    would miss the canonize case entirely and leave every peer previewing operations that no longer exist, with the
+    numbering perfectly contiguous so the gap rule could never catch it.
+
+    In the workbench: `SpeculationService` (the thin adapter, as `PresenceService` is for presence), the Model
+    Explorer's project-row "· editing: ana (collides)" and per-element "· ana is editing: …" decorations, a refresh
+    subscription, and a `SPECULATION` bootstrap capability separate from `PRESENCE`. The preference defaults **off**,
+    unlike presence: presence publishes a pointer, this publishes the user's uncommitted operations, and it is one
+    flag for both directions so nobody can watch others' drafts while publishing none of their own.
+
+    **Still open, and narrower:** painting a peer's edit as model state (the overlay a text or diagram editor could
+    render), and remote text carets — the same wall the character-level cursors reached, and the same editor it waits
+    on. `SpeculativeView.preview()` hands that renderer the rebased state the day it exists.

@@ -48,8 +48,11 @@ import java.util.TreeSet;
  * (in which case the stale pointer is a dangling reference and
  * {@link ReferentialIntegrityConstraint} already reports it) or a comparison of two states, which
  * {@link IntegrityConstraint#check} is not given. A metamodel that forbids a type from being a root would make
- * it a state question again, but that is a fact about types, which {@link ContainmentPolicy} does not carry.
- * Stated here because the gap is easy to assume closed once containment invariants exist at all.
+ * it a state question again — and since ADR 0018 phase 3 the policy <em>does</em> carry facts about types, so
+ * the reason this stays open is narrower than it used to be: {@link ContainmentPolicy} says which
+ * {@code (type, feature)} pairs own, not which types may stand at a root, which is a different declaration
+ * nothing in this model makes. Stated here because the gap is easy to assume closed once containment invariants
+ * exist at all, and easier still now that the policy looks type-aware.
  *
  * <p>Inert under {@link ContainmentPolicy#defaults()}: no declared containment means no edges and no cycles.
  */

@@ -16993,3 +16993,580 @@ the derivation did not know a new vocabulary word. Deriving a roster removes the
 replaces it with a narrower, quieter failure: **the derivation's own vocabulary is a list too.** `VERIFYING` and
 the four kinds were always that, and the file says so about `VERIFYING` — "said plainly rather than dressed up as
 a derivation". It did not say so about the kinds. It does now.
+
+## 2026-10-07 — ADR 0010 closed on its last line, and the error that does not say "package"
+
+ADR 0010's status said **Proposed** and its phase list said "None committed by this ADR" while its body recorded
+all four follow-ups as DONE. That shape is worth naming before the work: the drift is invisible to
+`AdrIndexTest`, which pins the record's status line against the index row and so was happily agreeing that both
+said "Proposed". A guard that compares two statements of a fact to each other cannot notice that both are stale.
+The index and the record now say **Accepted — all four phases built**, and the phase preamble says the four
+shipped.
+
+### One item really was outstanding, and it was the parenthesis in phase 2's own sentence
+
+Phase 2 reads: *"Migrate `com.vellum.workbench.ui` (dropping the redundant `Require-Bundle:
+com.humanfactor.emf.repository-clientkit`) … then roll the same conversion across `app` / `emf` / `dev`."* The
+platform half of that was done and documented at length. The **SDK half was not**: all four bundles still took
+the bnd-wrapped SDK by `Require-Bundle` *and* imported its packages, which is the exact asymmetry the ADR's
+Context opens by naming. It is gone now from all seven RCP bundles, each naming the SDK packages it uses: `ui`
++12, `app` +3, `emf` +4, `dev` +2, `samples.extlibrary` +1, `samples.extlibrary.tests` +2, `tests` +26.
+
+Three of those seven are outside phase 2's wording, which names only the four workbench bundles. They are inside
+its posture, and the lint made the choice for me: rule 4, written to make the invariant durable, failed on
+exactly those three the moment it existed. Leaving them would have meant a rule with three permanent exceptions
+on the day it shipped.
+
+### The resolve found two dependencies the lint cannot see, and this time the error did not look like one
+
+`com.vellum.workbench.tests` names 24 SDK packages in Java `import` statements. That was not enough. The Tycho
+compile failed with ten errors of the form:
+
+```
+Access restriction: The method 'DiagnosticBundle.entries()' is not API
+    (restriction on classpath entry '.../repository-clientkit-0.2.3.jar')
+Access restriction: The method 'RepositoryHttpClient.share(String, Project, LogMessage, String)' is not API
+    (restriction on classpath entry '.../repository-client-0.2.3.jar')
+```
+
+Both declaring types live in packages the source never imports — `com.humanfactor.emf.repository.clientkit.diag`
+and `.transport.http.client` — because both are reached through a method chain whose receiver type is named only
+by inference. That is the same lesson phases 2 and 3 of this ADR already paid for about the platform
+(`IProgressService` via a chain, `IAdaptable` via a supertype), and the ADR states it as a rule: *a resolve is
+the only complete check.* The rule held. What was new is the **disguise**.
+
+A missing platform `Import-Package` fails as `Unresolved requirement: Import-Package: …` — it names the package,
+and it is obviously a manifest problem. A missing *SDK* `Import-Package` does not, because the bnd-wrapped jar
+stays on the compile classpath either way; what changes is the access rules Tycho derives from the manifest. So
+it fails as an **access restriction attributed to a method**. The message contains a method signature and a jar
+path and never the word "package". Read cold it looks like the SDK encapsulating something, or a `x-internal`
+export — an argument about the SDK's API surface — rather than two lines missing from the manifest you just
+edited. Both the ADR and the lint's docstring now say so, because the next person to see it will be looking at
+the wrong module.
+
+### What was run, and what each run can say
+
+* `python3 repository-rcp/tools/check-split-packages.py` — **OK, 7 bundles**. Says the manifests satisfy the four
+  encoded rules. Says nothing about resolvability.
+* `xvfb-run -a mvn -B -ntp -Ptycho -f repository-rcp clean verify` — **BUILD SUCCESS, 93 tests / 0 failures / 0
+  errors / 0 skipped** (84 `com.vellum.workbench.tests`, 6 `samples.extlibrary.tests`, 3 `minimal.tests`). This
+  is the authoritative check: a full resolve of the pinned target, a compile of every bundle, two product builds
+  and the SWTBot tiers that `rcp-resolve.yml` skips in CI for want of a display.
+
+### What neither run can say
+
+Nothing here is a statement about the **runtime** behaviour of the two newly-named packages beyond what those 93
+tests drive. A resolve proves the manifests are satisfiable; the SWTBot run proves the bundles start and a
+workbench comes up. Neither enumerates the code paths that now cross the SDK seam by package import rather than
+by bundle, and a wiring that only some unexercised handler reaches would pass both.
+
+Also not covered: the headless reactor. The RCP tree is Tycho-only, so none of the 50 gate checks compile these
+manifests — `rcp-resolve.yml` is the only workflow that touches them, and its resolve stage skips the UI tests.
+The 93 above are a local result, not a CI one.
+
+### Rule 4 was falsified in both halves
+
+A rule stated as a pair has to be falsified as a pair, so both injections were run and the tree restored:
+
+| Injection | Expected red | Result |
+| --- | --- | --- |
+| Re-add `Require-Bundle: com.humanfactor.emf.repository-clientkit` to `ui` | first half | `✗ … Require-Bundle names the SDK bundle`, exit 1 |
+| Delete `com.humanfactor.emf.repository.clientkit.sync` from `ui`'s `Import-Package`, source untouched | second half | `✗ … source imports SDK package … but it is not in Import-Package`, exit 1 |
+
+Neither is a falsification-manifest row, and that is not a budget dodge: a row's `subject` is a Maven test in a
+`module`, and this guard is a Python script that no Maven test invokes. The manifest cannot address it. (The
+budget is separately at 89.81 of its 90 minutes, so a row would not have fitted either — but the reason it is
+here instead of there is the schema.)
+
+## 2026-10-07 — the speculative shadow got a source, and the first channel that cannot push pointers
+
+ADR 0006's status named one genuinely open item: *"the speculative-shadow transport (Phase 5, §10.6) — the model is
+built and tested, the channel to stream a peer's uncommitted ops is not."* The realtime design note put it more
+pointedly, in a section titled **"The frontier that has no source yet"**: *"a class that models a feature is easy to
+mistake for the feature. The honest status is: the overlay's state machine is built, and nothing feeds it."*
+
+It is fed now. `SpeculationFrame`/`SpeculationCodec`, the `SpeculationTransport`/`SpeculationChannel` seam, its
+`WebSocketSpeculationTransport` binding and `SpeculationRegistry` in the kit; `SpeculationWire`/`SpeculationHub`
+behind a READ-gated Jetty `SpeculationEndpoint` at `/speculation/{id}` on the server; wired by `ServerLauncher` on
+`vellum.speculation.enabled`.
+
+### The decision the ADR flagged, and the answer being "no"
+
+The ADR's own framing was: *"the presence channel now exists, so the blocker is no longer 'no bidirectional
+transport' but the decision to stream uncommitted ops over it."* The answer is **not over it**.
+
+Reusing the presence socket was genuinely tempting, and it is worth writing down how tempting, because the
+temptation is the argument: that socket is already bidirectional, already READ-gated at the handshake, already
+re-authorizing on the client heartbeat, already severed by `PresenceHub.disconnect` on revocation. Four
+security-relevant behaviours, each paid for, each immediately reusable.
+
+What it would have cost is the ability to refuse. Every other push channel in this system carries **pointers, never
+payloads** — a `VersionId`, a username, an opaque node id — and model content moves only over the sealed pull path.
+Speculation cannot obey that: an uncommitted operation *is* the content, and there is nothing to pull because
+nothing was committed. On a shared socket, `vellum.presence.enabled` would silently have meant "and fan out
+everyone's work-in-progress", with no way to want "show me who else is here" without it.
+
+So: a separate endpoint, a separate flag off by default, and the rest of the posture preserved rather than relaxed.
+The server reads the envelope and relays the operations as an opaque JSON value — **syntax validated, semantics
+never** — which keeps the operation taxonomy client-side (ADR 0001) and makes one malformed frame fail at one
+connection instead of at every peer in the project. And **no relay seam at all**: the fleet presence binding
+publishes into a shared `presence_updates` table, and uncommitted content in a durable table breaks both of §10.6's
+load-bearing promises at once — *never persisted*, and *dropped with no trace* — in the one place a trace is
+permanent. Peers on another node see each other's presence and not each other's previews. That is a real limitation
+of a multi-node deployment, and it is recorded rather than fixed the wrong way.
+
+### The generalisable part: this is the first channel whose frames are increments
+
+Everything else here is safe to lose, and the reason is always the same shape. A version event is a pointer to
+something pullable. A presence frame is an **absolute snapshot** — a dropped one is replaced by the next, a TTL heals
+whatever is left, and nothing is wrong in between. "Best-effort" costs nothing because the next frame is a complete
+statement of the truth.
+
+A speculative operation is an **increment**. Drop one and the preview is not stale — it is **fabricated**: a
+complete, plausible, confident rendering of an edit that never happened. "Dun" after "D" with the keystroke between
+them missing is not a partial answer, it is a wrong one, and nothing anywhere knows.
+
+That single difference produced most of the design:
+
+* **numbered frames**, from 1 per stream, with the hub relaying the number **unchanged** — renumbering at the hub
+  would make every stream look contiguous and hide a gap that happened upstream, which is the only thing the
+  numbers are for;
+* **a receiver that drops the shadow on a non-successor** rather than appending past it, with `seq == 1` as the one
+  legitimate discontinuity (the peer abandoned and restarted, and the `abandoned` frame may be exactly the one that
+  was lost);
+* **a reconnect that resets both directions** instead of resuming — inbound previews are from before the gap, and
+  continuing the outbound stream would send n+1 to peers that never got n, whereupon their gap rule would correctly
+  refuse the rest of a perfectly good edit and the preview would just stop, with no error anywhere;
+* **a server that announces its own refusals.** An over-cap or malformed frame sends `abandoned` to the peers. The
+  presence endpoint drops junk and moves on, which is right there and wrong here;
+* **drop-oldest on the outbound queue**, chosen over drop-newest for a reason that only makes sense given the
+  above: dropping the oldest guarantees the receiver's *next* frame carries a non-successor number, which is the
+  signal that makes it fail closed. Drop-newest would strand the preview at an arbitrary earlier point with no
+  later frame to expose it.
+
+The rule worth carrying: **once a channel carries increments rather than snapshots, "best-effort" has to mean
+fail-closed, not fail-quiet.**
+
+### Two things that read as missing features and are decisions
+
+A **late joiner** gets no preview of an edit already in flight, because the hub stores no peer's in-progress work —
+the storing is what §10.6 forbids. Its next frame is correctly refused as a gap, and its commit is what makes the
+change visible. A **user's own second editor** is not previewed either: fan-out excludes by *username*, not by
+connection, because a receiver keys previews by origin username and two streams under one name would interleave
+into a permanent gap — a preview that flickers and shows nothing. Keying by connection id would lift it and is not
+built. Both are pinned by tests, so a later "helpful" change has to argue with one.
+
+### A guard caught the thing I had not done
+
+`EverySeamHasAContractTest` failed the sweep with *"these remote seams have no conformance contract:
+[SpeculationTransport]"*. That is the guard doing exactly its job, and its `EXEMPT` map carries the comment that
+made taking the easy road unattractive: `PresenceTransport` once sat there with a reasoned exemption — ephemeral,
+best-effort, "no durable state to conform over" — and **the reasoning was wrong**. So:
+`SpeculationTransportContract` over both bindings, `InMemorySpeculationHub` as the fake, and
+`SpeculationContractDriftTest` as the self-test that gives the contract its authority.
+
+The fake deliberately reproduces two *server-side* rules — self-exclusion by username, and abandon-on-close —
+because a fake that fanned out by connection would let a contract case pass in-memory and fail against the real
+hub, which is the one thing a fake must not do. The WebSocket binding runs the same contract against a real Jetty
+endpoint, which is where that borrowing is checked.
+
+**And the drift self-test caught my own defect being the wrong defect.** My first by-connection injection echoed a
+user's frames back to the *sender's own* sink, and the contract stayed green — correctly, because that is a
+different bug affecting nobody. The real mistake has to deliver to a second channel opened under the same username,
+which needed the defect to hold shared per-user state and the harness to pass it the username. Writing an injection
+that fails to break the thing it is aimed at is the recurring shape here, and this is the fourth time in this
+ledger.
+
+### What was run
+
+* **Falsification, nine injections, all red where expected** (replayed, tree restored): the gap rule appending past
+  a gap; a closed connection not abandoning; the endpoint ignoring a malformed frame; the endpoint ignoring an
+  oversize frame; the hub excluding by connection; the hub renumbering the stream; a reconnect not dropping
+  previews; a reconnect resuming the stream number; reconcile leaving the shadow standing.
+* **New tests, all green:** `SpeculationCodecTest` 14, `SpeculationRegistryTest` 14, `SpeculationHubTest` 14,
+  `SpeculationWireTest` 12, `SpeculationEndpointJettyTest` 11, `SpeculationOverJettyTest` 9,
+  `WebSocketSpeculationTransportConformanceTest` 11, `InMemorySpeculationTransportConformanceTest` 11,
+  `SpeculationContractDriftTest` 4.
+* **`docs/config-reference.md` regenerated** for the new key, with an explicit UTF-8 `PrintStream` — the platform
+  default mangled every em dash to `?` the last time this was done.
+* **The whole reactor: 4042 tests, 0 failures, 0 errors, 62 skipped — BUILD SUCCESS.** Not the first attempt. The
+  sweep failed twice first, and both rounds were guards doing their job rather than defects in the channel:
+  `EverySeamHasAContractTest` on the missing conformance contract; then `CompositionSurfaceTest` (a second class
+  now defines `withReauthorizationInterval`, and the new servlet's builder needed declaring),
+  `ConfigSurfaceClaimsTest` (five documents, one of them a rendered HTML page, state the config surface as a
+  number — 75 became 76), `RenderedTwinsTest` (editing `docs/design/README.md` obliges reviewing and re-locking
+  `design-notes-index.html`), `SpecCitationTest` (two `§10.6` citations lost their "offline-client" qualifier to a
+  line wrap, so they read as citing the other specification), and `SeamContractCoverageTest` (`SpeculationChannel`
+  also has two implementations — recorded as uncontracted for the reason `PresenceChannel` already carries). Six
+  registries that have to be told about a new surface, every one of which told me.
+
+### What none of it can say
+
+Nothing here is a statement about the **display**. §10.6's rebase-for-display through `Merger` is not built, so no
+test shows a human a forming edit; what the tests show is that a peer's `AttributeOperation` arrives in the other
+client's shadow as the same operation. The channel is ready for a renderer and the workbench's EMF editors are
+tree/form, which is the same wall the character-level cursors reached.
+
+Nothing here is a statement about **two nodes**, by construction — there is no relay, so a fleet gets presence and
+not previews, and that is asserted nowhere because there is nothing to assert.
+
+### The reconnect test was vacuous and flaky for the same reason, and the sweep found it
+
+Written down because the diagnosis is the interesting part and the first fix was wrong.
+
+`SpeculationOverJettyTest#a_reconnect_drops_every_preview_and_restarts_the_outbound_stream` originally went quiet
+and let a 600 ms server idle timeout close both sockets, taking *"bob's preview of ana went empty"* as evidence
+that bob had reconnected. It passed on its own and **failed in the full sweep**, at 16 s, under load.
+
+The cause is one mistake with two faces. An `abandoned` frame also empties a preview. So on the runs where ana's
+socket dropped first, bob received `abandoned:ana` while still on his original connection, the case read that as his
+reconnect, proceeded while both sockets were untouched, and then failed honestly at the next step. The same
+substitution made it **vacuous in the other direction**: a case an abandon can satisfy is not pinning the reset at
+all. *An assertion on a side effect is an assertion on whatever else produces that side effect.*
+
+My first fix was to buy margin — 3 s instead of 600 ms. Still 1 in 5, then 1 in 8, because the real obstacle was
+not the margin: after a failed handshake the client backs off 500 ms, 1 s, 2 s, 4 s…, so two unlucky attempts put
+the reconnect well past any deadline worth waiting, and the last step needs the frame to *arrive* — it cannot be
+retried, since the only idempotent retry (`abandon()` then `speculate()`) resets the stream number by itself and
+would pass even with the reset removed. **A test whose retry can satisfy it is a test that cannot fail for its own
+reason.**
+
+The fix was to stop waiting for the drop and cause it: `hub.disconnect("P", "bob")` is what a READ revocation
+calls, it severs the socket immediately, and the stub authorizer still grants READ so the reconnect lands on its
+first attempt. Sub-second, deterministic — **10 for 10**, where the margin version was 4 for 5 — and it broadcasts
+`abandoned:bob` to ana, which is the exact confound from before, now present on purpose with a reset *counter*
+making the case immune to it. Both injections (`sink.reset()` removed; `seq.set(0)` removed) still redden the
+rewritten case, which is what says the rewrite kept what the test was for.
+
+### No falsification-manifest rows
+
+Nine injections, and none of them became a row. The budget is at **89.81 of its 90 minutes**, so a row would not
+have fitted; raising the ceiling is deliberately uncomfortable and is not mine to do. The injections are recorded
+above instead, which is the manifest header's own fallback for an injection that cannot be budgeted — and the four
+most valuable of them are, in effect, permanent: `SpeculationContractDriftTest` runs its own four defects on every
+build.
+
+**Also not built, and named so the absence is a decision:** a design note of its own. The presence channel has one,
+and the parallel would be `speculative-shadow-channel.md` — but a new file in `docs/design/` costs a rendered twin,
+an index entry, a ledger audit and a row in the ledger's own file count, and the decisions above have a natural home
+in §10.6 of the spec that specified them and in the ADR that authorized them. Two documents that already own the
+topic beat a third that needs four guards wired to exist.
+
+## 2026-10-07 — the display, and the premise that had ruled out the best part of it
+
+Yesterday's entry closed the speculation channel and left one thing named as open: the display. The reason given —
+in the ADR, in §10.6, and in my own summary — was that §10.6's rebase-for-display *"needs an editor with somewhere
+to render a foreign in-progress change, and the workbench's EMF editors are tree/form"*.
+
+**That reasoning was wrong, and wrong in an interesting way.** It was not a false statement; a tree editor really
+cannot paint a peer's model state. It was a false *requirement*, taken from the Google-Docs picture of the feature
+— ghost text appearing under someone else's cursor — and read back as though the picture were the spec. §10.6 asks
+for local pending edits to be rebased over the shadow "for display". It does not say what the display shows.
+
+A tree editor can say **who** is editing, **what** they are changing, and **whether their in-flight change collides
+with your own pending edits**. The third is the one thing this channel can tell a user that presence cannot, and it
+needs no new editor whatsoever. So the half of the display that had been ruled out by the premise was the valuable
+half.
+
+### The abort is the finding, not the failure
+
+`SpeculativeView.of(origin, current, localPending, speculation)` runs the §10.6 rebase: the peer's speculation as
+*incoming*, the local pending edits as *local*, on a `Project.copy()` so the workspace is never touched — the same
+discipline `ConflictSurface.preview` uses for §8.5. The policy is `AbortOnHardConflictPolicy`, and the inversion is
+the whole design:
+
+| | an `update` | a speculative display |
+|---|---|---|
+| clean merge | apply it | preview it |
+| abort | stop; a human must resolve | **warn: this peer's edit will collide with yours** |
+
+The alternative was obvious and wrong. A resolving policy (`PreferLocalPolicy`, say) would always "succeed" and
+hand back a clean-looking preview of a decision nobody made — concealing exactly the collision the user needs. The
+falsification confirms it: swapping the abort for `PreferLocalPolicy` reddens the collision case, which is the test
+saying the policy choice is load-bearing rather than incidental.
+
+On a collision there is **no preview**, not the un-rebased project. `Merger` leaves the workspace untouched on
+abort, so handing the copy back would render as a preview the peer's edit had silently vanished from — a confident,
+wrong picture, which is the failure mode this whole channel is arranged around.
+
+### Two smaller things the tests argued me out of
+
+**The rows to decorate are an operation's whole footprint.** `involvedModelElements()`, not `modelElementId()`:
+setting `book.shelf` names only `book` and affects the shelf too, and a row that is affected and undecorated is the
+failure a decoration exists to avoid.
+
+That line is here because **my first falsification of it stayed green.** The injection swapped
+`involvedModelElements()` for `modelElementId()` and the test passed, because the fixture was a single-element
+`CreateDeleteOperation` — whose `modelElementId()` *is* the created element, so the two sources agreed and the
+assertion was about nothing. A reference operation is where they diverge, and that is what the test uses now. This
+is the fifth time in this ledger that writing an injection has exposed a test that was not testing its claim; the
+recurring shape is that **an injection which fails to break a test is evidence about the test, not the mutation.**
+
+**The listener had to be wired by hand.** The manager's `fire()` ran on resync and on channel-open, but *not* when a
+peer's frame arrived — so a host would never repaint while someone typed. The display would have worked exactly
+once, when a channel opened. Found by the one case that asserted a notification, and it is the clearest example in
+this build of why that case was worth writing: every other test read the registry directly and passed.
+
+### Publishing is half the feature, and the pending list is not append-only
+
+`SpeculationManager` **publishes as well as receives**; without that there is a viewer and nothing to view. Turning
+"the pending list changed" into "here are the next operations" is the delicate part, because the list is not
+append-only: a commit empties it, a revert empties it, an undo shortens it, and `canonizePending` can rewrite it
+**in place at the same length**.
+
+So the rule is a **prefix check**, not a length check. A length check would miss the canonize case entirely —
+publish nothing, leave every peer previewing operations that no longer exist, and do it with the stream numbering
+perfectly contiguous so the gap rule could never catch it. That case has its own test and its own injection.
+
+A commit is also not an *edit*, so it does not fire the `ProjectSpace` change listener; the trigger there is the
+host's `resync()`, which the workbench calls on every workspace change. Asserted, because an orchestration that
+only published on keystrokes would leave a committed change previewed forever.
+
+### Participation is one flag, and it defaults off
+
+Presence publishes a pointer. This publishes the user's **uncommitted operations** — their work-in-progress, to
+everyone holding READ, before they have decided it is worth committing. So the workbench preference defaults to
+**false** where presence defaults to true, and it covers both directions: a receive-only setting would let someone
+watch everyone else's drafts while publishing none of their own, which is not a thing to be able to turn on
+quietly. Turning it off tears down the channels *and* drops the previews, and that pair has a test and an
+injection.
+
+Nothing is published for a project whose `ProjectSpace` is not open, because opening one reads a snapshot and a
+preview feature must not cause that.
+
+### The testability change, which is the part I would repeat
+
+`SpeculationManager` mirrors `PresenceManager` — except for two deliberate divergences, and they are why this one
+has tests at all. **`PresenceManager` has no test, in any module.** The reasons are structural: its `World` carries
+`ProjectSpaceView`, whose constructor is package-private and which no test outside `clientkit` can build, and it
+constructs its own `WebSocketPresenceTransport`.
+
+So this manager takes a narrow `Editable(projectId, openSpace)` instead — the two things it actually uses — and
+takes its transport as a parameter. The host's mapping is two lines in `SpeculationService`, and in exchange the
+whole orchestration runs headless over `InMemorySpeculationHub` with real `ProjectSpace`s: two peers, one types,
+and the other's rebase, decoration rows and collision are asserted. **Narrowing a parameter to what is used turned
+an untestable class into a tested one**, which is a cheaper move than it sounds and was available to the presence
+manager too.
+
+### What was run
+
+* **Eight falsification injections, all red where expected** (the footprint one only after its fixture was fixed;
+  see above): the rebase on the caller's project instead of a copy; a resolving policy in place of the abort; a
+  collision returning the un-rebased project as a preview; the footprint from `modelElementId()`; a length check in
+  place of the prefix check; a shrunken pending list publishing nothing; the sink wrapper not firing listeners;
+  participation-off keeping the previews.
+* **New tests, all green:** `SpeculativeViewTest` 14, `SpeculationManagerHeadlessTest` 15, `SpeculationDisplayTest`
+  5 (in the RCP bundle).
+* **Tycho:** lint OK (7 bundles); `xvfb-run -a mvn -Ptycho -f repository-rcp clean verify` BUILD SUCCESS,
+  **98 tests / 0 failures / 0 errors / 0 skipped** (93 before this change).
+* **The whole reactor: 4071 tests, 0 failures, 0 errors, 62 skipped — BUILD SUCCESS**, first attempt this time. The
+  six registries that had to be told about a new surface yesterday wanted nothing today: the new preference is an
+  RCP one rather than a `VellumConfigKeys` key, so the config-reference and its five stated-count documents are
+  untouched, and the new capability is covered by a bootstrap test that already iterates `Capability.values()`.
+
+### What none of it says
+
+**The label provider's own concatenation is not directly asserted**, and that is a named gap.
+`WorkspaceLabelProvider.getText` reads three service singletons, so proving one row's text would mean injecting one
+of the three and leaving the other two reaching statics — a worse shape than the gap. It is *reached*: the live
+SWTBot tests build real project and element rows through that provider, so a decoration that threw would redden
+them, and they are green. The text itself is pinned one level down, in `SpeculativeViewTest`'s summary cases.
+
+**The preference default is reviewed, not tested.** `VellumPreferences.store()` may not be paired with a key
+constant outside two exempt files — `VellumPreferencesRawKeyAccessTest` enforces that, and it scans only the `ui`
+bundle, so a test in the `tests` bundle could have read the default without tripping it. Doing that would have been
+bypassing a rule in a file the guard happens not to see, which is worse than the gap it closes. The default-off
+decision is in the initializer with its reason beside it.
+
+**Nothing here shows a human a forming edit.** What the tests show is that a peer's `AttributeOperation` becomes a
+`SpeculativeView` on the other side with the right preview, rows and collision, and that the decoration path is
+reachable and does not throw. Whether the wording reads well on a crowded tree row is a judgement nobody has made
+yet, because nobody has used it.
+
+**And no falsification-manifest rows**, for the reason given yesterday: the budget is at 89.81 of its 90 minutes,
+and raising the ceiling is not mine to do. Eight more injections recorded here rather than replayed.
+
+## 2026-10-07 — the sweep at `826cd98`: 50 of 50, and both rounds of failures were mine
+
+`node vellum-client-web/run-ci-tiers.mjs --all` at `826cd98`, the head that carries the speculation channel and its
+display. **All 50 checks across all 6 gate workflows pass, 0 skipped.** It took two runs, and neither round of
+failures was in the tree.
+
+### Round one: 22 of 50 failed, and 21 of those were one cause
+
+The freshness guard refused every tier that runs against the transpiled bundle — five parity harnesses, both
+engine-soak tiers, and fourteen browser-e2e tiers — naming the file in each message:
+
+```
+Error: STALE: the transpiled engine bundle is older than its sources
+       newer: repository-client/src/main/java/.../RepositoryHttpClient.java
+```
+
+**The guard was right, and this is not the over-refusal CLAUDE.md warns about.** I rebuilt the bundle at 18:21 and
+then edited that file again at about 19:20 — so a transpiled source root really had moved after the build. One
+13-second rebuild cleared all twenty-one.
+
+What the edit *was* is the part worth recording. It was a **javadoc line-wrap**: `SpecCitationTest` had flagged
+`"spec §10.6"` as naming a section of the wrong specification, because the words "offline-client" had landed on the
+previous line, and the fix was to re-wrap the comment so the citation stayed intact on one line. No executable
+statement changed.
+
+So: **a comment rewrap invalidated twenty-one checks**, and the blast radius is the thing to remember rather than
+the inconvenience. The guard scans the whole `repository-core` / `repository-client` source roots by mtime, which is
+deliberate — the alternative is a second copy of the pom's include/exclude rules in JavaScript — and that means
+*any* touch to those roots costs the rebuild, whether or not it could possibly change the transpiled output. The
+rule that follows is practical: **rebuild the bundle after the last edit to those two modules, not after the last
+edit you thought mattered.** I had the sequencing backwards, and the sweep is where that shows up rather than the
+reactor build, which does not care.
+
+### Round one's twenty-second failure: an environment leak I caused
+
+`mvn -B -e verify` (supply-chain's "Build + test") failed with five errors in `PostgresStoreIntegrationTest`:
+
+```
+SchemaMigrationException: creating jobs failed
+Caused by: java.sql.SQLException: No suitable driver found for jdbc:postgresql://localhost:5432/vellum
+```
+
+I had exported `POSTGRES_URL` / `POSTGRES_USER` / `POSTGRES_PASSWORD` process-wide so the Postgres tier would run.
+`envFor(tier)` is `{ ...tier.env, ...process.env }`, so the runner hands its whole environment to every check — and
+`POSTGRES_URL` is exactly `PostgresStoreIntegrationTest`'s `@EnabledIfEnvironmentVariable` condition. The test
+therefore woke up inside a plain `verify` that has no PostgreSQL driver on its test classpath, because the driver
+comes from the `postgres-it` profile. In the workflow those variables are set on that one step, not globally.
+
+**And the export was unnecessary.** The runner reads a step's own `env:` block out of the workflow YAML, so the
+Postgres tier gets its URL whether or not the shell has one. Re-running with
+`env -u POSTGRES_URL -u POSTGRES_USER -u POSTGRES_PASSWORD` left that tier running its five tests exactly as before
+and made `mvn -B -e verify` honest again. The whole failure was the cost of helping where no help was needed.
+
+### What was actually worth doing: the cluster
+
+The first `--list` said **"1 skipped — probed for, not found"**: the Postgres tier is gated on a TCP connect to
+127.0.0.1:5432 and the cluster was down again. `pg_ctlcluster 16 main start` brought it up — it removed a stale pid
+file on the way — and the `vellum` role and database had survived from the earlier session, so nothing had to be
+recreated.
+
+With it up the roster is **50 of 50, 0 skipped**, and the tier ran for real both times: `Tests run: 5, Failures: 0,
+Errors: 0` against PostgreSQL 16.13. Worth checking rather than assuming, because a tier that reports PASS having
+self-disabled is this runner's own named failure mode — it did not happen here, and the only way to know that was
+to read the log rather than the verdict line.
+
+### Round two
+
+| | |
+|---|---|
+| **50 of 50 pass**, 0 skipped | 6 workflows (`transpiled-engine`, `browser-e2e`, `web-ci`, `starter-template`, `rcp-resolve`, `supply-chain`) |
+| parity | 32/32 fixtures against the Java goldens, four times over (one-shot, Worker RPC, session loop, async stores); 18/18 conflict verbs |
+| engine-soak | 79/79 seeded scenarios converged (73.5 s); replay+shrink self-test minimizes a planted fault |
+| browser-e2e | 55/55 browser-storage, 22/22 multi-process, 33/33 endpoint + 27/27 gateway + 9/9 blob + 11/11 realtime contracts, 19/19 live loop, and the five SPA tiers |
+| rcp-resolve | lint, the headless Tycho resolve, and the xvfb UI run (115.8 s) |
+| supply-chain | `mvn -B -e verify` 418.7 s; Postgres 5/5; falsification self-test; release gate + its self-test |
+
+### What this run cannot say
+
+**Not the torture tiers.** They are not part of `--all` and were not run here; the last torture run in this ledger
+is at `cf14763`, which is now many commits back.
+
+**Not Windows.** The last Windows green recorded here is `10a013e`, now roughly fifty commits behind. Nothing in
+the speculation work is platform-specific, which is an argument and not a result.
+
+**Not a judgement about the display.** The sweep proves the new decoration path compiles, resolves, and is reached
+by the RCP UI run without throwing. Whether "· ana is editing: set title" reads well on a crowded tree row is a
+question nobody has answered, because nobody has used it.
+
+### One thing raised rather than fixed
+
+`envFor` is `{ ...tier.env, ...process.env }`, so **an ambient variable overrides a workflow step's declared
+`env:`** — the reverse of GitHub Actions, where the step's block wins. It did not bite here, because my exported
+values happened to equal the YAML's. But it means a stray value in a shell silently runs a different configuration
+from CI, in the one file whose own comment says *"A step's `env:` block is part of its invocation, and dropping it
+is how a gated test reports PASS having"* not run.
+
+Not flipped, because there is a real argument on the other side: the current order is what lets someone point the
+Postgres tier at a different database from their shell, and `wantsEnv` (the `${{ secrets.* }}` names) is
+deliberately left to the ambient environment either way. Three options, for whoever decides: flip it to match CI;
+leave it and write down why; or keep the override and have the runner **warn** when an ambient value shadows a
+declared one with a *different* value, which preserves the workflow and makes it visible. The third is the only one
+that loses nothing, and it is a feature rather than a fix, so it is recorded here rather than built.
+
+## 2026-10-07 — the torture tiers at `799122a`, and a calibration that had gone stale in a way a count cannot
+
+`mvn -B -ntp install -DskipTests` first — not optional, and the reason is in CLAUDE.md — then
+`mvn -pl repository-integration-tests -am test -Dvellum.torture=true`.
+
+**1300 tests / 0 failures / 0 errors / 38 skipped. BUILD SUCCESS, 15 min 11 s.**
+
+The install was a clean full build, and **18 modules** carry `target/classes` against the 12-module floor
+`SerialVersionUidPinnedTest` enforces — so the `it.build` scans read the whole reactor and both of their verdicts
+mean something. (The documented `-am` command on its own builds **14** modules, which is still exactly what
+CLAUDE.md says.)
+
+### The gate opened, and the skip count is still the only thing that says so
+
+| | tests | skipped |
+|---|---|---|
+| ordinary, at `826cd98` (one docs-only commit back) | 1300 | 56 |
+| with `-Dvellum.torture=true` | 1300 | **38** |
+
+56 − 38 = **18**, and there are exactly 18 `@EnabledIfSystemProperty(named = "vellum.torture")` methods in the
+tree. Every gated class ran clean:
+
+| class | tests | time |
+|---|---|---|
+| `TortureContentionTest` | 6 | 212.4 s |
+| `HttpTortureTest` | 4 | 176.7 s |
+| `TierATortureTest` | 10 | 51.6 s |
+| `PowerCutTortureTest` | 5 | 28.1 s |
+| `JdbcTortureTest` | 9 | 21.9 s |
+| `LostAnswerTortureTest` | 5 | 15.1 s |
+| `HessianTortureTest` | 5 | 3.7 s |
+| | **44, 0 skipped, 0 failures** | ~509 s of the 852 s class total |
+
+### The calibration, and why updating two numbers was not the fix
+
+CLAUDE.md said the module reports **1247 / 33** with the flag and 1247 / 51 without. Both halves are now wrong,
+and the interesting part is *how*: the **delta was always right** — 51 − 33 = 18, 56 − 38 = 18 — while the
+absolutes drifted with every test anyone added. The documented pair matched neither run, and a reader comparing
+1300 / 38 against 1247 / 33 would have had no way to tell whether the gate had opened or the numbers had simply
+moved.
+
+So the fix is not two fresher numbers, because those will go stale the same way. CLAUDE.md now **leads with the
+invariant** — the flag turns exactly 18 skips into runs, because 18 methods carry the annotation — states the
+absolutes as *a dated observation at `799122a`*, and tells a reader who finds them disagreeing to count the
+annotation and compare the delta rather than trust the file. **A calibration that cites a total is a calibration
+with an expiry date; one that cites a difference is not.**
+
+Four earlier entries in this ledger quote `1247 / 33`. They stay: each was accurate when written, this file is
+append-only, and the record of what the numbers were is the thing that makes the drift visible at all.
+
+### "How many torture classes" has four answers and I gave three of them
+
+Worth recording as a measurement error rather than a triviality, because I got it wrong twice in one session and
+in two different directions:
+
+* **7** — gated test classes. *This is the question.*
+* **18** — gated test methods.
+* **44** — tests living in those 7 classes; 26 of them are ungated and run in the ordinary sweep.
+* **11** — files in `it/torture/`: the 7 plus three `*TortureRunner`s and `TortureHarness`, which hold no tests.
+  This is what CLAUDE.md's "Eleven classes" counted, and what I "corrected" to earlier today.
+* **13** — surefire reports matching `torture|convergence`, because five `*ConvergenceTest` classes and
+  `TortureShrinkerTest` are **not gated**. This grep is what produced my first answer of eight and then eleven.
+
+I reported eight, then eleven, and neither was the number of gated classes. Each came from a different proxy and I
+never said which proxy I was using — which is the actual defect, not the arithmetic. **Counting the gate
+annotation is the only proxy that answers "what does the flag turn on"**, and CLAUDE.md now says so with all four
+numbers beside each other, so the next person does not have to rediscover which one they wanted.
+
+### What this run cannot say
+
+It is the integration module and its `-am` closure only: 14 modules, so nothing here covers the RCP tree, the
+transpiled engine, the web packages or the starter template. Those were covered by the 50-of-50 sweep recorded
+above, at `826cd98` — one docs-only commit earlier, which is as close to the same tree as two runs get without
+being the same run.
+
+Nothing here is a Windows result. The last Windows green in this ledger is `10a013e`, now roughly fifty commits
+back, and the torture tiers have never been run there at all.
+
+And a green torture run is a statement about convergence under contention, power cuts and lost answers on **this**
+machine's timing. The harness is seeded and the shrinker is self-tested, which is what makes a red reproducible;
+it is not what makes a green exhaustive.

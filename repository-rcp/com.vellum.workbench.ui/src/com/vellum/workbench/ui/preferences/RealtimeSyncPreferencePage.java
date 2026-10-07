@@ -43,5 +43,9 @@ public final class RealtimeSyncPreferencePage extends FieldEditorPreferencePage 
                 VellumPreferences.PRESENCE_HEARTBEAT_SEC, "Presence &heartbeat (seconds):", getFieldEditorParent());
         heartbeat.setValidRange(5, 600);
         addField(heartbeat);
+        // The label says "and show them mine" because it is one flag covering both directions, and because what is
+        // published is uncommitted work rather than a location. A user ticking this should know that from the line.
+        addField(new BooleanFieldEditor(VellumPreferences.SPECULATION_ENABLED,
+                "Preview peers' &unsaved edits, and show them mine (speculation)", getFieldEditorParent()));
     }
 }

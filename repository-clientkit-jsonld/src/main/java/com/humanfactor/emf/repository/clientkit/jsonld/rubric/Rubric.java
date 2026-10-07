@@ -105,10 +105,19 @@ public record Rubric(String id, String name, Map<String, String> imports,
                             boolean isTransient, boolean readOnly)
             implements Feature {}
 
-    /** A class-valued reference; {@code containment} distinguishes ownership, {@code opposite} the inverse feature. */
+    /**
+     * A class-valued reference; {@code containment} distinguishes ownership, {@code opposite} the inverse feature.
+     *
+     * <p>{@code collapseAcknowledged} carries the metamodel owner's {@code "collapse": "no"} declaration (ADR
+     * 0018 §5-E): this reference's name is also containment on some other class, the owner has looked at what
+     * the name-keyed policy will do with it, and accepts it. It changes no derived containment — the policy's
+     * collapsed set is untouched — only whether {@code RubricContainmentPolicy.collapse} still calls the
+     * collision dangerous.
+     */
     public record Reference(String name, String type, boolean containment, boolean many, boolean ordered,
                             boolean required, int lower, int upper, String opposite, String conflict,
-                            boolean isTransient, boolean readOnly) implements Feature {}
+                            boolean isTransient, boolean readOnly, boolean collapseAcknowledged)
+            implements Feature {}
 
     /** A feature map: an ordered heterogeneous sequence over named/wildcard {@link Member} channels. */
     public record FeatureMap(String name, Map<String, Member> members) implements Feature {

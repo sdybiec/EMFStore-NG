@@ -13,6 +13,6 @@ Require-Bundle: org.junit,
  org.eclipse.emf.ecore.xmi,
  org.eclipse.emf.edit,
  org.eclipse.emf.examples.library,
- org.eclipse.emf.examples.library.edit,
- com.humanfactor.emf.repository-core,
- com.humanfactor.emf.repository-clientkit-emf
+ org.eclipse.emf.examples.library.edit
+Import-Package: com.humanfactor.emf.repository.clientkit.emf,
+ com.humanfactor.emf.repository.model

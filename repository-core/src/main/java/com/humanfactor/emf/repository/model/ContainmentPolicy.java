@@ -55,19 +55,98 @@ import java.util.Set;
 public interface ContainmentPolicy {
 
     /**
-     * Whether {@code feature} holds elements its owner contains. Default for an undeclared feature is
-     * {@code false} — a plain cross-reference, owning nothing.
+     * Whether {@code feature} holds elements its owner contains, <b>with no owning type known</b> — the
+     * collapsed question.
+     *
+     * <p>Default for an undeclared feature is {@code false}: a plain cross-reference, owning nothing. For a
+     * feature some type declares as containment, this answers {@code true} however many other types declare it
+     * as a cross-reference, because a question with no type in it cannot distinguish them. That is the collapse
+     * ADR 0018 is about, kept here deliberately as the degraded answer (ADR 0018 §6.5) rather than removed.
      */
     boolean isContainment(String feature);
+
+    /**
+     * Whether {@code type}'s {@code feature} holds elements it contains — the precise question (ADR 0018 §5-B).
+     *
+     * <h2>Why this is a default and not a second abstract method</h2>
+     * Every policy that existed before this method answers the collapsed question and cannot do better: a
+     * lambda over a name set, an operator's comma-separated config line, a test's hand-written predicate. Making
+     * the pair form abstract would have broken all of them and forced each to invent an answer. As a default
+     * delegating to {@link #isContainment(String)}, an old policy keeps its exact previous behaviour and a
+     * derived one overrides to be precise — so a call site can ask the better question today without waiting
+     * for every implementation to catch up.
+     *
+     * <h2>A null type falls back on purpose, and that direction is deliberate</h2>
+     * {@code ModelElement.type()} "may be null in metamodel-agnostic tests", and an exact {@code (type, feature)}
+     * match against a null type would answer <em>not containment</em> — the <b>unsafe</b> direction, which
+     * strands a child outside its parent's delete closure. ADR 0018 §5-B names this as the trap, so the
+     * fallback is written here rather than arrived at: no type means the collapsed question, which over-owns,
+     * which is the direction every consumer of this policy is safe in.
+     */
+    default boolean isContainment(String type, String feature) {
+        return isContainment(feature); // no type-awareness in this policy: the collapsed answer is the safe one
+    }
 
     /** The neutral policy: no feature is containment, so a model under it is flat. */
     static ContainmentPolicy defaults() {
         return of(Set.of());
     }
 
-    /** A policy declaring exactly {@code features} as containment. */
-    static ContainmentPolicy of(Set<String> features) {
-        Set<String> containment = Set.copyOf(new LinkedHashSet<>(features));
-        return containment::contains;
+    /**
+     * A policy declaring exactly {@code declarations} as containment, each either a bare {@code feature} or a
+     * qualified {@code Type.feature} pair (ADR 0018 §5-B).
+     *
+     * <h2>Both spellings, because both arrive</h2>
+     * A published policy is derived from a metamodel and can be precise; an operator's
+     * {@code vellum.soft-conflicts.containment-features} line is hand-written and cannot. The server must keep
+     * answering for both without learning anything about metamodels — "the server stays dumb" is §5-B's stated
+     * property, and this is it: exact string matching over a flat set, with no parsing beyond a dot.
+     *
+     * <h2>Per feature, pairs win — which is what keeps precision from being undone</h2>
+     * The resolution order is the part worth getting right. Asked about {@code (Recording, audioContents)}:
+     *
+     * <ol>
+     *   <li>{@code Recording.audioContents} present ⇒ containment;</li>
+     *   <li>otherwise, if <em>any</em> {@code X.audioContents} is present, the set has a precise vocabulary for
+     *       this feature and {@code Recording} is not in it ⇒ <b>not</b> containment. This is the whole point of
+     *       phase 3: silence in a precise vocabulary is an answer;</li>
+     *   <li>otherwise the bare name {@code audioContents}, which is the coarse answer for a feature nothing has
+     *       qualified.</li>
+     * </ol>
+     *
+     * <p>Step 2 is why a policy must not publish both spellings of the same feature. A bare entry beside the
+     * pairs would match every type and restore exactly the collapse the pairs exist to remove.
+     */
+    static ContainmentPolicy of(Set<String> declarations) {
+        Set<String> declared = Set.copyOf(new LinkedHashSet<>(declarations));
+        Set<String> qualifiedFeatures = new LinkedHashSet<>();
+        for (String declaration : declared) {
+            int dot = declaration.lastIndexOf('.');
+            if (dot > 0 && dot < declaration.length() - 1) {
+                qualifiedFeatures.add(declaration.substring(dot + 1));
+            }
+        }
+        Set<String> qualified = Set.copyOf(qualifiedFeatures);
+        return new ContainmentPolicy() {
+
+            @Override
+            public boolean isContainment(String feature) {
+                return declared.contains(feature) || qualified.contains(feature);
+            }
+
+            @Override
+            public boolean isContainment(String type, String feature) {
+                if (type == null) {
+                    return isContainment(feature); // see the interface note: the collapse is the safe answer
+                }
+                if (declared.contains(type + "." + feature)) {
+                    return true;
+                }
+                if (qualified.contains(feature)) {
+                    return false; // a precise vocabulary exists for this feature and does not name this type
+                }
+                return declared.contains(feature);
+            }
+        };
     }
 }

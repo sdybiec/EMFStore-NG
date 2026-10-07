@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.server.persistence.PublishedPolicyAudit;
 import com.humanfactor.emf.repository.server.SoftConflictService;
 import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
@@ -106,6 +107,77 @@ class APublishedContainmentPolicyIsWhatTheServerChecksTest {
         assertEquals(List.of(), wired(node, List.of()).checkBranchHead("proj", Branch.DEFAULT),
                 "an unpublished, undeclared policy walks no edges — which is exactly what made a green sweep "
                         + "mean less than it looked");
+    }
+
+    /**
+     * A published vocabulary in the <b>pair form</b> is what the server checks against, and it still finds the
+     * cycle — ADR 0018 phase 3's half of §7's "the richer vocabulary".
+     *
+     * <p>The server learns nothing about metamodels to do this: {@code Node.owns} is a string it matches
+     * against {@code element.type() + "." + feature}. That is §5-B's stated property — the server stays dumb —
+     * asserted at the only place it can be, which is a booted node running the real constraint over a real
+     * history.
+     */
+    @Test
+    void aPublishedPairVocabularyIsAlsoWhatTheServerChecks() {
+        Node node = node();
+        node.service().share("proj", seed(), LOG, null, null, "Node.owns");
+        buildTheCycle(node.engine());
+
+        List<IntegrityViolation> atHead = wired(node, List.of()).checkBranchHead("proj", Branch.DEFAULT);
+
+        assertTrue(atHead.stream().anyMatch(v -> v.constraint().equals("containment-acyclic")),
+                "a Type.feature vocabulary must reach the constraint exactly as a bare name did: " + atHead);
+    }
+
+    /**
+     * And the precision reaches the server: a pair naming a different type does <em>not</em> make the edge
+     * containment, so the cycle is invisible.
+     *
+     * <p>This is the assertion that separates phase 3 from a cosmetic change. Both elements here are
+     * {@code Node}; a vocabulary that qualifies {@code owns} for some other type has said that {@code Node}
+     * does not own through it, and silence in a precise vocabulary is an answer. Without this, "the server
+     * accepts pairs" would be true and worth nothing.
+     */
+    @Test
+    void andAPairNamingAnotherTypeLeavesTheSameCycleInvisible() {
+        Node node = node();
+        node.service().share("proj", seed(), LOG, null, null, "Folder.owns");
+        buildTheCycle(node.engine());
+
+        assertEquals(List.of(), wired(node, List.of()).checkBranchHead("proj", Branch.DEFAULT),
+                "Folder.owns says nothing about a Node, and the server must not fall back to the bare name");
+    }
+
+    /**
+     * The other half of ADR 0018 §7: the policy is older than the metamodel, and the node can say so.
+     *
+     * <p>§7 names this test as the one that "would have to cover both the richer vocabulary and 'the policy is
+     * older than the metamodel'". The richer vocabulary is covered above. This is the second half, over a booted
+     * node's own provider, so the audit is run against the vocabulary the node actually resolves rather than
+     * against a hand-built one.
+     *
+     * <p>{@code Node.owns} is published; the stored metamodel knows nothing of {@code owns}. The checks keep
+     * running — a stale policy is not a reason to stop checking — and the audit is what tells an operator that
+     * a clean result is about a metamodel this project no longer uses.
+     */
+    @Test
+    void aPolicyOlderThanTheMetamodelIsReportedWhileTheChecksKeepRunning() {
+        Node node = node();
+        node.service().share("proj", seed(), LOG, null, null, "Node.owns");
+        node.provider().setMetamodelContent("proj",
+                "<ecore:EPackage name=\"later\"><eClassifiers name=\"Node\"/></ecore:EPackage>"
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        buildTheCycle(node.engine());
+
+        PublishedPolicyAudit audit = PublishedPolicyAudit.of(node.provider(), "proj", List.of());
+
+        assertTrue(audit.looksStale(), () -> "owns is gone from the metamodel: " + audit.explain());
+        assertEquals(List.of("owns"), audit.namesAbsentFromTheMetamodel(),
+                "Node is still there; only the feature went away");
+        assertTrue(wired(node, List.of()).checkBranchHead("proj", Branch.DEFAULT).stream()
+                        .anyMatch(v -> v.constraint().equals("containment-acyclic")),
+                "and a stale policy still checks what it declares -- reporting it is not refusing to run it");
     }
 
     /** A project shared before publishing existed still gets checked, from the node's configured set. */

@@ -155,3 +155,110 @@ Quotas can be scoped by **metamodel type**: a cap on how many operations may tou
 churn on one kind of element is bounded independently of another. It is worth naming here only to keep it apart
 from its neighbour — the per-*operation*-type quota keys by the kind of change, this one by the kind of element
 changed.
+
+## 9. Reusing a feature name for both containment and a cross-reference
+
+The one thing this project's containment handling asks of a metamodel owner, and the declaration to reach for
+when it asks.
+
+### What the engine does with a name
+
+`ContainmentPolicy` keys on a feature **name**, because the server stores metamodels as opaque `.ecore` bytes
+and cannot read `EReference.isContainment()` for itself ([ADR 0001](../adr/0001-repository-module-split.md)).
+Ecore and Rubric both declare containment per reference per class, so the derivation collapses that onto the
+name, **toward owning**: a name that is containment anywhere is containment everywhere.
+
+That direction is deliberate and it is the safe one for a delete closure — treating an edge as owned keeps a
+child inside its parent rather than stranding it. It is *not* safe for partitioning, which is the whole of
+[ADR 0018](../adr/0018-containment-keyed-per-owning-type.md): a plain cross-reference that happens to share a
+containment name is walked as if it owned its target, so the target joins a second partition.
+
+This is not hypothetical. A downstream workstation gave one class an inverse reference whose name was already
+containment on another, and 900 elements became members of two partitions each. It was found by that
+application's own suite, which is why the detection now lives here instead.
+
+### What you will be told, and when
+
+Both bindings audit their own derivation:
+
+```java
+ContainmentCollapse collapse = EcoreContainmentPolicy.collapse(myPackage);   // or RubricContainmentPolicy.collapse(rubric)
+assertTrue(collapse.dangerous().isEmpty(), collapse::explain);
+```
+
+Nothing is logged and nothing is refused — the report is a value, so the assertion is yours to place. `dangerous()`
+is the list worth failing on: a name used both ways *where the cross-reference's target is itself contained
+somewhere*, which is the shape that duplicates. `tolerated()` holds the reuses whose target is never contained,
+where over-owning moves a root element into one partition instead of two. Both are reported; only the first is
+worth acting on.
+
+### Since phase 3, the engine can ask per type
+
+The policy derived from your metamodel now answers two questions:
+
+```java
+policy.isContainment("ReleaseTrack", "audioContents");   // true  — the real owner
+policy.isContainment("Recording", "audioContents");      // false — the cross-reference, told apart
+policy.isContainment("audioContents");                   // true  — the collapsed question, unchanged
+```
+
+So a dangerous collision reported by the audit is **no longer acted on** by the partitioner or the integrity
+constraints: they ask with the element's type in hand, and a type your metamodel does not declare as owning is
+not owning. The reuse is still reported, because the key is still a name at the operator surface and the report
+is what tells you the two declarations exist at all.
+
+Two consequences for you:
+
+- **A published policy is now `Type.feature` pairs**, derived over your concrete classes (inherited containment
+  included, abstract classes excluded — an instance never reports an abstract type). It is no longer something
+  to write by hand; `vellum.soft-conflicts.containment-features` stays a bare-name list and stays coarse.
+- **Do not concatenate the two.** A bare name beside the pairs for the same feature matches every type and
+  restores exactly the collapse the pairs remove. If you need the coarse answer for a feature, leave it
+  unqualified; if you need the precise one, qualify every type that owns through it.
+
+An element whose type is unknown — `type()` is permitted to be null — falls back to the collapsed answer, which
+over-owns. That direction is deliberate: over-owning keeps a child inside a parent, and the opposite error
+strands it.
+
+### The declaration, if you have looked and it is fine
+
+You are the right party to decide, and the library does not force a rename. Mark the **cross-reference** —
+the declaration being over-owned, not the containment one:
+
+**Ecore** — an `EAnnotation` on the reference:
+
+```xml
+<eStructuralFeatures xsi:type="ecore:EReference" name="audioContents" eType="#//AudioContent" upperBound="-1">
+  <eAnnotations source="http://humanfactor.com/vellum/containment/1">
+    <details key="collapse" value="no"/>
+  </eAnnotations>
+</eStructuralFeatures>
+```
+
+**Rubric** — the `collapse` key:
+
+```json
+"audioContents": { "ref": "AudioContent", "many": true, "collapse": "no" }
+```
+
+Three things to know about it:
+
+- **It changes no containment.** The collapsed set is identical with and without the declaration, so your
+  delete closure is unaffected. All it moves is the collision's own classification, out of `dangerous()` and
+  into `acknowledged()`, where it stays visible.
+- **It is per declaration, not per name.** An acknowledgement on `Recording.audioContents` says nothing about
+  another class reusing the name, which will still be reported.
+- **A stale one is reported.** Delete the declaration when the collision it covered goes away:
+  `staleAcknowledgements()` lists any that suppress nothing, because an opt-out left behind becomes a standing
+  permission the day somebody reuses the name again.
+
+Only the exact value `"no"` counts. Rubric's loader **refuses** anything else; Ecore has no loader to refuse in,
+so a near miss there simply does not match and the collision stays dangerous. Either way a typo does not quietly
+become an acknowledgement.
+
+### What this does not fix
+
+The key is still a name. Two packages that both declare `Track` collide in `type()` terms, open content in a
+Rubric feature map has no named class to judge, and generic JSON-LD records ownership per element and cannot be
+served by any name-keyed policy at all. ADR 0018's later phases are about the key itself; this section is about
+the one case where you are entitled to say "I know, and it is fine".

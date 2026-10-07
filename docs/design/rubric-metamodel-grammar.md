@@ -170,6 +170,7 @@ below:
 | `default` | attribute | none | value applied when the instance omits the feature |
 | `containment` | reference | `false` | a distinguished reference kind: one container per object. Nested/inlined in the instance |
 | `opposite` | reference | none | the feature name on the target class that is this reference's inverse (bidirectional) |
+| `collapse` | **non-containment reference only** | none | the only value is `"no"`. Declares that this reference's *name* is also containment on some other class, that the owner has seen what the name-keyed `ContainmentPolicy` does with it, and that they accept it (ADR 0018 §5-E). It changes **no** derived containment — the collapsed set is identical with and without it — only whether `RubricContainmentPolicy.collapse` still reports the collision as dangerous. Any other value is refused by the loader rather than ignored, because a misspelling that read as absent would leave the owner believing they had declared something |
 | `id` | — | — | *class-level, see below* |
 | `conflict` | **many only** | `"ordered"` | the per-feature conflict policy — see below |
 

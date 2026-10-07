@@ -291,7 +291,7 @@ same six-point structural contract (identity, type, features, containment, order
   blockers, one of them the *prescribed* portable spelling, since **every portable spelling is portable across
   the engines it was measured on**), why `BYTEA` works there by accident, and why the durability premise should
   be measured before it is acted on.
-- **[the-durability-setting.md](the-durability-setting.md)** — *The durability setting.* One boolean out of 75,
+- **[the-durability-setting.md](the-durability-setting.md)** — *The durability setting.* One boolean out of 76,
   and why it behaves unlike the rest: **it changes a guarantee rather than a behaviour**, so a node with it on
   and one with it off are indistinguishable — same throughput, metrics and tests — until a machine loses
   power. Every design choice follows from having to make an invisible setting legible by other means. Covers why
@@ -550,14 +550,18 @@ same six-point structural contract (identity, type, features, containment, order
   below cover a channel each; this covers how they compose and the boundary they jointly define. **This is not
   live co-editing** — the authoritative path is commit, merge, version, and everything real-time is awareness
   around it; the opt-in convergent-merge policy is a *merge* policy at reconcile time, not a live transport.
-  Covers the one rule both channels obey — **push pointers, never payloads** — and its best illustration, where
+  Covers the rule the version-event and presence channels obey — **push pointers, never payloads** — and its best illustration, where
   character-level cursors were added by encoding the caret into the opaque pointer the server never interprets, so
   no wire, hub or relay changed; why auto-update never merges silently and never lands mid-edit, and why a burst
   of peer commits collapses to one catch-up rather than queueing; how a client *feature-probes* presence, where a
   READ denial is good news and every other failure means show nothing, since a stale "nobody else is here" is a
   claim and an empty presence bar is not; why a channel a browser cannot add a header to gets a short-lived stream
-  ticket instead of the durable session id; the speculative-frontier overlay that is built and **has no live
-  source**; and why both channels are safe to lose because pull stays authoritative.
+  ticket instead of the durable session id; the speculative overlay that **spent several releases built with no
+  live source** and now has one, as a third channel that is the single legitimate exception to that rule — the
+  content *is* the payload, so the exception is a separate endpoint behind a separate flag, node-local always, and
+  the first channel here for which losing a frame is not free; what that overlay actually *shows* in a tree editor,
+  and the premise about needing a different editor that nearly left the best part of it unbuilt; and why the other
+  two are safe to lose because pull stays authoritative.
 - **[realtime-pubsub-notifications.md](realtime-pubsub-notifications.md)** — real-time pub/sub for
   version-event delivery (the fan-out behind auto-update).
 - **[read-only-model-followers.md](read-only-model-followers.md)** — serving high-volume, near-realtime reads of a

@@ -186,10 +186,20 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
   a caret-bearing peer keeps its "also here" on the element. What remains is purely presentational: the workbench's EMF
   editors are tree/form editors with no text caret to publish or paint, so rendering remote carets is the integration
   step when a text-capable editor is added — the channel and client model are ready for it.
+  *(The speculation channel's display reached the same wall and went round it: a tree editor cannot paint a peer's
+  model state or caret, but it can say who is editing, what, and whether it collides with your pending edits — see
+  offline-client spec §10.6. The transferable lesson is to check whether the missing editor is in the requirement or
+  only in the picture of it. For a caret it genuinely is in the requirement, so this bullet stands.)*
 - **Not a delivery guarantee.** Best-effort, at-most-once, TTL-healed — like the version channel. No acks, no durable
   per-subscriber queues.
 - **Not a state or content channel.** Frames carry identity + a node id + a timestamp. Model content moves only over
-  the sealed, ACL-gated pull path, exactly as for version events.
+  the sealed, ACL-gated pull path, exactly as for version events. **This still holds, and the channel that needed
+  to break it got its own endpoint rather than this one.** Speculative operation streaming (offline-client spec
+  §10.6) carries a peer's uncommitted operations, which is content by definition — there is nothing to pull,
+  because nothing was committed. It lives at `/speculation/{id}` behind `vellum.speculation.enabled`, independent
+  of `vellum.presence.enabled`, precisely so that running presence does not imply fanning out everyone's
+  work-in-progress. Reusing this socket was the tempting option (already bidirectional, READ-gated, re-authorizing,
+  severed on revocation) and was declined for that one reason.
 - **Not persisted or audited.** Presence leaves no trace; it is the opposite of the durable merge-audit trail.
 - **Not on the JDK-default host, and not on the commit critical section.**
 

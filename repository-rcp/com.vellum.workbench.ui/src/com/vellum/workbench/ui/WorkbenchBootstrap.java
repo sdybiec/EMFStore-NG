@@ -5,6 +5,7 @@ import com.vellum.workbench.ui.preferences.VellumPreferences;
 import com.vellum.workbench.ui.services.AutoUpdateService;
 import com.vellum.workbench.ui.services.JoinDiagnosticsAutoReveal;
 import com.vellum.workbench.ui.services.PresenceService;
+import com.vellum.workbench.ui.services.SpeculationService;
 import com.vellum.workbench.ui.services.SyncEngineService;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.io.File;
@@ -49,6 +50,13 @@ public final class WorkbenchBootstrap {
         SYNC_ENGINE,
         /** Ephemeral "also here" presence over the (feature-probed, opt-in) presence WebSocket. */
         PRESENCE,
+        /**
+         * Speculative previews of peers' uncommitted edits over the (feature-probed, opt-in) speculation WebSocket.
+         *
+         * <p>Separate from {@link #PRESENCE} for the same reason the endpoint and the server flag are: this is the
+         * channel that carries model content, and a host must be able to offer presence without it.
+         */
+        SPECULATION,
         /** Auto-reveal the Join Diagnostics view the first time a declared feature-join misfires. */
         JOIN_DIAGNOSTICS
     }
@@ -100,6 +108,9 @@ public final class WorkbenchBootstrap {
         if (enabled.contains(Capability.PRESENCE)) {
             PresenceService.get().start();
         }
+        if (enabled.contains(Capability.SPECULATION)) {
+            SpeculationService.get().start();
+        }
         if (enabled.contains(Capability.JOIN_DIAGNOSTICS)) {
             JoinDiagnosticsAutoReveal.get().start();
         }
@@ -119,6 +130,9 @@ public final class WorkbenchBootstrap {
         }
         if (enabled.contains(Capability.PRESENCE)) {
             PresenceService.get().shutdown();
+        }
+        if (enabled.contains(Capability.SPECULATION)) {
+            SpeculationService.get().shutdown();
         }
         if (enabled.contains(Capability.JOIN_DIAGNOSTICS)) {
             JoinDiagnosticsAutoReveal.get().shutdown();
