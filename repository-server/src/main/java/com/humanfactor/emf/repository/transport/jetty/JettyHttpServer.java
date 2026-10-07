@@ -147,6 +147,52 @@ public final class JettyHttpServer {
     }
 
     /**
+     * Mounts the speculation WebSocket endpoint at {@code /speculation/*} (offline-client spec §10.6) — the channel
+     * that carries a peer's <em>uncommitted</em> operations for preview, READ-gated by {@code authorizer}.
+     *
+     * <p>Separate from {@link #withPresence} on purpose, and not merely for tidiness: this is the one push channel in
+     * the server that carries model content, so a deployment must be able to run presence without it. Mounting them
+     * together would make "show me who else is here" and "fan out everyone's uncommitted edits" the same decision.
+     * Jetty-only, like presence — the JDK-default host has no WebSocket. Must be called before {@link #start()}.
+     */
+    public JettyHttpServer withSpeculation(com.humanfactor.emf.repository.speculation.SpeculationHub hub,
+            com.humanfactor.emf.repository.presence.PresenceAuthorizer authorizer) {
+        return withSpeculation(hub, authorizer, java.time.Duration.ofSeconds(60));
+    }
+
+    /** As above, with an explicit socket idle timeout (a silent socket past this is closed; tests use a short one). */
+    public JettyHttpServer withSpeculation(com.humanfactor.emf.repository.speculation.SpeculationHub hub,
+            com.humanfactor.emf.repository.presence.PresenceAuthorizer authorizer, java.time.Duration idleTimeout) {
+        return withSpeculation(hub, authorizer, idleTimeout, java.util.Set.of(),
+                com.humanfactor.emf.repository.presence.StreamTicketResolver.NONE);
+    }
+
+    /** As above, enabling browser access: cross-origin {@code allowedOrigins} and {@code ?ticket=} redemption. */
+    public JettyHttpServer withSpeculation(com.humanfactor.emf.repository.speculation.SpeculationHub hub,
+            com.humanfactor.emf.repository.presence.PresenceAuthorizer authorizer, java.time.Duration idleTimeout,
+            java.util.Set<String> allowedOrigins,
+            com.humanfactor.emf.repository.presence.StreamTicketResolver ticketResolver) {
+        return withSpeculation(hub, authorizer, idleTimeout, allowedOrigins, ticketResolver,
+                java.time.Duration.ofSeconds(20));
+    }
+
+    /** The core speculation binding, with an explicit re-authorization interval ({@code ZERO} checks every frame). */
+    public JettyHttpServer withSpeculation(com.humanfactor.emf.repository.speculation.SpeculationHub hub,
+            com.humanfactor.emf.repository.presence.PresenceAuthorizer authorizer, java.time.Duration idleTimeout,
+            java.util.Set<String> allowedOrigins,
+            com.humanfactor.emf.repository.presence.StreamTicketResolver ticketResolver,
+            java.time.Duration reauthorizeEvery) {
+        org.eclipse.jetty.ee10.websocket.server.config.JettyWebSocketServletContainerInitializer.configure(context, null);
+        context.addServlet(
+                new org.eclipse.jetty.ee10.servlet.ServletHolder(
+                        new com.humanfactor.emf.repository.speculation.SpeculationWebSocketServlet(hub, authorizer,
+                                idleTimeout, allowedOrigins, ticketResolver)
+                                .withReauthorizationInterval(reauthorizeEvery)),
+                "/speculation/*");
+        return this;
+    }
+
+    /**
      * Sets the per-connection idle timeout (the slow-client / slowloris backstop) — the real
      * {@code vellum.request.timeout} on Jetty, replacing the JDK provider's process-global
      * {@code sun.net.httpserver.maxReqTime} hack. A connection idle beyond this is closed. Must be called before

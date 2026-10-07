@@ -41,9 +41,14 @@ build without something new: two people typing into the same sentence.
 
 ## 2. Push pointers, never payloads
 
-Both channels obey one rule, and it is the rule that keeps them cheap and keeps the ACL honest:
+The version-event and presence channels obey one rule, and it is the rule that keeps them cheap and keeps the ACL
+honest:
 
 **A frame carries identity, a node id, and a timestamp — never model content.**
+
+*(A third channel — speculation, §6 — is the one legitimate exception, because for it the content is the payload
+and there is nothing to pull. It is a separate endpoint behind a separate flag for exactly that reason. Read this
+section as a statement about these two, which is how it was written and still how it holds.)*
 
 The best illustration is how presence got *finer* without the wire changing. Presence carries a `structureNode`
 pointer that the server never interprets, and character-level cursors were added by encoding the caret **into
@@ -112,18 +117,36 @@ This is worth remembering as a shape rather than a detail: **when a platform lim
 a less-protected place, send a different credential rather than the one you have.** Shortening the lifetime of
 what leaks is the whole mitigation.
 
-## 6. The frontier that has no source yet
+## 6. The frontier that found its source, and the rule it had to break
 
-There is a lifecycle model for the next step — a discardable overlay of a peer's *uncommitted* operations, so a
-local user could watch a change forming before it is committed. It knows how to apply speculatively, how to
-reconcile against whatever the server actually recorded on the peer's commit (which may differ from the
-preview), and how to drop with no trace if the peer abandons the edit.
+There is an overlay of a peer's *uncommitted* operations, so a local user can watch a change forming before it is
+committed. It knows how to apply speculatively, how to reconcile against whatever the server actually recorded on
+the peer's commit (which may differ from the preview), and how to drop with no trace if the peer abandons.
 
-**It has no live source.** Streaming uncommitted operations needs a bidirectional channel, and the version-event
-stream is deliberately commit-only. The model is pure, headless and tested; what it binds to does not exist.
+For a long time **it had no live source**, and this section said so — because a class that models a feature is easy
+to mistake for the feature. It has one now: a third channel, a WebSocket at `/speculation/{id}`.
 
-That is recorded here rather than left to be discovered, because a class that models a feature is easy to mistake
-for the feature. The honest status is: *the overlay's state machine is built, and nothing feeds it.*
+**It is the first thing here that breaks §2.** An uncommitted operation *is* the content, and there is nothing to
+pull, because it was never committed. So "push pointers, never payloads" cannot hold for it, and the honest move
+was not to weaken the rule but to put the exception somewhere it can be refused:
+
+- **A separate endpoint behind a separate flag.** The presence socket was already there, already READ-gated,
+  already re-authorizing on the heartbeat, already severed on revocation — and reusing it would have made "show me
+  who else is here" and "fan out everyone's work-in-progress" the same decision, with no way to want the first
+  without the second. `vellum.speculation.enabled` is off by default and independent of `vellum.presence.enabled`.
+- **The server still never interprets it.** It reads the envelope and relays the payload as an opaque JSON value,
+  the way it relays an opaque presence pointer. Syntax, never semantics.
+- **Node-local, always.** The fleet presence relay publishes each change into a shared database table. Uncommitted
+  content in a durable table would break both of the overlay's load-bearing promises at once — never persisted, and
+  an abandoned edit leaves no trace — in the one place a trace is permanent. So peers on another node see each
+  other's presence and not each other's previews. A real limitation, and the alternative is worse.
+
+**And loss stops being free.** Everything else here is safe to lose because it is an absolute snapshot or a pointer
+to something pullable. A speculative operation is an increment: drop one and the preview is not stale, it is
+*fabricated* — a complete, plausible rendering of an edit that never happened. Hence numbered frames, a receiver
+that drops the preview on a gap, a reconnect that resets both directions, and a server that announces its own
+refusals instead of swallowing them. **When a channel carries increments rather than snapshots, "best-effort"
+has to mean fail-closed, not fail-quiet.**
 
 ## 7. Fleet and lifetime
 

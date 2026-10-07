@@ -189,7 +189,13 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
 - **Not a delivery guarantee.** Best-effort, at-most-once, TTL-healed — like the version channel. No acks, no durable
   per-subscriber queues.
 - **Not a state or content channel.** Frames carry identity + a node id + a timestamp. Model content moves only over
-  the sealed, ACL-gated pull path, exactly as for version events.
+  the sealed, ACL-gated pull path, exactly as for version events. **This still holds, and the channel that needed
+  to break it got its own endpoint rather than this one.** Speculative operation streaming (offline-client spec
+  §10.6) carries a peer's uncommitted operations, which is content by definition — there is nothing to pull,
+  because nothing was committed. It lives at `/speculation/{id}` behind `vellum.speculation.enabled`, independent
+  of `vellum.presence.enabled`, precisely so that running presence does not imply fanning out everyone's
+  work-in-progress. Reusing this socket was the tempting option (already bidirectional, READ-gated, re-authorizing,
+  severed on revocation) and was declined for that one reason.
 - **Not persisted or audited.** Presence leaves no trace; it is the opposite of the durable merge-audit trail.
 - **Not on the JDK-default host, and not on the commit critical section.**
 

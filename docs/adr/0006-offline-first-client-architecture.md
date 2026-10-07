@@ -1,9 +1,11 @@
 # ADR 0006 — Offline-first runtime architecture for the Vellum Workbench
 
 - **Status:** **Accepted — implemented.** All six roadmap phases below have shipped; the roadmap is kept as the
-  record of the order they were built in, not as remaining work. The one thing still genuinely open is the
-  speculative-shadow *transport* (Phase 5, §10.6) — the model is built and tested, the channel to stream a
-  peer's uncommitted ops is not.
+  record of the order they were built in, not as remaining work. The speculative-shadow *transport* (Phase 5,
+  §10.6) — for a long time the one thing genuinely open — is now built end to end: a WebSocket at
+  `/speculation/{id}` behind its own flag, with the shadow keyed per peer and a numbered stream whose gaps drop the
+  preview rather than fabricate one. What remains is the *display*, which needs an editor with somewhere to render
+  a foreign in-progress change.
 - **Date:** 2026-08-13
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the offline client-kit these seams live in),
@@ -254,7 +256,28 @@ half:
     (with client heartbeat), a READ-gated Jetty `PresenceEndpoint` over `PresenceHub`/`PresenceWire`, cross-node
     fan-out through `PresenceRelay`, and the workbench's `PresenceService` "also here" decoration — plus
     per-element granularity and character-level cursors on the same channel. READ revocation drops the socket.
-  - **Speculative shadow (§10.6) — model done, transport still open.** `SpeculativeShadow` is the discardable
-    preview-overlay lifecycle (speculate → reconcile-on-commit → drop-on-abandon), tested. This is the one part
-    of the roadmap that remains: the presence channel now exists, so the blocker is no longer "no bidirectional
-    transport" but the decision to stream uncommitted ops over it.
+  - **Speculative shadow (§10.6) — done, transport included.** `SpeculativeShadow` is the discardable
+    preview-overlay lifecycle (speculate → reconcile-on-commit → drop-on-abandon), and the channel this entry
+    called open has since shipped: `SpeculationFrame`/`SpeculationCodec`, the `SpeculationTransport`/
+    `SpeculationChannel` seam with its `WebSocketSpeculationTransport` binding, `SpeculationRegistry` holding one
+    shadow per peer, and on the server `SpeculationWire`/`SpeculationHub` behind a READ-gated Jetty
+    `SpeculationEndpoint` at `/speculation/{id}`, wired by the launcher on `vellum.speculation.enabled`.
+
+    The decision this entry named — *"the blocker is no longer no bidirectional transport but the decision to
+    stream uncommitted ops over it"* — was settled by **not** streaming them over the presence socket. An
+    uncommitted operation is model content, so this is the one push channel in the server that breaks "push
+    pointers, never payloads"; sharing presence's socket would have made enabling presence enable uncommitted-
+    content fan-out with no way to refuse the second and keep the first. So: a separate endpoint, a separate flag
+    off by default, the payload relayed uninterpreted (the server validates syntax, never semantics), and
+    **node-local always** — relaying it would mean writing uncommitted content into the fleet's shared table,
+    which breaks §10.6's *never persisted* and *no trace on abandon* in the one place a trace is permanent.
+
+    The design consequence worth carrying elsewhere: this is the first channel here whose frames are
+    **increments rather than snapshots**, so losing one does not leave a stale preview but a *fabricated* one — a
+    complete, plausible rendering of an edit that never happened. Hence numbered frames, a receiver that drops the
+    shadow on a gap, a reconnect that resets both directions instead of resuming, and a server that announces its
+    own refusals. *Best-effort has to mean fail-closed once a channel carries increments.*
+
+    **Still open: the display.** §10.6's rebase-for-display through `Merger` needs an editor with somewhere to
+    render a foreign in-progress change, and the workbench's EMF editors are tree/form — the same place the
+    character-level cursors arrived and waited.

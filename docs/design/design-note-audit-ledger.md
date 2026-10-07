@@ -17077,3 +17077,177 @@ Neither is a falsification-manifest row, and that is not a budget dodge: a row's
 `module`, and this guard is a Python script that no Maven test invokes. The manifest cannot address it. (The
 budget is separately at 89.81 of its 90 minutes, so a row would not have fitted either — but the reason it is
 here instead of there is the schema.)
+
+## 2026-10-07 — the speculative shadow got a source, and the first channel that cannot push pointers
+
+ADR 0006's status named one genuinely open item: *"the speculative-shadow transport (Phase 5, §10.6) — the model is
+built and tested, the channel to stream a peer's uncommitted ops is not."* The realtime design note put it more
+pointedly, in a section titled **"The frontier that has no source yet"**: *"a class that models a feature is easy to
+mistake for the feature. The honest status is: the overlay's state machine is built, and nothing feeds it."*
+
+It is fed now. `SpeculationFrame`/`SpeculationCodec`, the `SpeculationTransport`/`SpeculationChannel` seam, its
+`WebSocketSpeculationTransport` binding and `SpeculationRegistry` in the kit; `SpeculationWire`/`SpeculationHub`
+behind a READ-gated Jetty `SpeculationEndpoint` at `/speculation/{id}` on the server; wired by `ServerLauncher` on
+`vellum.speculation.enabled`.
+
+### The decision the ADR flagged, and the answer being "no"
+
+The ADR's own framing was: *"the presence channel now exists, so the blocker is no longer 'no bidirectional
+transport' but the decision to stream uncommitted ops over it."* The answer is **not over it**.
+
+Reusing the presence socket was genuinely tempting, and it is worth writing down how tempting, because the
+temptation is the argument: that socket is already bidirectional, already READ-gated at the handshake, already
+re-authorizing on the client heartbeat, already severed by `PresenceHub.disconnect` on revocation. Four
+security-relevant behaviours, each paid for, each immediately reusable.
+
+What it would have cost is the ability to refuse. Every other push channel in this system carries **pointers, never
+payloads** — a `VersionId`, a username, an opaque node id — and model content moves only over the sealed pull path.
+Speculation cannot obey that: an uncommitted operation *is* the content, and there is nothing to pull because
+nothing was committed. On a shared socket, `vellum.presence.enabled` would silently have meant "and fan out
+everyone's work-in-progress", with no way to want "show me who else is here" without it.
+
+So: a separate endpoint, a separate flag off by default, and the rest of the posture preserved rather than relaxed.
+The server reads the envelope and relays the operations as an opaque JSON value — **syntax validated, semantics
+never** — which keeps the operation taxonomy client-side (ADR 0001) and makes one malformed frame fail at one
+connection instead of at every peer in the project. And **no relay seam at all**: the fleet presence binding
+publishes into a shared `presence_updates` table, and uncommitted content in a durable table breaks both of §10.6's
+load-bearing promises at once — *never persisted*, and *dropped with no trace* — in the one place a trace is
+permanent. Peers on another node see each other's presence and not each other's previews. That is a real limitation
+of a multi-node deployment, and it is recorded rather than fixed the wrong way.
+
+### The generalisable part: this is the first channel whose frames are increments
+
+Everything else here is safe to lose, and the reason is always the same shape. A version event is a pointer to
+something pullable. A presence frame is an **absolute snapshot** — a dropped one is replaced by the next, a TTL heals
+whatever is left, and nothing is wrong in between. "Best-effort" costs nothing because the next frame is a complete
+statement of the truth.
+
+A speculative operation is an **increment**. Drop one and the preview is not stale — it is **fabricated**: a
+complete, plausible, confident rendering of an edit that never happened. "Dun" after "D" with the keystroke between
+them missing is not a partial answer, it is a wrong one, and nothing anywhere knows.
+
+That single difference produced most of the design:
+
+* **numbered frames**, from 1 per stream, with the hub relaying the number **unchanged** — renumbering at the hub
+  would make every stream look contiguous and hide a gap that happened upstream, which is the only thing the
+  numbers are for;
+* **a receiver that drops the shadow on a non-successor** rather than appending past it, with `seq == 1` as the one
+  legitimate discontinuity (the peer abandoned and restarted, and the `abandoned` frame may be exactly the one that
+  was lost);
+* **a reconnect that resets both directions** instead of resuming — inbound previews are from before the gap, and
+  continuing the outbound stream would send n+1 to peers that never got n, whereupon their gap rule would correctly
+  refuse the rest of a perfectly good edit and the preview would just stop, with no error anywhere;
+* **a server that announces its own refusals.** An over-cap or malformed frame sends `abandoned` to the peers. The
+  presence endpoint drops junk and moves on, which is right there and wrong here;
+* **drop-oldest on the outbound queue**, chosen over drop-newest for a reason that only makes sense given the
+  above: dropping the oldest guarantees the receiver's *next* frame carries a non-successor number, which is the
+  signal that makes it fail closed. Drop-newest would strand the preview at an arbitrary earlier point with no
+  later frame to expose it.
+
+The rule worth carrying: **once a channel carries increments rather than snapshots, "best-effort" has to mean
+fail-closed, not fail-quiet.**
+
+### Two things that read as missing features and are decisions
+
+A **late joiner** gets no preview of an edit already in flight, because the hub stores no peer's in-progress work —
+the storing is what §10.6 forbids. Its next frame is correctly refused as a gap, and its commit is what makes the
+change visible. A **user's own second editor** is not previewed either: fan-out excludes by *username*, not by
+connection, because a receiver keys previews by origin username and two streams under one name would interleave
+into a permanent gap — a preview that flickers and shows nothing. Keying by connection id would lift it and is not
+built. Both are pinned by tests, so a later "helpful" change has to argue with one.
+
+### A guard caught the thing I had not done
+
+`EverySeamHasAContractTest` failed the sweep with *"these remote seams have no conformance contract:
+[SpeculationTransport]"*. That is the guard doing exactly its job, and its `EXEMPT` map carries the comment that
+made taking the easy road unattractive: `PresenceTransport` once sat there with a reasoned exemption — ephemeral,
+best-effort, "no durable state to conform over" — and **the reasoning was wrong**. So:
+`SpeculationTransportContract` over both bindings, `InMemorySpeculationHub` as the fake, and
+`SpeculationContractDriftTest` as the self-test that gives the contract its authority.
+
+The fake deliberately reproduces two *server-side* rules — self-exclusion by username, and abandon-on-close —
+because a fake that fanned out by connection would let a contract case pass in-memory and fail against the real
+hub, which is the one thing a fake must not do. The WebSocket binding runs the same contract against a real Jetty
+endpoint, which is where that borrowing is checked.
+
+**And the drift self-test caught my own defect being the wrong defect.** My first by-connection injection echoed a
+user's frames back to the *sender's own* sink, and the contract stayed green — correctly, because that is a
+different bug affecting nobody. The real mistake has to deliver to a second channel opened under the same username,
+which needed the defect to hold shared per-user state and the harness to pass it the username. Writing an injection
+that fails to break the thing it is aimed at is the recurring shape here, and this is the fourth time in this
+ledger.
+
+### What was run
+
+* **Falsification, nine injections, all red where expected** (replayed, tree restored): the gap rule appending past
+  a gap; a closed connection not abandoning; the endpoint ignoring a malformed frame; the endpoint ignoring an
+  oversize frame; the hub excluding by connection; the hub renumbering the stream; a reconnect not dropping
+  previews; a reconnect resuming the stream number; reconcile leaving the shadow standing.
+* **New tests, all green:** `SpeculationCodecTest` 14, `SpeculationRegistryTest` 14, `SpeculationHubTest` 14,
+  `SpeculationWireTest` 12, `SpeculationEndpointJettyTest` 11, `SpeculationOverJettyTest` 9,
+  `WebSocketSpeculationTransportConformanceTest` 11, `InMemorySpeculationTransportConformanceTest` 11,
+  `SpeculationContractDriftTest` 4.
+* **`docs/config-reference.md` regenerated** for the new key, with an explicit UTF-8 `PrintStream` — the platform
+  default mangled every em dash to `?` the last time this was done.
+* **The whole reactor: 4042 tests, 0 failures, 0 errors, 62 skipped — BUILD SUCCESS.** Not the first attempt. The
+  sweep failed twice first, and both rounds were guards doing their job rather than defects in the channel:
+  `EverySeamHasAContractTest` on the missing conformance contract; then `CompositionSurfaceTest` (a second class
+  now defines `withReauthorizationInterval`, and the new servlet's builder needed declaring),
+  `ConfigSurfaceClaimsTest` (five documents, one of them a rendered HTML page, state the config surface as a
+  number — 75 became 76), `RenderedTwinsTest` (editing `docs/design/README.md` obliges reviewing and re-locking
+  `design-notes-index.html`), `SpecCitationTest` (two `§10.6` citations lost their "offline-client" qualifier to a
+  line wrap, so they read as citing the other specification), and `SeamContractCoverageTest` (`SpeculationChannel`
+  also has two implementations — recorded as uncontracted for the reason `PresenceChannel` already carries). Six
+  registries that have to be told about a new surface, every one of which told me.
+
+### What none of it can say
+
+Nothing here is a statement about the **display**. §10.6's rebase-for-display through `Merger` is not built, so no
+test shows a human a forming edit; what the tests show is that a peer's `AttributeOperation` arrives in the other
+client's shadow as the same operation. The channel is ready for a renderer and the workbench's EMF editors are
+tree/form, which is the same wall the character-level cursors reached.
+
+Nothing here is a statement about **two nodes**, by construction — there is no relay, so a fleet gets presence and
+not previews, and that is asserted nowhere because there is nothing to assert.
+
+### The reconnect test was vacuous and flaky for the same reason, and the sweep found it
+
+Written down because the diagnosis is the interesting part and the first fix was wrong.
+
+`SpeculationOverJettyTest#a_reconnect_drops_every_preview_and_restarts_the_outbound_stream` originally went quiet
+and let a 600 ms server idle timeout close both sockets, taking *"bob's preview of ana went empty"* as evidence
+that bob had reconnected. It passed on its own and **failed in the full sweep**, at 16 s, under load.
+
+The cause is one mistake with two faces. An `abandoned` frame also empties a preview. So on the runs where ana's
+socket dropped first, bob received `abandoned:ana` while still on his original connection, the case read that as his
+reconnect, proceeded while both sockets were untouched, and then failed honestly at the next step. The same
+substitution made it **vacuous in the other direction**: a case an abandon can satisfy is not pinning the reset at
+all. *An assertion on a side effect is an assertion on whatever else produces that side effect.*
+
+My first fix was to buy margin — 3 s instead of 600 ms. Still 1 in 5, then 1 in 8, because the real obstacle was
+not the margin: after a failed handshake the client backs off 500 ms, 1 s, 2 s, 4 s…, so two unlucky attempts put
+the reconnect well past any deadline worth waiting, and the last step needs the frame to *arrive* — it cannot be
+retried, since the only idempotent retry (`abandon()` then `speculate()`) resets the stream number by itself and
+would pass even with the reset removed. **A test whose retry can satisfy it is a test that cannot fail for its own
+reason.**
+
+The fix was to stop waiting for the drop and cause it: `hub.disconnect("P", "bob")` is what a READ revocation
+calls, it severs the socket immediately, and the stub authorizer still grants READ so the reconnect lands on its
+first attempt. Sub-second, deterministic — **10 for 10**, where the margin version was 4 for 5 — and it broadcasts
+`abandoned:bob` to ana, which is the exact confound from before, now present on purpose with a reset *counter*
+making the case immune to it. Both injections (`sink.reset()` removed; `seq.set(0)` removed) still redden the
+rewritten case, which is what says the rewrite kept what the test was for.
+
+### No falsification-manifest rows
+
+Nine injections, and none of them became a row. The budget is at **89.81 of its 90 minutes**, so a row would not
+have fitted; raising the ceiling is deliberately uncomfortable and is not mine to do. The injections are recorded
+above instead, which is the manifest header's own fallback for an injection that cannot be budgeted — and the four
+most valuable of them are, in effect, permanent: `SpeculationContractDriftTest` runs its own four defects on every
+build.
+
+**Also not built, and named so the absence is a decision:** a design note of its own. The presence channel has one,
+and the parallel would be `speculative-shadow-channel.md` — but a new file in `docs/design/` costs a rendered twin,
+an index entry, a ledger audit and a row in the ledger's own file count, and the decisions above have a natural home
+in §10.6 of the spec that specified them and in the ADR that authorized them. Two documents that already own the
+topic beat a third that needs four guards wired to exist.

@@ -31,6 +31,16 @@ public final class VellumConfigKeys {
     public static final String EVENTS_ENABLED = "vellum.events.enabled";
     public static final String PRESENCE_ENABLED = "vellum.presence.enabled";
     public static final String PRESENCE_RELAY = "vellum.presence.relay";
+    /**
+     * Opt in to the speculation WebSocket — a peer's <em>uncommitted</em> operations, previewed live
+     * (offline-client spec §10.6, ADR 0006 phase 5).
+     *
+     * <p>Separate from {@link #PRESENCE_ENABLED} on purpose. Every other push channel in Vellum carries pointers and
+     * never payloads; this one carries model content, because an uncommitted operation <em>is</em> the content and
+     * there is nothing to pull. An operator must therefore be able to run presence — "show me who else is here" —
+     * without also fanning out everyone's work-in-progress, which a single flag would have made one decision.
+     */
+    public static final String SPECULATION_ENABLED = "vellum.speculation.enabled";
     /** Comma-separated browser Origins allowed cross-origin (SPA/CORS, ADR 0015); empty ⇒ same-origin only. */
     public static final String ALLOWED_ORIGINS = "vellum.allowed.origins";
     /** Directory of a built SPA the server serves at {@code /} off its own origin (ADR 0015 phase 5); absent ⇒ API-only. */
@@ -148,6 +158,7 @@ public final class VellumConfigKeys {
             ConfigKey.optional(EVENTS_ENABLED, "false", "Opt in to publishing version-event notifications over the GET /projects/{id}/events SSE stream so clients auto-update on commit (best-effort; node-local in a fleet). Off by default: the stream is heartbeat-only until enabled."),
             ConfigKey.optional(PRESENCE_ENABLED, "false", "Opt in to the ephemeral presence WebSocket at GET /presence/{id} so clients see who else is editing a project (advisory; READ-gated; node-local; requires the jetty http provider). Off by default."),
             ConfigKey.optional(PRESENCE_RELAY, "none", "Cross-node presence fan-out: none (node-local, default) or jdbc (fleet-wide over the shared DB, so a user on one node is visible to peers on another). jdbc requires a configured datasource; it is best-effort and adds no durability."),
+            ConfigKey.optional(SPECULATION_ENABLED, "false", "Opt in to the speculation WebSocket at GET /speculation/{id}, which fans a peer's UNCOMMITTED operations out to the project's other editors for live preview (READ-gated; node-local always, since relaying it would mean writing uncommitted content to the shared DB; requires the jetty http provider). Off by default, and deliberately a separate flag from vellum.presence.enabled: this is the only push channel that carries model content rather than pointers, so running presence must not imply running it."),
             ConfigKey.optional(ALLOWED_ORIGINS, null, "Comma-separated browser Origins allowed cross-origin for the SPA client (CORS, ADR 0015), e.g. https://app.example.com. Empty (default) ⇒ same-origin only; a same-origin browser needs no entry."),
             ConfigKey.optional(UI_DIR, null, "Directory of a built single-page app the server serves at / off its own origin (ADR 0015 phase 5 — the web-tech desktop host points this at its bundled UI so the SPA's absolute asset paths and the offline engine's secure context work same-origin). Absent (default) ⇒ the server is API-only."),
             ConfigKey.optional(BLOB_DIR, null, "Directory backing the content-addressed blob store behind the attachment endpoints POST /blobs and GET /blobs/{hash} (spec §14.6). Absent (default) ⇒ the blob endpoints are not routed and a client attaching a file gets \"no route\"; set it and attachments work against this server. Filesystem-backed, so blobs outlive a restart — unlike the in-memory store the desktop-embedded local server uses for its throwaway workspace."),

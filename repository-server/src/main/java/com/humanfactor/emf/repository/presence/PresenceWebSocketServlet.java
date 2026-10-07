@@ -76,16 +76,17 @@ public final class PresenceWebSocketServlet extends JettyWebSocketServlet {
     protected void configure(JettyWebSocketServletFactory factory) {
         factory.setIdleTimeout(idleTimeout); // Jetty closes a silent socket → onClose → hub withdraw → client reconnect
         factory.setCreator((request, response) -> {
-            String projectId = projectIdFrom(request.getRequestPath());
+            String projectId = com.humanfactor.emf.repository.server.ChannelUpgradeGate
+                    .projectIdFrom(request.getRequestPath(), PATH_PREFIX);
             if (projectId == null) {
                 return null; // not a /presence/{id} path
             }
-            // Anti-CSWSH: a browser always sends Origin on a WS upgrade. A same-origin upgrade (Origin targets this very
-            // server) is inherently safe and always allowed — including the desktop / server-serves-UI case, where the
-            // server serves the SPA at its own origin with no cross-origin allowlist. A cross-origin Origin must be
-            // allow-listed. A header-less client (RCP/CLI over java.net.http) sends no Origin and is unaffected.
-            String origin = request.getHeader("Origin");
-            if (origin != null && !isSameOrigin(origin, request.getHeader("Host")) && !allowedOrigins.contains(origin)) {
+            // Anti-CSWSH, shared with the speculation socket so this rule has one home (ChannelUpgradeGate): a browser
+            // always sends Origin on a WS upgrade; a same-origin upgrade is inherently safe and always allowed
+            // (including the desktop / server-serves-UI case), a cross-origin one must be allow-listed, and a
+            // header-less client (RCP/CLI over java.net.http) sends no Origin and is unaffected.
+            if (!com.humanfactor.emf.repository.server.ChannelUpgradeGate.originAllowed(
+                    request.getHeader("Origin"), request.getHeader("Host"), allowedOrigins)) {
                 response.sendForbidden("origin not allowed for presence"); // 403 — cross-site upgrade refused
                 return null;
             }
@@ -129,26 +130,4 @@ public final class PresenceWebSocketServlet extends JettyWebSocketServlet {
         });
     }
 
-    /**
-     * True when {@code origin} targets this very server — its authority (host:port) equals the request {@code Host}.
-     * A same-origin WebSocket upgrade cannot be a cross-site forgery, so it is allowed even with an empty cross-origin
-     * allowlist (the desktop / server-serves-UI case: the server serves the SPA at its own origin, so the browser's
-     * {@code Origin} is that origin). Cross-origin upgrades still require an explicit allowlist entry.
-     */
-    private static boolean isSameOrigin(String origin, String host) {
-        if (host == null || origin == null) {
-            return false;
-        }
-        int schemeEnd = origin.indexOf("://");
-        return schemeEnd >= 0 && origin.substring(schemeEnd + 3).equals(host);
-    }
-
-    /** The project id in {@code /presence/{projectId}}, or {@code null} if the path is not that shape. */
-    private static String projectIdFrom(String path) {
-        if (path == null || !path.startsWith(PATH_PREFIX)) {
-            return null;
-        }
-        String rest = path.substring(PATH_PREFIX.length());
-        return rest.isEmpty() ? null : rest;
-    }
 }

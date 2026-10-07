@@ -14,9 +14,16 @@ import java.util.Objects;
  * if the peer abandons the edit it is {@linkplain #drop dropped} with no trace.
  *
  * <p>This is the overlay's lifecycle model — the state machine and the ops it holds — kept pure and headless-testable.
- * It has no live source yet: streaming uncommitted ops needs a bidirectional channel the commit-only version-event SSE
- * deliberately does not provide (per the realtime design note), so this binds to a future WebSocket frontier. A shadow
- * belongs to one editor and is touched only on that editor's thread; it carries no synchronization of its own.
+ * A shadow belongs to one editor and is touched only on that editor's thread; it carries no synchronization of its own.
+ *
+ * <p><b>It has a live source.</b> {@link SpeculationTransport} streams a peer's uncommitted operations over a
+ * WebSocket to {@code /speculation/{projectId}}, and {@link SpeculationRegistry} owns one shadow per peer per project
+ * and drives these three methods from the frames. The registry also holds the rule this class cannot: a stream with a
+ * gap in it is dropped rather than shown, because an incomplete edit renders as a complete and plausible wrong one.
+ *
+ * <p>Said explicitly because it was not true for a long time, and the note that said so is the one worth keeping:
+ * <em>a class that models a feature is easy to mistake for the feature.</em> This javadoc read "it has no live source
+ * yet" through several releases in which that was exactly right.
  */
 public final class SpeculativeShadow {
 

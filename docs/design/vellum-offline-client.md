@@ -1011,10 +1011,12 @@ always reconciled back to the authoritative `getChanges` when the origin actuall
 |---|---|---|---|---|
 | **L1** | event-driven pull | `SynchronizationController`, `VersionEvent`, `Merger` | swap polling → push trigger | low |
 | **L2** | presence | session identity, structure ids | ephemeral presence service | low |
-| **L3** | speculative op streaming | `Merger`, `ProjectSpace` | shadow layer + reconcile-on-commit | high (frontier) |
+| **L3** | speculative op streaming | `Merger`, `ProjectSpace` | shadow layer + reconcile-on-commit | high (channel built; display not) |
 
 L1 + L2 deliver the user-visible "collaborators sync in near-real-time." L3 is the Google-Docs-
-style live-cursor frontier — optional, and explicitly speculative.
+style live-cursor tier — opt-in (`vellum.speculation.enabled`, off by default), and explicitly
+speculative. Its channel and client model are built (§10.6); what is not built is the *display*,
+because the overlay has to be rebased for rendering by an editor that has somewhere to render it.
 
 ### 10.3 L1 — event-driven pull
 
@@ -1085,7 +1087,7 @@ Awareness, not state. Presence is **ephemeral, un-versioned, and never persisted
   to prompt an early `sync`; it never blocks an edit. Enforcement stays with commit-time conflict
   detection — presence reduces surprises, it doesn't replace merge.
 
-### 10.6 L3 — speculative operation streaming (frontier)
+### 10.6 L3 — speculative operation streaming
 
 Broadcasting *uncommitted* operations for instant preview. Genuinely speculative, so it needs a
 strict boundary between preview and truth:
@@ -1112,8 +1114,59 @@ stateDiagram-v2
 *Figure: [vellum-offline-client-speculative-shadow.svg](../diagrams/vellum-offline-client-speculative-shadow.svg) — a pre-rendered version of the diagram above.*
 
 Because the shadow never touches durable state, a crash mid-preview loses only the preview;
-recovery (§5.3) rebuilds base + real pending as always. L3 is opt-in and may ship never — L1+L2
-are the near-real-time deliverable.
+recovery (§5.3) rebuilds base + real pending as always. L3 is opt-in; L1+L2 are the
+near-real-time deliverable.
+
+#### The channel — built, and the four things it had to settle
+
+`SpeculativeShadow` modelled the lifecycle above for several releases with **nothing feeding it**;
+the realtime design note said so in those words, because a class that models a feature is easy to
+mistake for the feature. The channel now exists — `SpeculationTransport`/`SpeculationChannel` and
+`SpeculationRegistry` in `clientkit.realtime`, `SpeculationHub`/`SpeculationEndpoint` on the
+server, a WebSocket at `/speculation/{projectId}` — and building it forced four decisions:
+
+1. **It is its own channel, not a second use of the presence socket.** Presence was tempting: it
+   is already bidirectional, READ-gated, re-authorized on the heartbeat, and severed on
+   revocation. But every other push channel here carries pointers and never payloads, and this one
+   cannot — an uncommitted operation *is* the content, and there is nothing to pull. Sharing the
+   socket would make "show me who else is here" and "fan out everyone's work-in-progress" a single
+   decision. `vellum.speculation.enabled` is separate from `vellum.presence.enabled` and off by
+   default, so an operator can refuse the content channel and keep presence.
+2. **The server relays the payload uninterpreted.** It reads the envelope — frame type, stream
+   number — and passes the operations through as an opaque JSON value, the way it passes the
+   opaque presence pointer. It validates *syntax* and never *semantics*, which keeps the operation
+   taxonomy entirely client-side (ADR 0001) and means one malformed frame fails at one connection
+   instead of at every peer.
+3. **Node-local, always — no relay.** The fleet presence binding publishes each change into a
+   shared `presence_updates` table. Putting uncommitted content in a durable table would break
+   both of this section's load-bearing promises at once — *never persisted*, and *dropped with no
+   trace* — in the one place a trace is permanent. So peers on another node see each other's
+   presence and not each other's previews. A real limitation of a multi-node deployment, recorded
+   rather than quietly fixed the wrong way.
+4. **Every frame is numbered, and loss fails closed.** This is the sharpest difference from the
+   other two channels and the reason the rest of the design looks the way it does. A version event
+   and a presence snapshot are *absolute*: a dropped one is replaced by the next, and nothing is
+   wrong in between. A speculative operation is an *increment* — drop one and the preview is not
+   stale, it is **fabricated**: a complete, plausible rendering of an edit that never happened.
+   So frames carry a stream number from 1, the server relays it without renumbering (renumbering
+   would make every stream look contiguous and hide an upstream gap), a receiver that sees a
+   non-successor **drops the shadow** instead of appending, a reconnect resets both directions
+   rather than resuming, and the server **announces** the frames it refuses — a cap breach or a
+   malformed frame sends `abandoned` rather than being swallowed. The budget for all of this is
+   that the preview was never authoritative and the peer's next commit replaces it anyway.
+
+Two consequences are worth stating because they read as missing features. A **late joiner** gets
+no preview of an edit already in flight: the hub stores no peer's in-progress work, so there is
+nothing to catch it up with, and the peer's next frame is correctly refused as a gap. And a
+**user's own second editor** is not previewed, because previews are keyed by origin username and
+two streams under one name would interleave into a permanent gap; keying by connection id would
+lift it and is not built.
+
+**What is still not built is the display.** §10.6's rebase-for-display — local pending edits
+rebased over the shadow through `Merger`, for rendering — needs an editor with somewhere to render
+a foreign in-progress change, and the workbench's EMF editors are tree/form editors. The channel
+and the client model are ready for it; the same place the character-level cursors arrived and
+waited.
 
 ### 10.7 Offline ⇄ live transitions
 
@@ -1518,10 +1571,13 @@ engine with commit remaining the durable checkpoint:
 - **L2 — presence.** Ephemeral `PresenceService` over the push channel, keyed by structure ids,
   READ-scoped, never persisted, advisory-only. *Tests:* presence delivered only for authorized
   projects; not written to any `ProjectSpace`/store; never blocks an edit.
-- **L3 — speculative op streaming (frontier, optional).** Shadow-layer preview of uncommitted
+- **L3 — speculative op streaming (optional, channel built).** Shadow-layer preview of uncommitted
   ops, reconciled to the authoritative `getChanges` on the origin's commit and dropped on
-  abandon. *Tests:* shadow never enters the pending log; commit replaces the shadow; crash
-  mid-preview loses only the preview.
+  abandon, over a WebSocket at `/speculation/{id}` (`vellum.speculation.enabled`, off by default).
+  *Tests:* shadow never enters the pending log; commit replaces the shadow and removes the overlay
+  so the change is not rendered twice; crash mid-preview loses only the preview; a numbered stream
+  with a gap in it drops the preview rather than showing part of an edit. *Not built:* the
+  rebase-for-display, which needs an editor with somewhere to render a foreign in-progress change.
 
 ---
 
@@ -1726,7 +1782,9 @@ Implementation-ready sketch. **NEW** unless marked *reused*. `SPI` = pluggable i
 | `IdleOnlyGuard` | NEW | `UpdateGuard` policy: apply after editor idle ≥ N (§10.4) |
 | `PresenceService` | SPI | ephemeral, READ-scoped presence keyed by structure ids (§10.5) |
 | `Presence` | rec | `(user, structureNodeId, since)` — never persisted |
-| `SpeculativeShadow` | NEW | L3 discardable preview overlay, reconciled on commit (§10.6, frontier) |
+| `SpeculativeShadow` | NEW | L3 discardable preview overlay, reconciled on commit (§10.6) |
+| `SpeculationTransport` | SPI | the channel that streams a peer's uncommitted ops (§10.6) — kit seam + WebSocket binding |
+| `SpeculationRegistry` | NEW | one shadow per peer per project; drops a stream with a gap rather than showing it (§10.6) |
 
 **Cross-cutting — companions in existing packages** (per A.3, not under `client.workspace`).
 

@@ -950,14 +950,37 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
      */
     public PresenceConnection openPresenceChannel(String projectId,
             java.util.function.Consumer<String> onText, Runnable onReconnect) {
-        PresenceWebSocketConnection connection = new PresenceWebSocketConnection(projectId, onText, onReconnect);
+        PresenceWebSocketConnection connection =
+                new PresenceWebSocketConnection("presence", projectId, onText, onReconnect);
         connection.connectInitial(); // blocks until connected; throws if the very first connect cannot be made
         return connection;
     }
 
-    private URI presenceUri(String projectId) {
+    /**
+     * Open a bidirectional <b>speculation</b> channel to {@code ws(s)://host/speculation/{projectId}}
+     * (offline-client spec §10.6) — the channel that carries a peer's uncommitted operations for preview.
+     *
+     * <p>Identical plumbing to {@link #openPresenceChannel}: the same handshake, the same transparent 401 re-auth, the
+     * same terminal 403, the same capped-backoff reconnect. Only the path differs, which is why it is the same class
+     * with a different prefix rather than a second copy — the resilience behaviour here is security-relevant (a
+     * revoked READ must stick) and two copies of it would be two places for that to stop being true.
+     *
+     * <p>The one difference that matters is what {@code onReconnect} must do. A presence channel re-announces its
+     * position, because presence is an absolute snapshot. A speculation channel cannot resume: while it was down it
+     * missed frames, so the caller's {@code onReconnect} must <em>drop every preview</em> rather than continue a
+     * numbered stream across the gap. {@code SpeculationTransport.Sink.reset} is that contract.
+     */
+    public PresenceConnection openSpeculationChannel(String projectId,
+            java.util.function.Consumer<String> onText, Runnable onReconnect) {
+        PresenceWebSocketConnection connection =
+                new PresenceWebSocketConnection("speculation", projectId, onText, onReconnect);
+        connection.connectInitial();
+        return connection;
+    }
+
+    private URI channelUri(String channel, String projectId) {
         String wsScheme = "https".equalsIgnoreCase(base.getScheme()) ? "wss" : "ws";
-        return URI.create(wsScheme + "://" + base.getAuthority() + "/presence/" + seg(projectId));
+        return URI.create(wsScheme + "://" + base.getAuthority() + "/" + channel + "/" + seg(projectId));
     }
 
     /** The HTTP status a failed handshake was rejected with, or -1 if the failure was not an HTTP rejection. */
@@ -969,24 +992,33 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         return -1;
     }
 
-    /** A resilient presence WebSocket: reconnects (re-authenticating) on a drop; sends serialized on a worker. */
+    /**
+     * A resilient push WebSocket: reconnects (re-authenticating) on a drop; sends serialized on a worker.
+     *
+     * <p>Serves both {@code /presence/{id}} and {@code /speculation/{id}} — {@code channel} is the path segment and
+     * the thread-name suffix. Kept one class because the valuable part is the 401/403/backoff behaviour, not the path.
+     */
     private final class PresenceWebSocketConnection implements PresenceConnection {
 
+        private final String channel;
         private final String projectId;
         private final java.util.function.Consumer<String> onText;
         private final Runnable onReconnect;
-        private final java.util.concurrent.ExecutorService reconnector = daemonExecutor("vellum-presence-reconnect");
-        private final java.util.concurrent.ExecutorService sender = daemonExecutor("vellum-presence-send");
+        private final java.util.concurrent.ExecutorService reconnector;
+        private final java.util.concurrent.ExecutorService sender;
         private final java.util.concurrent.atomic.AtomicBoolean reconnecting =
                 new java.util.concurrent.atomic.AtomicBoolean();
         private volatile java.net.http.WebSocket socket;
         private volatile boolean closed;
 
-        PresenceWebSocketConnection(String projectId, java.util.function.Consumer<String> onText,
+        PresenceWebSocketConnection(String channel, String projectId, java.util.function.Consumer<String> onText,
                 Runnable onReconnect) {
+            this.channel = channel;
             this.projectId = projectId;
             this.onText = onText;
             this.onReconnect = onReconnect;
+            this.reconnector = daemonExecutor("vellum-" + channel + "-reconnect");
+            this.sender = daemonExecutor("vellum-" + channel + "-send");
         }
 
         void connectInitial() {
@@ -1038,7 +1070,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
          * gives up rather than hammering a denied resource. This is what makes a revoked READ stick.
          */
         private java.net.http.WebSocket handshake(java.net.http.WebSocket.Listener listener) {
-            URI uri = presenceUri(projectId);
+            URI uri = channelUri(channel, projectId);
             String carried = sessionId;
             java.net.http.WebSocket.Builder builder = http.newWebSocketBuilder();
             if (carried != null) {
@@ -1049,7 +1081,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             } catch (java.util.concurrent.CompletionException rejected) {
                 int status = handshakeStatus(rejected);
                 if (status == 403) {
-                    throw new AccessDeniedException("presence denied — no READ on " + projectId);
+                    throw new AccessDeniedException(channel + " denied — no READ on " + projectId);
                 }
                 if (status == 401 && carried != null && reauthenticate(carried)) {
                     return http.newWebSocketBuilder().header(SESSION_HEADER, sessionId)

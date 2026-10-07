@@ -85,6 +85,8 @@ class SeamContractCoverageTest {
                     CONTRACTS + "FileNodeStoreContract.java", 5),
             new Seam("PresenceTransport", SEAMS + "realtime/PresenceTransport.java",
                     CONTRACTS + "PresenceTransportContract.java", 1),
+            new Seam("SpeculationTransport", SEAMS + "realtime/SpeculationTransport.java",
+                    CONTRACTS + "SpeculationTransportContract.java", 1),
             new Seam("ProjectionCache", SEAMS + "projection/ProjectionCache.java",
                     CONTRACTS + "ProjectionCacheContract.java", 4),
             new Seam("MetamodelBinding", SEAMS + "mapping/MetamodelBinding.java",
@@ -154,6 +156,12 @@ class SeamContractCoverageTest {
                     "the handle PresenceTransport hands out, reached only through it. Both implementations are "
                             + "already run against PresenceTransportContract by way of the transport that opens "
                             + "them, so a separate channel contract would be the same run under another name."),
+            new Uncontracted("SpeculationChannel",
+                    "the same shape as PresenceChannel above: the handle SpeculationTransport hands out, reached "
+                            + "only through it. Every case in SpeculationTransportContract drives a channel — the "
+                            + "numbering, the abandon and the idempotent close are channel behaviour and are "
+                            + "asserted there against both implementations, so a channel contract would be that "
+                            + "run under another name."),
             new Uncontracted("OperationRenderer",
                     "presentation. BasicOperationRenderer names operations structurally and "
                             + "ElementAwareOperationRenderer resolves element names first — the difference IS the "
