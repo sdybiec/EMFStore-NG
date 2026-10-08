@@ -17570,3 +17570,98 @@ back, and the torture tiers have never been run there at all.
 And a green torture run is a statement about convergence under contention, power cuts and lost answers on **this**
 machine's timing. The harness is seeded and the shrinker is self-tested, which is what makes a red reproducible;
 it is not what makes a green exhaustive.
+
+## 2026-10-08 — the ceiling to 91, over the objection of the entry it follows
+
+The manifest had sat at **359 rows / 89.81 minutes against a 90-minute ceiling** since 2026-09-19 — capacity
+exactly 359, zero headroom. Seventeen injections from the speculation channel and its display (2026-10-07) were
+recorded in the ledger rather than added as rows, for want of room. The ceiling is now **91 minutes**, and four of
+those seventeen are rows.
+
+### The entry in force told the next raiser not to
+
+This is the part worth recording, because the file argued with me before I argued with it. The 2026-09-19 entry
+ends:
+
+> **THE CADENCE IS ITSELF A SIGNAL, AND IT IS NOT A HEALTHY ONE.** This is the fourth raise in four days — 87, 88,
+> 89, 90 — which is the drift the first entry said this guard exists to stop, arriving one argued minute at a time
+> instead of all at once. […] the answer to the NEXT one is retirement on the silent-failure criterion, not a
+> fifth minute.
+
+A standing instruction to whoever came next, and I am whoever came next. Two things had to be answered rather than
+stepped around.
+
+**The cadence objection has expired, and that is a fact about the calendar rather than an argument.** 87, 88, 89,
+90 were four raises in four days. This is the first in **nineteen**, and the interval is not empty: the speculation
+channel and its display shipped in between with seventeen injections and **none added here**, precisely because
+there was no room. That is the budget doing what the first entry wanted of it — *"meant to be reached and then
+argued with"* — not the trend its successor was refusing. A ceiling that binds once in three weeks and is then
+argued is designed behaviour; one that moves daily is drift. The predecessor was right about the trend and the
+trend stopped.
+
+**Retirement was looked for where it pointed, and is not taken.** It said to look first at rows whose own tests
+carry a floor that would fail loudly. There are seven: `CompositionSurfaceTest` (1), `SeamContractCoverageTest`
+(2), `BrowserTierCountsTest` (2), `ParityCorpusCountTest` (1), `InvocationInventoryTest` (1). **Retiring four of
+those seven would have bought these four rows with no raise at all** — so the raise was avoidable, and saying
+otherwise would be false.
+
+It was not taken for two reasons. Retiring a row removes coverage, which this repository treats as a decision to
+raise rather than a change to apply. And the floor argument cuts both ways: a floor fails loudly when a *scan goes
+empty*, and says nothing at all about the *injection the row replays*. Those are different failures, and the
+predecessor's heuristic conflates them. The option stands, is named here with its candidates, and is a cheaper
+move than the next raise will be.
+
+### What the minute bought, and the weakness stated first
+
+**All four guards already had direct tests that were watched to fail on 2026-10-07.** None of these rows buys
+first coverage; each buys coverage against *decay*, which is this file's own bar.
+
+| row | why a row and not reassurance |
+|---|---|
+| `speculation-gap-drops-the-preview` | The rule the channel rests on. Its failure is not a stale preview but a **fabricated** one — a complete, plausible rendering of an edit that never happened — and the seam is reached by three routes (transport sink, reset path, direct calls), the shape this file's history says decays fastest. |
+| `speculation-prefix-not-length` | The one failure here the gap rule **provably cannot catch**: when `canonizePending` rewrites the pending list in place at the same length, a length check publishes nothing and the numbering stays contiguous, so no receiver notices. A guard whose safety net is blind to its own failure is the clearest case in the file. |
+| `speculative-view-runs-on-a-copy` | The only failure that **writes to a user's workspace**: drop the `.copy()` and a peer's keystroke mutates the local project and is persisted by the next commit, indistinguishable afterwards from the user's own edit. |
+| `speculative-view-footprint` | Bought on **documented evidence the test can go blind**. The first injection of this exact rule left the test GREEN: the fixture was a single-element `CreateDeleteOperation`, whose `modelElementId()` *is* the created element, so both sources agreed and the assertion was about nothing. It is a reference operation now, and a row is the only thing that would notice a later fixture simplification re-blinding it. |
+
+The other thirteen injections stay in the ledger: their assertions name the defect directly over subjects nothing
+is moving, so rows would buy reassurance.
+
+### The trap the file warns about, walked up to on purpose
+
+> **Appending here also means updating the manifest row `replay-budget-binds`**, whose injection anchors on the
+> entry in force. It anchored on the *first* entry, and the guard reads the *last*, so the row silently stopped
+> injecting anything the moment a second entry was appended on 2026-09-08 — and stayed dead for five days.
+
+Re-anchored in the same commit, from `new Budget(90, "2026-09-19",` to `new Budget(91, "2026-10-08",`, and
+replayed: **red, naming the injected defect.** This is the one row in the manifest whose decay is caused by the
+act of appending to the budget, so it is also the one that proves the append was done properly.
+
+### No spare rows at all — not even rounding
+
+At 15.01 s a row, 91 minutes admits **exactly 363** and the manifest is **exactly 363**. Every previous entry had
+leftover rows to explain away as integer division (*"the headroom is an artefact, not a purchase"*); this one has
+none to explain. The next row argues in the budget log with no slack to spend first.
+
+### Measured
+
+All five rows replayed — the four new ones and the re-anchored budget row — **5 reproduced, 0 not**, each red and
+naming its injected defect. `FalsificationManifestTest` 7/7. Docs tier **122 / 0 / 0 / 0**.
+
+A note on that last number, because the first measurement said 125 / 3. The three reds were
+`SpeculativeViewTest`, `SpeculationRegistryTest` and `SpeculationManagerHeadlessTest` — the exact classes the
+replays had just injected into, their surefire reports still on disk and inside my "recent" window. The docs run
+itself had exited 0, which Maven does not do with a failing test. **A replay leaves required reds behind, so any
+count taken by file age just after one is wrong by exactly those classes.** Cleared and re-measured rather than
+subtracted, because this session has already reported one count from the wrong selector.
+
+### What this cannot say
+
+Nothing here was run beyond the two guards and the docs tier. The reactor, the sweep and the torture tiers were
+not re-run for a manifest edit, and the four new rows' subjects are tests that passed at `826cd98` and have not
+changed since — what changed is whether their failure is replayed, not whether they pass.
+
+The clone also arrived **three commits behind** (another session's ADR 0017 phase 11 work, `58d5692`), which is
+the first rule in CLAUDE.md firing for real. Fast-forwarded before anything else; CLAUDE.md itself was unchanged
+by it, and so were the manifest and this guard. That incoming work touches `WireCodec` in `repository-core`, so
+**the engine bundle is now stale** — the next parity or browser tier needs a rebuild first, and that is a fact
+about the tree rather than about this commit.
