@@ -55,6 +55,20 @@ public interface VersionCodec {
     Version decode(String projectId, byte[] data);
 
     /**
+     * The same version with its snapshot left out, for a caller that wants many versions at once.
+     *
+     * <p>A history listing is the one of those, and it exhausted a heap: every version it returned carried
+     * whatever project that version had stored, which on a large library is hundreds of megabytes each.
+     *
+     * <p>The default is {@link #decode}, which is right for a codec that cannot do better and costs only time.
+     * <b>A wrapping codec must override it and delegate</b>, or the format underneath loses the ability — which
+     * is why this is on the interface rather than something a caller discovers with {@code instanceof}.
+     */
+    default Version metadataOf(String projectId, byte[] data) {
+        return decode(projectId, data);
+    }
+
+    /**
      * The branch {@code data}'s version was committed on, without building the {@link Version}.
      *
      * <p>For callers that need one field of a version's identity and nothing else. The default decodes the

@@ -235,6 +235,111 @@ public final class BinaryVersionCodec implements VersionCodec {
     }
 
     /**
+     * A stored version without its snapshot: ids, sequence, ancestry, change package and history chain.
+     *
+     * <p><b>This exists because a history listing exhausted a heap, and the listing is the one caller that wants
+     * every version at once.</b> {@code VersioningEngine.history} walks a branch's whole ancestry and had no
+     * choice but {@link #decode}, so a project with 146 versions decoded <em>every</em> stored snapshot into a
+     * graph and accumulated them in one list. On a 44,000-track library the blob of a single import commit is
+     * 285 MB and its project is 855,734 elements; one of those does not fit beside the rest of the application,
+     * let alone a hundred.
+     *
+     * <p>{@link #branchOf} is the same idea one field wide (D-230) and the reason it is not enough here: a
+     * history row needs the log message and the operations, which sit <em>in front of</em> the snapshot, and the
+     * history chain, which sits <em>behind</em> it. So this cannot stop early and cannot seek — the snapshot's
+     * length is not recorded anywhere, because an element's encoding is variable. It walks the project with
+     * {@link #readProject}'s drop mode: every element is decoded by the real reader, measured and discarded,
+     * which is {@link #indexSnapshot}'s traversal and the same argument against a second skipping reader.
+     *
+     * <p>So this costs a full pass in <b>allocation</b> and keeps nothing of the project. That is the
+     * distinction D-219 was taught the hard way and {@code indexSnapshot} records: {@code peak}, not
+     * {@code allocated}, is what exhausts a heap.
+     *
+     * <p><b>It does not retain {@code data}</b>, which is where it differs from {@link #lazySnapshot}: that one
+     * is for a caller holding <em>one</em> snapshot it intends to read, and its own javadoc warns that holding
+     * many means holding each one's bytes. A history listing holds every version there is.
+     *
+     * <p>The returned {@code Version} has a <b>null snapshot</b> rather than an empty one. A version that
+     * carried a snapshot and one that never did are different facts, and {@link #hadSnapshot} is how a caller
+     * asks — rather than this returning something a caller could mistake for state.
+     */
+    @Override
+    public Version metadataOf(String projectId, byte[] data) {
+        if (!(data.length >= 3 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1)) {
+            // An older Java-serialized blob has no field order to walk, so there is nothing to do but decode it
+            // and drop what is not wanted. Honest rather than fast: these predate ADR 0017 and the alternative
+            // is refusing to list a history that contains one.
+            Version whole = legacy.decode(projectId, data);
+            return new Version(whole.id(), whole.branch(), whole.sequence(), whole.previous(),
+                    whole.mergedFrom(), whole.changePackage(), null, whole.historyChain());
+        }
+        int format = data[2] & 0xFF;
+        int end = bodyEnd(data, format);
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data, 3, end - 3))) {
+            return readVersion(in, format, DROPPING, true);
+        } catch (IOException e) {
+            throw new PersistenceException("read version metadata (binary)", e);
+        }
+    }
+
+    /**
+     * Whether this blob carries a snapshot, read from the one boolean that says so.
+     *
+     * <p>Beside {@link #metadataOf}, which returns a null snapshot either way: "this version stored state" and
+     * "this version did not" are different facts and a caller that needs to tell them apart should not have to
+     * infer it from an absence.
+     */
+    public boolean hadSnapshot(String projectId, byte[] data) {
+        if (!(data.length >= 3 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1)) {
+            return legacy.decode(projectId, data).snapshot() != null;
+        }
+        int format = data[2] & 0xFF;
+        int end = bodyEnd(data, format);
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data, 3, end - 3))) {
+            readStr(in);                      // id
+            readStr(in);                      // branch
+            in.readInt();                     // sequence
+            readStr(in);                      // previous
+            readStr(in);                      // mergedFrom
+            readChangePackage(in, false);      // walked and dropped; the boolean is behind it
+            return in.readBoolean();
+        } catch (IOException e) {
+            throw new PersistenceException("read whether a version has a snapshot (binary)", e);
+        }
+    }
+
+    /**
+     * An {@link ElementSpans} that records nothing, so a walk drops what it decodes.
+     *
+     * <p>Not a {@code Collector}: that one keeps three {@code int} arrays per element, which is about 10 MB for
+     * a 855,734-element snapshot and exactly the thing a history listing must not accumulate once per version.
+     * {@link #readProject} only needs {@code spans} to be non-null to take its drop path, and the positions it
+     * reports here go nowhere.
+     */
+    private static final ElementSpans DROPPING = new ElementSpans() {
+
+        @Override
+        public int position() {
+            return 0;
+        }
+
+        @Override
+        public void snapshot() {
+            // Nothing to mark: there is no index being built.
+        }
+
+        @Override
+        public void snapshotDigest(String digest) {
+            // Dropped with the rest of the snapshot. metadataOf's contract is that state is not returned.
+        }
+
+        @Override
+        public void element(int offset, int length) {
+            // The whole point: decoded, measured by the reader, and not kept.
+        }
+    };
+
+    /**
      * Indexes a stored snapshot without materialising its project (ADR 0017 phase 1).
      *
      * <p>One forward pass with the <b>real readers</b>: every operation and every element is decoded by the same
@@ -545,17 +650,34 @@ public final class BinaryVersionCodec implements VersionCodec {
     }
 
     private static Version readVersion(DataInputStream in, int format) throws IOException {
-        return readVersion(in, format, null);
+        return readVersion(in, format, null, true);
     }
 
     private static Version readVersion(DataInputStream in, int format, ElementSpans spans)
+            throws IOException {
+        return readVersion(in, format, spans, false);
+    }
+
+    /**
+     * @param spans told where each snapshot element lies, and, by being non-null, that the project is to be
+     *     <b>walked and dropped</b> rather than built
+     * @param collectOperations whether the change package is kept
+     *
+     * <p>Two flags where there was one, and the conflation is why no metadata read existed. {@code spans != null}
+     * used to mean both "walk the project without building it" <em>and</em> "keep none of the change package",
+     * because the only caller that wanted either wanted both. {@link #metadataOf} wants one and not the other:
+     * the change package <em>is</em> what a history row is made of, and the project is what must not be
+     * materialised. They are different questions about different parts of the blob and are now asked separately.
+     */
+    private static Version readVersion(
+            DataInputStream in, int format, ElementSpans spans, boolean collectOperations)
             throws IOException {
         VersionId id = versionId(readStr(in));
         String branch = readStr(in);
         int sequence = in.readInt();
         VersionId previous = versionId(readStr(in));
         VersionId mergedFrom = versionId(readStr(in));
-        ChangePackage cp = readChangePackage(in, spans == null);
+        ChangePackage cp = readChangePackage(in, collectOperations);
         Snapshot snapshot = null;
         if (in.readBoolean()) {
             if (spans != null) {

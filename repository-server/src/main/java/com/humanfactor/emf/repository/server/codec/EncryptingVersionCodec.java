@@ -64,6 +64,21 @@ public final class EncryptingVersionCodec implements VersionCodec {
     }
 
     /**
+     * {@inheritDoc}
+     *
+     * <p>Delegated rather than inherited. The default would call {@link #decode}, which is the full read this
+     * exists to avoid — so an encrypted repository would have silently kept the behaviour that exhausted a heap,
+     * and nothing would have said so.
+     */
+    @Override
+    public Version metadataOf(String projectId, byte[] data) {
+        try (com.humanfactor.emf.repository.tracing.Span span = tracer.start("cipher.open")) {
+            span.attribute("project", projectId);
+            return base.metadataOf(projectId, cipher(projectId).open(data));
+        }
+    }
+
+    /**
      * Never re-encodes on read: the stored bytes are ciphertext, so the format sealed inside cannot be sniffed
      * without decrypting every blob on every read, and re-sealing is non-deterministic. An encrypted store
      * migrates format (and re-keys) through the batch {@code reencode} pass instead.

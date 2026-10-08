@@ -47,6 +47,21 @@ public interface PersistenceProvider {
     Version version(String projectId, VersionId id);
 
     /**
+     * The same version without its snapshot, for a caller that wants many of them.
+     *
+     * <p>{@code history} walks a branch's whole ancestry, and every version it returned carried whatever state
+     * that version had stored — which on a large library is a 285 MB blob decoded into 855,734 elements, once
+     * per snapshot-bearing version, all held in one list. A history row is made of a log message and a set of
+     * operations; the project is the part no listing reads.
+     *
+     * <p>The default is {@link #version}, which is correct for any provider whose versions are small or whose
+     * codec cannot skip, and wrong only in cost. A provider that can do better overrides it.
+     */
+    default Version versionMetadata(String projectId, VersionId id) {
+        return version(projectId, id);
+    }
+
+    /**
      * A version's identity and lineage, without its change package or snapshot (D-207).
      *
      * <p>Separate from {@link #version} for {@link #branchOf}'s reason, generalised: a version that carries a

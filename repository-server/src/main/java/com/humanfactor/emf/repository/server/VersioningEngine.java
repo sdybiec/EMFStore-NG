@@ -916,22 +916,41 @@ public final class VersioningEngine {
     /**
      * One stored version by id, or {@code null} if this project has no such version.
      *
-     * <p>Read-locked like every other read here, so a caller cannot observe a version mid-commit. Exists for
-     * callers that want a version's <em>metadata</em> — notably its stored state digest — without paying for the
-     * replay {@link #resolve} performs to materialise state.
+     * <p>Read-locked like every other read here, so a caller cannot observe a version mid-commit. It avoids the
+     * replay {@link #resolve} performs to materialise state — but <b>it does decode whatever snapshot that
+     * version stored</b>, so on a project with large commits it is not cheap.
+     *
+     * <p>That sentence used to say this existed "for callers that want a version's metadata without paying for
+     * the replay", which read as though it were a metadata read. It is not, and {@link #history} believed it —
+     * which is how a History page came to decode a whole library per version. It no longer calls this.
      */
     public Version version(String projectId, VersionId versionId) {
         return read(projectId, () -> provider.version(projectId, versionId));
     }
 
+    /**
+     * The ancestry of a branch head, oldest first, <b>without any version's snapshot</b> (spec §6.3).
+     *
+     * <p>This is what {@code getHistory} serves and the only sound way to serve it. It used to walk the chain
+     * through {@link #version}, so every snapshot-bearing version in a project's whole history was decoded into
+     * a graph and the lot accumulated in one list: on a 44,000-track library, one import commit's blob is 285 MB
+     * and its project is 855,734 elements, and the thread doing this retained 1.4 GB before the heap gave out.
+     * Opening a Release Editor's History page was enough to do it.
+     *
+     * <p>A history row is a log message, an author, a time and a set of operations. None of that is the project,
+     * and every caller of this already projects to a summary or an entry — so nothing wanted what it was paying
+     * for. {@code provider.versionMetadata} walks each blob and keeps the part a listing reads.
+     */
     public List<Version> history(String projectId, String branchName) {
         return read(projectId, () -> {
             Branch branch = requireBranch(projectId, branchName);
             List<Version> chain = new ArrayList<>();
-            Version cursor = provider.version(projectId, branch.head());
+            Version cursor = provider.versionMetadata(projectId, branch.head());
             while (cursor != null) {
                 chain.add(cursor);
-                cursor = cursor.previous() == null ? null : provider.version(projectId, cursor.previous());
+                cursor = cursor.previous() == null
+                        ? null
+                        : provider.versionMetadata(projectId, cursor.previous());
             }
             Collections.reverse(chain);
             return chain;

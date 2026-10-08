@@ -313,6 +313,24 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
     /**
      * {@inheritDoc}
      *
+     * <p>Through the codec, which answers on the interface rather than being asked what class it is: an
+     * {@code instanceof BinaryVersionCodec} here would have made an encrypted repository fall back to the full
+     * decode silently, because the encrypting codec is a wrapper and not that class.
+     *
+     * <p><b>No re-encode on read here</b>, unlike {@link #version}. Rewriting a blob needs the whole version to
+     * write back, which is precisely what this method declines to build — so a metadata read that also upgraded
+     * the format would defeat its own purpose, one version at a time, on the path that reads the most of them.
+     * The upgrade still happens on every real read; a history listing is not one.
+     */
+    @Override
+    public Version versionMetadata(String projectId, VersionId id) {
+        byte[] raw = blobOf(projectId, id);
+        return codec.metadataOf(projectId, raw);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
      * <p>Answers only for the binary codec, by asking the field rather than a flag: an encrypting codec wraps
      * this one, and its bytes are not the format the index understands, so the {@code instanceof} is the check
      * that cannot go stale when the wiring changes.

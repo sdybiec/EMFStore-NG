@@ -70,6 +70,25 @@ public final class CachingPersistenceProvider implements PersistenceProvider {
         return this;
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p><b>Straight to the delegate, deliberately not cached.</b> The cache holds whole {@code Version}s, and
+     * a metadata read's whole point is not to have one: putting these in would store entries that look like
+     * versions and have no state, so a later {@link #version} could hit one and get a version whose snapshot had
+     * silently vanished. Reading from the cache would be sound but would not help — a hit means the full version
+     * is already in memory, which is the case this method is not for.
+     *
+     * <p>Written at all because the interface's default calls {@link #version}: inheriting it would have sent
+     * every cached-provider deployment back through the full decode, which is the OutOfMemoryError this method
+     * exists to remove, and nothing would have failed. {@code CachingProviderDelegationTest} is what said so —
+     * it went red on this omission the first time the reactor ran, with the reason already written in it.
+     */
+    @Override
+    public Version versionMetadata(String projectId, VersionId id) {
+        return delegate.versionMetadata(projectId, id);
+    }
+
     @Override
     public Version version(String projectId, VersionId id) {
         if (!cacheableProject.test(projectId)) {
