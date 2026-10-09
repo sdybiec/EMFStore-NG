@@ -96,7 +96,9 @@ class SeamContractCoverageTest {
             new Seam("ModelMapper", SEAMS + "mapping/ModelMapper.java",
                     CONTRACTS + "MetamodelBindingContract.java", 4),
             new Seam("RemoteCommitNotifier", SEAMS + "realtime/RemoteCommitNotifier.java",
-                    CONTRACTS + "RemoteCommitNotifierContract.java", 1));
+                    CONTRACTS + "RemoteCommitNotifierContract.java", 1),
+            new Seam("ContentTypeHandler", SEAMS + "mapping/ContentTypeHandler.java",
+                    CONTRACTS + "ContentTypeHandlerContract.java", 8));
 
     /**
      * Members a contract is right not to exercise, and why.

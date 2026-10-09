@@ -2,6 +2,8 @@ package com.vellum.workbench.emf;
 
 import com.humanfactor.emf.repository.clientkit.editor.EditorSelection;
 import com.humanfactor.emf.repository.clientkit.editor.ModelEditorSelector;
+import com.humanfactor.emf.repository.clientkit.mapping.ContentType;
+import com.humanfactor.emf.repository.clientkit.repo.WorkspaceActions;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -49,7 +51,24 @@ public final class ModelEditorOpener {
      */
     public IEditorPart open(IWorkbenchPage page, String projectId, String modelName, String nsUri,
             PreparedLiveModel prepared) throws PartInitException {
-        EditorSelection selection = selector.select(contentTypeIds(nsUri));
+        return open(page, projectId, modelName, nsUri, prepared, null);
+    }
+
+    /**
+     * As {@link #open(IWorkbenchPage, String, String, String, PreparedLiveModel)}, additionally offering the model's
+     * <b>schema</b> content-type ({@code schema}, as stamped on its structure node — ADR 0014) to the family that owns
+     * it, so a family with no probeable serialization can route its own editor.
+     *
+     * <p><b>Two axes, one ordering.</b> The ids a {@code ContentTypeHandler} derives from the schema go <em>ahead</em>
+     * of the ones the platform's content probe finds, because a family naming its own editor is a stronger statement
+     * than a describer recognizing a byte pattern. Nothing else changes: the ids are still most-specific-first,
+     * {@link ModelEditorSelector} still requires each to resolve to a purpose-built registered editor, and an
+     * unmatched id costs one lookup. For EMF — whose handler contributes nothing, because the XMI probe below already
+     * answers correctly — the list is byte-for-byte what it was.
+     */
+    public IEditorPart open(IWorkbenchPage page, String projectId, String modelName, String nsUri,
+            PreparedLiveModel prepared, ContentType schema) throws PartInitException {
+        EditorSelection selection = selector.select(editorContentTypeIds(nsUri, schema));
         if (selection.isReflective()) {
             return page.openEditor(
                     new ReflectiveModelEditorInput(projectId, modelName, nsUri, prepared), REFLECTIVE_EDITOR_ID);
@@ -121,6 +140,21 @@ public final class ModelEditorOpener {
                 live.bindCommandStack(editor.getSite().getId(), domain.getCommandStack());
             }
         }
+    }
+
+    /**
+     * The editor content-type ids to try for a model, most-specific first: the ids the model's <b>schema</b> family
+     * offers for {@code schema} (ADR 0014 — empty when it records none, no handler is bound, or the family has no
+     * opinion), then the ids the platform's content probe finds for {@code nsUri}.
+     *
+     * <p>Public and standalone because it is the whole of the routing decision and a pure function of its two inputs
+     * — which is what makes "a family's offer outranks the probe, and an unregistered offer costs one lookup" a thing
+     * a test can state rather than a property of an editor-opening side effect.
+     */
+    public static List<String> editorContentTypeIds(String nsUri, ContentType schema) {
+        List<String> ids = new ArrayList<>(WorkspaceActions.editorContentTypeIds(schema));
+        ids.addAll(contentTypeIds(nsUri));
+        return ids;
     }
 
     /**

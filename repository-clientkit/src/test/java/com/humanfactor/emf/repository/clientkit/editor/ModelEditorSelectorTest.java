@@ -98,6 +98,40 @@ class ModelEditorSelectorTest {
                 "a real editor on the base type beats a reflective fallback on the specific type");
     }
 
+    /**
+     * The schema-derived route (ADR 0014 phase 6). A family's own editor content-type id, prepended by
+     * {@code ModelEditorOpener} ahead of the ids the platform's content probe finds, wins — because a family naming
+     * its editor is a stronger statement than a describer recognizing a byte pattern.
+     *
+     * <p>No new mechanism: this is the existing most-specific-first list with one more source feeding it, which is why
+     * EMF — whose handler contributes nothing — is unaffected, and why an id no editor is registered for costs one
+     * lookup and nothing else.
+     */
+    @Test
+    void aFamilyDerivedIdOutranksTheProbedOnes() {
+        ModelEditorSelector selector = new ModelEditorSelector(registry(Map.of(
+                "com.vellum.workbench.contenttype.rubric.example.org.orders", "com.example.orders.editor",
+                "org.eclipse.core.runtime.xml", "com.example.xmlEditor")));
+
+        // schema-derived first, then what the probe found
+        EditorSelection selection = selector.select(List.of(
+                "com.vellum.workbench.contenttype.rubric.example.org.orders", "org.eclipse.core.runtime.xml"));
+
+        assertEquals("com.example.orders.editor", selection.editorId());
+    }
+
+    /** And an offer nothing is registered for simply falls through to whatever the probe found. */
+    @Test
+    void anUnregisteredFamilyOfferCostsNothing() {
+        ModelEditorSelector selector = new ModelEditorSelector(
+                registry(Map.of("org.eclipse.core.runtime.xml", "com.example.xmlEditor")));
+
+        EditorSelection selection = selector.select(List.of(
+                "com.vellum.workbench.contenttype.jsonld", "org.eclipse.core.runtime.xml"));
+
+        assertEquals("com.example.xmlEditor", selection.editorId());
+    }
+
     @Test
     void theFallbackSetIsTunable() {
         // Add a legacy Vellum editor id to the fallback set, so it is treated as reflective too.

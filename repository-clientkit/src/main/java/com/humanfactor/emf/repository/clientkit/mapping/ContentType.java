@@ -52,6 +52,14 @@ public record ContentType(String scheme, String identifier, Map<String, String> 
      */
     public static final String SCHEME_JSONLD = "jsonld";
 
+    /**
+     * The scheme for <b>Cambium</b> metamodels — versionable, upgradable EMF. Its {@link #identifier()} is the stable
+     * nsURI and its {@code v} parameter the version the model was written at, which is the pair an upgrade is planned
+     * from; see {@code CambiumContentTypeHandler}. A separate scheme from {@value #SCHEME_EMF} because the version is
+     * part of the identity: a reader that treated a Cambium stamp as plain EMF would silently drop it.
+     */
+    public static final String SCHEME_CAMBIUM = "cambium";
+
     private static final Pattern SCHEME = Pattern.compile("[a-z][a-z0-9+.-]*");
     private static final Pattern PARAM_KEY = Pattern.compile("[a-z][a-z0-9.-]*");
 

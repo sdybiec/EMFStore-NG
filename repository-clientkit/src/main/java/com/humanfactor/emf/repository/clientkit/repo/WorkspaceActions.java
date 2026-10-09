@@ -161,6 +161,73 @@ public final class WorkspaceActions {
     }
 
     /**
+     * Upgrades a just-checked-out {@code state} to the content-type this process would rather read it as, when the
+     * project's family offers one (ADR 0014 phase 6 — <b>upgrade-on-checkout</b>). Returns the upgraded project, or
+     * <b>{@code state} itself</b> when there is nothing to do; {@code result != state} is the caller's signal that an
+     * upgrade happened.
+     *
+     * <p>The sequence is resolve &rarr; translate &rarr; re-stamp: {@link #ensureMetamodel} has already made the
+     * stored content-type resolvable (fetching the version's backing artifact if this process did not hold it), the
+     * handler's {@code upgrade} translates the state, and {@link ProjectMetamodel#restamp} rewrites the stamps so the
+     * result records what it now <em>is</em>. The translation is a function and the re-stamp is separate precisely so
+     * the two cannot half-happen: a project that was not translated is never re-labelled.
+     *
+     * <p><b>Two failure modes, deliberately treated differently.</b> A content-type that cannot be <em>looked up</em>
+     * — an older server, a project that records none, a malformed string — means no upgrade was ever on offer, so this
+     * returns {@code state} and checkout proceeds exactly as it did before this method existed. A handler that
+     * <em>offered</em> an upgrade and then failed to perform it propagates: the caller asked for the newer form,
+     * silently handing back the older one under the same name is how a stale model reaches an editor built for the new
+     * schema. That asymmetry is the whole difference from {@link #ensureMetamodel}, which is best-effort throughout
+     * because a model with no metamodel registered simply opens by another route.
+     */
+    public static Project upgradeOnCheckout(RepositoryHttpClient client, String projectId, Project state) {
+        ContentType stored;
+        ContentTypeHandler handler;
+        ContentType target;
+        try {
+            String recorded = client.contentTypeOf(projectId);
+            if (recorded == null || recorded.isBlank()) {
+                return state;
+            }
+            stored = ContentType.parse(recorded);
+            java.util.Optional<ContentTypeHandler> bound = ContentTypes.handlerFor(stored);
+            if (bound.isEmpty()) {
+                return state;
+            }
+            handler = bound.get();
+            java.util.Optional<ContentType> proposed = handler.upgradeTarget(stored);
+            if (proposed.isEmpty()) {
+                return state;
+            }
+            target = proposed.get();
+        } catch (RuntimeException noUpgradeOnOffer) {
+            return state; // an older server, a project with no content-type, or an unparseable one — as before
+        }
+
+        Project upgraded = handler.upgrade(state, stored, target);
+        ProjectMetamodel.restamp(upgraded, target);
+        return upgraded;
+    }
+
+    /**
+     * The <b>editor</b> content-type ids the project's family offers for a model stamped {@code contentType}, most
+     * specific first, or an empty list when no handler is bound or the family has no opinion (ADR 0014 phase 6).
+     *
+     * <p>A one-line dispatch, here rather than at the call site because the call site is in the RCP and the thing
+     * being dispatched on is the schema seam. {@code ModelEditorSelector} consumes the result ahead of the ids the
+     * platform's own content probe finds, and still requires each to resolve to a purpose-built registered editor —
+     * so this widens what may be offered and decides nothing.
+     */
+    public static java.util.List<String> editorContentTypeIds(ContentType contentType) {
+        if (contentType == null) {
+            return java.util.List.of();
+        }
+        return ContentTypes.handlerFor(contentType)
+                .map(handler -> handler.editorContentTypeIds(contentType))
+                .orElse(java.util.List.of());
+    }
+
+    /**
      * The {@link MetamodelBinding} for a checked-out project, rebuilt from the metamodel the server holds — the
      * <b>inbound counterpart</b> of the publish at share.
      *

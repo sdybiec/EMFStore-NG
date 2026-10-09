@@ -114,4 +114,39 @@ class ProjectMetamodelTest {
         project.addElement(ModelElement.create(ModelElementId.fromString("plain"), "Book"));
         assertTrue(ProjectMetamodel.contentTypesOf(project).isEmpty());
     }
+
+    /**
+     * Re-stamping an upgraded project (ADR 0014 phase 6) rewrites both attributes on every model node that already
+     * carried one, and reports how many — a flow that upgraded a project and re-stamped nothing has found a project
+     * recording no schema at all, which is a different situation from a successful re-stamp.
+     */
+    @Test
+    void reStampsEveryNodeThatAlreadyCarriedAStamp() {
+        InMemoryProject project = new InMemoryProject();
+        project.addElement(typed("m1", "cambium:" + LIBRARY + "; v=1", LIBRARY));
+        project.addElement(model("m2", LIBRARY)); // legacy: the nsURI alone
+        ContentType upgraded = ContentType.of("cambium", LIBRARY, java.util.Map.of("v", "2"));
+
+        assertEquals(2, ProjectMetamodel.restamp(project, upgraded));
+
+        assertEquals(upgraded.format(), ProjectMetamodel.contentTypeOf(project));
+        assertEquals(Set.of(upgraded), ProjectMetamodel.contentTypesOf(project));
+        assertEquals(LIBRARY, project.element(ModelElementId.fromString("m2"))
+                .getAttribute(Structure.METAMODEL_NS_URI), "the legacy attribute is dual-written, as stamp() does");
+    }
+
+    /**
+     * A node with no stamp is not a model node of this project's schema — a directory, or a family that records none
+     * — so re-stamping it would invent a claim nobody made.
+     */
+    @Test
+    void reStampingInventsNoStampWhereThereWasNone() {
+        InMemoryProject project = new InMemoryProject();
+        project.addElement(ModelElement.create(ModelElementId.fromString("dir"), "Directory"));
+
+        assertEquals(0, ProjectMetamodel.restamp(project, ContentType.of("emf", LIBRARY)));
+
+        assertNull(project.element(ModelElementId.fromString("dir")).getAttribute(Structure.CONTENT_TYPE));
+        assertTrue(ProjectMetamodel.contentTypesOf(project).isEmpty());
+    }
 }

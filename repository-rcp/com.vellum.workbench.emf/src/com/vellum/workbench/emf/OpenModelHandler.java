@@ -4,6 +4,7 @@ package com.vellum.workbench.emf;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
 import com.humanfactor.emf.repository.client.workspace.directory.Structure;
+import com.humanfactor.emf.repository.clientkit.mapping.ContentType;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.vellum.workbench.ui.providers.StructuredEntry;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -83,7 +84,7 @@ public final class OpenModelHandler extends AbstractHandler {
 
         try {
             IWorkbenchPage page = HandlerUtil.getActiveWorkbenchWindowChecked(event).getActivePage();
-            opener.open(page, projectId, modelName, nsUri, prepared);
+            opener.open(page, projectId, modelName, nsUri, prepared, prep.schema());
         } catch (PartInitException | org.eclipse.core.commands.ExecutionException failed) {
             MessageDialog.openError(shell, "Open Model",
                     "Could not open " + modelName + ".\n\n" + failed.getMessage());
@@ -101,7 +102,7 @@ public final class OpenModelHandler extends AbstractHandler {
      */
     private static OpenPrep prepareUnderProgress(StructuredEntry entry, String projectId, String modelName)
             throws InvocationTargetException, InterruptedException {
-        OpenPrep[] box = {new OpenPrep(null, null, null)};
+        OpenPrep[] box = {new OpenPrep(null, null, null, null)};
         // busyCursorWhile runs off the UI thread with a busy cursor, escalating to a modal progress dialog only when
         // the open runs long — so a small model opens with no flash, a large one shows progress instead of freezing.
         PlatformUI.getWorkbench().getProgressService().busyCursorWhile(monitor -> {
@@ -109,11 +110,13 @@ public final class OpenModelHandler extends AbstractHandler {
             try {
                 ProjectSpace space = entry.project().open(); // the snapshot read — off the UI thread
                 String recorded = recordedMetamodelNsUri(space, entry);
+                ContentType schema = recordedContentType(space, entry);
                 EPackage metamodel = recorded == null
                         ? null : new RegistryMetamodelResolver().resolve(recorded).orElse(null);
                 box[0] = metamodel != null
-                        ? new OpenPrep(recorded, recorded, ReflectiveModelEditor.materialize(projectId, modelName, metamodel))
-                        : new OpenPrep(null, recorded, null); // metamodel unresolvable — the caller prompts
+                        ? new OpenPrep(recorded, recorded, schema,
+                                ReflectiveModelEditor.materialize(projectId, modelName, metamodel))
+                        : new OpenPrep(null, recorded, schema, null); // metamodel unresolvable — the caller prompts
             } finally {
                 monitor.done();
             }
@@ -146,8 +149,28 @@ public final class OpenModelHandler extends AbstractHandler {
                 && !uri.isBlank() ? uri : null;
     }
 
-    /** The open/prepare result: the resolved metamodel URI + built model when known, else what the node recorded. */
-    private record OpenPrep(String nsUri, String recorded, PreparedLiveModel prepared) {
+    /**
+     * The model node's <b>schema</b> content-type ({@link Structure#CONTENT_TYPE}, ADR 0014), or {@code null} when the
+     * node records none (a model shared before it existed) or records one that will not parse. Offered to the owning
+     * family at open so it can route its own editor; never used to resolve the metamodel, which stays the nsURI's job.
+     */
+    private static ContentType recordedContentType(ProjectSpace space, StructuredEntry entry) {
+        ModelElement element = space.project().element(entry.node().id());
+        if (element == null || !(element.getAttribute(Structure.CONTENT_TYPE) instanceof String raw) || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return ContentType.parse(raw);
+        } catch (RuntimeException unparseable) {
+            return null; // a stamp this build does not understand routes by the probe, exactly as before
+        }
+    }
+
+    /**
+     * The open/prepare result: the resolved metamodel URI + built model when known, else what the node recorded, plus
+     * the schema content-type the node records (for editor routing).
+     */
+    private record OpenPrep(String nsUri, String recorded, ContentType schema, PreparedLiveModel prepared) {
     }
 
     /** Fallback prompt, prefilled with the model's recorded metamodel (if any) else a registered one; null if cancelled. */

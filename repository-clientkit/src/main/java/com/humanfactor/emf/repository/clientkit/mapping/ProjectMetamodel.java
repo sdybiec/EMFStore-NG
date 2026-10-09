@@ -42,6 +42,39 @@ public final class ProjectMetamodel {
     }
 
     /**
+     * Re-stamps every model node that already records a content-type (or a legacy metamodel id) with
+     * {@code contentType}, returning how many were rewritten — the counterpart of {@link #stamp} for a project whose
+     * <em>schema</em> changed under it rather than one being written for the first time.
+     *
+     * <p>This is the second half of an upgrade (ADR 0014 phase 6): {@code ContentTypeHandler.upgrade} translates the
+     * state and deliberately leaves the stamps alone, so a translated project still claims the version it was written
+     * at until this runs. Splitting it that way is what makes a failed upgrade safe — nothing claims a version it is
+     * not at — and it is why the count comes back: a flow that upgraded a project and re-stamped zero nodes has found
+     * a project with no recorded schema at all, which is a different situation from a successful re-stamp.
+     *
+     * <p>Only nodes that <em>already</em> carry a stamp are touched. A node with none is not a model node of this
+     * project's schema (it is a directory, or a family that records none), and stamping it would invent a claim.
+     */
+    public static int restamp(Project project, ContentType contentType) {
+        java.util.Objects.requireNonNull(project, "project");
+        java.util.Objects.requireNonNull(contentType, "contentType");
+        int restamped = 0;
+        for (ModelElementId id : project.elementIds()) {
+            ModelElement element = project.element(id);
+            if (element == null) {
+                continue;
+            }
+            boolean stamped = element.getAttribute(Structure.CONTENT_TYPE) instanceof String ct && !ct.isBlank()
+                    || element.getAttribute(Structure.METAMODEL_NS_URI) instanceof String ns && !ns.isBlank();
+            if (stamped) {
+                stamp(element, contentType);
+                restamped++;
+            }
+        }
+        return restamped;
+    }
+
+    /**
      * The one metamodel id the project's models agree on, or {@code null} when none is recorded or they disagree — a
      * mixed-metamodel project has no single id, so share records none and the open path falls back to prompting.
      */
