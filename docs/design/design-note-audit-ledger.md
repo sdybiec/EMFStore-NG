@@ -18158,3 +18158,68 @@ now four commits back, and phase 6 touched none of the gated classes — an argu
 **Windows remains the one real gap on this branch** — last green recorded here is `10a013e`, and it needs a
 `workflow_dispatch` rather than anything runnable in this container. Nothing in ADR 0014 phase 6 is
 platform-specific, which is the same argument the last four entries have made, and it stays an argument.
+
+## 2026-10-09 — the torture tiers at `0618199`, and the cleanest version of the skip arithmetic yet
+
+The sweep half of this pair is the entry two above (`5a54b34`, 50 of 50); this is the gated half, which `--all`
+never covers. **1317 tests / 0 failures / 38 skipped, in 14:42.** All seven gated classes ran.
+
+### The arithmetic, with nothing left to infer
+
+The gate was counted before the run rather than read off this ledger — 18 `@EnabledIfSystemProperty(named =
+"vellum.torture")` methods across 7 classes — and the run turned 56 skips into 38. **56 − 38 = 18.**
+
+What is new is that neither half is an inference this time. Every previous entry had to state a precision: the
+without-flag baseline came from a neighbouring commit, and the claim that the totals were comparable rested on the
+intervening diff touching nothing relevant. Here `0618199`, `72f2acc` and `5a54b34` are docs-and-`CLAUDE.md`-only
+commits over `c77bf8b`, so the code is byte-identical, and the 1317 / 56 in the sweep's own `mvn -B -e verify` is
+a measurement at *this* code. The delta is now within-head on both sides.
+
+| gated class | tests | skipped | time |
+|---|---|---|---|
+| `TierATortureTest` | 10 | 0 | 46.0 s |
+| `JdbcTortureTest` | 9 | 0 | 21.9 s |
+| `TortureContentionTest` | 6 | 0 | **210.4 s** |
+| `HessianTortureTest` | 5 | 0 | 4.3 s |
+| `PowerCutTortureTest` | 5 | 0 | 26.6 s |
+| `LostAnswerTortureTest` | 5 | 0 | 16.3 s |
+| `HttpTortureTest` | 4 | 0 | **176.8 s** |
+
+44 tests across the seven, 26 of them ungated — the documented figures, re-measured and holding. Total wall clock
+14:42 against 15:11 at `799122a` (0.97), which is flat; the two contention-and-HTTP classes are 44% of the run
+between them.
+
+**Per-class times are recorded here for the first time.** Earlier entries recorded only the total, so there is
+nothing to compare the 210.4 s against — the timing rule wants ratios inside one run and across runs of the same
+tier, and for this suite only half of that was available. From here it is.
+
+### A number that outlived its derivation, found by checking it
+
+`CLAUDE.md` asks a reader to count the gate rather than trust the file. Counting it also turned up that the
+paragraph's fourth number was right for the wrong reason: it said "**11** files in `it/torture/` — the 7 plus
+three `*TortureRunner`s and `TortureHarness`", and the directory holds **25** files. 11 is a real count — the
+*test classes* in `it.torture`, 7 gated plus four ungated, which is also how many surefire reports that package
+emits — so the figure survived while the sentence explaining it rotted, inside the one paragraph whose entire
+purpose is to say which count answers which question. A reader following the derivation goes looking for eight
+files that are not there and concludes the tree has moved. Fixed in `0618199`, along with the 13-report
+explanation (two of the five `*ConvergenceTest`s live outside the package).
+
+This is the third time this suite's counts have been wrong in this ledger's history, and the first time the
+*number* was fine. Worth noticing that the previous two were caught by someone asking "how many?" and this one
+only by someone checking the answer — the paragraph was added precisely to stop the first failure and was itself
+carrying the second.
+
+### What this cannot say
+
+**Almost nothing about ADR 0014 phase 6, and that should not be read the other way.** Phase 6 touched none of the
+gated classes, and no gated test goes near `ContentTypeHandler`, the version axis or the editor route. A green
+here says the new code did not break convergence, durability or the lost-answer and power-cut paths under
+contention — a real negative result, and not coverage of the new seam. The seam's own coverage is its conformance
+contract, its drift self-test and the end-to-end HTTP tests, all recorded two entries above.
+
+**Nothing about the ungated convergence classes beyond what the sweep already said** — the five `*ConvergenceTest`s
+and `TortureShrinkerTest` run in the ordinary module pass too, so their green here is a second run of a check the
+sweep had already made.
+
+**Windows remains the one real gap** — last green `10a013e`. Nothing in phase 6 is platform-specific, which is the
+same argument the last five entries have made, and it is still an argument.
