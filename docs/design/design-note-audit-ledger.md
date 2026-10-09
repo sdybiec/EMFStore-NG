@@ -17915,3 +17915,66 @@ commit's coverage is the complement of the previous entry's. Neither run is a Wi
 And a green torture run remains a statement about convergence under contention, power cuts and lost answers on
 *this* machine's timing. The harness is seeded and its shrinker self-tested, which is what makes a red
 reproducible; it is not what makes a green exhaustive.
+
+## 2026-10-09 — the sweep at `54453be`, which closes a complement rather than finding anything
+
+**All 50 checks across all 6 gate workflows pass, 0 skipped.** First attempt, and the third consecutive green
+sweep. Deliberately a short entry: the two sweeps above already carry the staleness taxonomy and the Postgres
+lesson, and a run that repeats a known-good shape earns a record of *what it newly says*, not a retelling.
+
+### What it newly says: the two runs now cover one head
+
+`54453be` is a **docs-only** commit on top of `7f68bda`, so the code under test here is byte-identical to the
+torture run's. Before this, coverage of the branch tip was a complement:
+
+| | up to `44d9593` | `7f68bda` |
+|---|---|---|
+| sweep (50 checks) | yes | **no** |
+| gated torture tiers | no | yes |
+
+Each head had what the other lacked, which is a shape worth noticing because it reads as "everything is covered"
+while no single head is. It is closed now.
+
+**And the gate arithmetic is finally on one head.** The torture entry above had to state a precision: its
+ordinary baseline of 1303 / 56 came from `44d9593`, one commit back, and the claim that the module's total was
+unchanged rested on the intervening commit touching only `repository-server`. This sweep's `mvn -B -e verify`
+reports **1303 / 56** at the same code the torture run measured 1303 / 38 against. So 56 − 38 = 18 is now a
+within-head measurement rather than a cross-head inference — which is what the recalibrated CLAUDE.md asks the
+number to be.
+
+### The Postgres fix has held three runs, checked both ways each time
+
+Not asserted from the verdict line, which is the point of checking:
+
+* the tier ran for real — `Tests run: 5, … Skipped: 0`;
+* the plain `mvn -B -e verify` correctly did not activate it — `Tests run: 5, … Skipped: 5`.
+
+Three consecutive runs with both halves clean makes it a property of the setup rather than a lucky absence. The
+cluster was down on arrival again — stale pid file removed for the third morning running, `vellum` role and
+database intact each time. Worth noting the failure mode is monotonous: the cluster never survives a container,
+and the data always does.
+
+### A worked example of the timing rule, recorded because it is the rule working
+
+Every long tier came in slower than the previous day's run:
+
+| tier | 2026-10-08 | 2026-10-09 | ratio |
+|---|---|---|---|
+| `mvn -B -e verify` | 376.2 s | 424.3 s | 1.13 |
+| xvfb Tycho verify | 112.9 s | 123.7 s | 1.10 |
+| engine-soak `--soak` | 61.5 s | 70.6 s | 1.15 |
+
+CLAUDE.md: *"A tier that doubles while its neighbours hold is a signal; a tier that doubles while everything
+doubles is a datacentre."* These move together within three percentage points, over a diff that is entirely
+Markdown, so there is nothing here to bisect. Recorded as an instance of the rule being applied rather than as a
+finding — the ledger has a case where a 1.85× "regression" bisected to no commit at all, and the cheap way to
+avoid repeating it is to write down the times that did *not* mean anything.
+
+### What this cannot say
+
+The gated torture tiers are not part of `--all`; they ran separately at this same code, one commit earlier.
+
+**Windows remains the one real gap on this branch** — the last green recorded here is `10a013e`, now well over
+fifty commits back, and it needs a `workflow_dispatch` rather than anything runnable in this container. Nothing
+in the speculation work, its display or the phase-11 changes is platform-specific, which is an argument and not a
+result, and it is the same argument the last two entries made.
