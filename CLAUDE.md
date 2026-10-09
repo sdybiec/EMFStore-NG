@@ -84,11 +84,17 @@ repository-integration-tests/src/test`) and compare the delta instead of trustin
 
 **Count the gate annotation, not the class names.** "How many torture classes" has four plausible answers and
 only one of them is the question: **7** gated test classes, **18** gated methods, **44** tests living in those
-classes (26 of them ungated), and **11** files in `it/torture/` — the 7 plus three `*TortureRunner`s and
-`TortureHarness`, which hold no tests and are where this file's earlier "eleven classes" came from. A
-`torture|convergence` grep matches 13 surefire reports, because the five `*ConvergenceTest` classes and
-`TortureShrinkerTest` are **not gated** and run in the ordinary sweep too. Every one of those proxies has been
-reported as the answer at least once in this repository's history.
+classes (26 of them ungated), and **11** test classes in the `it.torture` package — the 7 plus four ungated ones
+(three `*ConvergenceTest`s and `TortureShrinkerTest`), which is also how many surefire reports that package
+produces. A `torture|convergence` grep matches 13 reports, because two more `*ConvergenceTest`s live outside the
+package; all five, and `TortureShrinkerTest`, are **not gated** and run in the ordinary sweep too. Every one of
+those proxies has been reported as the answer at least once in this repository's history.
+
+That 11 was wrong here until a run checked it: this file said "**11** files in `it/torture/` — the 7 plus three
+`*TortureRunner`s and `TortureHarness`". The directory holds **25** files (the runners and harness are three of
+them, alongside `Backend`, `EditGenerator`, `LogicalScheduler`, `LyingEndpoint` and the rest), so the number was
+right and its derivation was not — which is the worse failure in a paragraph whose entire job is to say which
+count answers which question. Count it, do not re-derive it from this sentence.
 
 ## Changing only documents
 
