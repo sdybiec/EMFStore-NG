@@ -17777,3 +17777,141 @@ re-observed.
 D-290's edit left an orphaned one-line javadoc above `VersioningEngine.version` — *"The ancestry of a branch
 head, oldest first (spec §6.3)"*, describing the method that had moved, attached to nothing, immediately
 followed by the real javadoc. Removed.
+
+## 2026-10-08 — the sweep at `44d9593`: 50 of 50 first time, and the two kinds of staleness
+
+`node vellum-client-web/run-ci-tiers.mjs --all`. **All 50 checks across all 6 gate workflows pass, 0 skipped.**
+First attempt, which is worth saying because the previous sweep took two.
+
+### What it newly covers
+
+Two things had never had a sweep. The other session's **ADR 0017 phase 11** work (`301acd0`, `e3bc965`,
+`58d5692` — every whole-project walk reads rather than fetches) landed between sweeps. And the **replay ceiling
+raise** of the same day: `replay-falsifications.py --self-test` passing is the check that the manifest tooling
+still works after four rows were appended and `replay-budget-binds` was re-anchored onto a new budget entry.
+
+The reactor inside `mvn -B -e verify` reports **1303 / 56** — three more tests than the 1300 of two days earlier,
+which is the phase-11 work's own additions.
+
+### The two kinds of staleness, which fire the same guard and mean different things
+
+The sweep ran on a bundle rebuilt immediately before it, and the rebuild is where the useful distinction is.
+
+On **2026-10-07** the freshness guard refused 21 tiers naming `RepositoryHttpClient.java`, and the edit that
+triggered it was a **javadoc line-wrap** — a comment moved so a `§10.6` citation would stay on one line for
+`SpecCitationTest`. No executable statement changed. That is the over-refusal CLAUDE.md documents and accepts:
+the guard scans both source roots by mtime rather than the pom's narrower transpile closure, on purpose, because
+the alternative is a second copy of the include/exclude rules in JavaScript.
+
+On **2026-10-08** it refused again, naming `WireCodec.java`, and this was **not** that. `WireCodec.java` is
+explicitly inside the closure (`vellum-engine-mergecore/pom.xml:124`), and the incoming change is semantic:
+
+```java
+-  writeNeutral(encodeElement(project.element(id)), out);
++  writeNeutral(encodeElement(project.elementForReading(id)), out);
+```
+
+`element()` promotes on a lazy project, so a whole-project stream walk left the entire project resident in the
+overlay — bounded in what the stream held, unbounded in what the source kept. The transpiled engine's behaviour
+genuinely changed.
+
+**Same message, same rebuild, different meaning**, and the only way to tell them apart is to read the pom's
+include list and the diff. Worth writing down because the cost is identical (~15 s) and the *inference* is not: one
+says "the guard is being conservative", the other says "the bundle you were about to test was the wrong code".
+A full install preceded the rebuild, because this container's `~/.m2` jars were stamped before the fast-forward —
+a bundle built against them would have linked the previous day's artifacts and passed.
+
+Zero logs in the sweep mention `STALE`, so the rebuild held across all 22 bundle-dependent tiers.
+
+### Postgres, and not repeating the previous sweep's self-inflicted failure
+
+The cluster was down again — `pg_ctlcluster 16 main start`, stale pid file removed, `vellum` role and database
+intact. With it up, `--list` reported **50 of 50, 0 skipped** before starting.
+
+**The env vars were deliberately not exported this time.** On 2026-10-07 exporting them process-wide activated
+`PostgresStoreIntegrationTest` inside the plain `mvn -B -e verify`, which has no PostgreSQL driver on its test
+classpath, and that was the sweep's only non-freshness failure. Both halves were checked this time rather than
+assumed:
+
+* the Postgres tier ran for real — `Tests run: 5, Failures: 0, Errors: 0, **Skipped: 0**`, because the runner
+  supplies the step's declared `env:` from the workflow YAML;
+* and the plain verify correctly did *not* activate it — `Tests run: 5, … **Skipped: 5**`, all five disabled by
+  `@EnabledIfEnvironmentVariable`.
+
+That pair is the evidence the fix was the right one: the tier is covered and nothing else is contaminated. It also
+means the export was never needed for coverage, only for harm.
+
+### What this sweep cannot say
+
+The gated torture tiers are not part of `--all` and were not run here (they followed, at the next head). No
+Windows result; the last green recorded is `10a013e`, now well over fifty commits back.
+
+---
+
+## 2026-10-09 — the torture tiers at `7f68bda`, and a calibration tested by the thing it was written for
+
+`mvn -B -ntp install -DskipTests` first — clean, **18** modules carrying compiled output against
+`SerialVersionUidPinnedTest`'s 12-module floor — then
+`mvn -pl repository-integration-tests -am test -Dvellum.torture=true`.
+
+**1303 tests / 0 failures / 0 errors / 38 skipped. BUILD SUCCESS, 14 min 41 s.** All seven gated classes clean:
+44 tests, 0 skipped, 0 failures.
+
+| class | tests | time |
+|---|---|---|
+| `TortureContentionTest` | 6 | 208.1 s |
+| `HttpTortureTest` | 4 | 175.0 s |
+| `TierATortureTest` | 10 | 48.9 s |
+| `PowerCutTortureTest` | 5 | 25.8 s |
+| `JdbcTortureTest` | 9 | 21.1 s |
+| `LostAnswerTortureTest` | 5 | 13.9 s |
+| `HessianTortureTest` | 5 | 3.7 s |
+
+### The recalibration was tested one day after it was written, and held
+
+On 2026-10-08 the calibration in CLAUDE.md was rewritten to **lead with the difference rather than the totals**,
+on the argument that *"a calibration that cites a total is a calibration with an expiry date; one that cites a
+difference is not."* That was reasoning about the future. The future arrived the next day:
+
+| | then | now |
+|---|---|---|
+| ordinary | 1300 / 56 | **1303** / 56 |
+| with the flag | 1300 / 38 | **1303** / 38 |
+| delta | 18 | **18** |
+
+The absolutes moved by three — the phase-11 work's new tests — within **one day** of being written down as a
+dated observation. Had they been left as the rule, as `1247 / 33` was for weeks, the file would already have been
+wrong again and the next reader would have had the same unanswerable question: did the gate fail to open, or did
+somebody add three tests? Counting the annotation (18 in the tree, confirmed) answers it in a second, which is
+what the rewritten paragraph tells a reader to do.
+
+**The generalisable bit, since this is the second time this file has learned it:** a documented figure that is a
+*sum over things people add to* has an expiry date measured in days. A documented figure that is a *difference
+between two states of the same thing* does not. Where both are available, cite the difference and date the sum.
+
+One precision the tables above owe: the 56-skip baseline was measured at `44d9593`, one commit back. The commit
+in between (`7f68bda`, history-listing bounding) touches only `repository-server`, and the integration module's
+total is unchanged at 1303 — so the comparison holds, but the ordinary half of it is a figure from the previous
+head rather than this one.
+
+### Arrival state, checked rather than assumed
+
+The clone was **one commit behind** on arrival, which is CLAUDE.md's first rule firing for the second time in two
+days. Fast-forwarded before anything else; CLAUDE.md itself was unchanged by the incoming commit.
+
+Because that commit touched no file under `repository-core/src/main` or `repository-client/src/main`, the engine
+bundle should still have been fresh — and that was **verified by running a parity harness** rather than inferred
+from the diff. It was: 32/32 against the Java goldens. The inference would have been right, and the check cost
+half a second; the two previous days both contained a case where a diff looked harmless and the guard disagreed.
+
+### What this run cannot say
+
+It is the integration module and its 14-module `-am` closure: nothing here covers the RCP tree, the transpiled
+engine, the web packages or the starter template. Those were the sweep's, one commit back.
+
+**`7f68bda` has now had the torture tiers but not a sweep** — it landed after the sweep finished, so the newest
+commit's coverage is the complement of the previous entry's. Neither run is a Windows result.
+
+And a green torture run remains a statement about convergence under contention, power cuts and lost answers on
+*this* machine's timing. The harness is seeded and its shrinker self-tested, which is what makes a red
+reproducible; it is not what makes a green exhaustive.
