@@ -79,6 +79,26 @@ public final class EncryptingVersionCodec implements VersionCodec {
     }
 
     /**
+     * {@inheritDoc}
+     *
+     * <p><b>Deliberately not delegated</b>, which is the opposite of {@link #metadataOf} above and for the
+     * reason that one gives. A prefix read works because the first few kilobytes of a blob answer the question;
+     * the first few kilobytes of <em>this</em> blob are ciphertext, and nothing can be read out of them without
+     * opening the whole payload — which is the array path, and is what returning empty selects. Delegating would
+     * hand {@code base} ciphertext and get a {@link com.humanfactor.emf.repository.server.persistence.PersistenceException}
+     * or, worse, a plausible-looking misparse.
+     *
+     * <p>Overridden rather than inherited so that the refusal is written down where someone looking for it would
+     * look, the way {@link #shouldReencode} is. An encrypted store keeps the behaviour {@code metadataOf} gives
+     * it: the snapshot is not returned, but it is decrypted and walked.
+     */
+    @Override
+    public java.util.Optional<com.humanfactor.emf.repository.change.ChangePackage> changePackageOf(
+            String projectId, java.io.InputStream data) {
+        return java.util.Optional.empty();
+    }
+
+    /**
      * Never re-encodes on read: the stored bytes are ciphertext, so the format sealed inside cannot be sniffed
      * without decrypting every blob on every read, and re-sealing is non-deterministic. An encrypted store
      * migrates format (and re-keys) through the batch {@code reencode} pass instead.

@@ -69,6 +69,35 @@ public interface VersionCodec {
     }
 
     /**
+     * A version's change package, read from a <b>prefix</b> of its stored bytes and stopping before any snapshot.
+     *
+     * <p>{@link #metadataOf} leaves the snapshot out of what it <em>returns</em>; this leaves the snapshot out of
+     * what is <em>read</em>. The difference is the whole point. A metadata read takes an array, so the bytes have
+     * already crossed the storage boundary — on a 44,000-track library one import commit's blob is 285 MB and a
+     * history listing fetched every one of them — and the binary format puts the history chain behind the
+     * snapshot, so getting to the end of the blob means walking all 855,734 of its elements. Both costs are paid
+     * to answer a question about a log message and a set of operations, which sit in the first few kilobytes.
+     *
+     * <p>So this takes a {@link InputStream} and never reads past the change package. A store whose column is
+     * out of line (H2's {@code BLOB}) streams, and the snapshot's bytes stay on disk. Everything else a listing
+     * needs — the id, branch, sequence, links and chain — is in the header columns {@code headerOf} reads, which
+     * is why what comes back here is the change package alone and not a {@code Version} with holes in it.
+     *
+     * <p><b>Empty means "not from these bytes", and is never a claim that the version has no changes.</b> The
+     * default returns empty, which is correct for every codec that cannot do this and leaves the caller on the
+     * whole-array path it was always on. A codec that seals or compresses the finished bytes — {@link
+     * EncryptingVersionCodec} — must <em>not</em> override it: it cannot read a prefix of its own output without
+     * decrypting all of it, and delegating would hand the inner codec ciphertext. A legacy Java-serialized blob
+     * is empty for the same reason, since its layout is an object graph's and has no field order to stop in.
+     *
+     * <p>The stream is the caller's to close; this reads from it and nothing more.
+     */
+    default java.util.Optional<com.humanfactor.emf.repository.change.ChangePackage> changePackageOf(
+            String projectId, java.io.InputStream data) throws IOException {
+        return java.util.Optional.empty();
+    }
+
+    /**
      * The branch {@code data}'s version was committed on, without building the {@link Version}.
      *
      * <p>For callers that need one field of a version's identity and nothing else. The default decodes the

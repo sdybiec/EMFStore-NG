@@ -615,6 +615,33 @@ public final class SecuredRepositoryService {
         return delegate.getHistory(projectId, branch);
     }
 
+    /** A page of a branch's history — the newest {@code limit} versions, oldest first. */
+    public List<Version> getHistory(SessionId sid, String projectId, String branch, int limit) {
+        guard(sid, projectId, Action.READ);
+        return delegate.getHistory(projectId, branch, limit);
+    }
+
+    /**
+     * Element-scoped history: the versions whose operations involve one of {@code elements}.
+     *
+     * <p>One {@code READ} on the project, like {@link #getHistory}, because that is the resource being read.
+     * Element-level authorization is not a thing this server has — a reader who can read the project can read
+     * every change in it — so narrowing the question does not narrow the check, and pretending otherwise here
+     * would be a guard that looks like one and is not.
+     */
+    public List<Version> getHistoryTouching(
+            SessionId sid, String projectId, String branch,
+            java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> elements, int limit) {
+        guard(sid, projectId, Action.READ);
+        return delegate.getHistoryTouching(projectId, branch, elements, limit);
+    }
+
+    /** One version's log message, links and operations, without the project it stored. */
+    public Version getVersionMetadata(SessionId sid, String projectId, VersionId versionId) {
+        guard(sid, projectId, Action.READ);
+        return delegate.getVersionMetadata(projectId, versionId);
+    }
+
     public List<Branch> getBranches(SessionId sid, String projectId) {
         guard(sid, projectId, Action.READ);
         return delegate.getBranches(projectId);

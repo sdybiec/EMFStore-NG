@@ -33,6 +33,7 @@ import com.humanfactor.emf.repository.validation.ConformanceRegistry;
 import com.humanfactor.emf.repository.validation.ConformanceValidatorFactory;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.tracing.Span;
 import com.humanfactor.emf.repository.tracing.Tracer;
@@ -41,6 +42,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -751,6 +753,36 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
 
     public List<Version> getHistory(String projectId, String branchName) {
         return engine.history(projectId, branchName);
+    }
+
+    /**
+     * The newest {@code limit} versions of a branch's ancestry, oldest first — a page of a history rather than
+     * all of it. {@link VersioningEngine#NO_LIMIT} is the whole chain.
+     */
+    public List<Version> getHistory(String projectId, String branchName, int limit) {
+        return engine.history(projectId, branchName, limit);
+    }
+
+    /**
+     * The versions whose operations involve one of {@code elements}, newest first up to {@code limit} matches,
+     * returned oldest first — element-scoped history, filtered here rather than in the client.
+     *
+     * <p>{@link VersioningEngine#historyTouching} documents what this can and cannot see; the short version is
+     * that it finds the commits that edited an element and not the commit that created it.
+     */
+    public List<Version> getHistoryTouching(
+            String projectId, String branchName, Set<ModelElementId> elements, int limit) {
+        return engine.historyTouching(projectId, branchName, elements, limit);
+    }
+
+    /**
+     * One version's log message, links and operations, without the project it stored.
+     *
+     * <p>For a caller that has an id and wants that change — to show it, or to invert it. The alternative was
+     * {@code getHistory} and a scan of its result, which read the whole chain to find one row in it.
+     */
+    public Version getVersionMetadata(String projectId, VersionId versionId) {
+        return engine.versionMetadata(projectId, versionId);
     }
 
     public List<Branch> getBranches(String projectId) {

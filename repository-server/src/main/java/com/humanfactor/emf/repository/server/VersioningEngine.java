@@ -64,6 +64,17 @@ public final class VersioningEngine {
 
     private static final Logger LOG = LoggerFactory.getLogger(VersioningEngine.class);
 
+    /**
+     * The {@code limit} that means "the whole ancestry" — what {@link #history(String, String)} passes and what
+     * every caller got before a listing could be bounded.
+     *
+     * <p>Zero rather than {@code Integer.MAX_VALUE}, so that a caller which computes a limit and arrives at
+     * nothing gets the old behaviour instead of an empty list. "No limit" and "a limit of none" are the same
+     * word in a caller's arithmetic and very different answers, and the safe one is the one that cannot silently
+     * report an empty history.
+     */
+    public static final int NO_LIMIT = 0;
+
     private final PersistenceProvider provider;
     private final SnapshotPolicy snapshotPolicy;
     private final ConcurrentHashMap<String, ReadWriteLock> projectLocks = new ConcurrentHashMap<>();
@@ -912,7 +923,6 @@ public final class VersioningEngine {
         });
     }
 
-    /** The ancestry of a branch head, oldest first (spec §6.3). */
     /**
      * One stored version by id, or {@code null} if this project has no such version.
      *
@@ -939,22 +949,133 @@ public final class VersioningEngine {
      *
      * <p>A history row is a log message, an author, a time and a set of operations. None of that is the project,
      * and every caller of this already projects to a summary or an entry — so nothing wanted what it was paying
-     * for. {@code provider.versionMetadata} walks each blob and keeps the part a listing reads.
+     * for. {@code provider.versionMetadata} reads the part a listing reads and stops before the snapshot.
+     *
+     * <p><b>D-290 was half of it.</b> It fixed what a listing <em>returned</em> and left what it <em>read</em>:
+     * {@code versionMetadata} still fetched the whole column and, because the binary format puts the history
+     * chain behind the snapshot, still walked every element to reach it. Both are gone — see
+     * {@code JdbcPersistenceProvider.metadataFromPrefix} — and the listing itself can now be bounded
+     * ({@link #history(String, String, int)}) or filtered server-side ({@link #historyTouching}), which is the
+     * part no row-level fix could reach: this method's cost is the chain's length, and a caller drawing a page
+     * or a drill-down never wanted the chain.
      */
     public List<Version> history(String projectId, String branchName) {
-        return read(projectId, () -> {
-            Branch branch = requireBranch(projectId, branchName);
-            List<Version> chain = new ArrayList<>();
-            Version cursor = provider.versionMetadata(projectId, branch.head());
-            while (cursor != null) {
-                chain.add(cursor);
-                cursor = cursor.previous() == null
-                        ? null
-                        : provider.versionMetadata(projectId, cursor.previous());
+        return history(projectId, branchName, NO_LIMIT);
+    }
+
+    /**
+     * The newest {@code limit} versions of a branch's ancestry, oldest first (spec §6.3).
+     *
+     * <p><b>The listing is bounded at the walk and not at the result</b>, which is the difference that matters:
+     * it reads {@code limit} rows and stops, rather than reading the whole chain and handing back a prefix of it.
+     * D-290 made each row cheap; this makes the number of rows the caller's to choose. A page of twenty is twenty
+     * reads on a project with 2,663 commits.
+     *
+     * <p>{@code limit} of {@link #NO_LIMIT} — or any non-positive number — is the whole ancestry, which is what
+     * {@link #history(String, String)} asks for and what every caller got before this existed.
+     *
+     * <p><b>Bounded is not the same as filtered, and a caller has to know which it wants.</b> This answers "the
+     * last twenty things that happened". It cannot answer "every change to this release", because the change
+     * being looked for may be the two-thousandth row back — {@link #historyTouching} is that question, and it
+     * walks the whole chain to answer it honestly.
+     */
+    public List<Version> history(String projectId, String branchName, int limit) {
+        return read(projectId, () -> walkBack(projectId, branchName, null, limit));
+    }
+
+    /**
+     * The versions of a branch's ancestry whose operations involve one of {@code elements} — "every commit that
+     * touched E" — newest first up to {@code limit} matches, returned oldest first.
+     *
+     * <p>The server-side half of a question that had only a client-side answer. {@code HistoryModel.rowsInvolving}
+     * fetched every version's change set across the wire and filtered them in the client, and said so: <i>"O(history)
+     * fetches; the scale path is the CQRS projection behind the same view."</i> This is the cheaper of the two
+     * paths that sentence was waiting for, and it needs no projection: {@link AbstractOperation#involvedModelElements()}
+     * is the predicate, it has been on the operation taxonomy since the beginning for exactly this purpose, and
+     * nothing on the server had ever used it.
+     *
+     * <p><b>It holds one version at a time.</b> A version that does not match is tested and dropped, so what the
+     * walk retains is the matches and not the history. That is the whole reason this belongs on the server:
+     * filtering in the client means every version crossing the boundary first, and a release touched by three of
+     * 2,663 commits had 2,663 change packages fetched to find them.
+     *
+     * <p>{@code limit} bounds the <b>matches</b>, not the rows read, and the chain is walked to its root unless
+     * the limit is reached first. A filter that stopped after {@code limit} rows would report "this release has
+     * never been edited" about a release edited last year, which is worse than slow.
+     *
+     * <p><b>What it cannot see.</b> An operation only matches if it names the element, and not every operation
+     * names one: a creation records its work on generated keys with the new element inside the created payload.
+     * So this finds the commits that <em>edited</em> an element, and the commit that <em>made</em> it is not
+     * among them. {@code involvedModelElements}'s own javadoc scopes it the same way; a caller needing the
+     * complete set of elements a span of history touched cannot be built on either.
+     */
+    public List<Version> historyTouching(
+            String projectId, String branchName, Set<ModelElementId> elements, int limit) {
+        Objects.requireNonNull(elements, "elements");
+        if (elements.isEmpty()) {
+            return List.of();
+        }
+        Set<ModelElementId> wanted = Set.copyOf(elements);
+        return read(projectId, () -> walkBack(projectId, branchName, version -> touches(version, wanted), limit));
+    }
+
+    /**
+     * One stored version without its snapshot, for a caller that wants that version and not the project it
+     * carried.
+     *
+     * <p>Beside {@link #version}, whose javadoc says plainly that it decodes whatever snapshot the version
+     * stored. A caller that wants one version's log message and operations — to show a change, or to invert it —
+     * was choosing between that and reading the whole history to find one row in it. Neither is this question.
+     */
+    public Version versionMetadata(String projectId, VersionId versionId) {
+        return read(projectId, () -> provider.versionMetadata(projectId, versionId));
+    }
+
+    /** Whether any of this version's operations, or their sub-operations, involves one of {@code wanted}. */
+    private static boolean touches(Version version, Set<ModelElementId> wanted) {
+        ChangePackage changes = version.changePackage();
+        if (changes == null) {
+            return false;
+        }
+        for (AbstractOperation operation : changes.operations()) {
+            if (operation == null) {
+                continue;
             }
-            Collections.reverse(chain);
-            return chain;
-        });
+            for (ModelElementId involved : operation.involvedModelElements()) {
+                if (wanted.contains(involved)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The shared chain walk: from a branch's head back along {@code previous}, keeping what {@code keep} accepts
+     * (everything, when it is null) until {@code limit} have been kept, then reversed to oldest first.
+     *
+     * <p>Caller holds the read lock. Every version is read through {@code versionMetadata}, which is what D-290
+     * is about; the reference to a version that is tested and rejected is not held, which is what
+     * {@link #historyTouching} is about.
+     */
+    private List<Version> walkBack(
+            String projectId, String branchName, java.util.function.Predicate<Version> keep, int limit) {
+        Branch branch = requireBranch(projectId, branchName);
+        int wanted = limit <= 0 ? Integer.MAX_VALUE : limit;
+        List<Version> kept = new ArrayList<>();
+        VersionId cursor = branch.head();
+        while (cursor != null && kept.size() < wanted) {
+            Version version = provider.versionMetadata(projectId, cursor);
+            if (version == null) {
+                break;
+            }
+            if (keep == null || keep.test(version)) {
+                kept.add(version);
+            }
+            cursor = version.previous();
+        }
+        Collections.reverse(kept);
+        return kept;
     }
 
     public List<Branch> branches(String projectId) {

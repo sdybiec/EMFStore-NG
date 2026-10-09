@@ -324,8 +324,83 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
      */
     @Override
     public Version versionMetadata(String projectId, VersionId id) {
+        Version prefix = metadataFromPrefix(projectId, id);
+        if (prefix != null) {
+            return prefix;
+        }
         byte[] raw = blobOf(projectId, id);
         return codec.metadataOf(projectId, raw);
+    }
+
+    /**
+     * The same answer without fetching the snapshot, or {@code null} when these bytes cannot give it.
+     *
+     * <p><b>D-290 removed one of two costs, and this is the other one.</b> It stopped a history listing
+     * <em>returning</em> every version's project; {@link #versionMetadata} above still <em>fetched</em> every
+     * version's project to do it, because {@code rs.getBytes} materialises the whole column. That is the same
+     * cost, and the same sentence, as D-207's — "a 650 MB project crossed the JDBC boundary to answer a question
+     * about a string" — arriving by a second route, three changes later, on the path that reads the most blobs
+     * there are.
+     *
+     * <p>So the row is read the way {@code headerOf} reads it. Five scalars give the id, branch, sequence, links
+     * and chain; {@code data} is bound as a <em>stream</em> and handed to {@link VersionCodec#changePackageOf},
+     * which stops at the {@code hasSnapshot} boolean. On H2, where V13 moved this column out of the row, the
+     * snapshot's bytes are never read from the store at all. On PostgreSQL a {@code BYTEA} is already assembled
+     * by the server before the driver sees it, so there the win is the decode and not the fetch — which is
+     * still the 855,734 elements per version that {@code metadataOf} has to walk to reach the chain behind them.
+     *
+     * <p>One statement, not two: the scalars and the stream come out of the same {@code ResultSet}, and the
+     * stream is consumed before it is closed. Both halves of a row are therefore from the same read, so there is
+     * no window in which the header and the change package could come from different versions.
+     *
+     * <p><b>Null is the fallback signal, and there are three ways to get it.</b> A row written before D-207 has
+     * a null {@code branch} — the sentinel that method documents — and its chain and sequence are not in columns
+     * at all. A codec that cannot read a prefix (the encrypting one, or a legacy Java-serialized blob under the
+     * binary codec) returns empty. And a {@code SQLException} on the stream is not special-cased, because a
+     * failed read here is a failed read. In every case the caller is left on the whole-array path it used
+     * before, which is correct and only costs what it always cost.
+     *
+     * <p>Deliberately not read-repairing, for the reason {@link #versionMetadata}, {@code headerOf} and
+     * {@code branchOf} all give: rewriting a row needs the whole version, and this read declines to build one.
+     */
+    private Version metadataFromPrefix(String projectId, VersionId id) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT branch, seq, prev, merged_from, history_chain, data FROM versions "
+                             + "WHERE project = ? AND id = ?")) {
+            ps.setString(1, projectId);
+            ps.setString(2, id.value());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalArgumentException("no such version: " + id + " in " + projectId);
+                }
+                String branch = rs.getString(1);
+                if (branch == null) {
+                    return null; // a row written before the header columns; its sequence and chain are only in the blob
+                }
+                long seq = rs.getLong(2);
+                VersionId previous = versionId(rs.getString(3));
+                VersionId mergedFrom = versionId(rs.getString(4));
+                String historyChain = rs.getString(5);
+                try (java.io.InputStream data = rs.getBinaryStream(6)) {
+                    if (data == null) {
+                        return null;
+                    }
+                    java.util.Optional<com.humanfactor.emf.repository.change.ChangePackage> changes =
+                            codec.changePackageOf(projectId, data);
+                    if (changes.isEmpty()) {
+                        return null; // this codec cannot read a prefix of its own bytes
+                    }
+                    return new Version(id, branch, (int) seq, previous, mergedFrom, changes.get(), null,
+                            historyChain);
+                }
+            }
+        } catch (SQLException e) {
+            throw fail("versionMetadata", e);
+        } catch (IOException e) {
+            throw new PersistenceException("read version metadata from a prefix of " + id
+                    + " in " + projectId, e);
+        }
     }
 
     /**

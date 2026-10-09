@@ -283,6 +283,44 @@ public final class BinaryVersionCodec implements VersionCodec {
     }
 
     /**
+     * {@inheritDoc}
+     *
+     * <p>Six fields and then it stops. The change package is the sixth, the {@code hasSnapshot} boolean is the
+     * seventh, and everything behind that boolean — the project's elements, the state digest, the history chain —
+     * is never read from the stream. On a store whose column lives out of the row those bytes are never fetched
+     * either, which is the cost this exists to remove: {@link #metadataOf} walks all of them, because the chain
+     * is written last and a reader cannot reach it any other way.
+     *
+     * <p>The prefix is <b>the same in all four formats</b>, which is why there is no dispatch on the format byte
+     * beyond rejecting one this codec does not know. FORMAT_2 added a trailer, FORMAT_3 a digest inside the
+     * snapshot block and FORMAT_4 a field after it; none of the three touched the six fields in front.
+     *
+     * <p>Empty for anything that is not this format — a legacy Java-serialized blob, a truncated one, a format
+     * from a future build. The caller falls back to reading the whole array, which is what it did before this
+     * existed. Note that three bytes have been consumed from the stream by then, so a caller cannot retry on the
+     * same stream; {@code JdbcPersistenceProvider} re-reads the row instead, which costs one extra read on
+     * exactly the rows that are already paying for a full decode.
+     */
+    @Override
+    public java.util.Optional<ChangePackage> changePackageOf(String projectId, java.io.InputStream data)
+            throws IOException {
+        DataInputStream in = new DataInputStream(data);
+        int magic0 = data.read();
+        int magic1 = data.read();
+        int format = data.read();
+        if (magic0 != MAGIC_0 || magic1 != MAGIC_1
+                || !(format == FORMAT_1 || format == FORMAT_2 || format == FORMAT_3 || format == FORMAT_4)) {
+            return java.util.Optional.empty();
+        }
+        readStr(in);    // id
+        readStr(in);    // branch
+        in.readInt();   // sequence
+        readStr(in);    // previous
+        readStr(in);    // mergedFrom
+        return java.util.Optional.of(readChangePackage(in, true));
+    }
+
+    /**
      * Whether this blob carries a snapshot, read from the one boolean that says so.
      *
      * <p>Beside {@link #metadataOf}, which returns a null snapshot either way: "this version stored state" and

@@ -17665,3 +17665,115 @@ the first rule in CLAUDE.md firing for real. Fast-forwarded before anything else
 by it, and so were the manifest and this guard. That incoming work touches `WireCodec` in `repository-core`, so
 **the engine bundle is now stale** — the next parity or browser tier needs a rebuild first, and that is a fact
 about the tree rather than about this commit.
+
+## 2026-10-09 — D-290 was half of it: a listing still fetched and walked every snapshot it was not returning
+
+D-290 is one commit back in this branch. It fixed what a history listing **returned** — every version arrived
+carrying the project it had stored, and a Release Editor's History page on a 44,000-track library retained
+1.4 GB before the heap gave out. It left two costs standing, and both are the same cost this repository has
+already named once.
+
+### The two it left
+
+**The fetch.** `metadataOf` takes a `byte[]`, so by the time it can decline to return the snapshot, the snapshot
+has already crossed the JDBC boundary: `blobOf` is `rs.getBytes`, which materialises the whole column. On the
+reported library that is a 285 MB array per snapshot-bearing version, built to read a log message. D-207 wrote
+that sentence about `headerOf` — *"a 650 MB project crossed the JDBC boundary to answer a question about a
+string"* — and removed it there. Three changes later the metadata read reintroduced it, on the path that reads
+more blobs than any other.
+
+**The walk.** `FORMAT_4` writes the history chain **behind** the snapshot, so reaching the end of the body means
+decoding all 855,734 elements and dropping them. `metadataOf` does exactly that, deliberately, with a `DROPPING`
+span collector. Allocation rather than retention — which is the distinction D-219 is the record of mistaking for
+free.
+
+And underneath both, the thing no row-level fix reaches: the listing's cost is the **chain's length**, however
+short the answer is. Every caller of `getHistory` either draws a page or scopes to one entity, and neither
+wanted 2,663 rows.
+
+### What was built
+
+- `VersionCodec.changePackageOf(projectId, InputStream)` — reads six fields off a **prefix** and stops at the
+  `hasSnapshot` boolean. The prefix is identical in all four formats, so there is no dispatch beyond rejecting a
+  format this codec does not know. Empty means *not from these bytes*, never *this version has no changes*.
+- `JdbcPersistenceProvider.metadataFromPrefix` — five scalars out of the `SELECT` for the lineage (the header
+  columns D-207 added, which is where the chain comes from now that the reader stops before it), `data` bound as
+  a **stream** for the change package, one statement so both halves are from one read. On H2, where V13 moved
+  that column out of the row, the snapshot's bytes are never fetched.
+- `VersioningEngine.history(project, branch, limit)` — bounded **at the walk**, not at the result.
+- `VersioningEngine.historyTouching(project, branch, elements, limit)` — the server-side half of
+  `HistoryModel.rowsInvolving`, whose own javadoc had been saying *"O(history) fetches; the scale path is the
+  CQRS projection behind the same view"*. It needs no projection:
+  `AbstractOperation.involvedModelElements()` has been on the taxonomy since the beginning, saying in its javadoc
+  that it exists *"to scope a project's history to a single element"*, and **nothing on the server had ever used
+  it**. The mechanism-with-no-caller shape, one tier up from where this repository usually finds it.
+- `versionMetadata` / `getVersionMetadata` on the engine and both services, for a caller holding one id.
+
+### Two refusals worth writing down
+
+**The encrypting codec must not delegate this one.** `metadataOf` is delegated, and its javadoc explains that the
+default would have silently kept the behaviour that exhausted a heap. `changePackageOf` is the opposite: a prefix
+of ciphertext answers nothing, so the override returns empty and the caller stays on the array path. Overridden
+rather than inherited so the refusal is written where someone would look for it, the way `shouldReencode` is.
+
+**`historyTouching` bounds the matches, not the rows read.** A filter that stopped after `limit` rows would be
+fast and would report that a release edited two thousand commits ago has never been edited. Worse than slow, so
+the walk goes to the root. Three tests hold that, and the mutation that bounds rows instead kills all three.
+
+### What this does NOT fix, which looked like it should
+
+`Searching.indexIsAtTheLibrarysVersion` stays all-or-nothing (D-291..D-293). Its blocker was never cost: a
+creation records on generated Tessera partition keys rather than domain ids, and **`historyTouching` has exactly
+the same blind spot** — written into its javadoc, because the honest statement of what it finds is *the commits
+that edited an element, never the one that created it*. D-292's decision is untouched by this work.
+
+### The manifest row this entry does not add, because the last entry predicted it
+
+The entry above this one ends: *"At 15.01 s a row, 91 minutes admits exactly 363 and the manifest is exactly 363
+... The next row argues in the budget log with no slack to spend first."* This is the next row, and it does not
+argue. Two rows were drafted and appended; `FalsificationManifestTest` refused them twice over and both refusals
+were correct:
+
+1. **The budget.** 365 rows, 91 minutes, against a 91-minute ceiling raised yesterday *over the objection of the
+   entry it follows*. Raising it again, the day after, for a guard of my own, is the drift the ceiling exists to
+   stop.
+2. **The subject could not be selected anyway.** The manifest resolves a subject to a test class on disk, and
+   both drafted rows named JUnit `@Nested` classes (`…Test$Over_a_real_store`). `mvn -Dtest=Outer$Nested#method`
+   works — I verified it — but the manifest's own resolver does not, which is why no row in the file has ever
+   had a nested subject. Worth knowing before anyone drafts one again.
+
+So the guards live in their own test class and are recorded here instead, which is what CLAUDE.md prescribes for
+a row that is not worth its seconds. **Four mutations were injected and all four killed**, each restored
+byte-exact (`md5sum`):
+
+| mutation | killed by | evidence |
+| --- | --- | --- |
+| the prefix read walks to the end of the blob | `stops_at_the_change_package…` | 553,924 of 553,942 bytes read |
+| the walk reads the whole chain and returns a sublist | `reads_as_many_versions_as_it_returns` | 41 reads for 5 rows |
+| the filter bounds rows read instead of matches | 3 tests in `Every_commit_that_touched_one_element` | the oldest match not found; 20 reads not 42 |
+| the provider stays on the array path | 2 tests in `Over_a_real_store` | 0 prefix reads |
+
+The last of the four is the one a row would have bought most, and it is the reason the test asserts *which path
+the provider took* rather than only what the rows said: a provider rewired onto `metadataOf` is correct, green on
+every row assertion, and fetching 285 MB a version again.
+
+### Measured
+
+`repository-core` + `repository-server`: **946 tests, 0 failures**, `BUILD SUCCESS`. The new class is 23 tests.
+Docs tier run and read: the four reds it reported were the manifest guards refusing the two withdrawn rows, and
+it is green with them gone.
+
+### What this cannot say
+
+The reactor sweep, the torture tiers and the browser tiers were not run. The clientkit's `HistoryModel`
+still filters client-side: this change gives it the server-side method and does **not** rewire it, because that
+needs a clientkit transport operation and serialisation for a `Set<ModelElementId>`, which is its own slice.
+Nothing here was measured on a 44,000-track library — the claims are a byte count, a read count and a path
+count, each in a unit test, and the 285 MB and 855,734 figures are D-290's heap dump quoted rather than
+re-observed.
+
+### One infrastructure defect fixed in passing
+
+D-290's edit left an orphaned one-line javadoc above `VersioningEngine.version` — *"The ancestry of a branch
+head, oldest first (spec §6.3)"*, describing the method that had moved, attached to nothing, immediately
+followed by the real javadoc. Removed.
