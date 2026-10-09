@@ -260,7 +260,7 @@ other, since answering with it is indistinguishable from never having declared a
    handler routed through checkout (`NonEmfContentTypeCheckoutOverHttpTest`) — the EMF-free "skip becomes a modelled
    no-op". **Done** (`6f57dce`). With this, the share and checkout flows are fully content-type-driven and no longer
    EMF-shaped.
-6. **Follow-on features the seam now enables** (named initiatives, not mechanical cut-overs). **Done.**
+6. **Follow-on features the seam now enables** (named initiatives, not mechanical cut-overs). **Done** (`c77bf8b`).
 
    The three arrived together because they interlock: the version axis needed two new seam members, the editor axis
    needed one, and the moment a second and third handler existed the seam became multiply-implemented — so

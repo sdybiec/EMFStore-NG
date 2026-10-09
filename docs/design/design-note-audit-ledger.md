@@ -17978,3 +17978,109 @@ The gated torture tiers are not part of `--all`; they ran separately at this sam
 fifty commits back, and it needs a `workflow_dispatch` rather than anything runnable in this container. Nothing
 in the speculation work, its display or the phase-11 changes is platform-specific, which is an argument and not a
 result, and it is the same argument the last two entries made.
+
+## 2026-10-09 — ADR 0014's three follow-ons, and a contract law that nearly asserted the opposite of the rule it was for
+
+ADR 0014 phase 6 listed three "named initiatives, not mechanical cut-overs" and left them pending. All three are
+built. They arrived in one commit because they interlock, and the reason is worth stating: **the second and third
+are what make the first provable.** `ContentTypeHandler` had exactly one implementation, and one implementation is
+its own specification — `SeamContractCoverageTest` could not ask for a conformance contract and nothing compared
+anything. The moment Cambium and the JSON family exist, "a caller cannot tell which binding it got" becomes a
+claim, and `ContentTypeHandlerContract` is where it lives.
+
+### The version axis needed its own pair, and that is the whole finding
+
+The case Cambium exists for cannot be said with resolve/fetch/register. A model one version behind is
+**resolvable** — this process holds a metamodel it can translate *from*, so nothing needs fetching — and still
+needs translating. Those are two different questions and the seam had a place for only one of them. Hence
+`upgradeTarget`/`upgrade`, both `default` and empty/refusing, so EMF and JSON-LD say "no version axis" by writing
+nothing.
+
+Three properties of the Cambium handler are load-bearing rather than incidental:
+
+* **The upgrade runs one way.** A model from the *future* is un-resolvable, so checkout fetches that version's
+  metamodel under the version-aware key; it is never downgraded.
+* **Version order is dotted-decimal or nothing at all.** A lexicographic fallback puts `2.10` before `2.9`, which
+  would report a newer model as older and run a migration backwards. An unparseable version is a question the
+  handler declines to answer, and both callers read "cannot be ordered" as "do nothing".
+* **`upgrade` is a function and the re-stamp is separate.** Translating and re-labelling in one move makes a
+  half-failure unrepresentable. Split, a project that was never translated never claims the version it was going
+  to be translated to — which is also why `upgradeOnCheckout` *propagates* a failed upgrade while still swallowing
+  a missing content-type. That asymmetry against `ensureMetamodel`'s best-effort posture is deliberate: a missing
+  metamodel degrades gracefully, a silently un-upgraded model does not.
+
+### The editor follow-on needed no redesign, and its hedge is still half true
+
+The ADR called routing editors through the model content-type "a redesign that only pays off with a non-EMF editor
+family in play". The redesign turned out not to be needed: `ModelEditorSelector` already takes editor content-type
+ids most-specific-first, so a family's offer is simply *prepended* to the list the platform's probe produced.
+Nothing about the Eclipse axis changed, and the ADR's naming rule holds in the one permitted direction — an editor
+content type may be derived from a schema content type, never the reverse.
+
+The other half of the hedge still stands and is recorded in the ADR rather than quietly dropped: **no non-EMF
+editor ships.** The mechanism is proven end to end against a registered content type in the live workbench; the
+JSON editor that would make it matter to a user is an editor, not a seam, and is not built.
+
+The run against the live platform registry does say one thing an argument could not. `anEmfModelsRoutingIsUnchangedByTheSchemaAxis`
+compares the id list for an ExtendedLibrary model with and without its schema content-type and asserts equality,
+with a floor underneath it asserting the probe matched something at all. "The EMF path is unchanged" is the claim
+every phase of this ADR has had to make; this is the first time it is a measurement against the real describers
+rather than against a fake registry.
+
+### Two wrong turns in the contract, both in the same direction
+
+**The distribution-key law nearly asserted the opposite of the rule it was written for.** The ADR's footgun is a
+handler that keys the catalog on the *raw* content-type, version and all. The first form of the law built a probe
+content-type from the family's bare identifier and asserted the key matched the family's own — which Cambium fails
+*correctly*, because its key is `nsURI@v` and the bare probe has no `v`. The law would have demanded that the one
+family whose version genuinely belongs in the key drop it. The fix is that the probe now takes the family's own
+content-type and **adds** a parameter the family has never heard of, so what is asserted is parameter
+*invariance*: the key may encode anything the family keys on and must not move when something it does not key on
+appears. `ParameterSensitiveKey` in the drift test is the defect that form of the law catches and the first form
+could not — a key that is not `format()`, looks reasonable, and fragments the catalog just as thoroughly.
+
+**The refusal law was keyed on the wrong question.** `aFamilyThatProposesNoUpgradeRefusesToPerformOne` first asked
+whether the handler proposed an upgrade for its *own* content-type. That is empty for Cambium at its current
+version — the ordinary case — so the law would have demanded that a family which does upgrade throw
+`UnsupportedOperationException`. Re-keyed on whether the family supplied an upgradable fixture at all, which is
+the question actually being asked.
+
+Both mistakes point the same way: a law written from one family's shape, checked against the family it was written
+from. The drift test is the only reason either was found before it was committed as a passing assertion.
+
+### No falsification-manifest rows, on purpose
+
+The manifest sits at its 91-minute ceiling (363 rows × 15.01 s ≈ 90.8 min), and the entry that raised it argued
+the next move should be retirement rather than a fifth minute. CLAUDE.md's own rule for this situation is that an
+expensive injection is guarded in its own test and recorded here instead of added as a row — written for Tycho
+injections, and the budget is the expense in exactly the same way. So `ContentTypeHandlerContractDriftTest` carries
+five injections against the contract plus an honest-handler floor, and the manifest is unchanged. The seven
+retirement candidates named in the ceiling entry remain unretired and remain the thing that would make room.
+
+### What ran, at `c77bf8b`
+
+| | result |
+|---|---|
+| `repository-clientkit`, `-emf`, `-jsonld`, `-testkit` (full) | green; the three conformance runs are 10 laws each |
+| `ContentTypeHandlerContractDriftTest` | 6/6 — five injections red against the contract, honest handler green |
+| `repository-emf` + `repository-integration-tests` (full) | green — **1317 / 0 / 56** in 5:14 |
+| Tycho: `-DskipTests` compile tier and `xvfb-run … verify` | green; `SchemaDerivedEditorRoutingTest` 4/4 |
+| docs-tagged (`-Dgroups=docs`, three modules) | green — 104 tests |
+
+The module's ordinary baseline is now **1317 / 56**, up from the 1300 / 56 the torture entry measured at
+`799122a`; the 17 are this change's own integration tests and the skip count is unmoved, which is what it should
+be — nothing here is gated.
+
+### What this cannot say
+
+**The upgrade is proven against a reference `ModelUpgrader`, not against Cambium.** The fixture is a real
+EMF-level `title → name` rename between two metamodels at one stable nsURI, standing in where Cambium's
+`EModelEvolutionModelUpgrader` goes — the same stand-in `CambiumMigrationStrategyTest` has always used. What is
+tested is this repository's half of the seam: the version comparison, the one-way rule, the function/re-stamp
+split, and the flow that drives them. Cambium's evolution replay is not in this tree and is not tested here.
+
+**No 50-check sweep at this head.** The tiers above are the ones this change can reach; the sweep has not been run
+since `54453be`, which is three commits back and docs-only against `7f68bda`.
+
+**Windows is unchanged and still the one real gap** — last green `10a013e`. Nothing here is platform-specific,
+which is an argument and not a result, and it is the fourth consecutive entry to make it.
