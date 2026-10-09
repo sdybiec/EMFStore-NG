@@ -171,6 +171,15 @@ a CPU-bound tier once appeared to regress by 1.85× across commits and bisected 
 container had become slower, and every tier dominated by fixed waits had not moved. A tier that doubles
 while its neighbours hold is a signal; a tier that doubles while everything doubles is a datacentre.
 
+**And a third case, which looks the most like a finding of the three: check the tier's position in run
+order before believing it.** A fresh container pays a cold-start cost once per *kind* of work — the first
+node script, the first Chromium launch, the first Maven/p2 resolve — so the first tier of each kind can
+more than double while every later tier of that same kind is flat or faster. That is the first reading's
+shape exactly (neighbours held) and it is not a signal. One sweep had `run-parity` at 6.6×,
+`run-browser-storage` at 2.8× and the first Tycho tier at 1.5×, with the later node, Chromium and Maven
+tiers at 0.80, 0.99 and 1.12. The cheap discriminator is the *later sibling of the same kind*, not the
+neighbour in the list.
+
 ## Don't disturb a running build
 
 No edits and no `mvn install` while a reactor build or a measurement is in flight. Both read the tree as

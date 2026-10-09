@@ -18084,3 +18084,77 @@ since `54453be`, which is three commits back and docs-only against `7f68bda`.
 
 **Windows is unchanged and still the one real gap** — last green `10a013e`. Nothing here is platform-specific,
 which is an argument and not a result, and it is the fourth consecutive entry to make it.
+
+## 2026-10-09 — the sweep at `5a54b34`: 50 of 50 with the Postgres tier actually in it, and a third reading of the timing rule
+
+**All 50 checks across all 6 gate workflows pass, 0 skipped.** First attempt, and the fourth consecutive green
+sweep.
+
+### What it newly says: the first full gate over the phase 6 code
+
+The previous sweep ran at `54453be`, a docs-only commit over `7f68bda`. Everything in ADR 0014 phase 6 —
+`ContentTypeHandler`'s three new members, the three handlers, `ContentTypeHandlerContract` and its drift self-test,
+`WorkspaceActions.upgradeOnCheckout`, and the RCP's schema-derived editor routing — has arrived since. So this is
+the first time that work has been through the Tycho resolve tier, the split-package check, the release gate and the
+whole browser/parity/web set rather than only the module tests it was written with.
+
+**And 50 means 50 this time.** The previous three sweeps were each a genuine 50, but the arithmetic is worth
+stating because a `--list` here first reported *1 skipped*: the Postgres tier failed its TCP probe because the
+cluster was down on arrival. Starting it moved the run from 49-plus-an-excuse to 50. CLAUDE.md's rule is that a
+check is skipped only when a probe says the machine lacks what it needs — and the corollary, which this is an
+instance of, is that a probe saying so is sometimes a thing to go and fix rather than a thing to record.
+
+### The gate arithmetic is on one head, exactly
+
+`mvn -B -e verify` inside the sweep reports **1317 / 56** — identical to the direct
+`repository-emf` + `repository-integration-tests` run at this same head. The module's ordinary baseline moved from
+1300 to 1317 with phase 6's own integration tests, and the skip count did not move at all, which is what it should
+be: nothing in phase 6 is gated behind a system property.
+
+### The Postgres fix has held four runs, checked both ways each time
+
+Not asserted from the verdict line, which is the point of checking:
+
+* the tier ran for real — `Tests run: 5, … Skipped: 0`;
+* the plain `mvn -B -e verify` correctly did not activate it — `Tests run: 5, … Skipped: 5`.
+
+The failure mode stays monotonous: the cluster never survives a container, the data always does. Stale pid file
+(pid 443, no such process) removed for the fourth time; `vellum` role and database intact again.
+
+### A third reading of the timing rule, because this run is a case the rule as written misclassifies
+
+CLAUDE.md gives two readings: *a tier that doubles while its neighbours hold is a signal; a tier that doubles while
+everything doubles is a datacentre.* This run is neither, and by the letter of the first reading it would have been
+three signals.
+
+| tier | position in run order | `54453be` | `5a54b34` | ratio |
+|---|---|---|---|---|
+| `run-parity.mjs` | **first node tier** | 0.5 s | 3.3 s | **6.6** |
+| `run-browser-storage --soak` | **first Chromium tier** | 8.9 s | 24.9 s | **2.8** |
+| Tycho `-DskipTests` verify | **first Maven/p2 tier** | 44.6 s | 68.7 s | **1.5** |
+| engine-soak `--soak` | later node | 73.5 s | 59.0 s | 0.80 |
+| `run-spa-conflict` | later Chromium | 34.7 s | 34.3 s | 0.99 |
+| xvfb Tycho verify | later Maven | 115.8 s | 129.3 s | 1.12 |
+| `mvn -B -e verify` | later Maven | 418.7 s | 475.0 s | 1.13 |
+| `ReleaseGate --self-test` | later Java | 19.4 s | 17.5 s | 0.90 |
+
+Three tiers more than doubled while their neighbours held — the exact shape the rule calls a signal. Each is the
+**first of its kind in run order**, and the later tier of that same kind is flat or *faster*: the node tier after
+the parity scripts dropped 20%, the late Chromium tier is unchanged to within a percent, the late Maven tiers moved
+about 12%. A real regression does not politely confine itself to whichever tier happened to run first in each
+category.
+
+The container corroborates it independently rather than by inference from the timings: Postgres was down with a
+stale pid, the kernel string had changed, and nothing was warm. So the reading is **cold cache**, and the rule now
+has three cases rather than two — the third being the one that *looks* most like a finding. CLAUDE.md's Timing
+section has been amended to say so, because the cost of not writing it down is a bisection that finds nothing,
+which this ledger already records happening once.
+
+### What this cannot say
+
+**The gated torture tiers are not part of `--all` and did not run at this head.** Their last run was at `7f68bda`,
+now four commits back, and phase 6 touched none of the gated classes — an argument, not a result.
+
+**Windows remains the one real gap on this branch** — last green recorded here is `10a013e`, and it needs a
+`workflow_dispatch` rather than anything runnable in this container. Nothing in ADR 0014 phase 6 is
+platform-specific, which is the same argument the last four entries have made, and it stays an argument.
