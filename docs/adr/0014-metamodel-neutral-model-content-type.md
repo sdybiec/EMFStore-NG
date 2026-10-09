@@ -1,7 +1,10 @@
 # ADR 0014 — A metamodel-neutral model content-type and the `ContentTypeHandler` seam
 
-- **Status:** Accepted — implemented (share + checkout fully content-type-driven, family-neutral); follow-on
-  features (Cambium upgrade-on-checkout, `OpenModelHandler` editor selection, JSON-family consolidation) pending
+- **Status:** Accepted — implemented, all phases. Share and checkout are fully content-type-driven and family-neutral;
+  the phase 6 follow-ons (Cambium upgrade-on-checkout, schema-derived editor selection, a JSON-family handler) are
+  built. Two honest limits, stated in phase 6: no non-EMF **editor** ships yet, so the schema-derived route is
+  exercised but not yet load-bearing for a user; and the JSON handler is additive to `MetamodelBinding`, not a
+  replacement for it
 - **Date:** 2026-08-22
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0008](0008-framework-neutral-model-mapper-seam.md) (persist a metamodel id per project — the
@@ -257,18 +260,47 @@ other, since answering with it is indistinguishable from never having declared a
    handler routed through checkout (`NonEmfContentTypeCheckoutOverHttpTest`) — the EMF-free "skip becomes a modelled
    no-op". **Done** (`6f57dce`). With this, the share and checkout flows are fully content-type-driven and no longer
    EMF-shaped.
-6. **Follow-on features the seam now enables** (named initiatives, not mechanical cut-overs). **Pending.**
-   - **Cambium upgrade-on-checkout.** Cambium already speaks version-stamped content-types — its `ModelUpgrader`
-     takes `(source, sourceContentType, targetContentType)` and documents the `(nsURI, content-type, migrator)`
-     identity triangle. A `CambiumContentTypeHandler` (`scheme = "cambium"`, `distributionKey = nsURI@v`) that not
-     only resolves but drives `ModelUpgrader` when the checked-out version trails the workbench's is a real feature,
-     not a rename.
-   - **`OpenModelHandler` editor selection via the handler.** Today it selects on the Eclipse `IContentType` axis
-     (`ModelEditorSelector`); routing that through the model content-type is a redesign that only pays off with a
-     non-EMF editor family in play.
-   - **A production non-EMF handler for the JSON families** (Rubric / emfjson, ADR 0009/0012), which currently ride
-     the separate richer `MetamodelBinding` path; unifying them onto `ContentTypeHandler` is a deliberate
-     consolidation, not a drop-in.
+6. **Follow-on features the seam now enables** (named initiatives, not mechanical cut-overs). **Done.**
+
+   The three arrived together because they interlock: the version axis needed two new seam members, the editor axis
+   needed one, and the moment a second and third handler existed the seam became multiply-implemented — so
+   `ContentTypeHandlerContract` (and the five-defect `ContentTypeHandlerContractDriftTest` that gives it its
+   authority) is part of the same work rather than a follow-up to it. The three new members are all `default` and all
+   empty/refusing by default, so a handler that wants none of this needs no code to say so.
+
+   - **Cambium upgrade-on-checkout.** `CambiumContentTypeHandler` (`scheme = "cambium"`, `distributionKey = nsURI@v`,
+     the version in the `v` parameter and the nsURI stable in the identifier) resolves *and* drives `ModelUpgrader`
+     through `CambiumMigrationStrategy`. The new neutral pair is `ContentTypeHandler.upgradeTarget` /`upgrade`, and it
+     exists because the case Cambium is built for cannot be said with resolve/fetch/register alone: a model one
+     version behind is **resolvable** — this process holds a metamodel it can translate from — and still needs
+     translating. Three properties are load-bearing and tested: the upgrade runs **one way** (a model from the future
+     is *un*resolvable, so it is fetched, never downgraded); `upgrade` is a **function** and `ProjectMetamodel.restamp`
+     is a separate step, so a project is never re-labelled as a version it was not translated to; and
+     `upgradeOnCheckout` **propagates** a failed upgrade while still swallowing a missing content-type, which is the
+     one place it deliberately differs from `ensureMetamodel`'s best-effort posture.
+     (`CambiumUpgradeOnCheckoutOverHttpTest`, `CambiumContentTypeHandlerConformanceTest`.)
+   - **Schema-derived editor selection.** The redesign this ADR hedged about turned out to need no redesign. The
+     Eclipse `IContentType` axis stays exactly as it is, and `ContentTypeHandler.editorContentTypeIds` lets the family
+     that owns the schema *contribute* ids to the front of the most-specific-first list `ModelEditorSelector` already
+     consumes — the one direction the naming rule above permits (editor derived from schema, never the reverse).
+     `OpenModelHandler` reads the node's `CONTENT_TYPE` stamp and passes it; EMF's handler contributes nothing,
+     because the synthetic-XMI probe already routes an EMF model correctly, and that non-change is asserted against
+     the live platform registry rather than argued (`SchemaDerivedEditorRoutingTest`).
+     **What is still true of the original hedge:** this pays off with a non-EMF editor family in play, and no such
+     editor ships. The mechanism is proven end to end against a registered content type; the JSON editor that would
+     make it matter to a user is an editor, not a seam, and is not built here.
+   - **A non-EMF handler for the JSON families.** `JsonLdContentTypeHandler` serves both ADR 0009/0012 shapes under
+     one scheme — a plain `@context` and a Rubric-described document — because the scheme says what the content *is*
+     and the identifier is what resolves the schema, which is the split `JsonLdModelMapping.contentType()` already
+     recorded. `isResolvable` is unconditionally `true`, and that is the honest answer rather than a shortcut: a
+     JSON-LD graph is read by the neutral substrate with or without a schema, which is exactly the no-backing family
+     this ADR modelled. A held Rubric is still published at share under its id and installed on a peer by `register`,
+     with one refusal — a Rubric whose declared id disagrees with the key it was fetched under, because a catalog that
+     serves one grammar under another's key has no other symptom.
+     **The consolidation is deliberate and partial**, as this ADR warned: the richer capabilities (conflict policy,
+     containment, validation) keep riding `MetamodelBinding`, resolved on demand by `WorkspaceActions.bindingFor`.
+     Moving them onto a five-method interface with no place for four of them would be a demotion, not a
+     consolidation, so the handler is additive and the `MetamodelBinding` path is unchanged.
 
 ## References
 
@@ -278,6 +310,11 @@ other, since answering with it is indistinguishable from never having declared a
 - Storage/flows touched: `repository-client/.../workspace/directory/Structure.java` (`METAMODEL_NS_URI` →
   `CONTENT_TYPE`); `RepositoryService.share` / `PersistenceProvider.setMetamodel` / `RepositoryHttpClient.share` /
   `metamodelOf`; `Checkouts.ensureMetamodel`; `EmfModelMapper.toStructuredProject`
+- Phase 6: `repository-emf/.../cambium/CambiumContentTypeHandler.java`,
+  `repository-clientkit-jsonld/.../jsonld/JsonLdContentTypeHandler.java`,
+  `WorkspaceActions.upgradeOnCheckout` / `editorContentTypeIds`, `ProjectMetamodel.restamp`,
+  `ModelEditorOpener.editorContentTypeIds`; conformance in
+  `repository-clientkit-testkit/.../testkit/ContentTypeHandlerContract.java` (+ `…ContractDriftTest`)
 - Naming boundary: `repository-clientkit/.../clientkit/editor/ModelEditorSelector.java` (the *editor* content type,
   distinct from this one)
 - [ADR 0008](0008-framework-neutral-model-mapper-seam.md), [ADR 0004](0004-offline-client-kit.md),
