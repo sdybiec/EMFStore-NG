@@ -1,6 +1,6 @@
 # ADR 0017 — Snapshots without a resident project: a blob-backed `Project`, a copy-forward encode, and a streaming digest
 
-- **Status:** **Accepted — phases 1, 2, 3, 5, 6, 7, 8, 9 and 10 built**; phase 4 deliberately dropped. Phase 7's
+- **Status:** **Accepted — phases 1, 2, 3, 5, 6, 7, 8, 9, 10 and 11 built**; phase 4 deliberately dropped. Phase 7's
   end-to-end verification is **closed for the mechanism and still owed for the embedder's figure** (§8, §10):
   an import now runs end to end on both arms in this repository and lands in the column §6 predicts, measured;
   what no test here can produce is that import at the embedder's scale on the embedder's machine. Phase 8 is the `has_snapshot` column §9 recorded as a
@@ -10,7 +10,15 @@
   nobody had counted. It was **1.02× a full decode**, so the lazy path had moved the peak and left the garbage
   exactly where it was. Phase 10 closes §6's last open number, the ~3.5 MB per encode D-216 left unexplained:
   it was not in the writes at all, it was a deep copy of the whole project, taken so that the encoder could
-  read it. It is written before the code for the same reason
+  read it. **Phase 11 is the one this record did not think it needed**, and §8 says why it is the reason to
+  distrust the others' framing: phases 1–10 are all about what *this* repository does with a lazy project, and
+  the embedder's library still could not be opened twice, because the client-side mapper a checkout exists to
+  feed walked the whole project through `element` and promoted every one of its 855,734 elements into the
+  overlay. A premise kept in the codec, the resolve, the index pass and the commit, and broken at the point of
+  consumption, is not kept — so phase 11 is stated as a property of *every* walk rather than of one method, and
+  stating it that way found the same defect in `WireCodec.writeProjectStream` and in both NDJSON checkout
+  servlets, all three carrying javadoc asserting bounded memory that was true of what they held and false of
+  what they left behind. It is written before the code for the same reason
   ADR 0014 preceded the content-type seam: it changes what a `Project` *is* for every caller of
   `VersioningEngine.resolve`, it changes the input path of the state digest, and **the failure mode of getting it
   wrong is silent** — a project state missing an operation's effect, certified by a digest computed over that same
