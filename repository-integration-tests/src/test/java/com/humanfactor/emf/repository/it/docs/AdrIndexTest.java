@@ -90,6 +90,116 @@ class AdrIndexTest {
                 + String.join("\n  ", bad));
     }
 
+    /**
+     * <b>An index row may not claim work the record says is finished.</b> Comparing lead words leaves the clause a
+     * reader actually reads unchecked, and four rows on this branch drifted in exactly that gap — 0006 said "only
+     * the speculative-shadow transport remains open" after the transport and its display shipped, 0014 said
+     * "follow-on features pending" after all three were built. "Accepted" stayed green through both.
+     *
+     * <p>One-directional on purpose: the <em>record</em> may name outstanding work the index does not, which is the
+     * same argument {@link #theIndexAgreesWithEachRecordsOwnStatus} makes for detail in general. It is the reverse —
+     * the summary promising work the record has retired — that sends a reader to schedule something that exists.
+     */
+    @Test void theIndexDoesNotClaimWorkTheRecordSaysIsDone() {
+        Map<String, String> index = indexStatuses();
+        List<String> drifted = new ArrayList<>();
+        for (Path adr : adrFiles()) {
+            String listed = index.get(number(adr));
+            if (listed == null) {
+                continue;
+            }
+            List<String> only = openWorkClaimedOnlyByTheIndex(listed, statusOf(adr));
+            if (!only.isEmpty()) {
+                drifted.add(number(adr) + ": the index row says " + only + " and the record's own status does not");
+            }
+        }
+        assertTrue(drifted.isEmpty(),
+                "docs/adr/README.md advertises outstanding work its own records have retired. Fix the row — or the "
+                        + "record, if the record is what went stale:\n  " + String.join("\n  ", drifted));
+    }
+
+    /**
+     * <b>When an index row enumerates phase or step numbers, it must name every one its record names.</b> ADR 0017's
+     * row listed phases 1, 2, 3, 5, 6, 7, 8, 9 while the record had 10 and 11 as well — a row a phase behind, which
+     * no lead-word comparison can see and which reads as a roadmap with work left in it.
+     *
+     * <p><b>Mention-level, not built-level, and that is a deliberate ceiling.</b> Deciding which numbers a status
+     * claims as <em>built</em> means parsing English: 0017's status says built, dropped and half-closed of different
+     * phases in one sentence. Requiring only that the index <em>mention</em> what the record mentions needs no
+     * grammar and catches the defect that actually occurred. It fires on the two rows that enumerate today and is
+     * dormant on the rest, so a row that summarises with "all four phases built" is not forced to itemise.
+     */
+    @Test void theIndexNamesEveryPhaseItsRecordNames() {
+        Map<String, String> index = indexStatuses();
+        List<String> drifted = new ArrayList<>();
+        int compared = 0;
+        for (Path adr : adrFiles()) {
+            String listed = index.get(number(adr));
+            if (listed == null) {
+                continue;
+            }
+            Set<Integer> rowPhases = phaseNumbers(listed);
+            Set<Integer> recordPhases = phaseNumbers(statusOf(adr));
+            if (rowPhases.isEmpty() || recordPhases.isEmpty()) {
+                continue; // the row does not enumerate, so it is not claiming a list to be behind on
+            }
+            compared++;
+            Set<Integer> missing = new TreeSet<>(recordPhases);
+            missing.removeAll(rowPhases);
+            if (!missing.isEmpty()) {
+                drifted.add(number(adr) + ": the record's status names phase(s) " + missing
+                        + " that the index row does not (row: " + rowPhases + ", record: " + recordPhases + ")");
+            }
+        }
+        assertTrue(compared >= 1,
+                "no index row enumerates phase numbers alongside a record that does, so this check compared nothing "
+                        + "— the extractor has gone blind, or every row has stopped itemising");
+        assertTrue(drifted.isEmpty(),
+                "docs/adr/README.md lists fewer phases than the ADR it indexes:\n  " + String.join("\n  ", drifted));
+    }
+
+    // ---- the comparisons, as functions so AdrIndexGuardDriftTest can falsify them -------------------------------
+
+    /** Phrases that assert work still outstanding. Deliberately phrases: a bare "remain" matches prose like "the divergences that remain by design". */
+    private static final List<String> OPEN_WORK_MARKERS = List.of(
+            "pending", "remains open", "remain open", "still open", "outstanding", "not yet", "still owed",
+            "unbuilt", "not implemented", "yet to be", "to be built", "remains to");
+
+    /** The markers {@code listed} asserts and {@code declared} does not — empty when the two agree. */
+    static List<String> openWorkClaimedOnlyByTheIndex(String listed, String declared) {
+        String row = flatten(listed);
+        String record = flatten(declared);
+        return OPEN_WORK_MARKERS.stream().filter(marker -> row.contains(marker) && !record.contains(marker)).toList();
+    }
+
+    /** Every integer a status names as a phase or step, expanding {@code 1–5} / {@code 1-5} ranges. */
+    static Set<Integer> phaseNumbers(String status) {
+        Set<Integer> found = new TreeSet<>();
+        Matcher clause = Pattern.compile("(?:phases?|steps?)\\s+([0-9][0-9,\\s\\u2013\\u2014+and-]*)")
+                .matcher(flatten(status));
+        while (clause.find()) {
+            String list = clause.group(1);
+            Matcher range = Pattern.compile("(\\d+)\\s*[\\u2013\\u2014-]\\s*(\\d+)").matcher(list);
+            while (range.find()) {
+                int from = Integer.parseInt(range.group(1));
+                int to = Integer.parseInt(range.group(2));
+                for (int n = Math.min(from, to); n <= Math.max(from, to); n++) {
+                    found.add(n);
+                }
+            }
+            Matcher single = Pattern.compile("\\d+").matcher(list);
+            while (single.find()) {
+                found.add(Integer.parseInt(single.group()));
+            }
+        }
+        return found;
+    }
+
+    /** Lowercased, emphasis stripped, whitespace collapsed — so a phrase split across a wrapped line still reads as one. */
+    private static String flatten(String text) {
+        return text.replace("*", " ").replace("\n", " ").replaceAll("\\s+", " ").toLowerCase().strip();
+    }
+
     // ---- parsing ------------------------------------------------------------------------------------------------
 
     /** The first word, lowercased and stripped of emphasis — what an index column is actually asserting. */
@@ -115,9 +225,35 @@ class AdrIndexTest {
         return rows;
     }
 
+    /**
+     * The record's whole declared status — the {@code - **Status:**} line <em>and its continuation lines</em>, up to
+     * the next bullet or the end of the front matter.
+     *
+     * <p>It used to be the first line only, which was enough for {@link #leadWord} and wrong for everything else: a
+     * long status wraps, so "still owed for the embedder's figure" sits on line two and a check reading line one
+     * would have called an index row that said the same thing a contradiction. Joined with single spaces, so a
+     * phrase that happens to straddle a line break reads as one phrase.
+     */
     private static String statusOf(Path adr) {
-        Matcher m = FILE_STATUS.matcher(read(adr));
-        return m.find() ? m.group(1).strip() : "";
+        List<String> lines = List.of(read(adr).split("\n", -1));
+        StringBuilder status = new StringBuilder();
+        for (int i = 0; i < lines.size(); i++) {
+            if (!FILE_STATUS.matcher(lines.get(i)).find()) {
+                continue;
+            }
+            Matcher m = FILE_STATUS.matcher(lines.get(i));
+            m.find();
+            status.append(m.group(1).strip());
+            for (int j = i + 1; j < lines.size(); j++) {
+                String line = lines.get(j).strip();
+                if (line.isEmpty() || line.startsWith("- ") || line.startsWith("#") || line.startsWith("---")) {
+                    break;
+                }
+                status.append(' ').append(line);
+            }
+            return status.toString();
+        }
+        return "";
     }
 
     private static String number(Path adr) {
