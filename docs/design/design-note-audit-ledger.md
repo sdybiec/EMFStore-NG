@@ -18326,3 +18326,45 @@ here and in the commit instead.
 **No behaviour changed.** Whether the default should keep the cache's hit or phase 6's lazy read is a measurement
 nobody has taken: forwarding the capability costs a blob fetch per resolve, caching the blob so the lazy read is
 served from memory costs a design, and which wins depends on the store. That measurement is scoped and owed.
+
+### The measurement, and then a second convention with no enforcement (2026-10-15)
+
+`WhatAResolveCostsByProviderTest` priced the four arrangements and the verdict was **against** the cheap fix:
+forwarding the capability allocates least and costs 2–18x the default's time, with H2 in process and the I/O
+therefore free. The decision rule was written above the numbers so it could not be fitted to them. Two of its
+guards had to be withdrawn, one after failing — both because the arms being compared differed in two ways, not
+one — and the javadoc then **made the same mistake the withdrawn guard was about**, one paragraph later, on the
+same two columns. Both recorded there.
+
+> **Knowing which comparison is contaminated does not stop you reading a table.** The confound was identified,
+> written down as the reason a guard was dropped, and walked into anyway.
+
+**And the measurement's own scope turned out to be the next finding.** A resolve's cost is not what the resolve
+allocates; it is that plus whatever the next method does to the result — because `Project` has two accessors and
+one of them *promotes* the element it decodes into the overlay, so a loop over `elementIds()` calling
+`element(id)` materialises the whole project and leaves it holding its blob **and** a full graph: worse than the
+`InMemoryProject` the lazy path exists to avoid.
+
+`WhoLeavesALazyProjectLazyTest` makes that checkable rather than reviewable, because
+`BlobBackedProject.residentElements()` turns "did this reader materialise the project?" into a number before and
+after. What it found, and now pins:
+
+- **The three whole-project readers are lazy-safe.** `ProjectDigest.of`, `ProjectDigest.canonicalForm` and
+  `WireCodec.encodeProject` all read through `elementForReading` and leave the overlay untouched. That is why
+  the digest figures in the measurement above hold.
+- **Both whole-project walkers are not.** `ContainmentFragmentingStrategy` and `KeyedUniquenessConstraint`
+  iterate every id with the promoting accessor and materialise everything they walk — measured, not inferred.
+  **Whether a lazily-resolved project reaches either in production is not established**: their callers are
+  constructions and javadoc mentions, not a call site taking a resolve's result. So this is a loaded gun with
+  no proven caller, which is worth recording as exactly that and not as a live defect.
+
+> **The second capability-shaped hazard in the same week, and the same shape as the first.** The decorator case
+> was a capability an `instanceof` could silently remove; this is a capability a *method name* can silently
+> remove. Neither is expressible in the type system, both are documented in prose, and the reflective guard that
+> covers one cannot see the other. A convention nothing checks is a convention until someone writes a loop.
+
+Falsified in both directions and watched red: making `encodeProject` promote failed two of the lazy-safe cases
+(`canonicalForm` routes through it, so it is caught twice — which is the overlap doing its job), and making the
+fragmenting strategy read without promoting failed its walker case. That second one is the interesting failure
+message, because the improvement is what breaks the test: it says to move the case into the other group rather
+than delete it, so a walker becoming lazy-safe is recorded rather than quietly absorbed.
