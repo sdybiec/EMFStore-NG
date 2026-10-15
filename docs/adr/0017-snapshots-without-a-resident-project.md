@@ -296,6 +296,18 @@ on the argument that it obviously would.
   `CachingPersistenceProvider` is exactly such a caller — and for it this is an improvement rather than a cost,
   since it already prices cached versions with `sizeOf` and today retains the materialised graph, which is the
   larger of the two by about 4×.
+
+  > **This did not land, and the gap is the opposite of the sentence above (recorded 2026-10-15).** The decode
+  > path still materialises: `BinaryVersionCodec.readVersion` calls `readProject` and hands the result to
+  > `Snapshot.restored`, so a decoded snapshot is a full in-memory graph. The only producer of a blob-backed
+  > project is `lazySnapshot(projectId, byte[])`, reached only through `JdbcPersistenceProvider.lazySnapshotAt`.
+  > And because `CachingPersistenceProvider` does not implement `LazySnapshotReads` at all, wrapping a store in
+  > it makes phase 6 unreachable for `resolve` — which is phase 6's only caller. The cache is on by default, so
+  > **the default deployment does not use the lazy base read.** Neither the operator guide nor the config
+  > reference said so until now; `WhichPathAResolveTakesTest` pins which path each provider takes, and
+  > `docs/snapshot-cache.md` states the consequence where someone sizing the budget will see it. The 4× figure
+  > above is also still unmeasured, and the cache weighs entries by encoded size while retaining graphs, so the
+  > byte budget may be backing appreciably more heap than it reports. Both are owed.
 - `stateOwned()` — the no-copy read — loses most of its reason to exist once `copy()` is cheap. It is **not removed
   here**; removing it is a separate change with its own callers to check.
 

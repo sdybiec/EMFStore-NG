@@ -18250,3 +18250,79 @@ sweep had already made.
 
 **Windows remains the one real gap** — last green `10a013e`. Nothing in phase 6 is platform-specific, which is the
 same argument the last five entries have made, and it is still an argument.
+
+## A capability a decorator removes, and the default that lost it (2026-10-15)
+
+Found while scoping a change to the resolve count, not by looking for it. `VersioningEngine.baseStateOf` chooses
+between reading a snapshot through the stored bytes (ADR 0017 phase 6) and materialising the whole project, by
+testing `provider instanceof LazySnapshotReads`. The test is against the **outermost** provider, and two
+production decorators do not implement that interface — so each of them removes the capability from everything it
+wraps. One of them, `CachingPersistenceProvider`, is **on by default** (`vellum.cache.enabled=true`), which means
+the documented default deployment does not use the lazy base read, and `resolve` is phase 6's only caller.
+
+Probed rather than reasoned about, which mattered, because the reading could have gone either way:
+
+```
+cached=false  provider instanceof LazySnapshotReads=true   resolve returned BlobBackedProject
+cached=true   provider instanceof LazySnapshotReads=false  resolve returned InMemoryProject
+```
+
+> **A decorator forwards operations and silently drops capabilities, because an interface is not a method.**
+> `CachingPersistenceProvider`'s javadoc said "every other operation passes straight through" — true of every
+> operation and false of the thing that decides how a resolve works. Nothing in the delegation pattern makes the
+> difference visible, and nothing in the type system asks.
+
+### The guard that existed, and why it could not see this
+
+`CachingProviderDelegationTest.theCachingDecoratorDelegatesEveryInterfaceMethod` was written for exactly this
+hazard: it enumerates `PersistenceProvider.class.getMethods()` and requires every one to be declared on the
+decorator, with a second test asserting the interface still has defaults "for this guard to be about". It passes,
+and it is right to pass.
+
+> **A delegation check scoped to one interface is silent about every other interface a delegate satisfies.** The
+> gap here is not a method left unforwarded — it is a second interface the decorator does not implement, so there
+> is nothing for a reflective sweep over the declared type to find missing. A capability discovered by
+> `instanceof` is invisible to every check of that shape, and the delegation pattern gives no hint that a
+> capability exists to be lost. The existing guard did not fail to do its job; its job does not include this.
+
+### What was deliberate, and what was not — the distinction is the whole entry
+
+The mechanism is deliberate and was recorded where it is implemented. `JdbcPersistenceProvider.lazySnapshotAt`
+says, in as many words, "deliberately not cached — see `CachingPersistenceProvider`, which does not implement this
+capability at all", and the reason is sound: that read is a fresh `SELECT data` whose `rs.getBytes` materialises
+the whole BYTEA, so routing it through the cache would replace a memory hit with a blob fetch per resolve.
+
+**The consequence was recorded nowhere.** `docs/snapshot-cache.md` explains how to size the budget and leave heap
+headroom and never mentioned that enabling the cache changes how a resolve obtains state; `docs/config-reference.md`
+likewise. ADR 0017 §5.2 anticipated the *opposite* outcome — it expected the caching provider to retain blobs
+rather than graphs, "an improvement rather than a cost" — and that never landed.
+
+> **A note at the mechanism is not a note at the consequence, and a reader hits them in the other order.** The
+> sentence that was there told the next maintainer of `lazySnapshotAt` what not to change. It told nobody sizing a
+> cache what the default costs them. Both are now written where the respective reader looks.
+
+### What landed, and what deliberately did not
+
+`WhichPathAResolveTakesTest` pins which path each of the four providers takes — *including the two answers that
+read as defects*, because a test asserting only that the lazy path works would have passed throughout the period
+in which the default configuration did not use it. Its second half is a census: every provider in
+`repository-server/src/main` must appear in a declared list with the lazy-read answer its author intended, so a
+decorator added later fails the build until someone decides rather than inherits.
+
+It asserts an implementation class, which is normally wrong and here is the point: the two paths differ in no
+observable result, only in what they allocated to be able to answer, and the implementation that comes back is the
+only cheap deterministic witness of that.
+
+Both halves were falsified and watched red. Disabling the lazy branch (`if (provider instanceof LazySnapshotReads)`
+→ `if (false)`) failed the bare-JDBC arm naming phase 6; making the decorator implement the interface with an
+empty answer failed the census naming the provider whose declaration no longer matched. **Neither is recorded as a
+manifest row, and that is a decision rather than an omission:** the manifest stands at 363 rows against its
+91-minute ceiling, which at 15.01 s a row admits exactly 363, so a row costs a Budget entry argued in
+`FalsificationManifestTest`. By that file's own bar — "a row earns its seconds when the test could stop catching
+its defect SILENTLY" — the census is self-falsifying by construction (a new provider fails it with no injection),
+and the lazy-branch row would be buying decay protection on a one-day-old test. The falsifications are recorded
+here and in the commit instead.
+
+**No behaviour changed.** Whether the default should keep the cache's hit or phase 6's lazy read is a measurement
+nobody has taken: forwarding the capability costs a blob fetch per resolve, caching the blob so the lazy read is
+served from memory costs a design, and which wins depends on the store. That measurement is scoped and owed.

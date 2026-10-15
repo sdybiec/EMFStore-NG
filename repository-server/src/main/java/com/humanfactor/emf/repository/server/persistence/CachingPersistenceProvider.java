@@ -19,7 +19,21 @@ import java.util.function.Predicate;
  * the in-memory provider's speed for the working set while keeping the store's flat baseline heap.
  *
  * <p>Only {@code version} (cache lookup, populate on miss) and {@code remove} (invalidate a pruned version)
- * touch the cache; every other operation passes straight through. Invalidation on {@code append} is
+ * touch the cache; every other <em>operation</em> passes straight through.
+ *
+ * <p><b>A capability does not pass through, and that is the one thing to know before wrapping a store in this.</b>
+ * {@link LazySnapshotReads} is an interface a provider either implements or does not, and
+ * {@code VersioningEngine.baseStateOf} probes for it with {@code instanceof} against the <b>outermost</b>
+ * provider. This class does not implement it — so wrapping a {@code JdbcPersistenceProvider} that would have
+ * served a resolve through the stored bytes (ADR 0017 phase 6) makes every resolve take the eager path instead: a
+ * full decode and a deep copy of the project. The capability is not forwarded, it is <em>removed</em>, for
+ * everything underneath.
+ *
+ * <p>That is deliberate as a mechanism — {@code JdbcPersistenceProvider.lazySnapshotAt} is a fresh
+ * {@code SELECT data}, so serving it through here would trade a memory hit for a blob fetch on every resolve —
+ * and it was never weighed as a trade, because the cache is on by default and nothing measured what the default
+ * costs. {@code WhichPathAResolveTakesTest} pins which path each provider takes, and
+ * {@code docs/snapshot-cache.md} says what it means for an operator sizing this. Invalidation on {@code append} is
  * unnecessary — history is append-only, so a new version has a new id and never changes a cached one. On a
  * miss the fetched version is weighed with {@code weightCodec} (its serialized size) so the cache's byte
  * budget is honored; weighing runs on the miss path, which already pays a datastore read, so its cost is

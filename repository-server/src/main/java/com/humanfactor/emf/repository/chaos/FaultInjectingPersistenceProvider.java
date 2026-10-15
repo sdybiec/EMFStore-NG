@@ -18,6 +18,14 @@ import java.util.concurrent.atomic.AtomicInteger;
  * failure is surfaced not corrupting, and the PROD-12 retry/breaker recover a transient blip.
  *
  * <p>Injection is deterministic (a countdown), not random, so chaos assertions are reproducible.
+ *
+ * <p><b>It does not forward {@code LazySnapshotReads}, so a chaos run resolves differently from production.</b>
+ * {@code VersioningEngine.baseStateOf} probes the outermost provider for that capability, and a decorator that
+ * does not implement it removes it from everything underneath — so with this in front of a
+ * {@code JdbcPersistenceProvider}, every resolve materialises the whole project rather than reading through the
+ * stored bytes. That is harmless for what this class is for (whether a failed read corrupts state does not depend
+ * on how the state was obtained) and worth knowing before reading a chaos run's heap or latency as production's.
+ * {@code WhichPathAResolveTakesTest} holds the decision for every provider in the tree, this one included.
  */
 public final class FaultInjectingPersistenceProvider implements PersistenceProvider {
 

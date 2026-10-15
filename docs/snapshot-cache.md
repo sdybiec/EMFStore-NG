@@ -54,6 +54,38 @@ shrinking evicts LRU-first to fit, growing admits more — so an operator can re
 restart. There is deliberately **no TTL** (versions are immutable, never stale) and **no entry-count cap**
 (the byte budget is the ceiling, correct given snapshot sizes vary ~45× across models).
 
+## What enabling the cache does to a `resolve`
+
+**The cache changes how a resolve obtains base state, and the direction is not the obvious one.**
+`VersioningEngine.baseStateOf` chooses between two paths by testing whether the provider implements
+`LazySnapshotReads`:
+
+- a **bare** `JdbcPersistenceProvider` serves it, so a resolve reads the snapshot *through the stored bytes* and
+  materialises no project at all (ADR 0017 phase 6);
+- `CachingPersistenceProvider` does **not** implement that interface, and the test is against the outermost
+  provider — so with the cache in front, every resolve takes the **eager** path: a full decode and a deep copy of
+  the whole project.
+
+So the default configuration (`vellum.cache.enabled=true`) trades phase 6's lazy read for the cache's hit. That is
+deliberate as a mechanism and it is not free: `JdbcPersistenceProvider.lazySnapshotAt` explains why the lazy read
+is not routed through the cache (it is a fresh `SELECT data`, so caching it would mean a blob fetch per resolve
+rather than a memory hit), but **the cost of losing it was never written down here**, which is why it is written
+down now. `WhichPathAResolveTakesTest` pins which path each provider takes.
+
+Two consequences for an operator:
+
+- **A resolve-heavy workload pays per-resolve heap that the raw store does not.** `commit` on a governed project,
+  `checkout`, `stateDigest`, `canonicalForm` and `diff` all resolve; with the cache on, each materialises the
+  project.
+- **The budget below is weighed in encoded bytes and spent on decoded graphs.** ADR 0017 §5.2 puts the graph at
+  about 4× its blob, so a 256 MB budget may be backing appreciably more heap than that, and
+  `vellum_snapshot_cache_resident_bytes` is the weighed figure rather than the retained one. **This is read off
+  the ADR and has not been measured** — treat the budget as a lower bound on memory held until it has been.
+
+Neither is a reason to run without the cache: on a datastore-backed deployment it is still the difference between
+re-reading every version and serving the working set from memory. It is a reason to size `-Xmx` with the
+per-resolve materialisation in mind, which the next section did not previously say.
+
 ## Sizing the budget
 
 1. **Estimate the working set** = (active projects × their nearest-snapshot size) + recent-resolve churn.

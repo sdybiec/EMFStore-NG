@@ -415,8 +415,19 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
      *
      * <p><b>Deliberately not read-repairing</b>, for the reason {@code branchOf} and {@code headerOf} give:
      * {@code reencodeOnRead} upgrades a row's format when a read decodes it, and this read does not decode the
-     * snapshot. The next full read still upgrades. And deliberately not cached — see
-     * {@code CachingPersistenceProvider}, which does not implement this capability at all.
+     * snapshot. The next full read still upgrades.
+     *
+     * <p><b>And deliberately not cached</b> — see {@code CachingPersistenceProvider}, which does not implement
+     * this capability at all. The mechanism is sound: this read is a fresh {@code SELECT data} whose
+     * {@code rs.getBytes} materialises the whole BYTEA, so routing it through the cache would replace a memory
+     * hit with a blob fetch per resolve, which on a remote store is the whole snapshot over the wire each time.
+     *
+     * <p><b>What that sentence did not say is what it costs, so it is said here.</b> The engine probes the
+     * outermost provider, so a cache in front of this store does not merely decline to cache the lazy read — it
+     * makes the lazy read unreachable, and every resolve materialises the project. The cache is on by default, so
+     * that is the default deployment. Whether it is the right trade is unmeasured: the alternatives are forwarding
+     * the capability (and paying the fetch) or caching the blob so the lazy read is served from memory.
+     * {@code WhichPathAResolveTakesTest} pins today's answer for every provider in the tree.
      */
     @Override
     public java.util.Optional<com.humanfactor.emf.repository.version.Snapshot> lazySnapshotAt(
