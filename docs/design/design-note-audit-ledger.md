@@ -7843,6 +7843,33 @@ slower.
 > anything that inflates the denominator flatters the numerator. This is why the table carries absolute
 > milliseconds beside every ratio.
 
+> **Re-measured 2026-10-15, and the lesson just above fired again on this very table.** The commit path has
+> since stopped resolving the base unconditionally: §14.1's structural check is answered from
+> `VersioningEngine.elementIdsAt`'s index, and the resolve happens only where the project is governed or a
+> snapshot is due — `ResolvesPerCommitBenchmarkTest` measures it at 2 resolves over 30 ungoverned commits at
+> interval 25 against 31 governed. The narrative above is left exactly as it stood, because it is the record of
+> what was argued and measured on **2026-10-04**. What follows is what moved.
+>
+> **The mechanism named above is gone.** `append` no longer materialises the snapshot independently: it is
+> captured before the write lock and handed in, and re-materialised only on the counted fallback
+> (`preparedSnapshotFallbacks`). Interval 1's penalty is no longer a double resolve.
+>
+> **And the margin doubled rather than shrinking — 1.18x option A to 2.15x on the real dataset.** Removing a
+> double resolve should have made interval 1 relatively *cheaper*. It did not, because the same change removed
+> the **unconditional** resolve from the `commit @25` column too, shrinking option A's own baseline by more than
+> it shrank interval 1's. *The trap named above has a mirror image: an improvement at the end of a ratio nobody
+> was watching moves it the other way, and which way is not guessable from which term was fixed. It was re-run
+> rather than reasoned about, and the reasoning would have got the sign wrong.*
+>
+> **Two figures in the table above were not stale but wrong, and that distinction is the finding.** The six
+> timed columns are printed by the run, so they were only ever as old as their date. The two `option A adds`
+> percentages are *arithmetic over* those columns, and the arithmetic still encoded the old premise: the
+> ungoverned increment omitted the resolve option A must now pay, and the governed denominator omitted the
+> resolve a governed commit does pay — overstating that arm by about 2x. **A derived figure printed beside
+> measured ones inherits the premise of whoever derived it, and nothing in how it is presented says which it
+> is.** Both corrected in the benchmark, which keeps the replaced expressions beside the new ones so the next
+> reader can see what changed rather than taking the new ones on trust.
+
 ### The same false economy, found a third time — in production
 
 `VersioningEngine.append` carried this comment on the line that computes the digest:

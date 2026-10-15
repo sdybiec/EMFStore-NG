@@ -40,21 +40,70 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * position.
  *
  * <p><b>The question is a ratio, not a duration.</b> A digest takes however long it takes; what decides option A
- * is how that compares with what the commit critical section <em>already</em> spends. And it already spends a
- * lot, because {@code RepositoryService.commit} does this before appending anything:
+ * is how that compares with what the commit critical section <em>already</em> spends — and <b>what it already
+ * spends now depends on whether the project is governed</b>.
+ *
+ * <h2>The premise this was written on, and what replaced it — read this before the ratios</h2>
+ *
+ * <p>This benchmark was written when {@code RepositoryService.commit} did the following before appending
+ * anything, on every commit of every project:
  *
  * <pre>
  *   Project base = engine.resolve(projectId, expectedBase);   // full state materialised
  *   validator.validate(base, cp);                              // the reason it is materialised
  * </pre>
  *
- * So the expensive half of a digest — having the whole model in hand — is <em>already paid on every commit</em>.
- * Two further phases are measured because whether they are already paid depends on the project:
+ * <p>from which this javadoc concluded that the expensive half of a digest — having the whole model in hand —
+ * was <em>already paid on every commit</em>. <b>That is no longer true, and for an ungoverned project it is the
+ * opposite of true.</b> §14.1's structural validator now reads the one thing it ever wanted from a base state —
+ * which ids are in it — from {@code VersioningEngine.elementIdsAt}'s index rather than from a materialised
+ * project, and the resolve that used to stand above it is now conditional:
+ *
+ * <pre>
+ *   validator.validate(engine.elementIdsAt(projectId, expectedBase), cp);   // no state at all
+ *   if (schema.isPresent()) {                          // governed only
+ *       Project base = engine.resolve(projectId, expectedBase);
+ *       cp.apply(base);                                // in place; kept as `resulting`
+ *       enforceConformance(schema.get(), resulting, ...);
+ *   }
+ *   prepared = resulting == null
+ *           ? engine.prepareSnapshotResolving(...)     // resolves ONLY when a snapshot is due
+ *           : engine.prepareSnapshotOf(..., resulting);
+ * </pre>
+ *
+ * <p>So the premise splits, and the two halves pull opposite ways:
  *
  * <ul>
- *   <li><b>apply</b> ({@code base.copy()} + apply the package). Already paid for a project with a conformance
- *       validator, where {@code enforceConformance} materialises the resulting state to validate it. Not paid
- *       for an ungoverned project, so option A's increment differs between the two and both are reported.</li>
+ *   <li><b>Governed</b> — the conclusion holds, and more strongly than when it was written. The resolve happens
+ *       on every commit, the apply is now in place rather than a copy, and the prepare takes that same object,
+ *       so the state option A would digest is already in hand and already advanced: option A adds the canonical
+ *       form and the hash, and nothing else.</li>
+ *   <li><b>Ungoverned</b> — the conclusion is <b>wrong</b>. Such a commit materialises the project only when a
+ *       snapshot is due, which at this benchmark's defaults is 4 commits in 120.
+ *       {@code ResolvesPerCommitBenchmarkTest} measures it directly: over 30 commits at interval 25 an
+ *       ungoverned run resolves <b>twice in all</b> — once for the one snapshot that falls due and once for
+ *       {@code elementIdsAt} filling its id index — against <b>31</b> for the governed arm. On the other 26, option A would have to add <b>the resolve as well</b>
+ *       — the largest single term in the table below — to a commit that no longer pays it. For that arm the
+ *       {@code resolve} column is not an already-paid cost; it is part of option A's price.</li>
+ * </ul>
+ *
+ * <p>The six timed columns are produced by the run that prints them, so those were never stale. The two
+ * <em>percentages</em> beside each row were, because they are arithmetic over those columns and the arithmetic
+ * encoded the old premise: the ungoverned increment left out the resolve it must now pay, and the governed
+ * denominator left out the resolve it does pay — which overstated that arm by about 2x on the largest model.
+ * Both are corrected in {@link #measure}, where the expressions that were there are recorded beside the ones
+ * that replaced them. <b>This is the dangerous kind of rot: a measurement whose premise has moved still prints,
+ * still passes its own guards, and still reads as a result.</b>
+ *
+ * <p>The phases below are measured separately because whether each one is already paid depends on the project:
+ *
+ * <ul>
+ *   <li><b>apply</b> ({@code base.copy()} then apply the package). Already paid for a governed project, where
+ *       {@code enforceConformance} must have the resulting state in order to validate it; not paid for an
+ *       ungoverned one, so option A's increment differs between the two and both are reported. <b>This column
+ *       is an upper bound on that term</b>: it includes a copy that neither path now makes — the governed path
+ *       applies in place because the base is not read again, and {@code prepareSnapshotResolving} applies in
+ *       place onto a state it resolved for itself.</li>
  *   <li><b>canonical form</b> and <b>hash</b>, reported separately rather than as one digest number, because the
  *       claim that the canonical form dominates is a claim and this is where it gets checked. The canonical form
  *       is split again — wire encode versus serialising it to text — because only the first is intrinsic to a
@@ -70,9 +119,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * like one that measured the real thing. Four guards, all asserted rather than printed:
  *
  * <ul>
- *   <li>The measured head must <b>not</b> be a snapshot version. If it were, {@code resolve} would be a snapshot
- *       read with zero replay, understating the cost already being paid and thereby overstating the digest's
- *       share — the error that would make option A look expensive when it is not.</li>
+ *   <li>The measured head must <b>not</b> be a snapshot version. If it were, the {@code resolve} column would be
+ *       a snapshot read with zero replay rather than what a resolve costs mid-interval, which is the figure every
+ *       row here is read against. The guard still bites for the reason it always did; only its old rationale
+ *       moved with the premise above, since a mid-interval resolve is now a cost option A would <em>add</em> on
+ *       an ungoverned project rather than one the commit path already pays.</li>
  *   <li>The phases must <b>reconstruct the production digest</b>. Timing them separately means this no longer
  *       measures {@code ProjectDigest.of}; it measures a reassembly of it, and a reassembly that drifted would
  *       report the cost of a computation the product does not perform.</li>
@@ -143,9 +194,15 @@ class CommitPathDigestBenchmarkTest {
 
         System.out.printf("%n  governed   = a project with a conformance validator: the resulting state is already%n");
         System.out.printf("               materialised by enforceConformance, so option A adds only canonical+hash.%n");
-        System.out.printf("  ungoverned = no conformance validator: option A adds apply+canonical+hash.%n");
-        System.out.printf("  commit     = the whole RepositoryService.commit critical section — resolve, validate,%n");
-        System.out.printf("               append — over an in-memory provider, on an ungoverned project. A durable%n");
+        System.out.printf("  ungoverned = no conformance validator, so the commit materialises the project only%n");
+        System.out.printf("               where a snapshot is due (%d of %d at interval %d). On the rest, option A%n",
+                versions / interval, versions, interval);
+        System.out.printf("               adds resolve+apply+canonical+hash -- the resolve column is NOT already%n");
+        System.out.printf("               paid for this arm. See the class javadoc: the premise changed under this%n");
+        System.out.printf("               benchmark after it was written.%n");
+        System.out.printf("  commit     = the whole RepositoryService.commit critical section -- validate from the%n");
+        System.out.printf("               id index, prepare (resolving only where a snapshot is due) and append --%n");
+        System.out.printf("               over an in-memory provider, on an ungoverned project. A durable%n");
         System.out.printf("               provider only makes this denominator larger, so every percentage above%n");
         System.out.printf("               is an upper bound on what option A would cost a real deployment.%n");
     }
@@ -160,10 +217,27 @@ class CommitPathDigestBenchmarkTest {
      * schema change and never noticed option B's own dial already arrives at the same place.
      *
      * <p>Reaching the same place is not the same as costing the same, and the difference runs the opposite way to
-     * the intuition. At interval 1 the commit path pays a <em>full snapshot on every commit</em> — and
-     * {@code VersioningEngine.append} materialises it independently ({@code resolve(base)} then apply), so the
-     * resolve the critical section already did for validation is done a second time rather than shared. Option A
-     * stores 71 bytes; interval 1 stores the whole model, every version.
+     * the intuition. At interval 1 the commit path pays a <em>full snapshot on every commit</em>: the state is
+     * materialised, canonicalised and hashed every time, and the whole model is stored on every version where
+     * option A would store 71 bytes.
+     *
+     * <p><b>It used to cost one resolve more than that, and no longer does.</b> This paragraph said that
+     * {@code VersioningEngine.append} materialised the snapshot independently — {@code resolve(base)} then apply
+     * — so the resolve the critical section had already done for validation was performed a second time rather
+     * than shared. Both halves of that have since moved. The snapshot is now captured <em>before</em> the write
+     * lock and handed to {@code append}, which re-materialises only on the counted fallback where a prepared
+     * value does not fit ({@code preparedSnapshotFallbacks}); and this arm runs on an ungoverned project, whose
+     * critical section no longer resolves for validation at all. So at interval 1 there is exactly one resolve
+     * per commit and nothing for it to be shared with.
+     *
+     * <p><b>And the margin moved the opposite way to the one that reasoning predicts</b>, which is why it was
+     * re-run rather than adjusted on paper. Losing the double resolve should make interval 1 relatively
+     * cheaper; measured, interval 1 went from <b>1.18x</b> option A on the real dataset to <b>2.15x</b>. The
+     * same change that removed the second resolve also removed the <em>unconditional</em> one from the
+     * {@code commit@25} column — this arm is ungoverned, so at interval 25 it now resolves on 5 versions in 121
+     * instead of all of them — and that shrank option A's own baseline by more than it shrank interval 1's.
+     * The finding's direction is unchanged and its margin is roughly doubled. <b>A ratio has two ends, and an
+     * improvement at the end you were not looking at moves it the other way.</b>
      *
      * <p>One term does move the other way: at interval 1 the base is always a snapshot, so {@code resolve} never
      * replays. That makes the digest's <em>share</em> of the commit look better while the commit itself gets
@@ -226,7 +300,7 @@ class CommitPathDigestBenchmarkTest {
 
         System.out.printf("%n  Both right-hand columns buy the same thing — a digest on every version. The%n");
         System.out.printf("  difference is that option A stores 71 bytes per version and interval 1 stores the%n");
-        System.out.printf("  whole model, having re-materialised it on a resolve the critical section already did.%n");
+        System.out.printf("  whole model, having materialised, canonicalised and hashed it on every commit.%n");
     }
 
     /** One built history, plus what it actually stored — the counts the guards check the arms against. */
@@ -300,9 +374,10 @@ class CommitPathDigestBenchmarkTest {
         // Build a history so `resolve` has a realistic replay depth rather than landing on a snapshot. The commits
         // go through `RepositoryService`, not `VersioningEngine`, and the difference is the whole denominator:
         // `engine.commit` only appends, while the service's optimistic overload is the actual critical section —
-        // it resolves the base, runs the structural validator, enforces conformance where a project is governed,
-        // and only then appends. Measuring against the engine call would compare a digest with a list append and
-        // report a number several times too large.
+        // it runs the structural validator from the engine's id index, resolves the base where the project is
+        // governed, prepares a snapshot (resolving only where one is due), and only then appends. Measuring
+        // against the engine call would compare a digest with a list append and report a number several times
+        // too large.
         List<ChangePackage> packages = new ArrayList<>();
         double commitMs = 0;
         int commitsTimed = 0;
@@ -429,12 +504,29 @@ class CommitPathDigestBenchmarkTest {
 
         double digestOnly = canonicalMs + hashMs;
 
-        // What option A adds, against what that project's commit already costs. The two rows differ in both terms,
-        // not just the numerator: the measured project is ungoverned, so `commitMs` is the ungoverned denominator
-        // as it stands, and a governed project's commit already pays `apply` inside enforceConformance — which
-        // makes its denominator larger and its increment smaller, in that order.
-        double ungovernedPct = 100.0 * (digestOnly + applyMs) / commitMs;
-        double governedPct = 100.0 * digestOnly / (commitMs + applyMs);
+        // What option A adds, against what that project's commit already costs. The two rows differ in both
+        // terms, not just the numerator, which is the whole reason there are two of them.
+        //
+        // THIS ARITHMETIC WAS WRONG, and it was wrong because the commit path moved under it rather than because
+        // anyone mis-derived it. It read `(digestOnly + applyMs) / commitMs` for ungoverned and
+        // `digestOnly / (commitMs + applyMs)` for governed, both of which assume that every commit resolves the
+        // base — true when this was written, and no longer true for an ungoverned project (see the class
+        // javadoc). So:
+        //
+        //   ungoverned, which is the project measured here, resolves only where a snapshot is due — 4 commits in
+        //       120 at the default interval. On the other 116, option A must resolve the base and apply the
+        //       package before it has anything to digest, so `resolveMs` belongs in the numerator. Leaving it
+        //       out understated this increment.
+        //   governed resolves on EVERY commit, so a governed commit's denominator is the measured one plus the
+        //       resolve AND the apply that such a commit also pays. Leaving the resolve out of it understated
+        //       the denominator, which overstated this arm's percentage — by about 2x on the largest model.
+        //
+        // The governed denominator double counts a little, and it is stated rather than corrected for: `commitMs`
+        // is an ungoverned commit, which does pay a resolve on the 2 of its 60 timed commits where a snapshot
+        // falls due. That is ~3% of the resolve term, and it biases the governed figure in the conservative
+        // direction — too high, never too low — so correcting it could only make option A look better.
+        double ungovernedPct = 100.0 * (digestOnly + resolveMs + applyMs) / commitMs;
+        double governedPct = 100.0 * digestOnly / (commitMs + resolveMs + applyMs);
 
         System.out.printf("  %-26s %8.3f %8.3f %8.3f %8.3f %8.3f %8.3f%n",
                 fx.label() + " (" + fx.elementCount() + " el)",

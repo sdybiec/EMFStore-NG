@@ -234,36 +234,72 @@ ceiling. That is a benchmark, not an argument — and `FleetConnectionPoolBenchm
 ### The benchmark, run — `CommitPathDigestBenchmarkTest`
 
 That sentence has now been cashed. Opt-in (`-Dvellum.bench=true`, `-Dvellum.bench.large=true` for the real
-dataset), mean per-phase milliseconds, 120 versions at snapshot interval 25:
+dataset), mean per-phase milliseconds, 120 versions at snapshot interval 25. **Re-measured 2026-10-15** after the
+commit path changed under it — see *The premise moved, and so did two of these numbers* below:
 
 | model | resolve | validate | apply | canonical | hash | **commit** | option A adds |
 |---|---|---|---|---|---|---|---|
-| synthetic (231 el) | 0.077 | 0.012 | 0.048 | 0.881 | 0.497 | **0.374** | +326% / +382% |
-| synthetic (1,151 el) | 0.292 | 0.049 | 0.239 | 3.900 | 2.381 | **0.971** | +519% / +671% |
-| synthetic (5,751 el) | 1.708 | 0.446 | 1.351 | 19.082 | 12.175 | **3.859** | +600% / +845% |
-| real (30,292 el) | 11.442 | 4.369 | 9.795 | 170.404 | 68.553 | **43.710** | +447% / +569% |
+| synthetic (231 el) | 0.206 | 0.031 | 0.116 | 2.798 | 0.614 | **0.094** | +820% / +3,987% |
+| synthetic (1,151 el) | 0.646 | 0.179 | 0.650 | 7.641 | 3.667 | **0.478** | +638% / +2,637% |
+| synthetic (5,751 el) | 2.949 | 0.812 | 2.867 | 47.688 | 17.335 | **1.666** | +869% / +4,253% |
+| real (30,292 el) | 20.916 | 16.287 | 23.937 | 485.132 | 97.738 | **11.579** | +1,033% / +5,421% |
 
-`commit` is the whole `RepositoryService.commit` critical section — resolve, validate, append — not
-`VersioningEngine.commit`, which only appends. The two percentages are governed / ungoverned: a project with a
-conformance validator already materialises the resulting state inside `enforceConformance`, so option A adds only
-canonicalise-and-hash to it; an ungoverned project must also pay the `apply`.
+`commit` is the whole `RepositoryService.commit` critical section — validate from the engine's id index, prepare a
+snapshot where one is due, append — not `VersioningEngine.commit`, which only appends. The two percentages are
+governed / ungoverned: a governed project resolves and advances the state on **every** commit inside
+`enforceConformance`, so option A adds only canonicalise-and-hash to it; an ungoverned project resolves only where
+a snapshot is due, so option A must add the **resolve and the apply** as well.
 
-**The answer is no, and not narrowly.** The condition this note set was *negligible*; the measurement is four to
-eight times the thing it would be added to. A digest on every commit would cost a hot project roughly a sixfold
-reduction in write throughput, on exactly the row §3 identifies as the per-project ceiling.
+#### The premise moved, and so did two of these numbers
+
+The first run of this benchmark (**2026-10-04**, recorded below) measured a commit path that resolved the base
+unconditionally for `CommitValidator`. It no longer does: §14.1's structural check is answered from
+`VersioningEngine.elementIdsAt`'s index, and the resolve happens only where the project is governed or a snapshot
+is due. `ResolvesPerCommitBenchmarkTest` measures what that is worth — 2 resolves over 30 commits at interval 25
+ungoverned, against 31 governed.
+
+Two consequences, and the second was a defect in this note rather than a staleness:
+
+- **`commit` fell by roughly 4x** while every other column rose, because this run is on a slower machine (the
+  canonical form went 170 → 485 ms on the real dataset, the hash 68.6 → 97.7). A commit that got ~4x cheaper on a
+  machine ~1.4–2.9x slower is the structural change showing through the noise, not a tuning win.
+- **The two percentages were computed on the old premise and were wrong in both arms.** The ungoverned increment
+  omitted the resolve it must now pay; the governed denominator omitted the resolve it does pay, which overstated
+  that arm by about 2x. Both are corrected in the benchmark, which records the expressions it replaced.
+
+| the 2026-10-04 run, for comparison | resolve | validate | apply | canonical | hash | **commit** |
+|---|---|---|---|---|---|---|
+| synthetic (231 el) | 0.077 | 0.012 | 0.048 | 0.881 | 0.497 | **0.374** |
+| synthetic (1,151 el) | 0.292 | 0.049 | 0.239 | 3.900 | 2.381 | **0.971** |
+| synthetic (5,751 el) | 1.708 | 0.446 | 1.351 | 19.082 | 12.175 | **3.859** |
+| real (30,292 el) | 11.442 | 4.369 | 9.795 | 170.404 | 68.553 | **43.710** |
+
+Its percentages are deliberately not carried across: they were derived the old way, and reproducing them beside
+corrected ones would invite exactly the comparison that is invalid.
+
+**The answer is no, and not narrowly — and it got less narrow.** The condition this note set was *negligible*;
+canonicalise-and-hash is **583 ms against an 11.6 ms commit** on the real dataset, roughly 50x the thing it would
+be added to, where the first run put it at 4.5x of a 43.7 ms commit. The gap widened precisely because the commit
+path got cheaper: *removing work from the denominator is a worse outcome for option A than making the numerator
+slower would have been.* A digest on every commit would cost a hot project an order-of-magnitude reduction in
+write throughput, on exactly the row §3 identifies as the per-project ceiling.
 
 **What the measurement also says, which the argument could not.** Splitting the digest into its three phases
 turns "option A is expensive" into something more useful — a statement about *which* part is expensive, and
 whether it has to be:
 
-- **Wire encode: ~12%.** The model in a canonical representation. A digest cannot avoid this; it is what a digest
+- **Wire encode: ~15%.** The model in a canonical representation. A digest cannot avoid this; it is what a digest
   *is*.
-- **Serialising that to text: ~60%.** Materialising an 8.9 MB `String` that is hashed once and discarded. Nothing
+- **Serialising that to text: ~68%.** Materialising an 8.9 MB `String` that is hashed once and discarded. Nothing
   requires the canonical form to exist as a string — a streaming writer feeding the hash directly would remove
   most of this. This is the term worth attacking if A is ever wanted.
-- **Hashing: ~29%,** at a steady 124 MB/s. That is `Sha256`, the portable implementation, which exists because
+- **Hashing: ~17%,** at a steady 87 MB/s. That is `Sha256`, the portable implementation, which exists because
   J2CL does not emulate `MessageDigest` — the browser genuinely needs it. The server does not: the JDK computes
-  the identical digest (asserted, not assumed) **4.0× faster**, taking the real dataset's 68.6 ms to 17.0 ms.
+  the identical digest (asserted, not assumed) **2.4× faster**, taking the real dataset's 97.7 ms to 40.0 ms.
+
+The three shares moved between the two runs (12/60/29 → 15/68/17) and the *conclusion did not*: the serialisation
+is still the term worth attacking and the encode is still the floor. Worth stating, because a reading that only
+survives one machine's split is not a finding about the code.
 
 Even with both fixed, the floor is the encode, and the encode alone is comparable to the commit it would join. So
 the conclusion holds — but it now rests on a number, and the number names its own escape route rather than
@@ -280,20 +316,33 @@ This note evaluated A as a schema change and never noticed that option B's own d
 destination. That is worth recording as a gap in the options analysis, not just as a tip.
 
 The natural follow-on assumption — *then interval 1 performs like the option A benchmark* — is wrong, and wrong
-in the direction that matters. Measured the same way (`whatEveryVersionCoverageCostsThreeWays`):
+in the direction that matters. Measured the same way (`whatEveryVersionCoverageCostsThreeWays`), **re-measured
+2026-10-15**:
 
-| model | commit @25 | commit @1 | digest | A = @25 + digest | interval 1 vs A |
-|---|---|---|---|---|---|
-| synthetic (231 el) | 0.262 | 1.863 | 1.276 | 1.537 | 1.21× |
-| synthetic (1,151 el) | 0.608 | 8.001 | 6.307 | 6.915 | 1.16× |
-| synthetic (5,751 el) | 3.319 | 44.829 | 37.183 | 40.502 | 1.11× |
-| real (30,292 el) | 22.528 | 316.671 | 246.209 | 268.738 | **1.18×** |
+| model | commit @25 | commit @1 | digest | A = @25 + digest | interval 1 vs A | *was (2026-10-04)* |
+|---|---|---|---|---|---|---|
+| synthetic (231 el) | 0.370 | 2.882 | 0.885 | 1.255 | 2.30× | *1.21×* |
+| synthetic (1,151 el) | 0.452 | 8.850 | 4.827 | 5.279 | 1.68× | *1.16×* |
+| synthetic (5,751 el) | 1.237 | 62.938 | 26.722 | 27.960 | 2.25× | *1.11×* |
+| real (30,292 el) | 8.634 | 384.807 | 170.633 | 179.267 | **2.15×** | ***1.18×*** |
 
-Both right-hand columns buy the same thing. Interval 1 is the **more** expensive of the two — 14× a normal commit
-against option A's 12× — because it adds a full snapshot to every commit on top of the digest, and
-`VersioningEngine.append` materialises that snapshot *independently* (`resolve(base)`, then apply) rather than
-sharing the resolve the critical section just did for validation. Option A stores 71 bytes per version; interval
-1 stores the whole model.
+Both right-hand columns buy the same thing. Interval 1 is the **more** expensive of the two, because it adds a
+full snapshot to every commit on top of the digest. Option A stores 71 bytes per version; interval 1 stores the
+whole model.
+
+**The reason given for that used to be a double resolve, and no longer is.** This note said `append`
+materialised the snapshot *independently* (`resolve(base)`, then apply) rather than sharing the resolve the
+critical section had just done for validation. Both halves have moved: the snapshot is now captured *before* the
+write lock and handed to `append`, which re-materialises only on the counted fallback where a prepared value does
+not fit (`preparedSnapshotFallbacks`); and this arm is ungoverned, so its critical section does not resolve for
+validation at all. At interval 1 there is now exactly one resolve per commit and nothing to share it with.
+
+**And the margin moved the opposite way to what that correction predicts**, which is why the table was re-run
+rather than reasoned about: interval 1 went from 1.18× option A to **2.15×** on the real dataset. Losing a double
+resolve should have made interval 1 relatively cheaper. It did not, because the same change removed the
+*unconditional* resolve from the `commit @25` column — at interval 25 an ungoverned project now resolves on 5
+versions in 121 rather than all of them — and that shrank option A's own baseline by more than it shrank interval
+1's. *A ratio has two ends, and an improvement at the end nobody was watching moves it the other way.*
 
 One term does move the other way: at interval 1 the base is always a snapshot, so `resolve` never replays. That
 makes the digest's *share* of a commit look better while the commit itself gets slower — **the ratio improving
@@ -528,7 +577,8 @@ was worth writing, and the hash had to exist before the browser could be asked t
 
 - ~~**Option A is still not built, and still should not be** until a measurement shows the commit-path cost is
   negligible against the per-project ceiling. That is a benchmark, not an argument.~~ **Done — and it answered
-  no.** `CommitPathDigestBenchmarkTest` puts the digest at 4.5× the commit critical section on the real dataset;
+  no.** `CommitPathDigestBenchmarkTest` puts the digest at ~50× the commit critical section on the real dataset
+  (4.5× when first run, against a commit that then resolved unconditionally);
   §6 carries the table and the phase split. Option A stays unbuilt, now on a measurement rather than a position.
   What is owed *instead* is smaller and conditional: if an application ever wants A badly enough to pay for it,
   the two terms to attack are the 60% spent materialising the canonical form as a string (stream it into the
