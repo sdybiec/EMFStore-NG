@@ -77,10 +77,28 @@ new as of **2026-10-15** and the history matters for anyone reading older notes 
 `WhichPathAResolveTakesTest` pins which path each provider takes; `TheCacheHoldsTheBlobTest` holds the
 invariants. Two things an operator should still know about the budget:
 
-- **A blob entry is weighed at the bytes it retains, so for those `residentBytes` means what it says.** A
-  decoded-version entry is still weighed by its serialized size while retaining the graph, which ADR 0017 §5.2
-  puts at about 4× the blob — unmeasured, and still owed. So the gauge is exact for the lazy half and a lower
-  bound for the eager half.
+- **`residentBytes` is a lower bound on both halves, and the two margins are nothing like each other.** Both
+  kinds of entry are weighed at the blob's length — for a decoded entry that is `sizeOf`, which equals the
+  encoded length to the byte. **Measured 2026-10-15** (`HowMuchBiggerAGraphIsThanItsBlobTest`, three runs over
+  four models from 231 to 30,292 elements): a decoded entry retains **7.9–10.7×** its recorded weight, and a
+  blob entry **1.06–1.36×** — the array plus the offset index built over it. So budget the decoded half at
+  roughly **10×** what the gauge reports and the lazy half at roughly **1.1×**.
+
+  > This replaces "about 4×", which is what ADR 0017 §5.2 said and what this file quoted while the ratio was
+  > unmeasured. That figure is arithmetic over the embedder's heap dump — 1,476 bytes per element resident
+  > against 372 encoded — and the measurement says it does not transfer. **The resident half of it does**:
+  > a decoded element costs 1,301–1,636 bytes here, across two metamodels and a 130× range of model size,
+  > against the dump's 1,476. What differs by 2.3× is the *encoded* half — 152–164 bytes per element on these
+  > fixtures against 372 on the embedder's — because a blob is what the elements actually contain, and
+  > Gutenberg books carry short titles where a Sonoteca element carries paths, hashes and timestamps. **So the
+  > ratio is not a constant of this cache and should not be quoted as one.** The portable number is ~1.5 KB
+  > resident per element; divide it by your own deployment's bytes per encoded element to get your own ratio.
+  >
+  > **And it is the ratio for a snapshot-bearing entry, which is not every entry.** A `version()` entry whose
+  > bulk is a change package rather than a snapshot has its own figure: the import heap dump behind
+  > `SnapshotCacheUnderABulkImportTest` puts that one at roughly **1.5×** a 256 MB budget. Both are "retained
+  > heap over recorded weight" and they differ by 5–7×, because what the entry is holding differs. A resolve
+  > working set is snapshots; a bulk import's is operations.
 - **`residentBytes` is a floor, not a bound, while readers are in flight.** A `SnapshotIndex` holds its `byte[]`
   with a strong field and a project holds the index, so evicting an entry drops only the *cache's* reference:
   ordinary reachability keeps the array alive for as long as anything reads through it. Under pressure the cache
@@ -95,7 +113,9 @@ re-reading every version and serving the working set from memory.
 
 1. **Estimate the working set** = (active projects × their nearest-snapshot size) + recent-resolve churn.
    Snapshot size ≈ `resident_bytes / entries` from a running server, or the codec/retained-heap benchmarks
-   offline (≈ encoded size — ~8 MB for a 30k-element model, ~175 KB for a small one).
+   offline (≈ encoded size — ~8 MB for a 30k-element model, ~175 KB for a small one). **That is the weight, not
+   the retention**: multiply the decoded share of the working set by the ratio measured above before comparing
+   it with `-Xmx`.
 2. **Leave heap headroom.** The cache budget must coexist with the **transient per-checkout heap** (peak ≈
    concurrent-checkouts × model-size, from `TransientHeapConcurrencyBenchmarkTest`) and GC headroom.
    Over-budgeting the cache steals from that transient pool and *causes* OOM under load — so budget =
@@ -110,7 +130,7 @@ All on `/metrics` once `trackSnapshotCache` / `trackReuseDistance` are wired:
 
 | Metric | Type | Use |
 |---|---|---|
-| `vellum_snapshot_cache_hit_ratio` | gauge | The headline — fraction served from memory |
+| `vellum_snapshot_cache_hit_ratio` | gauge | The headline — fraction of the reads it was asked to serve that came from memory. **Probes that admit nothing on a miss are not counted** (`branchOf`, `headerOf`, `carriesSnapshot`): a lookup the cache was never going to be able to serve is not a miss. Counting them made a hot-head resolve served entirely from memory read 0.49 |
 | `vellum_snapshot_cache_hits_total` / `_misses_total` | counters | `rate()` for hit/miss throughput |
 | `vellum_snapshot_cache_evictions_total` | counter | Eviction *rate* — the thrash indicator |
 | `vellum_snapshot_cache_resident_bytes` | gauge | Memory held; compare against the budget |

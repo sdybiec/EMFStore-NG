@@ -60,6 +60,12 @@ Which pool? (server-internals.md memory model)
     shrink the budget (resize) to leave headroom.  [snapshot-cache.md]
 ```
 
+`cache_resident_bytes` is a **lower bound** on what the cache holds, and by a wide margin on one half of it: a
+decoded-version entry is weighed at its blob's length while retaining a graph **7.9–10.7×** that
+(`HowMuchBiggerAGraphIsThanItsBlobTest`). So the cache can be the OOM's cause while this gauge reads at a
+fraction of the heap — compare `resident_bytes` × ~10 against `-Xmx`, not `resident_bytes`. See
+[snapshot-cache.md](snapshot-cache.md) for the measurement and for the lazy half, which is out by ~1.1×.
+
 ### Low cache hit ratio
 
 ```

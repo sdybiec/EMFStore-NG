@@ -149,7 +149,7 @@ public final class CachingPersistenceProvider implements PersistenceProvider, La
     @Override
     public String branchOf(String projectId, VersionId id) {
         if (cacheableProject.test(projectId)) {
-            Version cached = cache.get(projectId, id);
+            Version cached = cache.peek(projectId, id);
             if (cached != null) {
                 if (reuseProfiler != null) {
                     reuseProfiler.access(key(projectId, id), -1);
@@ -176,7 +176,7 @@ public final class CachingPersistenceProvider implements PersistenceProvider, La
     @Override
     public VersionHeader headerOf(String projectId, VersionId id) {
         if (cacheableProject.test(projectId)) {
-            Version cached = cache.get(projectId, id);
+            Version cached = cache.peek(projectId, id);
             if (cached != null) {
                 if (reuseProfiler != null) {
                     reuseProfiler.access(key(projectId, id), -1);
@@ -199,11 +199,20 @@ public final class CachingPersistenceProvider implements PersistenceProvider, La
      * <p>A miss admits nothing, for {@code branchOf}'s reason — and with one extra: the walk asks this of every
      * version between its target and the snapshot, so admitting on this question would fill the cache with the
      * replay chain on the way to a project that the resolve then reads out of bytes.
+     *
+     * <p><b>Which is why the probe is {@link SnapshotCache#peek} and not {@code get}.</b> A question that will
+     * not admit on a miss cannot be served better next time, so counting its misses describes a cache that was
+     * never asked. It is not a cosmetic distinction here: once the cache served resolves from the blob, nothing
+     * admitted the snapshot-bearing version as a decoded entry, this probe of it missed on <em>every</em>
+     * resolve, and a hot-head resolve answered entirely from memory reported a hit ratio of 0.49
+     * ({@code SnapshotCacheBenchmarkTest} is what noticed). The store read on a miss is unchanged — one
+     * boolean column, phase 8's whole point — and is a datastore round trip this class could avoid for a
+     * version whose blob it already holds. That is a named follow-on rather than part of this correction.
      */
     @Override
     public boolean carriesSnapshot(String projectId, VersionId id) {
         if (cacheableProject.test(projectId)) {
-            Version cached = cache.get(projectId, id);
+            Version cached = cache.peek(projectId, id);
             if (cached != null) {
                 if (reuseProfiler != null) {
                     reuseProfiler.access(key(projectId, id), -1);

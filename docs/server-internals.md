@@ -68,7 +68,7 @@ Server memory has three distinct pools; conflating them is the usual capacity mi
 |---|---|---|---|
 | **Retained** (history in heap) | provider choice × history | the provider: in-memory grows ~linearly with history; **JDBC keeps ~nothing** (decode per read) | `RetainedHeapByProvider` |
 | **Transient** (per checkout) | **concurrent in-flight checkouts × model size** | request admission / a checkout semaphore; partitioned checkout (§14.4) relaxes it | `TransientHeapConcurrency` |
-| **Cache** (hot set) | working set, capped at the budget | `SnapshotCache` byte budget (hot-reloadable) | `vellum_snapshot_cache_resident_bytes` |
+| **Cache** (hot set) | working set, capped at the budget — but the budget caps the *recorded weight*, and a decoded entry retains ~10× it ([snapshot-cache.md](snapshot-cache.md)) | `SnapshotCache` byte budget (hot-reloadable) | `vellum_snapshot_cache_resident_bytes` |
 
 The cache budget must **leave headroom for the transient pool** — over-budgeting the cache steals from the
 per-checkout peak and *causes* OOM under load. See [capacity.md](capacity.md) and [snapshot-cache.md](snapshot-cache.md).

@@ -18427,3 +18427,108 @@ is a slow guard on a fast path.
 > documentation that described the defect. The ADR's entry now splits: the resolve path got its four-fold
 > improvement, the history-walk path did not, and the 4x figure is *still* unmeasured — so the guide claims
 > exactness only for the half that has it.
+
+### And then the figure the whole entry rests on, measured at last — it is not 4x (2026-10-15)
+
+The sentence above — "the 4x figure is *still* unmeasured" — is the third note in this line to say so, which is
+two too many. `HowMuchBiggerAGraphIsThanItsBlobTest` holds eight independently decoded `Version`s and eight
+blob-backed snapshots of the same version, reads the retained heap of each against the blob's exact length, and
+reports it over four models from 231 to 30,292 elements. **A decoded cache entry retains 7.9–10.7x the weight
+the cache recorded for it. A blob entry retains 1.06–1.36x.** Three runs, the heap columns stable to under 2%.
+
+So `residentBytes` is a lower bound on *both* halves rather than exact on one of them, and the half that is out
+is out by an order of magnitude, not by four. On a 256 MB budget that is the difference between a cache that
+fits a 512 MB heap and one that needs 2 GB, so the correction is not a decimal place.
+
+**But the interesting part is where the 4x came apart, because it was not arithmetic that was wrong.** The
+number came from the embedder's heap dump: 1,476 bytes per element resident against 372 encoded. Split this
+measurement the same way and only one of the two halves disagrees:
+
+| Per element | Embedder's heap dump | Measured here | Agreement |
+|---|---|---|---|
+| Resident, decoded | 1,476 B | 1,301–1,636 B | **holds**, across two metamodels and a 130x size range |
+| Encoded, in the blob | 372 B | 152–164 B | **2.3x apart** |
+
+A decoded element costs about 1.5 KB and that number travels. A blob is what the model's elements *contain*, and
+it does not: Gutenberg books carry a short title and a category enum where a Sonoteca element carries file paths,
+hashes and timestamps. **ADR 0017 stated the ratio as a property of "the two representations", and it is a
+property of one model's data.** The record now quotes the per-element resident cost, which transfers, and says
+the ratio has to be divided by the deployment's own bytes per encoded element.
+
+> **A corroboration worth more than the correction.** ADR 0017 §6 estimated the offset index at roughly 21 MB
+> over a 195 MB blob — 1.11x — by arithmetic over an element count. The synthetic models measure **1.09–1.12x**.
+> That is the one number in this line that came out where the record said it would, and it is also the reason
+> the lazy half is not exact: a blob entry retains the array *plus* the index built over it.
+
+**Two things the test deliberately does not assert, and one of them has an exact floor.** A lazy entry cannot
+retain less than 1.00x its weight — each copy clones the array — and a run at 231 elements reported **0.80x**.
+Nothing was wrong: 8 copies of a 34 KB array is 275 KB and a post-GC `Runtime` sample does not resolve it. That
+is the clearest statement available of this method's precision, so it is recorded rather than turned into a
+guard that would fail on the smallest model for reasons unrelated to the cache. Nor is a 4x floor asserted,
+though the measured margin is 7.9–10.7x: pinning it would make these fixtures answerable for another model's
+element sizes, which is the mistake being corrected.
+
+> **And the ratio reads as though it falls with model size — 10.7x, 10.4x, 9.9x, 7.9x — which is not claimed
+> either.** The last row changes metamodel as well as size. Within the one metamodel the decline over a 25x
+> size range is 10.7x to 9.9x, which is small enough to be this machine.
+
+**Four documents moved, two of them operator-facing, and that is the point of measuring a figure a guide
+quotes.** `docs/snapshot-cache.md` had said the gauge was exact for the lazy half; it now says both halves are
+lower bounds and gives both margins. `docs/diagnosing-performance.md`'s OOM branch now says to compare
+`resident_bytes` x ~10 against `-Xmx`, because the cache can be the cause of an OOM while that gauge reads at a
+fraction of the heap. `docs/server-internals.md`'s heap table said the cache is "capped at the budget", which
+caps the recorded weight and not the retention. ADR 0017 §1, §5.2 and §6 carry the correction with the
+provenance of the old number intact.
+
+### And the gauge the whole measurement is about had broken four days earlier (2026-10-15)
+
+Measuring the ratio meant running the bench tier, and the bench tier was **red**:
+`SnapshotCacheBenchmarkTest` — "resolving one head repeatedly should be almost all hits" — reported a hit ratio
+of **0.49** on a resolve that was being served entirely from memory in 0.08 ms against raw JDBC's 1.4 ms. The
+cache was working perfectly. The number describing it was wrong.
+
+**Cause, and it is the blob-caching change's own shadow.** The resolve walk asks `carriesSnapshot` of the
+snapshot-bearing version on every pass. `CachingPersistenceProvider` answers that from a resident version and
+**deliberately admits nothing on a miss** — admitting would mean fetching, decoding and re-encoding a whole
+project to answer one boolean. That was harmless while the resolve's *next* step read the same version eagerly
+and admitted it. Once the lazy read replaced that step, nothing admitted the snapshot-bearing version as a
+decoded entry any more, so the probe missed on every resolve, for ever, and a workload with one counted hit per
+resolve reported one hit and one miss.
+
+> **A probe that will not admit on a miss cannot be served better next time, so counting its failures measures
+> a cache that was never asked.** That is the whole fix: `SnapshotCache.peek`, which reads without touching
+> either counter, used by the three questions that have this policy (`branchOf`, `headerOf`,
+> `carriesSnapshot`). The hot-head ratio went 0.49 → **0.98** and the budget sweep 0.83 → 0.86. No caching
+> behaviour changed: the same entries are admitted, the same reads are served, the same store call happens on a
+> miss.
+
+**Three things this cost elsewhere, each worth more than the fix.**
+
+1. **Two tests were proving "something asked the cache" with `misses() > 0`** —
+   `SnapshotCacheUnderABulkImportTest`'s pair, whose whole subject is a workload that admits nothing. That
+   inference was never sound and had simply been true; it died with the accounting. They now count
+   consultations through a wrapper that sees hits, misses **and** probes, which is the claim they always
+   needed. *An anti-vacuity check built on a side effect of the thing it is checking is not one.*
+2. **The guard that caught this is behind `-Dvellum.bench=true`** — a number an operator reads in production,
+   guarded only where a benchmark run can see it. There is now an ungated half in
+   `TheCacheHoldsTheBlobTest.What_the_hit_ratio_counts`, asserting on *deltas* across warm resolves rather
+   than the cumulative ratio, because the cumulative figure legitimately includes the warming resolve's
+   misses. The first draft of it asserted `hitRatio() > 0.8` and measured exactly 0.8, which is the kind of
+   number that passes on one machine.
+3. **The bench tier is only run when something asks it to.** This had been red since `006101b3` landed four
+   days of work earlier, in the same line of work, and the only reason it surfaced is that measuring the
+   4x ratio required a bench run. `docs/design/verification-map.md` already says a gate needs a *schedule*
+   rather than an invocation; this is the second time that sentence has been paid for.
+
+**Named follow-on, measured and not taken here:** `carriesSnapshot` still asks the store on a miss, which on a
+resolve of a cached version is a datastore round trip for a boolean the cache could answer from its own lazy
+entry (a lazy entry exists only for a version that carries a snapshot). H2 in process makes that free and a
+remote Postgres does not. It is a performance change with its own measurement to make, kept out of a correction
+whose whole point is that the accounting changed and the behaviour did not.
+
+> **How the two tiers landed, stated rather than implied.** The ungated reactor is green. The bench reactor ran
+> 1,332 tests with one failure — `DeploymentBenchmarkTest.benchmarkBothDeployments`, 1 of 16 workers,
+> `IOException: HTTP/1.1 header parser received no bytes` in `HessianRpcClient.headOf`: the signature
+> `verification-map.md` already records as *intermittent rather than healthy*, in the Hessian transport, which
+> nothing here touches. It passed on the one re-run this discipline allows, and that re-run is spent. The two
+> failures the bench tier reported before this work are both accounted for: that one, and the hit ratio above.

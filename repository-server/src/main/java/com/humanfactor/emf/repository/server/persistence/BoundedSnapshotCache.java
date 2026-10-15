@@ -58,6 +58,18 @@ public final class BoundedSnapshotCache implements SnapshotCache {
         return entry.version();
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Marks the entry most-recently-used exactly as {@link #get} does — a probe is still a real access of a
+     * resident entry, and its recency is real — and touches neither counter.
+     */
+    @Override
+    public synchronized Version peek(String projectId, VersionId id) {
+        Entry entry = map.get(new Key(projectId, id, false));
+        return entry == null ? null : entry.version();
+    }
+
     @Override
     public synchronized void put(String projectId, VersionId id, Version version, long weightBytes) {
         if (weightBytes <= 0 || weightBytes > budgetBytes) {

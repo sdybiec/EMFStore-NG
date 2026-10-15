@@ -84,7 +84,9 @@ rather than optional:
 
 So the structural problem is the first row, and it is a shape rather than a bug: **a snapshot materialises the whole
 project as an object graph, and then encodes it.** Two full representations of the same model exist at once, the
-larger of them about 4× the smaller, and both are built to produce a single `INSERT`.
+larger of them about 4× the smaller, and both are built to produce a single `INSERT`. (**The 4× is this
+record's figure for the embedder's model and it was measured on 2026-10-15** — on this repository's own models
+the graph is **7.9–10.7×** the blob. §5.2's addendum says which half of the 4× transferred and which did not.)
 
 ## 2. The four facts that make a different shape possible
 
@@ -313,10 +315,35 @@ on the argument that it obviously would.
   > **What is still owed:** the sentence above expects the *decode* path to retain blobs, and it does not.
   > `BinaryVersionCodec.readVersion` calls `readProject` and hands the result to `Snapshot.restored`, so a
   > decoded snapshot is still a full graph and a `version()` cache entry still holds one. The only producer of a
-  > blob-backed project remains `lazySnapshot(projectId, byte[])`. So the four-fold improvement is real for the
-  > resolve path and not yet for the history-walk path — and **the 4× figure itself is still unmeasured**, which
-  > is why `docs/snapshot-cache.md` calls the gauge exact for the lazy half and a lower bound for the eager
-  > half rather than quoting a ratio.
+  > blob-backed project remains `lazySnapshot(projectId, byte[])`. So the improvement is real for the resolve
+  > path and not yet for the history-walk path.
+  >
+  > **And it cost the cache's own gauge, which is worth recording here because this record asked for the
+  > change.** The resolve walk asks `carriesSnapshot` of the snapshot-bearing version every time, and
+  > `CachingPersistenceProvider` answers that from a resident version while admitting nothing on a miss. While
+  > the next step read the same version eagerly, that probe was warm; once the lazy read replaced it, nothing
+  > admitted the version as a decoded entry and the probe missed on every resolve. A hot-head resolve served
+  > entirely from memory reported a hit ratio of **0.49** until the probe was changed to one that counts
+  > neither hit nor miss (`SnapshotCache.peek`), after which it reports 0.98. Phase 6 moved a read; the
+  > statistics still described the read it replaced.
+  >
+  > **And the ratio is measured now, as of the same day — it is 7.9–10.7×, not 4×.**
+  > `HowMuchBiggerAGraphIsThanItsBlobTest` holds eight independently decoded `Version`s and eight blob-backed
+  > snapshots of the same version, and reads the retained heap of each against the blob's exact length, over
+  > four models from 231 to 30,292 elements and three runs. A decoded cache entry retains **7.9–10.7×** the
+  > weight the cache recorded for it; a blob entry retains **1.06–1.36×** — the array plus its offset index, so
+  > `residentBytes` is a lower bound on *both* halves rather than exact on one of them. §6's own arithmetic put
+  > the index at 1.11× and the synthetic models measure 1.09–1.12, which is the one number in this record that
+  > came out where it said it would.
+  >
+  > **Where the 4× came apart is worth more than the correction.** Of its two per-element halves, the resident
+  > one transfers and the encoded one does not: a decoded element costs **1,301–1,636 bytes** here against the
+  > dump's 1,476, across two metamodels and a 130× range of size, while an *encoded* element costs **152–164**
+  > here against the dump's 372. A blob is what a model's elements contain, and Gutenberg books carry short
+  > titles where a Sonoteca element carries paths, hashes and timestamps. So "about 4×" was never a constant of
+  > this cache or this codec — it is one model's data — and this record stated it as though it were a property
+  > of the two representations. What should be quoted instead is the ~1.5 KB resident per element, divided by
+  > the deployment's own bytes per encoded element.
 - `stateOwned()` — the no-copy read — loses most of its reason to exist once `copy()` is cheap. It is **not removed
   here**; removing it is a separate change with its own callers to check.
 
@@ -376,7 +403,10 @@ this ADR buys nothing at that one commit. §5.4 is what to do about it; the lazy
 The 743 MB and 195 MB rows are the heap dump's. The overlay percentages are §7's, measured. The index is arithmetic
 (roughly 500,000 entries of an id string, a long and an int); the per-element conversions come from the same dump —
 **1,476 bytes per element resident** (743,253,336 over 503,497) against **372 bytes encoded** (195,306,528 over
-~524,000), which is the 4× between the two representations stated once as a number.
+~524,000), which is the 4× between the two representations stated once as a number. **Measured against this
+repository's codec on 2026-10-15, the left-hand figure holds and the right-hand one does not**: 1,301–1,636
+bytes per element resident, 152–164 encoded, so the ratio here is 7.9–10.7× (§5.2's addendum). The per-element
+resident cost is the portable number; the ratio is a property of what the elements contain.
 
 Three things it does not fix, stated plainly because an ADR that only lists wins is an advertisement:
 

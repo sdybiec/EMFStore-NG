@@ -37,8 +37,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * lazy-capable store used to make every resolve materialise the project. Merely forwarding the capability fixes
  * that and replaces the memory hit with a fresh {@code SELECT data} per resolve — measured at 2 to 18 times the
  * time with H2 in process, so with the I/O free ({@code WhatAResolveCostsByProviderTest}). Caching the bytes
- * costs neither, and ADR 0017 §5.2 predicted it would <em>reduce</em> residency, because the graph is about four
- * times its blob.
+ * costs neither, and ADR 0017 §5.2 predicted it would <em>reduce</em> residency, because the graph is larger
+ * than its blob. ADR 0017 said "about four times"; measured on this codec it is <b>7.9 to 10.7 times</b>
+ * ({@code HowMuchBiggerAGraphIsThanItsBlobTest}).
  *
  * <h2>The invariant the whole thing rests on, which was an argument until here</h2>
  *
@@ -161,6 +162,72 @@ class TheCacheHoldsTheBlobTest {
                     "the live reader stopped working after its entry was evicted — the blob must stay reachable "
                             + "through the project that reads it");
             assertTrue(bytesOf(reader).length > 0, "and its bytes must still be there");
+        }
+    }
+
+    /**
+     * <b>What the hit ratio counts, after the blob became the thing a resolve reads.</b>
+     *
+     * <p>The gauge an operator sizes a budget from reported <b>0.49</b> for a hot-head resolve that was being
+     * served entirely from memory. Nothing was slow and nothing was wrong with the cache: the resolve walk asks
+     * {@code carriesSnapshot} of the snapshot-bearing version on every pass, that question
+     * {@linkplain CachingPersistenceProvider#carriesSnapshot deliberately admits nothing on a miss}, and once
+     * the lazy read replaced the eager one nothing else admitted that version as a decoded entry either. So a
+     * probe that could never be served counted a miss per resolve, for ever.
+     *
+     * <p>It was caught by {@code SnapshotCacheBenchmarkTest}, which is <b>behind the {@code vellum.bench}
+     * gate</b> — a guard that only a benchmark run can see, for a number an operator reads in production. This
+     * class is the ungated half of it.
+     */
+    @Nested
+    class What_the_hit_ratio_counts {
+
+        @Test
+        void a_probe_that_will_not_admit_on_a_miss_is_not_counted_as_one() {
+            JdbcPersistenceProvider jdbc = new JdbcPersistenceProvider(freshDatabase());
+            BoundedSnapshotCache cache = new BoundedSnapshotCache(64L * 1024 * 1024);
+            CachingPersistenceProvider provider = new CachingPersistenceProvider(jdbc, cache);
+            VersioningEngine engine = new VersioningEngine(provider, 25);
+            String projectId = "hitratio-" + (++dbSeq);
+            VersionId head = engine.share(projectId, bookProject(), LOG).id();
+            for (int v = 0; v < 3; v++) {
+                head = engine.commit(projectId, Branch.DEFAULT,
+                        new com.humanfactor.emf.repository.change.ChangePackage(
+                                java.util.List.of(setTitle("t" + v)), LOG), LOG).id();
+            }
+
+            engine.resolve(projectId, head); // warms every version this resolve touches
+            long missesWhenWarm = cache.stats().misses();
+            long hitsWhenWarm = cache.stats().hits();
+            for (int i = 0; i < 4; i++) {
+                engine.resolve(projectId, head);
+            }
+            long hits = cache.stats().hits() - hitsWhenWarm;
+            long misses = cache.stats().misses() - missesWhenWarm;
+
+            // Deltas, not the cumulative ratio, and deliberately: the warming resolve's own misses are real and
+            // belong in the lifetime figure. What must be true is that a resolve of an already-resident version
+            // records nothing but hits -- and the defect this guards made it record one miss per resolve, for
+            // ever, which took the hot-head ratio in SnapshotCacheBenchmarkTest to 0.49.
+            assertTrue(hits > 0, "the warm resolves recorded no hits at all, so they read nothing through "
+                    + "the cache and this measures some other arrangement");
+            assertEquals(0, misses,
+                    "a resolve answered entirely from memory recorded a miss, so hit_ratio understates the "
+                            + "cache and an operator reading it would grow a budget that is already large enough");
+            assertEquals(1.0, hits / (double) (hits + misses), 1e-9,
+                    "the hit ratio over the warm resolves alone must be exactly 1");
+        }
+
+        @Test
+        void peeking_does_not_move_either_counter() {
+            Fixture fx = fixture();
+            long hits = fx.cache.stats().hits();
+            long misses = fx.cache.stats().misses();
+
+            assertNull(fx.cache.peek(fx.projectId, fx.head), "nothing is resident yet, so this is a probe of air");
+
+            assertEquals(hits, fx.cache.stats().hits(), "a peek was counted as a hit");
+            assertEquals(misses, fx.cache.stats().misses(), "a peek was counted as a miss");
         }
     }
 

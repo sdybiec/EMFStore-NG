@@ -9,6 +9,9 @@ import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.Snapshot;
+import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,9 +40,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * engine's commit path no longer reads a version at all — it reads a
  * {@link com.humanfactor.emf.repository.version.VersionHeader}, which the caching decorator answers
  * without admitting anything. So the second test below now asserts that <em>nothing</em> is admitted,
- * where it used to assert the opposite and was right to. The hit ratio of zero in the first test is
- * unchanged and still means what it meant: the lookups that remain are header lookups, and they are
- * misses that cost a scalar {@code SELECT} rather than a project.
+ * where it used to assert the opposite and was right to.
+ *
+ * <p><b>And the evidence that the cache is consulted at all is counted here rather than read off the
+ * statistics, which is new.</b> Both tests used to prove it with {@code misses() > 0}: the header
+ * lookups missed, so a miss count above zero meant something had asked. Those lookups are
+ * {@link SnapshotCache#peek} now and are deliberately counted as neither hit nor miss — a probe that
+ * will not admit on a miss cannot be served better next time, and counting its failures made a
+ * resolve served entirely from memory report a hit ratio of 0.49. The fact the tests need is "the
+ * cache was asked", which was never the same claim as "the cache missed"; it is now asked of a
+ * counting wrapper that sees every consultation, hit, miss or probe.
  *
  * <p>Two things make the cost worse than the budget suggests, and this test pins both:
  *
@@ -58,6 +68,72 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SnapshotCacheUnderABulkImportTest {
 
     private final LogMessage log = new LogMessage("importer", Instant.EPOCH, "import");
+
+    /**
+     * A {@link BoundedSnapshotCache} that counts how many times it was <b>consulted</b> — hits, misses and
+     * the probes that are neither.
+     *
+     * <p>It exists because the anti-vacuity check these tests need is that the arrangement reaches the cache
+     * at all: a run where nothing asked would report zero entries and zero bytes, and pass every assertion
+     * below while measuring nothing. {@code misses() > 0} used to carry that, and stopped being able to when
+     * the probes that make up this workload's lookups stopped being counted as misses.
+     */
+    private static final class Counting implements SnapshotCache {
+
+        private final BoundedSnapshotCache real;
+        private long consultations;
+
+        Counting(long budgetBytes) {
+            this.real = new BoundedSnapshotCache(budgetBytes);
+        }
+
+        long consultations() {
+            return consultations;
+        }
+
+        @Override
+        public Version get(String projectId, VersionId id) {
+            consultations++;
+            return real.get(projectId, id);
+        }
+
+        @Override
+        public Version peek(String projectId, VersionId id) {
+            consultations++;
+            return real.peek(projectId, id);
+        }
+
+        @Override
+        public Snapshot lazySnapshot(String projectId, VersionId id) {
+            consultations++;
+            return real.lazySnapshot(projectId, id);
+        }
+
+        @Override
+        public void put(String projectId, VersionId id, Version version, long weightBytes) {
+            real.put(projectId, id, version, weightBytes);
+        }
+
+        @Override
+        public void putLazySnapshot(String projectId, VersionId id, Snapshot snapshot, long weightBytes) {
+            real.putLazySnapshot(projectId, id, snapshot, weightBytes);
+        }
+
+        @Override
+        public void invalidate(String projectId, VersionId id) {
+            real.invalidate(projectId, id);
+        }
+
+        @Override
+        public void invalidateProject(String projectId) {
+            real.invalidateProject(projectId);
+        }
+
+        @Override
+        public Stats stats() {
+            return real.stats();
+        }
+    }
 
     /** One "album": a handful of elements created together, the shape a cohort commit has. */
     private ChangePackage album(int n) {
@@ -78,7 +154,7 @@ class SnapshotCacheUnderABulkImportTest {
 
     @Test
     void a_linear_chain_of_commits_never_hits_the_cache_once() {
-        BoundedSnapshotCache cache = new BoundedSnapshotCache(64L * 1024 * 1024);
+        Counting cache = new Counting(64L * 1024 * 1024);
         CachingPersistenceProvider caching =
                 new CachingPersistenceProvider(new InMemoryPersistenceProvider(), cache);
         VersioningEngine engine = new VersioningEngine(caching, 1_000);
@@ -94,7 +170,9 @@ class SnapshotCacheUnderABulkImportTest {
         assertEquals(0.0, stats.hitRatio(), 1e-9,
                 "a bulk import reads each version at most once, so the cache cannot hit: "
                         + stats);
-        assertTrue(stats.misses() > 0, "the commits did resolve through the cache: " + stats);
+        assertEquals(0, stats.hits(), "a hit means some version was read twice: " + stats);
+        assertTrue(cache.consultations() > 0,
+                "nothing consulted the cache, so this run measured some other arrangement: " + stats);
     }
 
     /**
@@ -109,8 +187,8 @@ class SnapshotCacheUnderABulkImportTest {
      * {@link com.humanfactor.emf.repository.version.VersionHeader}, and
      * {@code CachingPersistenceProvider.headerOf} answers a hit from the cache and <b>admits nothing on a
      * miss</b> — for the reason {@code branchOf} already gave: a caller that wants six scalars is not evidence
-     * that the whole version will be wanted. So the misses stay (something does ask) and the entries go to
-     * zero, which is the cache no longer paying rent on a working set of one.
+     * that the whole version will be wanted. So the consultations stay (something does ask) and the entries go
+     * to zero, which is the cache no longer paying rent on a working set of one.
      *
      * <p>The assertion is inverted rather than deleted, deliberately. A deleted test would leave nothing
      * saying that a bulk import must not fill this cache, and the way that would come back is a future caller
@@ -119,7 +197,7 @@ class SnapshotCacheUnderABulkImportTest {
      */
     @Test
     void and_it_admits_nothing_at_all_because_the_commit_path_reads_no_version() {
-        BoundedSnapshotCache cache = new BoundedSnapshotCache(64L * 1024 * 1024);
+        Counting cache = new Counting(64L * 1024 * 1024);
         CachingPersistenceProvider caching =
                 new CachingPersistenceProvider(new InMemoryPersistenceProvider(), cache);
         VersioningEngine engine = new VersioningEngine(caching, 1_000);
@@ -133,8 +211,11 @@ class SnapshotCacheUnderABulkImportTest {
                 "a bulk import must admit no version into this cache (D-207): " + stats);
         assertEquals(0L, stats.residentBytes(),
                 "and so it must weigh nothing: " + stats);
-        assertTrue(stats.misses() > 0,
-                "something still asks the cache — the header lookups do, and admit nothing: " + stats);
+        assertTrue(cache.consultations() > 0,
+                "something must still ask the cache — the header lookups do, and admit nothing: " + stats);
+        assertEquals(0, stats.hits() + stats.misses(),
+                "a header probe must count as neither a hit nor a miss, or hit_ratio describes lookups the "
+                        + "cache was never asked to serve: " + stats);
         System.out.printf(
                 "[vellum] snapshot cache after 50 linear commits: %d entries, %,d resident bytes, "
                         + "hit ratio %.2f%n",

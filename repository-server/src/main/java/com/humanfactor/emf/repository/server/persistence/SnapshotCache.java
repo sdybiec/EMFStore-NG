@@ -28,6 +28,33 @@ public interface SnapshotCache {
     /** Inserts a decoded version weighing {@code weightBytes}; may evict older entries to honor the budget. */
     void put(String projectId, VersionId id, Version version, long weightBytes);
 
+    /**
+     * The cached version for {@code (projectId, id)} <b>without recording a hit or a miss</b>, or null when it
+     * is not resident.
+     *
+     * <h2>Why a second read method exists at all</h2>
+     *
+     * <p>{@code CachingPersistenceProvider} answers three cheap questions — {@code branchOf},
+     * {@code headerOf}, {@code carriesSnapshot} — from a version that happens to be resident, and
+     * <b>deliberately admits nothing when it is not</b>, because admitting would mean fetching, decoding and
+     * re-encoding a whole project to answer a question about one field. A probe with that policy can never
+     * improve its own outcome, so counting its failures as cache misses measures a cache that was never
+     * asked to serve them.
+     *
+     * <p>That is not hypothetical: once the cache began serving resolves from the blob (ADR 0017 §5.2) nothing
+     * admitted the snapshot-bearing version as a decoded entry any more, and {@code carriesSnapshot}'s probe
+     * of it — which the resolve walk makes <em>every time</em>, on the one version it is always asked about —
+     * became a permanent miss. A hot-head resolve reported a hit ratio of <b>0.49</b> while serving every
+     * resolve from memory. {@code SnapshotCacheBenchmarkTest} caught it; the gauge an operator sizes a budget
+     * from had stopped meaning what it says.
+     *
+     * <p><b>The default delegates to {@link #get}</b>, so an implementation that has not thought about this
+     * keeps its existing accounting rather than silently losing statistics it does record.
+     */
+    default Version peek(String projectId, VersionId id) {
+        return get(projectId, id);
+    }
+
     /** Evicts a single entry — used when a version is pruned by retention so the cache does not pin it. */
     void invalidate(String projectId, VersionId id);
 
@@ -55,7 +82,6 @@ public interface SnapshotCache {
         throw new UnsupportedOperationException("this SnapshotCache does not support runtime resize");
     }
 
-    /** A point-in-time snapshot of cache statistics, for sizing against the working set (spec §13.3.1). */
     /**
      * The lazily-read snapshot cached for {@code id}, or null on a miss.
      *
@@ -83,6 +109,7 @@ public interface SnapshotCache {
         // Not cached by default; see lazySnapshot.
     }
 
+    /** A point-in-time snapshot of cache statistics, for sizing against the working set (spec §13.3.1). */
     Stats stats();
 
     /**
