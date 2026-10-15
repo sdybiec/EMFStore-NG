@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server.persistence;
 
+import com.humanfactor.emf.repository.version.Snapshot;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
@@ -55,6 +56,33 @@ public interface SnapshotCache {
     }
 
     /** A point-in-time snapshot of cache statistics, for sizing against the working set (spec §13.3.1). */
+    /**
+     * The lazily-read snapshot cached for {@code id}, or null on a miss.
+     *
+     * <h2>Why this is a second key space and not a second cache</h2>
+     *
+     * A lazy snapshot ({@code BlobBackedProject} over the stored bytes, ADR 0017 phase 6) and a decoded
+     * {@link Version} are both cacheable and are <b>not the same entry</b>: one holds a blob, the other the graph
+     * decoded from it. They share this cache's budget, LRU order and statistics deliberately — two budgets over
+     * one heap is an accounting problem an operator cannot reason about, and the whole point of caching bytes
+     * instead of graphs is that the budget then counts what is actually retained.
+     *
+     * <h2>Default: a miss, which is the safe direction</h2>
+     *
+     * An implementation that does not override this simply never serves a lazy read, and
+     * {@code CachingPersistenceProvider} then fetches from the store exactly as it did before. The default is a
+     * miss rather than an exception because this is an optimisation: a cache that cannot do it should degrade,
+     * not refuse.
+     */
+    default Snapshot lazySnapshot(String projectId, VersionId id) {
+        return null;
+    }
+
+    /** Admits a lazily-read snapshot under {@code weightBytes}, which should be the blob it retains. */
+    default void putLazySnapshot(String projectId, VersionId id, Snapshot snapshot, long weightBytes) {
+        // Not cached by default; see lazySnapshot.
+    }
+
     Stats stats();
 
     /**

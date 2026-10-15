@@ -18368,3 +18368,62 @@ Falsified in both directions and watched red: making `encodeProject` promote fai
 fragmenting strategy read without promoting failed its walker case. That second one is the interesting failure
 message, because the improvement is what breaks the test: it says to move the case into the other group rather
 than delete it, so a walker becoming lazy-safe is recorded rather than quietly absorbed.
+
+### And then the fix, which was the shape neither note had proposed (2026-10-15)
+
+The cache now holds the **blob** for lazy reads and builds the snapshot over the cached bytes, so a resolve with
+the cache in front pays neither a `SELECT data` nor a materialisation. Two representations of a version under one
+budget: the decoded graph for `version()`, the bytes for `lazySnapshotAt()`.
+
+> **The cheap fix and the right fix were different, and only measuring told them apart.** Forwarding the
+> capability is four lines and would have looked like the obvious close-out; it is 2–18x slower, and the
+> benchmark that said so had its decision rule written above its numbers for exactly this reason. A four-line
+> diff that passes every test is not evidence that it is the change to make.
+
+**One assertion changed, and that was the design working.** `WhichPathAResolveTakesTest` pinned the cached arm as
+returning an `InMemoryProject` — an answer that read as a defect, recorded deliberately so that fixing it would
+have to edit an assertion rather than slip past a green build. It did: the arm now asserts `BlobBackedProject`,
+the provider census flipped `CachingPersistenceProvider` to `true`, and both edits carry the old answer in their
+message. Nothing else in the reactor moved.
+
+**The invariant that was an argument is now a test.** ADR 0017 §5.3 justified sharing one blob across projects by
+saying a stored blob is written once and never edited. With the cache handing that array to every resolve of a
+version, the argument had to become `TheCacheHoldsTheBlobTest`: two projects over one cached blob, each mutated,
+neither seeing the other, and the bytes identical afterwards. The identity half matters most —
+`VersioningEngine.baseStateOf` takes the state with `stateOwned()`, the *no-copy* read, which is safe only
+because what it is handed was built for it. Returning the cached snapshot itself would alias one mutable project
+into every concurrent resolve of that version; injected, and the test fails on the cause rather than the symptom.
+
+**And the eviction question that was posed as a design choice turned out not to be one.** `SnapshotIndex` holds
+its `byte[]` with a strong final field, so eviction drops the cache's reference and reachability keeps the array
+alive while any project reads through it. There is no "or the reader faults" branch to design around — Java
+already answers it. What is left is accounting, and it is now written where an operator looks: `residentBytes` is
+exact for the lazy half, a lower bound for the eager half, and **a floor rather than a bound while readers are in
+flight**, because the cache can evict its whole working set, report the bytes freed, and free nothing.
+
+**And it broke a feature two modules away, which the reactor caught and nothing else would have.**
+`TunableSettingsWiringTest.aReadUpgradesAnOldFormatBlobWhenTheKeyIsSet` went red: with
+`vellum.store.reencode-on-read` set, a `checkout` is supposed to upgrade a superseded blob on its way through,
+and it had stopped. The reason is the change itself. `reencodeOnRead` repairs a row when a read **decodes** it;
+`lazySnapshotAt` deliberately does not decode. While the cache withheld the capability that cost nothing — a
+resolve took the eager path, decoded, and repaired the row in passing. Once the cache served lazy reads,
+`checkout` stopped decoding, and **a format rollout on a resolve-heavy project converged on nothing**.
+
+> **A performance change disabled a migration, and the two features share no code, no package and no author's
+> attention.** The coupling is a sentence in `lazySnapshotAt`'s javadoc — "the next full read still upgrades" —
+> which was true of every caller when written and false the moment the cache began serving resolves lazily. *A
+> premise about who else will do the work is a dependency, and nothing records it as one.*
+
+Fixed in the store rather than the cache, because the store owns the migration policy: where the key is set and
+the blob is stale, the lazy read declines and lets the eager path decode and repair. That costs one
+materialisation per stale row and nothing after, which is the bargain `reencodeOnRead` already makes. Recorded
+honestly: the coverage for this interaction is that launcher test, not a focused one near the mechanism, so it
+is a slow guard on a fast path.
+
+> **Three documents had to be corrected, two of them written four days' work earlier in this same line.** The
+> operator guide's new section said the cache forfeits the lazy read; `lazySnapshotAt`'s note said the decorator
+> "does not implement this capability at all"; ADR 0017's addendum said the improvement "did not land". All three
+> were true when written and false after the fix, and the cost of landing a change includes unwriting the
+> documentation that described the defect. The ADR's entry now splits: the resolve path got its four-fold
+> improvement, the history-walk path did not, and the 4x figure is *still* unmeasured — so the guide claims
+> exactness only for the half that has it.

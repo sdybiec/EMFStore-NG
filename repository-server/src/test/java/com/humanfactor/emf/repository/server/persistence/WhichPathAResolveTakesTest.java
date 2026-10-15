@@ -51,17 +51,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * </ul>
  *
  * <p>The choice is an {@code instanceof} against the <b>outermost</b> provider, so <b>a decorator that does not
- * implement the interface removes the capability for everything underneath it</b>. Two production decorators do
- * not implement it, and one of them — {@link CachingPersistenceProvider} — is on by default
- * ({@code vellum.cache.enabled=true}, see {@code docs/snapshot-cache.md}). So the documented default
- * configuration takes the eager path on every resolve, which is the opposite of what phase 6 was built for.
+ * implement the interface removes the capability for everything underneath it</b>. One production decorator
+ * still does not: the chaos provider, so a fault-injection run resolves differently from production.
  *
- * <p><b>That is partly deliberate and partly not, and the distinction is why this is a test rather than a fix.</b>
- * {@code JdbcPersistenceProvider.lazySnapshotAt} says in as many words that the lazy read is "deliberately not
- * cached — see {@code CachingPersistenceProvider}, which does not implement this capability at all", and the
- * reason is real: that read is a fresh {@code SELECT data}, so routing it through the cache would trade a memory
- * hit for a blob fetch per resolve. What was never written down is the <em>consequence</em> — the operator guide
- * explains how to size the cache and never mentions that enabling it changes how a resolve obtains state.
+ * <h2>What this class was written for, and what has since changed</h2>
+ *
+ * <p>It was written when {@link CachingPersistenceProvider} did not implement the capability either — and that
+ * decorator is on by default ({@code vellum.cache.enabled=true}), so <b>the documented default configuration
+ * took the eager path on every resolve</b>, the opposite of what phase 6 was built for. The mechanism was
+ * deliberate and the consequence was written down nowhere: {@code JdbcPersistenceProvider.lazySnapshotAt} said
+ * the lazy read was "deliberately not cached" because it is a fresh {@code SELECT data}, and routing it through
+ * the cache would have traded a memory hit for a blob fetch per resolve.
+ *
+ * <p>Measuring that trade settled it against forwarding — 2 to 18 times the time, with H2 in process and the
+ * I/O therefore free ({@code WhatAResolveCostsByProviderTest}) — and the cache now <em>caches the blob</em>
+ * instead, so a resolve pays neither the fetch nor the materialisation. The assertions below moved with it, and
+ * are left phrased so that the move is visible rather than invisible.
  *
  * <h2>There was already a guard for this, and it cannot express this</h2>
  *
@@ -116,24 +121,20 @@ class WhichPathAResolveTakesTest {
         }
 
         @Test
-        void materialises_the_whole_project_when_the_snapshot_cache_is_in_front_of_it() {
+        void reads_through_the_blob_with_the_snapshot_cache_in_front_of_it_too() {
             JdbcPersistenceProvider jdbc = new JdbcPersistenceProvider(freshDatabase());
             CachingPersistenceProvider cached =
                     new CachingPersistenceProvider(jdbc, new BoundedSnapshotCache(64L * 1024 * 1024));
 
-            // Asked of the class rather than with `instanceof`, and not for style: the decorator is final, so
-            // javac rejects `cached instanceof LazySnapshotReads` as a provably impossible cast. The compiler
-            // states the fact more strongly than this test can — the capability is unreachable through this
-            // type by construction, not by configuration.
-            assertFalse(LazySnapshotReads.class.isAssignableFrom(CachingPersistenceProvider.class),
-                    "the decorator does not implement the capability, so the engine's probe misses it");
+            assertTrue(LazySnapshotReads.class.isAssignableFrom(CachingPersistenceProvider.class),
+                    "the decorator forwards the capability, so the engine's probe finds it");
             assertTrue(jdbc.readsSnapshotsLazily(),
-                    "and the store underneath is still perfectly able to serve it");
+                    "and the store underneath is the one that actually serves it");
 
-            assertInstanceOf(InMemoryProject.class, resolveHeadOf(cached),
-                    "so the eager path runs: a full decode and a deep copy, on every resolve. This is the "
-                            + "documented default (vellum.cache.enabled=true) and it is what this test exists "
-                            + "to make visible rather than to endorse");
+            assertInstanceOf(BlobBackedProject.class, resolveHeadOf(cached),
+                    "so the default deployment no longer materialises the project on every resolve. This "
+                            + "assertion said InMemoryProject until the cache learned to hold the blob -- the "
+                            + "edit is the record of the change, which is why the old answer was asserted");
         }
 
         @Test
@@ -175,10 +176,10 @@ class WhichPathAResolveTakesTest {
                 "JdbcPersistenceProvider", true,
                 // Correctly does not: holds decoded graphs, so there is no blob to index.
                 "InMemoryPersistenceProvider", false,
-                // Does not, and the consequence is the subject of this test class: on by default, so the default
-                // deployment resolves eagerly. Deliberate as a mechanism (the lazy read is a fresh SELECT and is
-                // not cached), undecided as a trade.
-                "CachingPersistenceProvider", false,
+                // Serves it, since it learned to cache the blob and build the lazy snapshot over the cached
+                // bytes. It answered `false` here until then, which is what made the default deployment resolve
+                // eagerly — the subject this class was written for.
+                "CachingPersistenceProvider", true,
                 // Does not: the chaos decorator, so fault-injection runs exercise the eager path and not the one
                 // production takes. Worth knowing when reading a chaos result about resolve cost.
                 "FaultInjectingPersistenceProvider", false);

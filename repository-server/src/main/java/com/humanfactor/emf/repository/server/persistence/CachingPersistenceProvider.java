@@ -1,9 +1,12 @@
 package com.humanfactor.emf.repository.server.persistence;
 
 import com.humanfactor.emf.repository.observability.ReuseDistanceProfiler;
+import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
+import com.humanfactor.emf.repository.server.codec.ByteBackedProject;
 import com.humanfactor.emf.repository.server.codec.VersionCodec;
 import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.Snapshot;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionHeader;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -21,25 +24,29 @@ import java.util.function.Predicate;
  * <p>Only {@code version} (cache lookup, populate on miss) and {@code remove} (invalidate a pruned version)
  * touch the cache; every other <em>operation</em> passes straight through.
  *
- * <p><b>A capability does not pass through, and that is the one thing to know before wrapping a store in this.</b>
- * {@link LazySnapshotReads} is an interface a provider either implements or does not, and
- * {@code VersioningEngine.baseStateOf} probes for it with {@code instanceof} against the <b>outermost</b>
- * provider. This class does not implement it — so wrapping a {@code JdbcPersistenceProvider} that would have
- * served a resolve through the stored bytes (ADR 0017 phase 6) makes every resolve take the eager path instead: a
- * full decode and a deep copy of the project. The capability is not forwarded, it is <em>removed</em>, for
- * everything underneath.
+ * <p><b>It caches versions in two representations, and that is the one thing to know before wrapping a store in
+ * this.</b> A decoded {@link Version} and the blob it was decoded from are separate entries under one budget:
+ * {@code version} serves the first, {@link #lazySnapshotAt} the second. The blob entry is what lets a resolve
+ * read through the stored bytes (ADR 0017 phase 6) with the cache in front of the store, and it is weighed at
+ * the bytes it holds, so {@code residentBytes} counts what is retained.
  *
- * <p>That is deliberate as a mechanism — {@code JdbcPersistenceProvider.lazySnapshotAt} is a fresh
- * {@code SELECT data}, so serving it through here would trade a memory hit for a blob fetch on every resolve —
- * and it was never weighed as a trade, because the cache is on by default and nothing measured what the default
- * costs. {@code WhichPathAResolveTakesTest} pins which path each provider takes, and
+ * <p><b>Until 2026-10-15 it did neither, and the consequence was the default deployment's.</b> This class did
+ * not implement {@link LazySnapshotReads} at all, and {@code VersioningEngine.baseStateOf} probes for that
+ * interface with {@code instanceof} against the <b>outermost</b> provider — so wrapping a lazy-capable store
+ * <em>removed</em> the capability for everything underneath, and every resolve paid a full decode and a deep
+ * copy of the project. The cache is on by default, so that was the documented default.
+ *
+ * <p>Merely forwarding the capability would have replaced that with a fresh {@code SELECT data} per resolve,
+ * which {@code WhatAResolveCostsByProviderTest} measured at 2 to 18 times the time with H2 in process and the
+ * I/O therefore free. Caching the bytes costs neither. {@code WhichPathAResolveTakesTest} pins which path each
+ * provider takes, {@code TheCacheHoldsTheBlobTest} holds the invariants this rests on, and
  * {@code docs/snapshot-cache.md} says what it means for an operator sizing this. Invalidation on {@code append} is
  * unnecessary — history is append-only, so a new version has a new id and never changes a cached one. On a
  * miss the fetched version is weighed with {@code weightCodec} (its serialized size) so the cache's byte
  * budget is honored; weighing runs on the miss path, which already pays a datastore read, so its cost is
  * amortized against the I/O it will save on the next hit.
  */
-public final class CachingPersistenceProvider implements PersistenceProvider {
+public final class CachingPersistenceProvider implements PersistenceProvider, LazySnapshotReads {
 
     private final PersistenceProvider delegate;
     private final SnapshotCache cache;
@@ -214,7 +221,62 @@ public final class CachingPersistenceProvider implements PersistenceProvider {
     @Override
     public void remove(String projectId, VersionId id) {
         delegate.remove(projectId, id);
-        cache.invalidate(projectId, id); // a pruned version must not linger in the cache
+        // Both representations: see SnapshotCache.invalidate for why the blob is a separate entry.
+        cache.invalidate(projectId, id);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p><b>Served from the cached blob, which is the whole point of implementing this at all.</b> The engine
+     * probes the outermost provider for {@link LazySnapshotReads}, so until this class implemented it a cache in
+     * front of a lazy-capable store made every resolve materialise the project. Forwarding straight to the store
+     * would have fixed that and replaced a memory hit with a fresh {@code SELECT data} per resolve — measured at
+     * 2 to 18 times the time, with H2 in process and the I/O therefore free
+     * ({@code WhatAResolveCostsByProviderTest}). So the blob is cached instead, and a resolve pays neither.
+     *
+     * <p><b>Every caller gets its own project over the shared bytes.</b> What is cached is the snapshot; what is
+     * returned is {@code Snapshot.restored(held.state(), ...)}, and {@code state()} copies. That copy is cheap
+     * because a lazy project's copy shares the base bytes and the index and duplicates only the overlay
+     * (ADR 0017 §5.3) — and it is <em>not optional</em>: {@code VersioningEngine.baseStateOf} takes the state
+     * with {@code stateOwned()}, the no-copy read, which is safe only because what it is handed was built for
+     * it. Returning the cached snapshot itself would alias one mutable project into every concurrent resolve of
+     * that version.
+     *
+     * <p>An opted-out project reads through, like every other access: its bytes must not become resident here
+     * any more than its graph may.
+     */
+    @Override
+    public java.util.Optional<Snapshot> lazySnapshotAt(String projectId, VersionId id) {
+        if (!(delegate instanceof LazySnapshotReads store)) {
+            return java.util.Optional.empty(); // the store cannot serve it; neither can a cache of it
+        }
+        if (!cacheableProject.test(projectId)) {
+            return store.lazySnapshotAt(projectId, id);
+        }
+        Snapshot held = cache.lazySnapshot(projectId, id);
+        if (held == null) {
+            java.util.Optional<Snapshot> fetched = store.lazySnapshotAt(projectId, id);
+            if (fetched.isEmpty()) {
+                return fetched;
+            }
+            held = fetched.get();
+            cache.putLazySnapshot(projectId, id, held, blobBytesOf(held));
+        }
+        return java.util.Optional.of(Snapshot.restored(held.state(), held.stateDigest()));
+    }
+
+    /**
+     * What a lazy snapshot retains, which is its blob — so the budget counts the bytes actually held rather
+     * than a figure derived from them.
+     *
+     * <p>Zero for a state that is not byte-backed, which {@code putLazySnapshot} declines to admit. That is the
+     * conservative direction: an entry nobody can weigh is an entry that would make {@code residentBytes} a
+     * guess, and the gauge an operator sizes the heap against has to mean something.
+     */
+    private static long blobBytesOf(Snapshot snapshot) {
+        Project state = snapshot.stateOwned(); // read-only: weighing must not pay for a copy
+        return state instanceof ByteBackedProject backed ? backed.bytes().length : 0L;
     }
 
     @Override

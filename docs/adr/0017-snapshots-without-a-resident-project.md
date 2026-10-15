@@ -297,17 +297,26 @@ on the argument that it obviously would.
   since it already prices cached versions with `sizeOf` and today retains the materialised graph, which is the
   larger of the two by about 4×.
 
-  > **This did not land, and the gap is the opposite of the sentence above (recorded 2026-10-15).** The decode
-  > path still materialises: `BinaryVersionCodec.readVersion` calls `readProject` and hands the result to
-  > `Snapshot.restored`, so a decoded snapshot is a full in-memory graph. The only producer of a blob-backed
-  > project is `lazySnapshot(projectId, byte[])`, reached only through `JdbcPersistenceProvider.lazySnapshotAt`.
-  > And because `CachingPersistenceProvider` does not implement `LazySnapshotReads` at all, wrapping a store in
-  > it makes phase 6 unreachable for `resolve` — which is phase 6's only caller. The cache is on by default, so
-  > **the default deployment does not use the lazy base read.** Neither the operator guide nor the config
-  > reference said so until now; `WhichPathAResolveTakesTest` pins which path each provider takes, and
-  > `docs/snapshot-cache.md` states the consequence where someone sizing the budget will see it. The 4× figure
-  > above is also still unmeasured, and the cache weighs entries by encoded size while retaining graphs, so the
-  > byte budget may be backing appreciably more heap than it reports. Both are owed.
+  > **Half of this landed on 2026-10-15, by a different route than the sentence above imagines, and the other
+  > half is still owed.**
+  >
+  > What was wrong first: `CachingPersistenceProvider` did not implement `LazySnapshotReads` at all, and
+  > `VersioningEngine` probes the outermost provider — so a cache in front of a lazy-capable store made phase 6
+  > unreachable for `resolve`, phase 6's only caller, in the default configuration. Neither the operator guide
+  > nor the config reference said so.
+  >
+  > **What landed:** the cache now holds the *blob* for lazy reads and builds the snapshot over the cached bytes,
+  > so a resolve pays neither a fetch nor a materialisation, and those entries are weighed at the bytes they
+  > retain. Forwarding the capability without caching the bytes was measured first and rejected — 2–18× the time
+  > with H2 in process, so with the I/O free (`WhatAResolveCostsByProviderTest`).
+  >
+  > **What is still owed:** the sentence above expects the *decode* path to retain blobs, and it does not.
+  > `BinaryVersionCodec.readVersion` calls `readProject` and hands the result to `Snapshot.restored`, so a
+  > decoded snapshot is still a full graph and a `version()` cache entry still holds one. The only producer of a
+  > blob-backed project remains `lazySnapshot(projectId, byte[])`. So the four-fold improvement is real for the
+  > resolve path and not yet for the history-walk path — and **the 4× figure itself is still unmeasured**, which
+  > is why `docs/snapshot-cache.md` calls the gauge exact for the lazy half and a lower bound for the eager
+  > half rather than quoting a ratio.
 - `stateOwned()` — the no-copy read — loses most of its reason to exist once `copy()` is cheap. It is **not removed
   here**; removing it is a separate change with its own callers to check.
 

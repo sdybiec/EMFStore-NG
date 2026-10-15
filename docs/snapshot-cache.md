@@ -54,37 +54,42 @@ shrinking evicts LRU-first to fit, growing admits more — so an operator can re
 restart. There is deliberately **no TTL** (versions are immutable, never stale) and **no entry-count cap**
 (the byte budget is the ceiling, correct given snapshot sizes vary ~45× across models).
 
-## What enabling the cache does to a `resolve`
+## What the cache holds, and what that means for a `resolve`
 
-**The cache changes how a resolve obtains base state, and the direction is not the obvious one.**
-`VersioningEngine.baseStateOf` chooses between two paths by testing whether the provider implements
-`LazySnapshotReads`:
+The cache holds versions in **two representations under one budget**, and which one a read gets depends on what
+it asked for:
 
-- a **bare** `JdbcPersistenceProvider` serves it, so a resolve reads the snapshot *through the stored bytes* and
-  materialises no project at all (ADR 0017 phase 6);
-- `CachingPersistenceProvider` does **not** implement that interface, and the test is against the outermost
-  provider — so with the cache in front, every resolve takes the **eager** path: a full decode and a deep copy of
-  the whole project.
+- `version()` serves the **decoded** version — the graph — which is what a history walk or a `getChanges` wants;
+- `lazySnapshotAt()` serves the **blob**, over which a resolve builds a project that reads elements out of the
+  stored bytes on demand (ADR 0017 phase 6). Each caller gets its own project over the shared bytes.
 
-So the default configuration (`vellum.cache.enabled=true`) trades phase 6's lazy read for the cache's hit. That is
-deliberate as a mechanism and it is not free: `JdbcPersistenceProvider.lazySnapshotAt` explains why the lazy read
-is not routed through the cache (it is a fresh `SELECT data`, so caching it would mean a blob fetch per resolve
-rather than a memory hit), but **the cost of losing it was never written down here**, which is why it is written
-down now. `WhichPathAResolveTakesTest` pins which path each provider takes.
+So a resolve with the cache in front pays **neither** a blob fetch nor a whole-project materialisation. That is
+new as of **2026-10-15** and the history matters for anyone reading older notes or heap profiles:
 
-Two consequences for an operator:
+> Until then `CachingPersistenceProvider` did not implement `LazySnapshotReads` at all. `VersioningEngine`
+> probes the **outermost** provider for that interface, so a cache in front of a lazy-capable store *removed*
+> the capability — and since the cache is on by default, **the documented default configuration materialised the
+> whole project on every resolve**, which is the opposite of what phase 6 was built for. Forwarding the
+> capability alone was measured and rejected: it replaces the memory hit with a fresh `SELECT data` per resolve,
+> at 2–18× the time with H2 in process and the I/O therefore free (`WhatAResolveCostsByProviderTest`). Caching
+> the bytes costs neither.
 
-- **A resolve-heavy workload pays per-resolve heap that the raw store does not.** `commit` on a governed project,
-  `checkout`, `stateDigest`, `canonicalForm` and `diff` all resolve; with the cache on, each materialises the
-  project.
-- **The budget below is weighed in encoded bytes and spent on decoded graphs.** ADR 0017 §5.2 puts the graph at
-  about 4× its blob, so a 256 MB budget may be backing appreciably more heap than that, and
-  `vellum_snapshot_cache_resident_bytes` is the weighed figure rather than the retained one. **This is read off
-  the ADR and has not been measured** — treat the budget as a lower bound on memory held until it has been.
+`WhichPathAResolveTakesTest` pins which path each provider takes; `TheCacheHoldsTheBlobTest` holds the
+invariants. Two things an operator should still know about the budget:
+
+- **A blob entry is weighed at the bytes it retains, so for those `residentBytes` means what it says.** A
+  decoded-version entry is still weighed by its serialized size while retaining the graph, which ADR 0017 §5.2
+  puts at about 4× the blob — unmeasured, and still owed. So the gauge is exact for the lazy half and a lower
+  bound for the eager half.
+- **`residentBytes` is a floor, not a bound, while readers are in flight.** A `SnapshotIndex` holds its `byte[]`
+  with a strong field and a project holds the index, so evicting an entry drops only the *cache's* reference:
+  ordinary reachability keeps the array alive for as long as anything reads through it. Under pressure the cache
+  can therefore evict its whole working set, report the bytes freed, and free nothing. There is no failure mode
+  here — a live reader goes on reading correctly — but an eviction rate climbing while `resident_bytes` stays
+  flat means readers are holding it, not that the gauge is broken.
 
 Neither is a reason to run without the cache: on a datastore-backed deployment it is still the difference between
-re-reading every version and serving the working set from memory. It is a reason to size `-Xmx` with the
-per-resolve materialisation in mind, which the next section did not previously say.
+re-reading every version and serving the working set from memory.
 
 ## Sizing the budget
 

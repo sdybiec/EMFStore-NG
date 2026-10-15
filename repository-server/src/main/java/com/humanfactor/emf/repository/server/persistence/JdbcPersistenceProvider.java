@@ -413,21 +413,24 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
      * <p>Answers empty when {@link #withEagerSnapshotReads()} has turned it off, which is how the eager arm of the
      * comparison is obtained: the engine's probe then misses and it resolves as every build before ADR 0017 did.
      *
-     * <p><b>Deliberately not read-repairing</b>, for the reason {@code branchOf} and {@code headerOf} give:
+     * <p><b>Deliberately not read-repairing, and therefore declining a row that needs repair.</b>
      * {@code reencodeOnRead} upgrades a row's format when a read decodes it, and this read does not decode the
-     * snapshot. The next full read still upgrades.
+     * snapshot — so where that key is set and the blob is in a superseded format, this answers empty and lets
+     * the eager path do both. It has to: once the snapshot cache began serving lazy reads, "the next full read
+     * still upgrades" stopped being true of a project whose reads are all resolves, and a format rollout
+     * converged on nothing. {@code TunableSettingsWiringTest} is what caught that.
      *
-     * <p><b>And deliberately not cached</b> — see {@code CachingPersistenceProvider}, which does not implement
-     * this capability at all. The mechanism is sound: this read is a fresh {@code SELECT data} whose
-     * {@code rs.getBytes} materialises the whole BYTEA, so routing it through the cache would replace a memory
-     * hit with a blob fetch per resolve, which on a remote store is the whole snapshot over the wire each time.
+     * <p><b>Not cached here, and deliberately so</b>: this read is a fresh {@code SELECT data} whose
+     * {@code rs.getBytes} materialises the whole BYTEA, so serving it per resolve is a blob fetch each time —
+     * on a remote store, the whole snapshot over the wire. {@code WhatAResolveCostsByProviderTest} measured
+     * that at 2 to 18 times the cached path's time with H2 in process, so with the I/O free.
      *
-     * <p><b>What that sentence did not say is what it costs, so it is said here.</b> The engine probes the
-     * outermost provider, so a cache in front of this store does not merely decline to cache the lazy read — it
-     * makes the lazy read unreachable, and every resolve materialises the project. The cache is on by default, so
-     * that is the default deployment. Whether it is the right trade is unmeasured: the alternatives are forwarding
-     * the capability (and paying the fetch) or caching the blob so the lazy read is served from memory.
-     * {@code WhichPathAResolveTakesTest} pins today's answer for every provider in the tree.
+     * <p><b>It is cached one level up instead.</b> {@code CachingPersistenceProvider} holds the blob and builds
+     * the lazy snapshot over the cached bytes, so a resolve pays neither this fetch nor the materialisation the
+     * eager path costs. That is new as of 2026-10-15: until then the decorator did not implement
+     * {@link LazySnapshotReads} at all, and because the engine probes the outermost provider, a cache in front
+     * of this store made the lazy read <em>unreachable</em> — every resolve materialised the project, in the
+     * default configuration. {@code WhichPathAResolveTakesTest} pins which path each provider takes.
      */
     @Override
     public java.util.Optional<com.humanfactor.emf.repository.version.Snapshot> lazySnapshotAt(
@@ -438,7 +441,23 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
         }
         com.humanfactor.emf.repository.server.codec.BinaryVersionCodec binary =
                 (com.humanfactor.emf.repository.server.codec.BinaryVersionCodec) codec;
-        return binary.lazySnapshot(projectId, blobOf(projectId, id));
+        byte[] blob = blobOf(projectId, id);
+        if (reencodeOnRead && codec.shouldReencode(projectId, blob)) {
+            // LAZINESS YIELDS TO A PENDING MIGRATION, and this is not a nicety.
+            //
+            // A lazy read does not decode, and `reencodeOnRead` upgrades a superseded blob only on a read that
+            // does. While the cache did not forward this capability that cost nothing: a resolve took the eager
+            // path, decoded, and repaired the row on its way through. Once the cache began serving lazy reads,
+            // `checkout` stopped decoding — and a format rollout on a resolve-heavy project converged on
+            // nothing, silently, with every test green but one.
+            //
+            // So an old-format blob declines the lazy path and lets the eager one upgrade it. That costs a
+            // materialisation on the first read of each stale row and nothing afterwards, which is the whole
+            // bargain `reencodeOnRead` already makes: spread a migration across ordinary reads. The key is off
+            // by default, so a deployment that has not opted into the rollout never pays it.
+            return java.util.Optional.empty();
+        }
+        return binary.lazySnapshot(projectId, blob);
     }
 
     /**

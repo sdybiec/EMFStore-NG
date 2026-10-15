@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server.persistence;
 
+import com.humanfactor.emf.repository.version.Snapshot;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
@@ -19,10 +20,16 @@ import java.util.Map;
  */
 public final class BoundedSnapshotCache implements SnapshotCache {
 
-    private record Key(String projectId, VersionId id) {
+    /**
+     * A version in one of two representations. {@code lazy} is part of the key because the decoded graph and the
+     * blob it was decoded from are different entries about the same version, either, neither or both of which
+     * may be resident.
+     */
+    private record Key(String projectId, VersionId id, boolean lazy) {
     }
 
-    private record Entry(Version version, long weight) {
+    /** Exactly one of {@code version} and {@code lazySnapshot} is set, matching its key's {@code lazy} flag. */
+    private record Entry(Version version, Snapshot lazySnapshot, long weight) {
     }
 
     private long budgetBytes; // mutable via resize(), guarded by the monitor
@@ -42,7 +49,7 @@ public final class BoundedSnapshotCache implements SnapshotCache {
 
     @Override
     public synchronized Version get(String projectId, VersionId id) {
-        Entry entry = map.get(new Key(projectId, id)); // access marks it most-recently-used
+        Entry entry = map.get(new Key(projectId, id, false)); // access marks it most-recently-used
         if (entry == null) {
             misses++;
             return null;
@@ -56,17 +63,48 @@ public final class BoundedSnapshotCache implements SnapshotCache {
         if (weightBytes <= 0 || weightBytes > budgetBytes) {
             return; // un-weighable, or bigger than the whole cache — do not admit it
         }
-        Key key = new Key(projectId, id);
-        Entry previous = map.put(key, new Entry(version, weightBytes));
+        Key key = new Key(projectId, id, false);
+        Entry previous = map.put(key, new Entry(version, null, weightBytes));
         residentBytes += weightBytes - (previous == null ? 0 : previous.weight());
         evictToBudget();
     }
 
     @Override
+    public synchronized Snapshot lazySnapshot(String projectId, VersionId id) {
+        Entry entry = map.get(new Key(projectId, id, true));
+        if (entry == null) {
+            misses++;
+            return null;
+        }
+        hits++;
+        return entry.lazySnapshot();
+    }
+
+    @Override
+    public synchronized void putLazySnapshot(String projectId, VersionId id, Snapshot snapshot, long weightBytes) {
+        if (snapshot == null || weightBytes <= 0 || weightBytes > budgetBytes) {
+            return; // un-weighable, or bigger than the whole cache — do not admit it
+        }
+        Key key = new Key(projectId, id, true);
+        Entry previous = map.put(key, new Entry(null, snapshot, weightBytes));
+        residentBytes += weightBytes - (previous == null ? 0 : previous.weight());
+        evictToBudget();
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Removes <b>both</b> representations. A pruned version must leave behind neither its decoded graph nor
+     * the blob that graph came from, and the two are separate entries: forgetting the second would leave a
+     * resolve reading the bytes of a version the store no longer has.
+     */
+    @Override
     public synchronized void invalidate(String projectId, VersionId id) {
-        Entry removed = map.remove(new Key(projectId, id));
-        if (removed != null) {
-            residentBytes -= removed.weight();
+        for (boolean lazy : new boolean[] {false, true}) {
+            Entry removed = map.remove(new Key(projectId, id, lazy));
+            if (removed != null) {
+                residentBytes -= removed.weight();
+            }
         }
     }
 
