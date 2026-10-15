@@ -181,8 +181,71 @@ public final class BinaryVersionCodec implements VersionCodec {
         sink.write((int) crc & 0xFF);
     }
 
+    /**
+     * The version, with its snapshot read <b>through the blob</b> rather than materialised (ADR 0017 §5.2).
+     *
+     * <h2>What changed, and what it is worth</h2>
+     *
+     * <p>This used to hand back a graph and let the caller drop the array. ADR 0017 §5.2 asked for the inverse
+     * — "afterwards, the array is what the snapshot <em>is</em>" — and named
+     * {@code CachingPersistenceProvider} as the caller it is for: that cache weighs a version entry at its
+     * serialized size, which is the blob's length to the byte, while retaining whatever the snapshot holds.
+     * Measured, a decoded entry retained <b>7.9 to 10.7 times</b> its recorded weight and a blob-backed one
+     * 1.06 to 1.36 ({@code HowMuchBiggerAGraphIsThanItsBlobTest}), so this is the difference between a budget
+     * that means something and a budget out by an order of magnitude.
+     *
+     * <p><b>It costs the same walk it always did.</b> The index is built by the real readers — every element
+     * decoded, measured and dropped — so allocation is what a full decode allocates (phase 9 measured 1.02×)
+     * and what is <em>retained</em> is three {@code int} arrays and the blob. Peak, not allocation, is what
+     * exhausts a heap.
+     *
+     * <p><b>The change package is still built.</b> Only the snapshot becomes lazy: a version's operations are
+     * what a history read and a replay are made of, and nothing is saved by deferring them.
+     *
+     * <p><b>Two cases still materialise</b>, and {@link #decodeMaterialised} is how a caller asks: a pending
+     * format migration, because the copy-forward encode would carry old element framing into the new blob, and
+     * the store's eager opt-out, which exists to be a way back. A blob with no snapshot has nothing to defer
+     * and takes this path unchanged; a legacy Java-serialized blob has no element boundary to point at and is
+     * decoded as it always was.
+     *
+     * <p><b>It retains {@code data}.</b> Every caller of this method now holds its version's bytes for as long
+     * as it holds the version — which is {@code Snapshot}'s documented property for a restored snapshot, and is
+     * the point. A caller that wants neither representation should ask {@link #metadataOf}.
+     */
     @Override
     public Version decode(String projectId, byte[] data) {
+        if (!(data.length >= 2 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1)) {
+            return legacy.decode(projectId, data); // an older Java-serialized blob (0xAC 0xED)
+        }
+        if (data.length < 3) {
+            throw new PersistenceException("truncated binary version blob (no format byte)", null);
+        }
+        int format = data[2] & 0xFF;
+        int bodyEnd = bodyEnd(data, format);           // validates + strips any CRC32 trailer
+        Counting counting = new Counting(new ByteArrayInputStream(data, 3, bodyEnd - 3));
+        Collector collector = new Collector(counting);
+        Version walked;
+        try (DataInputStream in = new DataInputStream(counting)) {
+            walked = readVersion(in, format, collector, true); // operations kept, project walked and dropped
+        } catch (IOException e) {
+            throw new PersistenceException("decode version (binary)", e);
+        }
+        SnapshotIndex index = collector.build(data);
+        if (!index.hasSnapshot()) {
+            return walked; // nothing to read lazily; the walk above already produced the whole version
+        }
+        return withSnapshot(walked, Snapshot.restored(new BlobBackedProject(index), collector.digest()));
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The decode this class performed before ADR 0017 §5.2's other half landed: one pass that builds the
+     * project. Kept as a method rather than a flag because the two callers that need it are asking a question
+     * about one blob, not configuring a codec.
+     */
+    @Override
+    public Version decodeMaterialised(String projectId, byte[] data) {
         if (!(data.length >= 2 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1)) {
             return legacy.decode(projectId, data); // an older Java-serialized blob (0xAC 0xED)
         }
@@ -199,6 +262,23 @@ public final class BinaryVersionCodec implements VersionCodec {
         } catch (IOException e) {
             throw new PersistenceException("decode version (binary)", e);
         }
+    }
+
+    /**
+     * The walked version with a snapshot attached, since the index it reads through cannot exist until the walk
+     * that measures it has finished.
+     *
+     * <p>{@code next} links are carried across although nothing writes them: they are derived from
+     * {@code previous} and are not persisted (see {@code JdbcPersistenceProvider}), so this loop copies an
+     * empty list today and will copy a full one if that ever changes, rather than dropping it silently.
+     */
+    private static Version withSnapshot(Version walked, Snapshot snapshot) {
+        Version withState = new Version(walked.id(), walked.branch(), walked.sequence(), walked.previous(),
+                walked.mergedFrom(), walked.changePackage(), snapshot, walked.historyChain());
+        for (VersionId child : walked.next()) {
+            withState.addNext(child);
+        }
+        return withState;
     }
 
     /**

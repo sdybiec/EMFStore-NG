@@ -48,6 +48,19 @@ import org.junit.jupiter.api.Test;
  * the index's own arrays and the transient {@code long[]} its sort runs over, which is the floor for an index
  * that is kept.
  *
+ * <h2>Why the arms now name {@code decodeMaterialised} and what that run reported</h2>
+ *
+ * <p>The comparison arm was {@code codec.decode}, and the other half of ADR 0017 §5.2 took that name: a decode
+ * now reads its snapshot through the blob, which <em>is</em> the index pass with the change package kept. So
+ * both arms would have been the same walk, and the first run after that change said so — 502,632 bytes against
+ * 503,232, the two guards below failing because the thing they compare had become one thing. The arm is the
+ * materialising decode, which is what "a full decode" meant here all along.
+ *
+ * <p>That near-equality is worth keeping rather than only fixing. It is the same 1.02× phase 9 measured from
+ * the other direction, and it is the price of the lazy decode stated plainly: <b>a lazy decode allocates what a
+ * materialising one allocates, and retains a blob instead of a graph.</b> Allocation was never the thing that
+ * exhausted the heap.
+ *
  * <h2>How to read the numbers</h2>
  *
  * <p>{@code getThreadAllocatedBytes} counts what the thread asked for whether or not it survived, which is the
@@ -75,14 +88,14 @@ class WhatTheIndexPassAllocatesTest {
         for (int i = 0; i < 2; i++) { // warm every path so no figure is a class-loading artefact
             codec.indexSnapshot("p", small);
             codec.indexSnapshot("p", importShaped);
-            codec.decode("p", small);
-            codec.decode("p", importShaped);
+            codec.decodeMaterialised("p", small);
+            codec.decodeMaterialised("p", importShaped);
         }
 
         long indexing = allocatedBy(() -> codec.indexSnapshot("p", small));
         long indexingImport = allocatedBy(() -> codec.indexSnapshot("p", importShaped));
-        long decoding = allocatedBy(() -> codec.decode("p", small));
-        long decodingImport = allocatedBy(() -> codec.decode("p", importShaped));
+        long decoding = allocatedBy(() -> codec.decodeMaterialised("p", small));
+        long decodingImport = allocatedBy(() -> codec.decodeMaterialised("p", importShaped));
 
         long perElement = indexing / ELEMENTS;
         long keptPerElement = codec.indexSnapshot("p", small).footprint() / ELEMENTS;
@@ -183,11 +196,11 @@ class WhatTheIndexPassAllocatesTest {
         byte[] withEscaped = encoded(elements, 1, true);
         for (int i = 0; i < 2; i++) {
             codec.indexSnapshot("p", withEscaped);
-            codec.decode("p", withEscaped);
+            codec.decodeMaterialised("p", withEscaped);
         }
 
         long indexing = allocatedBy(() -> codec.indexSnapshot("p", withEscaped));
-        long decoding = allocatedBy(() -> codec.decode("p", withEscaped));
+        long decoding = allocatedBy(() -> codec.decodeMaterialised("p", withEscaped));
 
         System.out.printf("%n==== a snapshot whose elements carry an escaped value, %,d elements ====%n"
                         + "  index   %,12d bytes  (%,d per element)%n"

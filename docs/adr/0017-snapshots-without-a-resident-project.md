@@ -312,11 +312,26 @@ on the argument that it obviously would.
   > retain. Forwarding the capability without caching the bytes was measured first and rejected — 2–18× the time
   > with H2 in process, so with the I/O free (`WhatAResolveCostsByProviderTest`).
   >
-  > **What is still owed:** the sentence above expects the *decode* path to retain blobs, and it does not.
-  > `BinaryVersionCodec.readVersion` calls `readProject` and hands the result to `Snapshot.restored`, so a
-  > decoded snapshot is still a full graph and a `version()` cache entry still holds one. The only producer of a
-  > blob-backed project remains `lazySnapshot(projectId, byte[])`. So the improvement is real for the resolve
-  > path and not yet for the history-walk path.
+  > **What was still owed landed the same day, and the sentence at the top of this bullet is now true of the
+  > decode path too.** `BinaryVersionCodec.decode` builds the span index with the real readers — the walk it
+  > already performed for `lazySnapshot` — and attaches a `BlobBackedProject` over the blob, so a `version()`
+  > cache entry retains the bytes rather than the graph. **Measured: 7.9–10.7× the recorded weight before,
+  > 1.10–1.36× after**, which is the same margin as the lazy half and is the offset index
+  > (`HowMuchBiggerAGraphIsThanItsBlobTest`). Per cached version that is 5.8 to 9.5 times less retained heap.
+  >
+  > Three things about the shape of it, because each was a choice:
+  >
+  > - **The change package stays eager.** A version's operations are what a history read and a replay are made
+  >   of; phase 9 already gives the caller that wants neither a `lazySnapshot` returning the snapshot alone.
+  > - **Allocation is unchanged, and that is the point.** The index walk decodes every element and drops it, so
+  >   a lazy decode asks the allocator for what a materialising one asks for — phase 9 measured 1.02×, and
+  >   `WhatTheIndexPassAllocatesTest` now reports the two arms within 0.2% of each other when its comparison
+  >   arm is the materialising decode. Peak, not allocation, is what exhausted the heap.
+  > - **Two cases still materialise, and `VersionCodec.decodeMaterialised` is how the store asks**: a pending
+  >   `reencodeOnRead` migration, because the copy-forward encode would carry the superseded element framing
+  >   out of the old blob into the new one, and `withEagerSnapshotReads()`, which this record describes as the
+  >   way back if something downstream depends on the materialised implementation — a switch reaching only one
+  >   of two read paths would not be that. `WhatADecodedVersionHoldsTest` pins all three rules.
   >
   > **And it cost the cache's own gauge, which is worth recording here because this record asked for the
   > change.** The resolve walk asks `carriesSnapshot` of the snapshot-bearing version every time, and

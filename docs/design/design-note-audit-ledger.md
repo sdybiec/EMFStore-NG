@@ -18532,3 +18532,84 @@ whose whole point is that the accounting changed and the behaviour did not.
 > `verification-map.md` already records as *intermittent rather than healthy*, in the Hessian transport, which
 > nothing here touches. It passed on the one re-run this discipline allows, and that re-run is spent. The two
 > failures the bench tier reported before this work are both accounted for: that one, and the hit ratio above.
+
+### The half ADR 0017 carried as owed through three addenda, and what measuring it was for (2026-10-15)
+
+ADR 0017 §5.2 asked for a decode that **retains its blob** — "afterwards, the array is what the snapshot
+*is*" — named `CachingPersistenceProvider` as the caller it was for, and said the improvement was worth about
+4×. Three addenda in a row recorded it as still owed. The measurement above is what made it a decision rather
+than a preference: a `version()` entry was weighed at its blob's length and retained **7.9–10.7×** that, so the
+thing the ADR asked for was not a tidy-up, it was the difference between a byte budget that means something and
+one out by an order of magnitude.
+
+**It landed, and the same benchmark re-measured it in the same session.** `BinaryVersionCodec.decode` now walks
+the blob with the real readers — the pass it already performed for `lazySnapshot` — and attaches a
+`BlobBackedProject` over the result. A `version()` entry retains **1.10–1.36×** its recorded weight, the same
+margin as the lazy half, which is the offset index and nothing else. Per cached version: 5.8 to 9.5 times less
+retained heap.
+
+| what a `version()` entry retains | before | after |
+|---|---|---|
+| 231 el, 34.4 KB blob | 10.70–10.72× | 1.13× |
+| 1,151 el, 174.9 KB blob | 10.42–10.44× | 1.11× |
+| 5,751 el, 914.2 KB blob | 9.77–9.86× | 1.10× |
+| 30,292 el, 4.8 MB blob | 7.89–7.90× | 1.36× |
+
+**What the change deliberately is not.**
+
+- **The change package stays eager.** A version's operations are what a history read and a replay are made of,
+  and phase 9 already gave the caller that wants neither a `lazySnapshot` returning the snapshot alone. Deferring
+  them would buy nothing and would leave a `Version` with a conspicuously empty package for someone to trip over.
+- **It is not cheaper in allocation, and saying so is the honest version.** The index walk decodes every element
+  and drops it, so a lazy decode asks the allocator for what a materialising one asks for. The first run after
+  the change proved it by accident: `WhatTheIndexPassAllocatesTest` compares the index pass against "a full
+  decode", that arm was `codec.decode`, and the two numbers came out at 502,632 against 503,232 — the test
+  failing because the things it compares had become one thing. Its arm is `decodeMaterialised` now, and that
+  near-equality is the price of the change stated plainly: **peak, not allocation, is what exhausted the heap.**
+- **Two cases still materialise, and the store asks for it explicitly** through `VersionCodec.decodeMaterialised`:
+  a pending `reencodeOnRead` migration, and `withEagerSnapshotReads()`. The first is a correctness rule, not a
+  preference — `writeProject` copies unchanged elements forward out of the base blob verbatim, so re-encoding a
+  blob-backed project to *upgrade* its row would write the superseded element framing into the new blob. It is
+  the same rule, in the same words, that `lazySnapshotAt` already stated after the cache change broke a format
+  rollout four days of work earlier. The second is the switch this record describes as "the way back if something
+  downstream turns out to depend on the old implementation"; a switch that reached one of two read paths would
+  not be that.
+
+> **The encrypting codec needed an override, and the reason generalises.** `EncryptingVersionCodec` delegates
+> `decode` to the codec underneath, and the interface's default `decodeMaterialised` calls `decode` — *its own*,
+> which is the lazy read. So without an override, a store asking for a materialised project through an
+> encrypting codec would have silently got a blob-backed one, and both reasons for asking would have been
+> defeated on encrypted deployments only. The same trap as `headerOf` and `branchOf`, for the third time in this
+> class: **an inherited default on a decorator answers with the decorator's own overrides, not the delegate's.**
+
+> **And what it retains there is plaintext**, which is worth writing down rather than discovering in a heap dump.
+> It is not a new exposure — the graph it replaces was the same data in a larger form, decrypted in the same
+> heap — and `invalidateProject`'s role in a crypto-shred is unchanged. The per-project cache opt-out remains the
+> way to keep a tenant's bytes out of memory altogether.
+
+**4,205 tests green, ungated, with no production code touched outside the codec, the encrypting wrapper and the
+store's one read.** That number is the finding: `BlobBackedProject` satisfies `Project` well enough that
+changing what *every* `version()` caller gets back moved nothing except the arms of two benchmarks that were
+naming a decode. The ADR's phase 11 lesson is the other half of why — a premise kept everywhere except the
+point of consumption is not kept — and this is what it looks like when it *is* kept everywhere.
+
+> **The second of those benchmarks is the one that priced this line of work, and re-running it is the best
+> evidence the change does what it says.** `WhatAResolveCostsByProviderTest` asserts which `Project`
+> implementation each of its four arrangements produces, and the arm modelling a cache with the capability
+> withheld started returning a `BlobBackedProject` — because the eager *resolve* path now materialises from a
+> version that already holds its bytes. The expected path is a per-arm fact there now rather than a function of
+> "does this arm reach the lazy read", since those stopped being the same question. Re-measured over three
+> runs: **the three arms this change should not touch are unchanged to within 0.1%, and the one it should help
+> fell by 2.4x at 231 elements and 10.4x at 1,151** — the cached arm no longer materialises a project it had
+> just decoded. An unchanged `raw-eager` is the other half of that check: its opt-out reaches the decode too,
+> so it must hold its ground, and it does to within 0.2%.
+
+> **How the two tiers landed, and a rate worth writing down.** The ungated reactor is green. The bench reactor
+> ran 1,332 tests with one failure in each of two runs, both `DeploymentBenchmarkTest.benchmarkBothDeployments`
+> — 1 of 16 workers, `IOException: HTTP/1.1 header parser received no bytes` in `HessianRpcClient.headOf`, the
+> signature `verification-map.md` records as *intermittent rather than healthy*. It is in the Hessian transport,
+> which nothing in this change touches, and it passed on the single re-run this discipline allows, earlier in
+> the same session. **But that is two occurrences in three bench reactor runs on one day, where the map's
+> observation was one in three** — on a four-core box running a sixteen-worker benchmark. The re-run is spent,
+> so this is recorded rather than chased: the next person to open that file should treat the rate as unmeasured
+> rather than as the map's figure, and the first thing to rule out is the box, not the transport.

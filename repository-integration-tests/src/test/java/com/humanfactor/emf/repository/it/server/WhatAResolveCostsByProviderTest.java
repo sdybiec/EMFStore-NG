@@ -120,6 +120,37 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * index A pays on every resolve and B would pay once per version — while keeping A's allocation win. The
  * measurement did not just rank them; it says what B has to do to be worth building.
  *
+ * <h2>Re-measured after the decode became lazy (2026-10-15), and what moved</h2>
+ *
+ * <p>The table above decided a change that has since landed, so it is kept as the record of that decision
+ * rather than refreshed in place. What invalidates part of it is a <em>later</em> change: a decode now reads
+ * its snapshot through the blob (ADR 0017 §5.2), so an arm that takes the eager resolve path materialises from
+ * a version that already holds its bytes. Three more runs, same machine, same shape:
+ *
+ * <pre>
+ *   231 elements          alloc/resolve     db bytes            ms   was (alloc)
+ *   raw-lazy            258,055-262,087       37,841   0.432-0.883   255,951-258,471
+ *   cached, withheld     65,271- 65,303            0   0.036-0.045           153,783
+ *   cached+A            132,031-132,183       35,615   0.279-0.386   132,095-133,021
+ *   raw-eager           715,057-716,655       37,841   0.562-0.713   715,179-718,743
+ *
+ *   1,151 elements        alloc/resolve     db bytes            ms   was (alloc)
+ *   raw-lazy            452,943-453,775      181,782   1.258-1.911   446,247-448,132
+ *   cached, withheld             72,855            0   0.051-0.092           759,223
+ *   cached+A            333,399-333,543      179,526   1.729-1.839   332,879-333,191
+ *   raw-eager         2,997,703-2,998,567    181,782   1.756-2.218 2,994,703-2,996,455
+ * </pre>
+ *
+ * <p><b>The three arms the change should not touch are unchanged to within 0.1%, and the one it should help
+ * fell by 2.4x and 10.4x.</b> That pairing is worth more than either figure: {@code raw-eager} holds its
+ * ground because its opt-out reaches the decode too, {@code raw-lazy} and {@code cached+A} because they were
+ * already reading through bytes — and the cached arm stops materialising a project it had just decoded.
+ *
+ * <p><b>It also makes one of the two comparisons recorded below moot.</b> {@code cached > rawLazy} was false at
+ * 231 elements and the reason was a confound; it is now false at <em>both</em> sizes and for a different reason
+ * — the cached arm does not materialise at all. The paragraph stays because the lesson was about reading a
+ * contaminated comparison, not about which way it pointed.
+ *
  * <h2>A claim this javadoc made from one run, and the confound it fell into</h2>
  *
  * <p>After the first run this section said the lazy read "is not unconditionally cheaper than materialising" and
@@ -199,8 +230,9 @@ class WhatAResolveCostsByProviderTest {
         }
 
         System.out.printf("  raw-lazy    = JdbcPersistenceProvider alone; the lazy read is on by default.%n");
-        System.out.printf("  cached      = CachingPersistenceProvider over it -- TODAY'S DEFAULT. The decorator%n");
-        System.out.printf("                does not implement LazySnapshotReads, so the eager path runs.%n");
+        System.out.printf("  cached      = CachingPersistenceProvider over it, with LazySnapshotReads withheld%n");
+        System.out.printf("                by this test's proxy: the arrangement that WAS the default until%n");
+        System.out.printf("                2026-10-15, when the decorator began serving the lazy read itself.%n");
         System.out.printf("  cached+A    = Shape A: the capability forwarded past the cache to the store. The%n");
         System.out.printf("                forwarding lives in this test, not in production -- nothing shipped.%n");
         System.out.printf("  raw-eager   = the store's own withEagerSnapshotReads() opt-out, for the pre-phase-6%n");
@@ -216,8 +248,7 @@ class WhatAResolveCostsByProviderTest {
     /** What would still be true on another machine: which path, and two orderings that follow from it. */
     private void guardTheShapes(List<Run> runs) {
         for (Run run : runs) {
-            String expected = run.arm.lazy ? BlobBackedProject.class.getSimpleName()
-                    : InMemoryProject.class.getSimpleName();
+            String expected = run.arm.path.getSimpleName();
             assertEquals(expected, run.path,
                     "the " + run.arm.label + " arm did not take the path it is named after, so its row is a "
                             + "measurement of some other arrangement");
@@ -265,19 +296,31 @@ class WhatAResolveCostsByProviderTest {
         return runs.stream().filter(r -> r.model.equals(model) && r.arm == arm).findFirst().orElseThrow();
     }
 
-    /** The four arrangements, and whether each is expected to reach the lazy read. */
+    /**
+     * The four arrangements, whether each reaches the lazy snapshot read, and which {@code Project}
+     * implementation it therefore produces.
+     *
+     * <p><b>Those last two stopped being the same question on 2026-10-15</b>, and the second is now recorded
+     * per arm rather than derived from the first. A decode reads its snapshot through the blob as well
+     * (ADR 0017 §5.2), so an arm that takes the <em>eager resolve path</em> — one that never calls
+     * {@code lazySnapshotAt} — still gets a {@code BlobBackedProject} back, because what it materialises from
+     * is a version that holds its bytes. The one arm that still produces a graph is {@code raw-eager}, whose
+     * {@code withEagerSnapshotReads()} opt-out reaches both read paths by design.
+     */
     private enum Arm {
-        RAW_LAZY("raw-lazy", true),
-        CACHED("cached (default)", false),
-        CACHED_FORWARDING("cached+A", true),
-        RAW_EAGER("raw-eager", false);
+        RAW_LAZY("raw-lazy", true, BlobBackedProject.class),
+        CACHED("cached, capability withheld", false, BlobBackedProject.class),
+        CACHED_FORWARDING("cached+A", true, BlobBackedProject.class),
+        RAW_EAGER("raw-eager", false, InMemoryProject.class);
 
         private final String label;
         private final boolean lazy;
+        private final Class<?> path;
 
-        Arm(String label, boolean lazy) {
+        Arm(String label, boolean lazy, Class<?> path) {
             this.label = label;
             this.lazy = lazy;
+            this.path = path;
         }
     }
 

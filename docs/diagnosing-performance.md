@@ -60,11 +60,15 @@ Which pool? (server-internals.md memory model)
     shrink the budget (resize) to leave headroom.  [snapshot-cache.md]
 ```
 
-`cache_resident_bytes` is a **lower bound** on what the cache holds, and by a wide margin on one half of it: a
-decoded-version entry is weighed at its blob's length while retaining a graph **7.9–10.7×** that
-(`HowMuchBiggerAGraphIsThanItsBlobTest`). So the cache can be the OOM's cause while this gauge reads at a
-fraction of the heap — compare `resident_bytes` × ~10 against `-Xmx`, not `resident_bytes`. See
-[snapshot-cache.md](snapshot-cache.md) for the measurement and for the lazy half, which is out by ~1.1×.
+`cache_resident_bytes` is a **lower bound** on what the cache holds: every entry is weighed at its blob's
+length and retains **1.10–1.36×** that, the margin being the offset index
+(`HowMuchBiggerAGraphIsThanItsBlobTest`). Add a tenth before comparing it with `-Xmx`.
+
+**Two configurations are out by an order of magnitude instead**, because their reads still materialise the
+project: the store's `withEagerSnapshotReads()` opt-out, and `vellum.store.reencode-on-read` while a format
+migration is in flight. There, a decoded entry retains **7.9–10.7×** its recorded weight — so the cache can be
+the OOM's cause while this gauge reads at a tenth of the heap. Check those two before trusting the gauge, and
+see [snapshot-cache.md](snapshot-cache.md) for the measurement.
 
 ### Low cache hit ratio
 

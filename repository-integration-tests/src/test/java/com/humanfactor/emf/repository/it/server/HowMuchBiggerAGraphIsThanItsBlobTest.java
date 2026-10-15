@@ -22,8 +22,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * <b>How much bigger a decoded graph is than the blob it came from</b> — the ratio ADR 0017 §5.2 states as
- * "about 4x" and this repository had never measured.
+ * <b>How much bigger a materialised graph is than the blob it came from</b> — the ratio ADR 0017 §5.2 states
+ * as "about 4x" and this repository had never measured, and what a cached version retains now that it does not
+ * materialise one.
  *
  * <h2>Why the number matters, and where it came from</h2>
  *
@@ -46,64 +47,80 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <ul>
  *   <li><b>blob</b> — {@code codec.encode(...).length}, and {@code codec.sizeOf} asserted equal to it. Exact.
  *       This is the number the cache stores as the entry's weight, in <em>both</em> halves.</li>
- *   <li><b>graph</b> — the retained heap of {@code copies} independently decoded {@code Version}s, divided by
- *       {@code copies}: a post-GC {@code Runtime} used-heap delta while the list is held live, the idiom
- *       {@code RetainedHeapByProviderBenchmarkTest} uses. The blob itself is live on both sides of the baseline,
- *       so it is not in the delta.</li>
- *   <li><b>lazy</b> — the same, for {@code copies} blob-backed snapshots, each over its <em>own</em> copy of the
- *       bytes. That is what one cache entry retains: the array plus the offset index built over it. Measuring it
- *       alongside the graph is what turns the ratio into the gauge's two error terms rather than one.</li>
+ *   <li><b>materialised</b> — the retained heap of {@code copies} independently {@code decodeMaterialised}
+ *       {@code Version}s, divided by {@code copies}: a post-GC {@code Runtime} used-heap delta while the list
+ *       is held live, the idiom {@code RetainedHeapByProviderBenchmarkTest} uses. This is what a
+ *       {@code version()} cache entry held before ADR 0017 §5.2's other half landed, and what the store still
+ *       reads under the eager opt-out or a pending format migration.</li>
+ *   <li><b>decoded</b> — the same, for {@code copies} {@code decode}d versions, each over its <em>own</em> copy
+ *       of the bytes. That is what a {@code version()} entry retains today: the array, the offset index built
+ *       over it, and the version's own change package.</li>
+ *   <li><b>lazy</b> — the same again, for {@code copies} blob-backed snapshots: what a
+ *       {@code lazySnapshotAt()} entry retains, with no change package and no version shell. Measuring all
+ *       three is what turns the ratio into the gauge's error for each kind of entry rather than one number for
+ *       two different things.</li>
  * </ul>
  *
  * <p><b>Heap figures are noisy and the blob is not</b>, so the ratio is read as a scaling law and the assertions
  * are shapes: that the two weights the cache stores are the same number, that each arm produced the
- * implementation it is named after, that a graph is larger than its blob, and that a lazy entry retains less than
- * an eager one. No threshold is asserted on a ratio, because a threshold on one machine's heap sample is a number
+ * implementation it is named after, that a materialised graph is larger than its blob, and that both of the
+ * blob-backed arms retain less than it does. No threshold is asserted on a ratio, because a threshold on one machine's heap sample is a number
  * pretending to be a claim.
  *
- * <h2>What it measured: the ratio is 7.9-10.7x, and the 4x does not transfer</h2>
+ * <h2>What it measured, and the change it then caused</h2>
  *
  * <p>Three runs on this project's build machine, 8 copies per arm. The blob column is exact and identical
  * across runs; the heap columns are given as the range the three produced.
  *
  * <pre>
- *   model                        blob (exact)    graph/blob   lazy/blob   B/element: blob / graph
- *   synthetic-small,    231 el        34.4 KB   10.60-10.74x  1.06-1.12x      152 / 1,614-1,636
- *   synthetic-small,  1,151 el       174.9 KB   10.42-10.46x  1.09-1.11x      155 / 1,621-1,628
- *   synthetic-small,  5,751 el       914.2 KB    9.85- 9.86x  1.10x           162 / 1,603-1,605
- *   real-large,      30,292 el         4.8 MB    7.89- 7.90x  1.36x           164 / 1,301-1,302
+ *   model                 blob (exact)    matl/blob     dec/blob    lazy/blob
+ *   synthetic,   231 el        34.4 KB  10.70-10.72x       1.13x   1.06-1.13x
+ *   synthetic, 1,151 el       174.9 KB  10.42-10.44x       1.11x        1.11x
+ *   synthetic, 5,751 el       914.2 KB   9.77- 9.86x       1.10x        1.10x
+ *   real-large,30,292 el        4.8 MB   7.89- 7.90x       1.36x        1.36x
+ *
+ *   B/element          encoded   materialised   decoded
+ *   synthetic,   231 el    152    1,629-1,632       171-172
+ *   synthetic, 1,151 el    155    1,621-1,625           172
+ *   synthetic, 5,751 el    162    1,591-1,604           178
+ *   real-large,30,292 el   164    1,300-1,302           223
  * </pre>
  *
- * <p><b>A decoded cache entry retains 8-11 times the weight the cache recorded for it</b>, not four times. On
- * a 256 MB budget that is the difference between a cache that fits in a 512 MB heap and one that needs 2 GB,
- * so it is not a rounding correction to ADR 0017's figure.
+ * <p><b>A materialised entry retains 7.9 to 10.7 times the weight the cache recorded for it</b>, not four
+ * times. On a 256 MB budget that is the difference between a cache that fits in a 512 MB heap and one that
+ * needs 2 GB, so it was not a rounding correction to ADR 0017's figure — and the figure's whole purpose in that
+ * record was to say that making a decode retain its blob would <em>reduce</em> residency. So this measurement
+ * went and got the other half of §5.2 built: {@code decode} now reads its snapshot through the blob, the
+ * {@code dec/blob} column is what a {@code version()} cache entry retains today, and <b>it is the same 1.10 to
+ * 1.36 as the lazy half</b> — between 5.8 and 9.5 times less than the graph it replaced. The remaining margin
+ * over the blob is the offset index; the few hundred bytes between {@code decoded} and {@code lazy} are the
+ * {@code Version} shell and its change package, which stays eager on purpose.
  *
- * <p><b>But the 4x is not a mistake either, and where it came apart is the useful part.</b> Split the ratio
- * into its two per-element halves and only one of them disagrees with the heap dump:
+ * <p><b>The 4x was not a mistake either, and where it came apart is the useful part.</b> Split it into its two
+ * per-element halves and only one disagrees with the heap dump it came from:
  *
  * <ul>
- *   <li><b>Resident bytes per element agree</b> — 1,301-1,636 here against the dump's 1,476, across two
- *       metamodels and a 130x range of model size. A decoded element costs about 1.5 KB and that number
+ *   <li><b>Resident bytes per element agree</b> — 1,300-1,632 here against the dump's 1,476, across two
+ *       metamodels and a 130x range of model size. A materialised element costs about 1.5 KB and that number
  *       travels.</li>
  *   <li><b>Encoded bytes per element do not</b> — 152-164 here against the dump's 372, a factor of 2.3. The
  *       blob is what the model's elements <em>contain</em>: Gutenberg books carry short titles and a category
  *       enum, where the embedder's elements carry file paths, hashes and timestamps.</li>
  * </ul>
  *
- * <p>So "about 4x" is a property of one model's data, not of this codec, and a sizing guide that quotes it as
- * the cache's error is quoting the wrong model's. What transfers is the resident per-element figure; the ratio
- * has to be divided by whatever the deployment's own blob costs per element, which a running server can read
- * off {@code resident_bytes / entries}.
+ * <p>So "about 4x" was a property of one model's data, not of this codec, and a sizing guide quoting it as the
+ * cache's error was quoting the wrong model's. What transfers is the per-element figure; a ratio has to be
+ * divided by whatever the deployment's own blob costs per element.
  *
- * <h2>The lazy half is not exact either, and ADR 0017 predicted by how much</h2>
+ * <h2>Neither half of the gauge is exact, and ADR 0017 predicted the margin that is left</h2>
  *
- * <p>{@code docs/snapshot-cache.md} called {@code residentBytes} "exact for the lazy half" because a blob entry
- * is weighed at the length of the array it holds. It retains <b>1.06-1.36x</b> that: the array plus the offset
- * index built over it. ADR 0017 §6's arithmetic put the index at roughly 21 MB over a 195 MB blob, which is
- * <b>1.11x</b> — and the synthetic rows measure 1.09-1.12. So the gauge is a lower bound on <em>both</em>
- * halves; it is just that one of them is out by a tenth and the other by an order of magnitude.
+ * <p>{@code docs/snapshot-cache.md} once called {@code residentBytes} "exact for the lazy half", because such
+ * an entry is weighed at the length of the array it holds. It retains <b>1.06-1.36x</b> that: the array plus
+ * the offset index built over it. ADR 0017 §6's arithmetic put the index at roughly 21 MB over a 195 MB blob,
+ * which is <b>1.11x</b> — and the synthetic rows measure 1.10-1.13. That is now the figure for <em>both</em>
+ * kinds of entry, which is the point of the change: one margin, a tenth, and the same arithmetic behind it.
  *
- * <h2>Two things deliberately not asserted</h2>
+ * <h2>Three things deliberately not asserted</h2>
  *
  * <p><b>No floor on the lazy column, although an exact one exists.</b> Each copy clones the blob, so a lazy
  * entry cannot retain less than 1.00x its weight — and a run of this test at 231 elements reported
@@ -112,11 +129,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * method's precision, so it is recorded here instead of being turned into a guard that would fail on the
  * smallest model for reasons that have nothing to do with the cache.
  *
- * <p><b>No claim that the ratio falls with model size.</b> It reads that way — 10.7x, 10.4x, 9.9x, 7.9x down
- * the table — but the last row changes metamodel as well as size ({@code library220.ecore}, a feature map and an
- * enum, against generated {@code library.ecore}), so the step from 9.9 to 7.9 is not a continuation of the three
- * above it. Within the one metamodel the decline over a 25x size range is 10.7x to 9.9x, which is small enough
- * to be this machine.
+ * <p><b>No threshold on how much the decode change saved</b>, only its direction. The margin is 5.8x to 9.5x
+ * here and it is a property of the metamodel, as the two per-element columns above show; a number from this
+ * machine asserted as a bound would be the mistake this file is about.
+ *
+ * <p><b>No claim that the materialised ratio falls with model size.</b> It reads that way — 10.7x, 10.4x,
+ * 9.9x, 7.9x down the table — but the last row changes metamodel as well as size ({@code library220.ecore}, a
+ * feature map and an enum, against generated {@code library.ecore}), so the step from 9.9 to 7.9 is not a
+ * continuation of the three above it. Within the one metamodel the decline over a 25x size range is 10.7x to
+ * 9.8x, which is small enough to be this machine.
  *
  * <p>Opt-in: {@code mvn -q -pl repository-integration-tests test -Dtest=HowMuchBiggerAGraphIsThanItsBlobTest
  * -Dvellum.bench=true} ({@code -Dvellum.bench.large=true} adds the real dataset — it holds {@code copies} whole
@@ -146,28 +167,36 @@ class HowMuchBiggerAGraphIsThanItsBlobTest {
 
         System.out.printf("%n==== how much bigger a decoded graph is than its blob ====%n");
         System.out.printf("     %d independent copies per arm, retained heap post-GC%n%n", copies);
-        System.out.printf("  %-28s %12s %12s %12s %8s %8s  %s%n",
-                "model", "blob", "graph", "lazy", "graph/", "lazy/", "B/element");
-        System.out.printf("  %-28s %12s %12s %12s %8s %8s  %s%n",
-                "", "(exact)", "(heap)", "(heap)", "blob", "blob", "blob / graph");
+        System.out.printf("  %-28s %11s %11s %11s %11s %7s %7s %7s%n",
+                "model", "blob", "materialised", "decoded", "lazy", "matl/", "dec/", "lazy/");
+        System.out.printf("  %-28s %11s %11s %11s %11s %7s %7s %7s%n",
+                "", "(exact)", "(heap)", "(heap)", "(heap)", "blob", "blob", "blob");
 
         List<Row> rows = new ArrayList<>();
         for (GutenbergFixture fx : models) {
             Row row = measure(fx);
             rows.add(row);
-            System.out.printf("  %-28s %12s %12s %12s %7.2fx %7.2fx  %,d / %,d%n",
-                    row.model, humanBytes(row.blobBytes), humanBytes(row.graphBytes), humanBytes(row.lazyBytes),
-                    row.graphBytes / (double) row.blobBytes, row.lazyBytes / (double) row.blobBytes,
-                    row.blobBytes / row.elements, row.graphBytes / row.elements);
+            System.out.printf("  %-28s %11s %11s %11s %11s %6.2fx %6.2fx %6.2fx%n",
+                    row.model, humanBytes(row.blobBytes), humanBytes(row.graphBytes),
+                    humanBytes(row.decodedBytes), humanBytes(row.lazyBytes),
+                    row.graphBytes / (double) row.blobBytes, row.decodedBytes / (double) row.blobBytes,
+                    row.lazyBytes / (double) row.blobBytes);
+            System.out.printf("  %-28s B/element: %,d encoded, %,d materialised, %,d decoded%n", "",
+                    row.blobBytes / row.elements, row.graphBytes / row.elements,
+                    row.decodedBytes / row.elements);
         }
 
-        System.out.printf("%n  blob   = codec.encode().length, == codec.sizeOf() (asserted). The weight the cache%n");
-        System.out.printf("           stores for an entry -- for the decoded half AND the lazy half.%n");
-        System.out.printf("  graph  = retained heap of one decoded Version: what a version() entry really holds.%n");
-        System.out.printf("  lazy   = retained heap of one blob-backed snapshot, each over its own copy of the%n");
-        System.out.printf("           bytes: what a lazySnapshotAt() entry really holds (array + offset index).%n");
-        System.out.printf("  graph/blob is the error in residentBytes for the decoded half. ADR 0017 5.2 puts it%n");
-        System.out.printf("  at about 4x, from the embedder's heap dump: 1,476 B/element resident / 372 encoded.%n");
+        System.out.printf("%n  blob         = codec.encode().length, == codec.sizeOf() (asserted). The weight the%n");
+        System.out.printf("                 cache stores for an entry -- for BOTH kinds of entry.%n");
+        System.out.printf("  materialised = codec.decodeMaterialised: the graph. What a version() entry held%n");
+        System.out.printf("                 until ADR 0017 5.2's other half landed, and what the store still%n");
+        System.out.printf("                 reads under the eager opt-out or a pending format migration.%n");
+        System.out.printf("  decoded      = codec.decode: what a version() entry holds NOW -- the blob, its%n");
+        System.out.printf("                 offset index, and the version's own change package.%n");
+        System.out.printf("  lazy         = codec.lazySnapshot: the snapshot alone, no change package.%n");
+        System.out.printf("  matl/blob is what residentBytes was out by for a decoded entry; dec/blob is what it%n");
+        System.out.printf("  is out by now. ADR 0017 5.2 put the first at about 4x, from the embedder's heap%n");
+        System.out.printf("  dump: 1,476 B/element resident / 372 encoded.%n");
         System.out.printf("  HEAP SAMPLES ARE NOISY: read the ratios as a scaling law, not as exact bytes.%n");
 
         guardTheShapes(rows);
@@ -184,16 +213,26 @@ class HowMuchBiggerAGraphIsThanItsBlobTest {
 
             // Anti-vacuity: an arm that took the other path would make the ratio 1.0 and read as a finding.
             assertEquals(InMemoryProject.class.getSimpleName(), row.eagerPath,
-                    row.model + ": the decoded arm did not produce a resident graph");
+                    row.model + ": the materialising arm did not produce a resident graph");
+            assertEquals(BlobBackedProject.class.getSimpleName(), row.decodedPath,
+                    row.model + ": a decode must read its snapshot through the blob (ADR 0017 §5.2)");
             assertEquals(BlobBackedProject.class.getSimpleName(), row.lazyPath,
                     row.model + ": the lazy arm did not produce a blob-backed project");
 
             assertTrue(row.graphBytes > row.blobBytes,
-                    row.model + ": a decoded graph must retain more than the blob it came from ("
+                    row.model + ": a materialised graph must retain more than the blob it came from ("
                             + row.graphBytes + " vs " + row.blobBytes + ")");
             assertTrue(row.lazyBytes < row.graphBytes,
-                    row.model + ": a blob-backed snapshot must retain less than a decoded graph -- that is the "
-                            + "premise ADR 0017 phase 6 rests on (" + row.lazyBytes + " vs " + row.graphBytes + ")");
+                    row.model + ": a blob-backed snapshot must retain less than a materialised graph -- that is "
+                            + "the premise ADR 0017 phase 6 rests on (" + row.lazyBytes + " vs "
+                            + row.graphBytes + ")");
+
+            // The claim the decode change rests on, and the one an operator's budget depends on: a version()
+            // entry retains far less than the graph it used to. Direction only -- the margin is this machine's.
+            assertTrue(row.decodedBytes < row.graphBytes,
+                    row.model + ": a decoded version must retain less than the graph it would have materialised,"
+                            + " or ADR 0017 §5.2's other half bought nothing (" + row.decodedBytes + " vs "
+                            + row.graphBytes + ")");
 
             // NOT ASSERTED, AND ONE OF THEM HAS AN EXACT FLOOR. `lazyBytes >= blobBytes` must hold -- each copy
             // clones the array -- and a run of this test at 231 elements reported 0.80x it. 8 copies of a 34 KB
@@ -206,7 +245,8 @@ class HowMuchBiggerAGraphIsThanItsBlobTest {
     }
 
     private record Row(String model, int elements, long blobBytes, long sizeOfBytes, long graphBytes,
-                       long lazyBytes, String eagerPath, String lazyPath) {
+                       long decodedBytes, long lazyBytes, String eagerPath, String decodedPath,
+                       String lazyPath) {
     }
 
     private Row measure(GutenbergFixture fx) throws IOException {
@@ -217,12 +257,22 @@ class HowMuchBiggerAGraphIsThanItsBlobTest {
         long base = usedHeapAfterGc();
         List<Version> graphs = new ArrayList<>(copies);
         for (int i = 0; i < copies; i++) {
-            graphs.add(codec.decode(project, blob));
+            graphs.add(codec.decodeMaterialised(project, blob));
         }
         long graphHeap = usedHeapAfterGc() - base;
         String eagerPath = graphs.get(0).snapshot().stateOwned().getClass().getSimpleName();
         Reference.reachabilityFence(graphs);
         graphs = null; // out of the next baseline, and out of the way of its allocations
+
+        base = usedHeapAfterGc();
+        List<Version> decoded = new ArrayList<>(copies);
+        for (int i = 0; i < copies; i++) {
+            decoded.add(codec.decode(project, blob.clone()));
+        }
+        long decodedHeap = usedHeapAfterGc() - base;
+        String decodedPath = decoded.get(0).snapshot().stateOwned().getClass().getSimpleName();
+        Reference.reachabilityFence(decoded);
+        decoded = null;
 
         base = usedHeapAfterGc();
         List<Snapshot> lazy = new ArrayList<>(copies);
@@ -234,7 +284,8 @@ class HowMuchBiggerAGraphIsThanItsBlobTest {
         Reference.reachabilityFence(lazy);
 
         return new Row(fx.label() + " (" + fx.elementCount() + " el)", fx.elementCount(), blob.length,
-                encoded.sizeOf(), graphHeap / copies, lazyHeap / copies, eagerPath, lazyPath);
+                encoded.sizeOf(), graphHeap / copies, decodedHeap / copies, lazyHeap / copies, eagerPath,
+                decodedPath, lazyPath);
     }
 
     private record Encoded(byte[] blob, long sizeOf) {

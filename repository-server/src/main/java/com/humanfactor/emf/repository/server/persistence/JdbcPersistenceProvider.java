@@ -300,11 +300,35 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
         }
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p><b>The snapshot comes back over the stored bytes</b> where the codec can do that (ADR 0017 §5.2), so a
+     * caller holding this version holds its blob rather than the graph decoded from it. The snapshot cache is
+     * the caller that matters: it weighs an entry at the blob's length either way, and only one of the two
+     * things it could retain is that size.
+     *
+     * <p><b>Two cases materialise instead</b>, and they are the same two the lazy snapshot read already
+     * refuses for:
+     *
+     * <ul>
+     *   <li><b>A pending re-encode.</b> The upgrade below rewrites this row from the version just read, and a
+     *       blob-backed project's unchanged elements are copied forward out of the <em>old</em> bytes — so a
+     *       lazy read here would write the superseded framing into the new blob. Laziness yields to a pending
+     *       migration, which is the rule {@link #lazySnapshotAt} states in the same words.</li>
+     *   <li><b>The eager opt-out.</b> {@link #withEagerSnapshotReads()} is documented as the way back if
+     *       something downstream depends on the materialised implementation. A switch that left this path lazy
+     *       would not be one.</li>
+     * </ul>
+     */
     @Override
     public Version version(String projectId, VersionId id) {
         byte[] raw = blobOf(projectId, id);
-        Version v = codec.decode(projectId, raw);
-        if (reencodeOnRead && codec.shouldReencode(projectId, raw)) {
+        boolean migrating = reencodeOnRead && codec.shouldReencode(projectId, raw);
+        Version v = migrating || !lazySnapshotReads
+                ? codec.decodeMaterialised(projectId, raw)
+                : codec.decode(projectId, raw);
+        if (migrating) {
             rewriteOnRead(projectId, List.of(id.value()), List.of(codec.encode(projectId, v)));
         }
         return v;

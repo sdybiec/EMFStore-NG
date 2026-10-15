@@ -24,11 +24,19 @@ import java.util.function.Predicate;
  * <p>Only {@code version} (cache lookup, populate on miss) and {@code remove} (invalidate a pruned version)
  * touch the cache; every other <em>operation</em> passes straight through.
  *
- * <p><b>It caches versions in two representations, and that is the one thing to know before wrapping a store in
- * this.</b> A decoded {@link Version} and the blob it was decoded from are separate entries under one budget:
- * {@code version} serves the first, {@link #lazySnapshotAt} the second. The blob entry is what lets a resolve
- * read through the stored bytes (ADR 0017 phase 6) with the cache in front of the store, and it is weighed at
- * the bytes it holds, so {@code residentBytes} counts what is retained.
+ * <p><b>It caches versions in two entries, and that is the one thing to know before wrapping a store in
+ * this.</b> A decoded {@link Version} and the snapshot read straight out of its blob are separate entries
+ * under one budget: {@code version} serves the first, {@link #lazySnapshotAt} the second. The second is what
+ * lets a resolve read through the stored bytes (ADR 0017 phase 6) with the cache in front of the store.
+ *
+ * <p><b>Both now retain the blob rather than a graph</b>, as of 2026-10-15: a decode reads its snapshot through
+ * the stored bytes too (ADR 0017 §5.2), so the two entries differ in what else they carry — the first keeps
+ * the version's change package — and not in how the project is held. Each is weighed at the blob's length and
+ * retains about a tenth more than that, the offset index, so {@code residentBytes} means roughly what it says
+ * for every entry. It did not: while a decode materialised, a {@code version} entry was weighed at its blob's
+ * length while retaining 7.9 to 10.7 times it ({@code HowMuchBiggerAGraphIsThanItsBlobTest}). The store still
+ * materialises under its eager opt-out and for a read that is about to rewrite its row, and entries from those
+ * reads are back in that regime.
  *
  * <p><b>Until 2026-10-15 it did neither, and the consequence was the default deployment's.</b> This class did
  * not implement {@link LazySnapshotReads} at all, and {@code VersioningEngine.baseStateOf} probes for that

@@ -55,6 +55,33 @@ public interface VersionCodec {
     Version decode(String projectId, byte[] data);
 
     /**
+     * The same version, with its snapshot <b>materialised as a resident graph</b> rather than read through the
+     * stored bytes.
+     *
+     * <h2>Why a second decode exists, when the first one is supposed to be the cheap one</h2>
+     *
+     * <p>{@link #decode} hands back a snapshot over the blob where the format allows it (ADR 0017 §5.2), which
+     * is what the snapshot cache wants: the entry then retains the bytes rather than the graph decoded from
+     * them. Two callers need the opposite, and neither is a preference:
+     *
+     * <ul>
+     *   <li><b>A pending format migration.</b> A blob-backed project reads the <em>old</em> bytes and the
+     *       copy-forward encode writes unchanged elements out of them verbatim, so re-encoding one to upgrade
+     *       its row would carry the old framing into the new blob. The store therefore materialises when it is
+     *       about to rewrite, which is the rule {@code lazySnapshotAt} already states for the same reason.</li>
+     *   <li><b>The eager opt-out.</b> {@code JdbcPersistenceProvider.withEagerSnapshotReads()} is documented as
+     *       the way back if something downstream turns out to depend on the old implementation. A switch that
+     *       left this path lazy would not be that, so it reaches both.</li>
+     * </ul>
+     *
+     * <p>The default is {@link #decode}, which is correct for every codec that materialises anyway — a codec
+     * with no lazy read has nothing to opt out of.
+     */
+    default Version decodeMaterialised(String projectId, byte[] data) {
+        return decode(projectId, data);
+    }
+
+    /**
      * The same version with its snapshot left out, for a caller that wants many versions at once.
      *
      * <p>A history listing is the one of those, and it exhausted a heap: every version it returned carried

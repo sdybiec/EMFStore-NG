@@ -11,6 +11,12 @@ import com.humanfactor.emf.repository.version.VersionId;
  * {@link BoundedSnapshotCache} (a JDK-only, size-weighted LRU); a production deployment can bind a richer
  * implementation (e.g. Caffeine) behind the same contract, injected into {@link CachingPersistenceProvider}.
  *
+ * <p><b>What an entry holds.</b> A cached version's snapshot is read through the stored bytes (ADR 0017 §5.2),
+ * so an entry retains its blob and an offset index rather than a decoded graph — about a tenth more than the
+ * weight the caller supplies, where it used to be eight to eleven times it. Two store configurations still
+ * hand over a materialised project: the eager opt-out, and a read taken to rewrite its row during a format
+ * migration.
+ *
  * <p><b>Why caching versions is safe.</b> History is append-only, so a cached version is <em>never stale</em> —
  * the {@link VersionId} key is permanently valid and eviction is purely for memory, never for coherence
  * (which also makes a per-node cache coherent across a fleet with no invalidation). And sharing a decoded

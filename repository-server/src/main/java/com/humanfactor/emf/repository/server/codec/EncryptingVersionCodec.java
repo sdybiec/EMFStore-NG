@@ -66,6 +66,28 @@ public final class EncryptingVersionCodec implements VersionCodec {
     /**
      * {@inheritDoc}
      *
+     * <p>Delegated rather than inherited, for the reason {@link #metadataOf} gives: the interface's default
+     * would call <em>this</em> class's {@link #decode}, which is the lazy read, so a caller asking for a
+     * materialised project would silently get a blob-backed one and the store's two reasons for asking —
+     * a pending migration and the eager opt-out — would both be defeated through an encrypting codec only.
+     *
+     * <p><b>What the lazy read retains here is plaintext</b>, and that is not a new exposure: the graph it
+     * replaces was the same data in a larger form, decrypted in the same heap. It is smaller and it is still
+     * plaintext, so {@code invalidateProject}'s role in a crypto-shred (PROD-10) is unchanged and
+     * {@code CachingPersistenceProvider}'s per-project opt-out remains the way to keep a tenant's bytes out of
+     * memory altogether.
+     */
+    @Override
+    public Version decodeMaterialised(String projectId, byte[] data) {
+        try (com.humanfactor.emf.repository.tracing.Span span = tracer.start("cipher.open")) {
+            span.attribute("project", projectId);
+            return base.decodeMaterialised(projectId, cipher(projectId).open(data));
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     *
      * <p>Delegated rather than inherited. The default would call {@link #decode}, which is the full read this
      * exists to avoid — so an encrypted repository would have silently kept the behaviour that exhausted a heap,
      * and nothing would have said so.
