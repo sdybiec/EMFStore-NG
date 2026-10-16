@@ -189,8 +189,8 @@ same six-point structural contract (identity, type, features, containment, order
   the commit seam**, which is the valuable 5% of governance for a string comparison. **Both are now built**: the skew
   check here, EMF's validation in Sonoteca's sweep (its D-398) — and §11.1 records why that did not use this
   repository's `EmfValidationConstraint`, together with the one measurement a future incremental validator here would
-  want (`Diagnostician.VALIDATE_RECURSIVELY`, ~2 µs an object against 60.9 ms for a whole-tree call over 5,000
-  tracks).
+  want (`Diagnostician.VALIDATE_RECURSIVELY`, a couple of microseconds an object against better than half of a
+  100 ms budget for one whole-tree call over 5,000 tracks).
 - **[rubric-emf-fidelity.md](rubric-emf-fidelity.md)** — *What a production Ecore loses in Rubric, and what to do
   about it* (**analysis, not built**). The grammar above, measured against a metamodel nobody here wrote: two
   production `.ecore` files (103 classes, 56 enums, **525 features**) plus the external package they inherit from.

@@ -264,12 +264,13 @@ part worth recording here, because the next person to read §11.1 will reach for
   semantics transfer and the class does not: leaf diagnostics only, a severity threshold at `WARNING`, the
   offending element out of the diagnostic's `data`.
 - **`check(Project)`'s one `diagnostician.validate(root)` per root is also the wrong shape for a budgeted
-  caller**, measured on Sonoteca's model: **60.9 ms over a 5,000-track library**, warm, in a call that cannot
-  yield, against the 100 ms its display thread allows. `Diagnostician.VALIDATE_RECURSIVELY` (public since EMF
-  2.14) lets the caller iterate instead and ask about one object at a time — **about 2 µs an object, a 4.4 ms
-  hop** — which is what made the pass schedulable at all. Anything here that ever wants to validate
-  incrementally wants that lever too. (Sonoteca's `SemanticSweepScaleTest` prints both figures; an earlier
-  unwarmed probe said 89–130 ms, which is the number its D-398 corrects.)
+  caller**, measured on Sonoteca's model: **better than half of its 100 ms display-thread budget over a
+  5,000-track library**, warm, in a call that cannot yield. `Diagnostician.VALIDATE_RECURSIVELY` (public since
+  EMF 2.14) lets the caller iterate instead and ask about one object at a time — **a couple of microseconds an
+  object, a hop in single-digit milliseconds** — which is what made the pass schedulable at all. Anything here
+  that ever wants to validate incrementally wants that lever too. (No millisecond figure, on purpose:
+  Sonoteca's `SemanticSweepScaleTest` prints them because three runs on one machine gave 60.9, 54.3 and
+  54.8 ms, and an earlier unwarmed probe said 89–130. Its D-398 records quoting those as facts twice.)
 - **One hazard this class is exposed to as written.** It builds a fresh `Diagnostician` and context per `check`,
   so it is safe today; a caller that cached either across calls would get a false *"an object may not circularly
   contain itself"* about the root, because `EObjectValidator.validate_NoCircularContainment` marks the first
