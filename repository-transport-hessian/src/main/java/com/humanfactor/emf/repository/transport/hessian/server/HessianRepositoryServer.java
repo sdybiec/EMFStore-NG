@@ -95,14 +95,18 @@ public final class HessianRepositoryServer {
             case "commit": {
                 Object tokenValue = req.get("token");
                 CommitToken token = tokenValue == null ? null : new CommitToken((String) tokenValue);
-                Version v = endpoint.commit(
+                // commitDeclaring rather than commit, unconditionally: its contract is that a null declaration
+                // behaves exactly like the plain commit, so routing every call through it keeps one path here
+                // and makes an absent field mean "undeclared" rather than "unchecked by accident".
+                Version v = endpoint.commitDeclaring(
                         (String) req.get("projectId"),
                         (String) req.get("branch"),
                         VersionId.of((String) req.get("expectedBase")),
                         WireCodec.decodeChangePackage(req.get("changePackage")),
                         WireCodec.decodeLog(req.get("log")),
                         (String) req.get("owner"),
-                        token);
+                        token,
+                        (String) req.get("declaredMetamodel"));
                 return map("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
             }
             case "headOf": {
@@ -186,6 +190,7 @@ public final class HessianRepositoryServer {
             // client keeps matching it.
             return switch (rejected.reason()) {
                 case STALE_BASE -> "commit-rejected:stale-base";
+                case METAMODEL_SKEW -> "commit-rejected:metamodel-skew";
                 case LOCKED -> "commit-rejected:locked";
                 case UNKNOWN -> "commit-rejected";
             };

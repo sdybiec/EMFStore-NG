@@ -707,6 +707,23 @@ public final class SecuredRepositoryService {
      */
     public Version commit(SessionId sid, String projectId, String branch, VersionId expectedBase,
                           ChangePackage cp, LogMessage log, CommitToken token, VersionId mergedFrom) {
+        return commit(sid, projectId, branch, expectedBase, cp, log, token, mergedFrom, null);
+    }
+
+    /**
+     * The same commit, carrying the <b>metamodel id the committing client declares</b> — the vintage half of
+     * §14.1's trust boundary, refused by {@link RepositoryService} when it is not the project's.
+     *
+     * <p>Authorization and the quotas are unchanged and still happen first, which is the order that matters: a
+     * client that may not write here learns that, not which metamodel the project is under. And because the
+     * refusal is thrown by the delegate inside the reserved block, every held reservation is cancelled — a
+     * commit refused for skew is charged against no budget, exactly like one refused for a stale base.
+     *
+     * @param declaredMetamodelId the client's declared metamodel id, or null to declare nothing
+     */
+    public Version commit(SessionId sid, String projectId, String branch, VersionId expectedBase,
+                          ChangePackage cp, LogMessage log, CommitToken token, VersionId mergedFrom,
+                          String declaredMetamodelId) {
         Session session = guard(sid, projectId, Action.WRITE);
         refuseWhileDraining();
         String user = session.username();
@@ -738,7 +755,8 @@ public final class SecuredRepositoryService {
             throw overBudget;
         }
         try {
-            Version v = delegate.commit(projectId, branch, expectedBase, cp, log, user, token, mergedFrom);
+            Version v = delegate.commit(projectId, branch, expectedBase, cp, log, user, token, mergedFrom,
+                    declaredMetamodelId);
             reservations.forEach(CommitQuota.Reservation::confirm);
             return v;
         } catch (RuntimeException e) {

@@ -120,6 +120,8 @@ violations say what to fix.
 Which of the first two you see is a matter of timing rather than of your code. A well-behaved holder releases its
 lock the instant its `sync` finishes, so the usual refusal is a moved head; a `LOCKED` one means the other client
 is still inside its critical section, or that its lease expired and someone else took the project. Handle both.
+`METAMODEL_SKEW` is neither, and no timing produces it: it means this build declared a metamodel the project is
+not under, so the remedy is a different build (or a migration) and a retry loop is wasted round trips.
 
 <!-- recipe: diagnose-a-refused-commit -->
 ```java
@@ -148,6 +150,10 @@ return switch (result.status()) {
         // else's lock, and if you are already at head it is a round trip that changes nothing.
         // syncWhenFree() owns that loop, backing off and capping the wait by the holder's lease.
         case LOCKED -> "someone else is saving right now; waiting for them to finish";
+
+        // This build declared a metamodel the project is not under (§14.1's vintage check). Neither
+        // updating nor waiting helps: the client is wrong for the library, so stop and say so.
+        case METAMODEL_SKEW -> "cannot save: this version of the application does not match the library";
 
         // A server too old to tag its 409s. Update first (the commoner case); if it is still refused,
         // treat it as busy.

@@ -74,6 +74,24 @@ public final class RemoteRepositoryService implements RepositoryEndpoint {
     @Override
     public Version commit(String projectId, String branch, VersionId expectedBase,
                           ChangePackage changePackage, LogMessage log, String owner, CommitToken token) {
+        return commit(projectId, branch, expectedBase, changePackage, log, owner, token, null);
+    }
+
+    /**
+     * The declaring commit over the map wire: the declaration travels as one more request field, so an older
+     * server simply does not see it and an older client never sends it. Both directions degrade to today's
+     * behaviour, which is what makes this additive.
+     */
+    @Override
+    public Version commitDeclaring(String projectId, String branch, VersionId expectedBase,
+                                   ChangePackage changePackage, LogMessage log, String owner, CommitToken token,
+                                   String declaredMetamodelId) {
+        return commit(projectId, branch, expectedBase, changePackage, log, owner, token, declaredMetamodelId);
+    }
+
+    private Version commit(String projectId, String branch, VersionId expectedBase,
+                           ChangePackage changePackage, LogMessage log, String owner, CommitToken token,
+                           String declaredMetamodelId) {
         Map<String, Object> req = request("commit");
         req.put("projectId", projectId);
         req.put("branch", branch);
@@ -83,6 +101,9 @@ public final class RemoteRepositoryService implements RepositoryEndpoint {
         req.put("owner", owner);
         if (token != null) {
             req.put("token", token.value());
+        }
+        if (declaredMetamodelId != null) {
+            req.put("declaredMetamodel", declaredMetamodelId);
         }
         Map<String, Object> r = call(req);
         return new Version(VersionId.of((String) r.get("version")), (String) r.get("branch"),
@@ -193,6 +214,8 @@ public final class RemoteRepositoryService implements RepositoryEndpoint {
                     message, CommitRejectedException.Reason.STALE_BASE, null, null);
             case "commit-rejected:locked" -> new CommitRejectedException(
                     message, CommitRejectedException.Reason.LOCKED, null, null);
+            case "commit-rejected:metamodel-skew" -> new CommitRejectedException(
+                    message, CommitRejectedException.Reason.METAMODEL_SKEW, null, null);
             case "lock-unavailable" -> new LockUnavailableException(message);
             case "already-exists" -> new AlreadyExistsException(message);
             case "validation" -> new ValidationException(message);

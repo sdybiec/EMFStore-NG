@@ -179,6 +179,14 @@ same six-point structural contract (identity, type, features, containment, order
   five seams with a repair-vs-reject posture per seam (lift/ingress repair, fail-fast edit guards, the pre-commit gate,
   and the opt-in incremental server trust boundary); see [vellum-sdk.md §5.4](vellum-sdk.md) and
   [ADR 0013](../adr/0013-enforcing-the-rubric-grammar.md).
+- **[scoping-an-ecore-conformance-validator.md](scoping-an-ecore-conformance-validator.md)** — *Should an embedder's
+  Ecore be enforced on the commit path?* (**scope and decision; the answer is no**). Scopes an `EcoreModelValidator`
+  against the promotion constraint — the audit finds every existing integrity walker reaching for `element(id)`, which
+  promotes into the overlay and would undo ADR 0017's laziness — then settles the premise it was written to serve:
+  Sonoteca does not need governance, because `CommitValidator` is already the structural trust boundary and generated
+  EMF API makes the rest unrepresentable at compile time. §10 records the decision and its re-open triggers; §11 the two
+  cheap replacements that took its place — EMF's own validation on the existing sweep, and the **metamodel-skew check at
+  the commit seam**, which is the valuable 5% of governance for a string comparison.
 - **[rubric-emf-fidelity.md](rubric-emf-fidelity.md)** — *What a production Ecore loses in Rubric, and what to do
   about it* (**analysis, not built**). The grammar above, measured against a metamodel nobody here wrote: two
   production `.ecore` files (103 classes, 56 enums, **525 features**) plus the external package they inherit from.

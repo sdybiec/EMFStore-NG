@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 102 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 99 design notes that leaves, **all 99 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
+what is still owed · **Coverage:** `docs/design/` holds 103 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 100 design notes that leaves, **all 100 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
 OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
@@ -18688,3 +18688,50 @@ on `share`, so the two writers that do construct model state programmatically �
 promotion — would have been caught by the *first commit after* they ran, with a violation attributed to an
 innocent change. A state checker on a schedule finds that where it happened. A transition checker on the commit
 path finds it where it did not.
+
+### The metamodel-skew check at the commit seam, and the second instance of the dropped-token shape (2026-10-16)
+
+§11.2 of the conformance scope is built. The check itself is the small part: a declared metamodel id compared with
+`equals` against the one the project recorded at `share`, refused as `CommitRejectedException.Reason.METAMODEL_SKEW`,
+before the lock and head checks because that refusal means *do not retry* where theirs mean *retry differently*. No
+resolve, no walk, O(1). Every commit overload — plain, tokened, merge — now funnels through one body, so there is no
+second path for the check to be missing from.
+
+**The expensive part was proving the declaration arrives.** A capability silently dropped by a transport is this
+repository's most costly recurring defect, and it has happened to this exact argument position before: the commit
+idempotency token was a `default` on `RepositoryEndpoint` that `HessianRpcClient` inherited, so the call resolved on
+the client's own stack and spec §14.3 became at-least-once over that port with nothing failing anywhere. So the
+`commitDeclaring` default **throws** when a declaration is made rather than committing without it, and
+`ADeclaredMetamodelSurvivesEveryTransportTest` drives a real client against a real server over four wires — JSON
+buffered, JSON streamed, the Hessian map wire, Hessian RPC, the hybrid stream — asserting both that a mismatch is
+refused (only a declaration that crossed can be refused) and that a match commits (or an arm would pass just as well
+against a transport that refused everything). Dropping the field on either Hessian server, ignoring the header on the
+JSON server, or deleting the RPC stub's override each fails it.
+
+> **And extending the client-side surface guard to the server side found a second instance of the same shape.**
+> `SessionScopedRepository` is what every guarded transport serves — Hessian RPC dispatches the bare interface, so a
+> session has nowhere else to live — and it inherited `renewLock`, whose default returns `null`. The documented
+> meaning of that null is "this endpoint cannot renew, run on the lease you were granted", so **every guarded Hessian
+> route answered that** while `SecuredRepositoryService.renewLock` sat one delegation away: a long critical section
+> could lose a project it was entitled to keep, silently. Fixed, and `SessionScopedRepositoryCarriesEveryEndpointCallTest`
+> now fails the build on the next inherited default rather than after the next outage.
+
+Two honesty notes. **The check is inert in Sonoteca today** — all five of that product's `share` calls use the
+three-argument overload, so no project it creates records a metamodel id, and the guard will not run until the
+embedder declares one (it has the handle: `library.getSchemaVersion()` and `LegacyMetamodels.VERSION_1_1_0`). Saying
+so is better than implying a guard that is not running. And **the counter is exported**, not merely incremented:
+`vellum_commit_metamodel_skew_rejections_total`, because the two existing commit-rejection counters taught that a
+counter no scrape can read is not an operator signal.
+
+**No falsification-manifest row was added, and that is a decision rather than an omission.** The five mutations
+above were each injected, watched fail and restored, so the proof exists; what a row buys is proof against *decay*,
+and it is bought at ~15 s of every full replay plus a minute of a ceiling that currently has no headroom. The
+manifest's own policy says a row earns that when the test could stop catching its defect silently — a seam several
+callers reach by different routes, which this is — but the subject was written today and nothing is moving it yet.
+The row to add is the one for the transport plumbing, on the day a facade is rewired to take a different route:
+that is precisely how `clientkit-validator-join` decayed, and the argument will be concrete then rather than
+speculative now.
+
+While here, two tripwires that the previous commit left red were cleared: the scope doc had no row in
+`docs/design/README.md` (`DocLinksTest`) and the ledger header still counted 102 files and 99 notes
+(`LedgerCoverageTest`). Both were this session's own drift.

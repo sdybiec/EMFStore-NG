@@ -39,6 +39,7 @@ public final class PerformanceMetrics {
     private final LongAdder commits = new LongAdder();
     private final LongAdder staleBaseRejections = new LongAdder();
     private final LongAdder lockedCommitRejections = new LongAdder();
+    private final LongAdder metamodelSkewRejections = new LongAdder();
 
     private final Histogram lockHoldSeconds = new Histogram(); // default Prometheus seconds buckets
     private final LongAdder lockAcquiresGranted = new LongAdder();
@@ -85,6 +86,15 @@ public final class PerformanceMetrics {
      * shorter than the work rather than at contention.
      */
     public void recordLockedCommitRejection() { lockedCommitRejections.increment(); }
+
+    /**
+     * A commit was refused because the client declared a metamodel the project is not under.
+     *
+     * <p>Worth a counter of its own rather than folding into the other refusals, because it means
+     * something an operator can act on: a build of the wrong vintage is writing, or trying to. One such
+     * rejection is a misconfigured client; a rising rate during a rollout is the rollout.
+     */
+    public void recordMetamodelSkewRejection() { metamodelSkewRejections.increment(); }
 
     /** A {@code sync} lock was released after being held for {@code millis} — the hold-time signal. */
     public void recordLockHoldMillis(long millis) { lockHoldSeconds.observe(millis / 1000.0); }
@@ -147,6 +157,9 @@ public final class PerformanceMetrics {
     /** Commits refused because another client held the sync lock — see {@link #recordLockedCommitRejection}. */
     public long lockedCommitRejections() { return lockedCommitRejections.sum(); }
 
+    /** Commits refused for a declared metamodel that is not the project's — see {@link #recordMetamodelSkewRejection}. */
+    public long metamodelSkewRejections() { return metamodelSkewRejections.sum(); }
+
     /** Fraction of commit attempts rejected for a stale base — the optimistic-contention signal (0 if none). */
     public double staleBaseRejectionRatio() {
         long attempts = commits() + staleBaseRejections();
@@ -198,6 +211,10 @@ public final class PerformanceMetrics {
                 "Commits refused because another client held the sync lock — either a committer that never took "
                         + "the lock, or one whose own lease expired mid-sync (read with lock_stale_breaks)",
                 lockedCommitRejections());
+        exporter.counter("vellum_commit_metamodel_skew_rejections_total",
+                "Commits refused because the client declared a metamodel the project is not under (§14.1's "
+                        + "vintage check) — a build of the wrong version is writing, or trying to",
+                metamodelSkewRejections());
         exporter.counter("vellum_lock_stale_breaks_total",
                 "Expired leases reclaimed from a dead holder (spec §14.8 stale-lock break)", lockStaleBreaks());
 

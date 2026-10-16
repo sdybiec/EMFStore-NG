@@ -1253,6 +1253,7 @@ graph LR
 |---|---|---|
 | **Snapshot spacing** (§6.2) — replay cost vs snapshot storage | `vellum_resolve_replay_depth` (histogram), `vellum_resolve_replay_depth_peak` (gauge) | Change packages replayed to materialize a version. Rising depth ⇒ shorten the interval; the storage half of the tradeoff is already visible on disk. |
 | **Optimistic-commit contention** (§7.1) | `vellum_commits_total`, `vellum_commit_stale_base_rejections_total` | A high rejection/attempt ratio ⇒ clients keep colliding on the branch head; move to locked `sync` or finer branching. |
+| **Client vintage** (§14.1) | `vellum_commit_metamodel_skew_rejections_total` | Commits refused because the client declared a metamodel the project is not under. One is a misconfigured client; a rising rate during a rollout **is** the rollout — the new build is pointed at a library it does not match. Zero forever on a deployment where no client declares. |
 | **Sync-lock behavior** (§7.3, §14.8) | `vellum_lock_hold_seconds` (histogram); `vellum_lock_acquires_granted_total`, `vellum_lock_acquires_rejected_total`, `vellum_lock_stale_breaks_total` | Long holds or many stale-breaks ⇒ clients lock too coarsely or crash mid-`sync`; a high reject ratio ⇒ the lease is a bottleneck. |
 
 **The lease model has no server-side wait.** `sync` locks are **non-blocking leases**
@@ -1517,6 +1518,26 @@ graph LR
 
 Rejection is atomic and audited; the client is told which check failed. This makes
 the server the integrity authority, not the client.
+
+**What the implementation enforces, and the one bullet it does not.** `CommitValidator` runs on every commit,
+from the engine's id index rather than a materialised project, and enforces bounds, create-before-use three
+ways, and no introduced edge to an id that will not exist. The **metamodel-validity** bullet above is enforced
+only in its vintage form: a client may declare the metamodel id it was generated from
+(`RepositoryEndpoint.commitDeclaring`, or the `X-Declared-Metamodel` header over the JSON port), and a
+declaration that is not the project's recorded id (§13.4) is refused with
+`CommitRejectedException.Reason.METAMODEL_SKEW` — before the lock and head checks, because that refusal means
+"do not retry" where theirs mean "retry differently". It is a string comparison against the project row:
+O(1), no resolve, no walk. A client that declares nothing, or a project with no recorded id, is not checked.
+
+Per-feature, per-type conformance — "this `featureName` exists in this `EClass`" — is **deliberately not
+enforced on the commit path**. It requires resolving the base and validating the state the change would
+produce: measured at 31 resolves against 2, and 4.5× the transient garbage, per commit
+([`ResolvesPerCommitBenchmarkTest`](../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/server/ResolvesPerCommitBenchmarkTest.java)),
+against a client whose generated API already makes an undeclared feature unsettable. The reasoning, the audit
+of what stays reachable, and the alternative — EMF's own validation on a schedule rather than on the commit —
+are in [`docs/design/scoping-an-ecore-conformance-validator.md`](design/scoping-an-ecore-conformance-validator.md).
+An embedder that needs it can still register a `ModelValidator` per project through the `ConformanceRegistry`
+(ADR 0013), which is opt-in and pays that cost knowingly.
 
 ### 14.2 Client-side durability of pending operations
 

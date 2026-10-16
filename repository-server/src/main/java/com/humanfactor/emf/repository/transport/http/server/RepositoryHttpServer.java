@@ -96,7 +96,9 @@ import java.util.function.Supplier;
  *
  * <p>Idempotent commit is wired: a client may send an {@code X-Idempotency-Key} header, which
  * becomes the {@link CommitToken} so a retried commit after a lost response is de-duplicated
- * (spec §14.3).
+ * (spec §14.3). A client may also send an {@code X-Declared-Metamodel} header naming the metamodel it was
+ * generated from, which the service refuses when it is not the project's — a {@code 409} whose
+ * {@code X-Vellum-Conflict} is {@code metamodel-skew}.
  *
  * <p>Connection and timeout tuning (spec §14.7): the {@linkplain #RepositoryHttpServer(
  * SecuredRepositoryService, SessionManager, int, SSLContext, int) connection backlog} bounds the
@@ -110,6 +112,13 @@ public final class RepositoryHttpServer {
 
     private static final String SESSION_HEADER = TransportHeaders.SESSION;
     private static final String IDEMPOTENCY_HEADER = "X-Idempotency-Key";
+    /**
+     * The metamodel id a committing client declares it was generated from (§14.1's vintage check). A header
+     * rather than a body field so the streaming commit path carries it too, exactly like the idempotency key:
+     * the NDJSON body's first line is the commit header, and a declaration that lived there would have to be
+     * read before the stream could be refused. Absent means "this client does not say", which is unchecked.
+     */
+    private static final String DECLARED_METAMODEL_HEADER = "X-Declared-Metamodel";
     /** Disambiguates a 402: which budget (identity/tenant) was exhausted, so the client rebuilds the right type. */
     private static final String QUOTA_SCOPE_HEADER = "X-Quota-Scope";
     /** Which domain outcome a 409 carries, since more than one maps to that status. */
@@ -889,6 +898,7 @@ public final class RepositoryHttpServer {
             return switch (rejected.reason()) {
                 case STALE_BASE -> "stale-base";
                 case LOCKED -> "locked";
+                case METAMODEL_SKEW -> "metamodel-skew";
                 case UNKNOWN -> "commit-rejected";
             };
         }
@@ -1590,7 +1600,8 @@ public final class RepositoryHttpServer {
         VersionId expectedBase = VersionId.of((String) body.get("expectedBase"));
         ChangePackage cp = WireCodec.decodeChangePackage(body.get("changePackage"));
         LogMessage log = WireCodec.decodeLog(body.get("log"));
-        Version v = server.commit(sid, projectId, branch, expectedBase, cp, log, idempotencyToken(ex), mergedFrom);
+        Version v = server.commit(sid, projectId, branch, expectedBase, cp, log, idempotencyToken(ex), mergedFrom,
+                declaredMetamodel(ex));
         return Json.obj("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
     }
 
@@ -1648,7 +1659,7 @@ public final class RepositoryHttpServer {
                     + maxStreamedOperations + "-operation limit");
         }
         Version v = server.commit(sid, projectId, branch, expectedBase,
-                new ChangePackage(operations, log), log, idempotencyToken(ex), mergedFrom);
+                new ChangePackage(operations, log), log, idempotencyToken(ex), mergedFrom, declaredMetamodel(ex));
         return Json.obj("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
     }
 
@@ -1659,6 +1670,18 @@ public final class RepositoryHttpServer {
             }
         }
         return null;
+    }
+
+    /**
+     * The optional declared metamodel id (§14.1): a client of the wrong vintage for this project is refused.
+     *
+     * <p>Blank is treated as absent, as the idempotency key is, and for a sharper reason: an empty header is a
+     * client's bug, and comparing "" against the project's recorded id would refuse the commit with a message
+     * about metamodel skew rather than letting the structural boundary say what is actually wrong.
+     */
+    private String declaredMetamodel(ServerExchange ex) {
+        String declared = ex.requestHeader(DECLARED_METAMODEL_HEADER);
+        return declared == null || declared.isBlank() ? null : declared;
     }
 
     /** The optional idempotency key (spec §14.3): a retry with the same key is de-duplicated. */

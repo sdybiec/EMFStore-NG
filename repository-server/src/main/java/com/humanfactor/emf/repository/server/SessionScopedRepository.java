@@ -74,6 +74,26 @@ public final class SessionScopedRepository
         return secured.commit(session, projectId, branch, expectedBase, changePackage, log, token);
     }
 
+    /**
+     * The declaring commit, carried into the guarded call rather than inherited — and that distinction is the
+     * whole point of this override.
+     *
+     * <p>Every guarded transport serves this class: Hessian RPC dispatches the bare {@code RepositoryEndpoint}
+     * interface, so a session has nowhere else to live. {@code commitDeclaring} is a {@code default} on that
+     * interface, and a concrete class resolves an inherited default <em>locally</em> — so without this override
+     * a client declaring a metamodel over any guarded Hessian route would be told, by its own server-side
+     * adapter, that the endpoint cannot check a declaration. The one thing that must not happen is the other
+     * failure mode: the default is written to throw rather than commit undeclared, so the declaration could not
+     * have been silently dropped. {@code HessianRpcClientSurfaceTest} guards the client side of this same trap.
+     */
+    @Override
+    public Version commitDeclaring(String projectId, String branch, VersionId expectedBase,
+                                   ChangePackage changePackage, LogMessage log, String owner, CommitToken token,
+                                   String declaredMetamodelId) {
+        return secured.commit(session, projectId, branch, expectedBase, changePackage, log, token, null,
+                declaredMetamodelId);
+    }
+
     @Override
     public VersionId headOf(String projectId, String branch) {
         return secured.headOf(session, projectId, branch);
@@ -93,6 +113,23 @@ public final class SessionScopedRepository
     @Override
     public LockToken acquireLock(String projectId, String owner) {
         return secured.acquireLock(session, projectId);
+    }
+
+    /**
+     * Lease renewal, carried into the guarded call — found, and fixed, by the guard below this class's own
+     * commit methods.
+     *
+     * <p>{@code renewLock} is a {@code default} that returns {@code null}, whose documented meaning is "this
+     * endpoint cannot renew, so your lease runs as granted". Inheriting it here made that true of <b>every
+     * guarded Hessian route</b>: {@code HessianRepositoryServer} dispatches {@code renewLock} to this object,
+     * which answered "cannot renew" while {@code SecuredRepositoryService.renewLock} sat one call away. A long
+     * critical section over that transport could lose the project on a lease it was entitled to extend, and
+     * nothing failed to say so — the same silent-capability-loss shape as the dropped idempotency token, which
+     * is why {@code SessionScopedRepositoryCarriesEveryEndpointCallTest} now covers this class.
+     */
+    @Override
+    public LockToken renewLock(String projectId, LockToken held) {
+        return secured.renewLock(session, projectId, held);
     }
 
     @Override

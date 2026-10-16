@@ -93,6 +93,9 @@ public final class SyncResults {
                     case LOCKED -> "commit rejected: another client holds the sync lock — wait and retry the "
                             + "commit (updating will not release it)";
                     case STALE_BASE -> "commit rejected: the server head moved — update before committing";
+                    case METAMODEL_SKEW -> "commit rejected: this build declared a metamodel the project is not "
+                            + "under — neither updating nor waiting helps; the build is wrong for this library "
+                            + "(upgrade the client, or migrate the project's metamodel)";
                     case UNKNOWN -> "commit rejected: the server refused it and the reason did not survive the "
                             + "transport — update, and if it is still refused, wait and retry";
                 });

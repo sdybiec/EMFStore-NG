@@ -116,6 +116,24 @@ public final class HessianRpcClient implements RepositoryEndpoint {
     }
 
     /**
+     * The metamodel-declaring commit, marshalled rather than resolved locally — for the reason the paragraph
+     * above this one exists.
+     *
+     * <p>{@code commitDeclaring} is a {@code default} on {@link RepositoryEndpoint} whose body <em>throws</em>
+     * when a declaration is made, precisely so that an endpoint which cannot check one cannot silently drop it.
+     * Without this override that default would resolve against this object and refuse every declared commit over
+     * this port, which is the same class of bug as the dropped token and the opposite symptom: loud instead of
+     * silent. {@code HessianRpcClientSurfaceTest} is the check that this override still exists.
+     */
+    @Override
+    public Version commitDeclaring(String projectId, String branch, VersionId expectedBase,
+                                   ChangePackage changePackage, LogMessage log, String owner, CommitToken token,
+                                   String declaredMetamodelId) {
+        return proxy.commitDeclaring(projectId, branch, expectedBase, changePackage, log, owner, token,
+                declaredMetamodelId);
+    }
+
+    /**
      * Drift detection's on-demand digest, forwarded to the server rather than inherited.
      *
      * <p>{@link RepositoryEndpoint#stateDigest} has a default body that throws, which is right for an endpoint

@@ -16,7 +16,7 @@
 # rendering<TAB>source<TAB>sha256-of-source
 
 customizing-conflict-detection.html	docs/design/customizing-conflict-detection.md	8a36623fe885e41cd9dbbfa936a66b6188a887daaae8b7ef45000a7ef5b8962f
-design-notes-index.html	docs/design/README.md	6ff70069864e18894882ca3b61d00948d5e731bda769eb531ca299930901db63
+design-notes-index.html	docs/design/README.md	885c140ba98cfc1d8e2563d14036fe2f96b000bd0bcbf29c0459416b8d114e64
 emf-extlibrary-sample-app.html	docs/design/emf-extlibrary-sample-app.md	abe175d8bd374d84786f21c5e7a737402835aac3b4ef21de8f4effcd5266bc20
 emf-goldenpaths-sample.html	docs/design/emf-goldenpaths-sample.md	e9f2f1573c9aaf602ec1fd02c55ab9a6e4323b55d63e64b3482f484f7514e50a
 emfjson-binding-seam.html	docs/design/emfjson-binding-seam.md	2773d20f8f06ce278bd269c92f7a78964f29a6f50540b6d2396bcd9dee44198b
@@ -30,4 +30,4 @@ tier-b-buildout.html	docs/design/tier-b-buildout.md	e687f7fc59b3d70749dc0e07597f
 tier-bc-client.html	docs/design/tier-bc-client.md	79284aa7c6bf3cf5236a3af3783cb36b81be94646d6140d88a7b06220a2fc04d
 vellum-rcp-index.html	docs/design/vellum-rcp-index.md	f6a6f425b6e5256bdb4236dda8cc28c6a66c4481dbcc3bbbec389a1e5f2d2d9e
 vellum-sdk-golden-paths.html	docs/design/vellum-sdk-golden-paths.md	b9a8b56988d31e9e345e78e5ea0ba5a77bbd09074be7a174846e740657d2f836
-vellum-sdk.html	docs/design/vellum-sdk.md	a58151e7ebee731220ae1e37e2842c0f7d2fa626cb0a8d7310c8fcadcbf52f47
+vellum-sdk.html	docs/design/vellum-sdk.md	1c910d1b4d5f59a2de60134329f952f1745489e0ef601030aa8aec2d42fb8754

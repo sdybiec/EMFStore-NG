@@ -119,11 +119,16 @@ example gallery; the architecture and the low-level path were already in place.
 - **Typed error model.** `RepositoryHttpClient` maps HTTP status → domain exceptions
   (`CommitRejectedException` 409, `AccessDeniedException` 403, `ValidationException` 422, quota 402). Document these as
   the SDK's contract. A status is not always enough on its own: 409 carries more than one outcome, so the response
-  tags `X-Vellum-Conflict` (`stale-base`, `locked`, `last-admin`, `already-exists`) and the client rebuilds the type and
+  tags `X-Vellum-Conflict` (`stale-base`, `locked`, `metamodel-skew`, `last-admin`, `already-exists`) and the client rebuilds the type and
   `CommitRejectedException.Reason` from it — the same device `X-Quota-Scope` provides for 402. That distinction is
   the contract, not a detail: a stale base **requires an update** before retrying, a held lock **requires a wait**
   (updating cannot release someone else's lock), and `CommitResult.rejectionReason()` carries it to callers who
-  never see the exception. A lock refusal likewise carries the holder's **remaining lease** (`Retry-After` on the
+  never see the exception. `metamodel-skew` is the third reason and the only one where **neither** helps: it
+  means this build declared a metamodel the project is not under, so the remedy is a different build (or a
+  migration of the project), and a client that keeps retrying is wasting round trips. A client opts into the
+  check by declaring its metamodel id — `commitDeclaring(...)`, which rides the `X-Declared-Metamodel` header
+  over the JSON port and a request/header field over the Hessian routes. Declaring nothing is unchanged
+  behaviour, and `SyncRefusal.Kind.METAMODEL_SKEW` is the one-shape view of it. A lock refusal likewise carries the holder's **remaining lease** (`Retry-After` on the
   423; a `retryAfterMillis` key over Hessian). It is a **ceiling, not a delay**: a lock is held for a measured p95
   of 1 ms against a 30 s lease, so sleeping the lease out would be ~30,000x worse than backing off. `syncWhenFree`
   uses it to cap a backoff — never to extend one — and to say who blocked it when it gives up. The lease itself is

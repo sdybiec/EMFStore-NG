@@ -25,6 +25,13 @@ See [`architecture-overview.svg`](diagrams/architecture-overview.svg) (§3) and
 
 **Commit** (§7.1) — the write path, and where the tracing spans attach:
 
+0. **Vintage check, before anything is spent** (§14.1) — only when the client *declared* a metamodel id
+   (`commitDeclaring`, or the `X-Declared-Metamodel` header over HTTP). If the project recorded one when it was
+   shared and the two differ, the commit is refused with `CommitRejectedException.Reason.METAMODEL_SKEW` +
+   `vellum_commit_metamodel_skew_rejections_total`. It is a string comparison against the project row: no lock,
+   no base version, no resolve. It runs **before** the stale-base and lock checks on purpose — those two mean
+   "retry differently", this one means "do not retry", and a client told to update would loop forever. A null
+   declaration, or a project with no recorded id, skips it entirely.
 1. `RepositoryService.commit` opens the `commit` span, then enters `CommitCoordinator.inCriticalSection(projectId, …)`
    — **serialized per project** (single-writer), so the check-and-append cannot interleave into a lost update.
 2. Inside (`commit.criticalSection` span): idempotency check (`CommitTokenStore`) → `sync`-lock check

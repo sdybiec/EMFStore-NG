@@ -487,6 +487,57 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     }
 
     /**
+     * {@inheritDoc}
+     *
+     * <p>This is the declaring entry point, but not where the check lives: it hands the declaration to the one
+     * commit body, so a tokened commit and a merge commit are checked by the same line. The check sits outside
+     * the critical section on purpose — it needs no state, no lock and no base version, so it costs a map lookup
+     * against the project row and refuses before the commit path spends anything. It also runs <b>before</b> the
+     * stale-base and lock checks that the critical section performs,
+     * which is the order a client needs: those two say "retry differently", and this one says "do not retry".
+     * Reporting a retryable refusal to a client whose build is simply wrong for this library would send it round
+     * a loop it cannot leave.
+     *
+     * <p>Skipped in two cases, both of which mean "nothing to disagree with": the client declared nothing, and
+     * the project has no recorded metamodel id. The second is every Sonoteca library today — all five of that
+     * product's {@code share} calls use the three-argument overload, so no project it creates records one — so
+     * this check is inert there until the embedder shares with an id, and saying so is better than implying a
+     * guard that is not running.
+     */
+    @Override
+    public Version commitDeclaring(String projectId, String branchName, VersionId expectedBase,
+                                   ChangePackage cp, LogMessage log, String owner, CommitToken token,
+                                   String declaredMetamodelId) {
+        return commit(projectId, branchName, expectedBase, cp, log, owner, token, null, declaredMetamodelId);
+    }
+
+    /**
+     * Refuses a commit from a client whose declared metamodel is not the project's.
+     *
+     * <p>Compared with {@code equals} and not normalised. A metamodel id is an opaque token the embedder chose
+     * (ADR 0008 Option B) — for an EMF model it is conventionally the package's {@code nsURI}, which is
+     * case-sensitive and whose trailing-slash variants are genuinely different URIs — so trimming or
+     * lower-casing here would be this class inventing an equivalence the embedder never declared.
+     */
+    private void refuseMetamodelSkew(String projectId, String declaredMetamodelId) {
+        if (declaredMetamodelId == null) {
+            return; // an undeclared client is every client written before this method existed
+        }
+        Optional<String> recorded = engine.provider().metamodel(projectId);
+        if (recorded.isEmpty()) {
+            return; // an ungoverned project has no vintage to disagree with
+        }
+        if (!recorded.get().equals(declaredMetamodelId)) {
+            LOG.warn("commit rejected project={} reason=metamodel-skew declared={} recorded={}",
+                    projectId, declaredMetamodelId, recorded.get());
+            if (metrics != null) {
+                metrics.recordMetamodelSkewRejection();
+            }
+            throw CommitRejectedException.metamodelSkew(projectId, declaredMetamodelId, recorded.get());
+        }
+    }
+
+    /**
      * Optimistic commit that may be a <b>merge commit</b>: when {@code mergedFrom} is non-null the appended version
      * carries it as a second parent, which is what puts a cross-branch merge edge into the version graph (spec §6).
      *
@@ -498,6 +549,23 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
      */
     public Version commit(String projectId, String branchName, VersionId expectedBase,
                           ChangePackage cp, LogMessage log, String owner, CommitToken token, VersionId mergedFrom) {
+        return commit(projectId, branchName, expectedBase, cp, log, owner, token, mergedFrom, null);
+    }
+
+    /**
+     * The one commit body, with the client's <b>declared metamodel id</b> as its last argument — null for a
+     * client that declares nothing, which is every client written before {@code commitDeclaring} existed.
+     *
+     * <p>Every other commit overload on this class funnels here, which is the point: the skew check below runs
+     * for an ordinary commit, a tokened commit and a <em>merge</em> commit alike, and there is no second place
+     * for it to be forgotten. It runs before the critical section for the reason the check itself needs no
+     * state: a declaration that does not match cannot be made to match by taking the lock, reading the head, or
+     * spending a resolve.
+     */
+    public Version commit(String projectId, String branchName, VersionId expectedBase,
+                          ChangePackage cp, LogMessage log, String owner, CommitToken token, VersionId mergedFrom,
+                          String declaredMetamodelId) {
+        refuseMetamodelSkew(projectId, declaredMetamodelId);
         Span span = tracer.start("commit");
         span.attribute("project", projectId).attribute("branch", branchName).attribute("ops", cp.size());
         if (mergedFrom != null) span.attribute("mergedFrom", mergedFrom.value());

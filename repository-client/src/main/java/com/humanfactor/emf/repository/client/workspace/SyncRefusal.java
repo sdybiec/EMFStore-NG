@@ -72,6 +72,15 @@ public record SyncRefusal(Kind kind, String detail, Optional<Duration> retryAfte
          */
         INVALID,
 
+        /**
+         * This client declared a metamodel the project is not under. <b>Not contention, and not staleness</b>:
+         * no update and no wait can change it, because the disagreement is about which model the two sides are
+         * speaking at all. Either this build is older or newer than the project it is pointed at, or the project
+         * belongs to a different application. The remedy is out of the sync path: install the matching build, or
+         * migrate the project's metamodel.
+         */
+        METAMODEL_SKEW,
+
         /** The refusal crossed a transport that did not carry its reason. Update, and if still refused, wait. */
         UNKNOWN
     }
@@ -98,6 +107,9 @@ public record SyncRefusal(Kind kind, String detail, Optional<Duration> retryAfte
                         "the project moved on; merge the latest changes and save again", Optional.empty(), List.of());
                 case LOCKED -> new SyncRefusal(Kind.LOCKED,
                         "another client is saving right now", Optional.empty(), List.of());
+                case METAMODEL_SKEW -> new SyncRefusal(Kind.METAMODEL_SKEW,
+                        "this build does not speak the project's model; update the application or migrate the"
+                                + " project", Optional.empty(), List.of());
                 case UNKNOWN -> new SyncRefusal(Kind.UNKNOWN,
                         "the server refused it and did not say why", Optional.empty(), List.of());
             });
@@ -131,6 +143,9 @@ public record SyncRefusal(Kind kind, String detail, Optional<Duration> retryAfte
                         "the project moved on; merge the latest changes and save again", Optional.empty(), List.of());
                 case LOCKED -> new SyncRefusal(Kind.LOCKED,
                         "another client is saving right now", Optional.empty(), List.of());
+                case METAMODEL_SKEW -> new SyncRefusal(Kind.METAMODEL_SKEW,
+                        "this build does not speak the project's model; update the application or migrate the"
+                                + " project", Optional.empty(), List.of());
                 case UNKNOWN -> new SyncRefusal(Kind.UNKNOWN,
                         "the server refused it and did not say why", Optional.empty(), List.of());
             });

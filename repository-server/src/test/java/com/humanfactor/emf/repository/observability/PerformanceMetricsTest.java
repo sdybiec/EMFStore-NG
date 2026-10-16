@@ -57,6 +57,7 @@ class PerformanceMetricsTest {
         m.recordLockGranted();
         m.recordLockRejected();
         m.recordLockStaleBreak();
+        m.recordMetamodelSkewRejection();
         m.recordLockHoldMillis(1500);
         PrometheusExporter exporter = new PrometheusExporter();
         m.export(exporter);
@@ -72,6 +73,9 @@ class PerformanceMetricsTest {
         assertTrue(text.contains("vellum_lock_acquires_granted_total 1"), text);
         assertTrue(text.contains("vellum_lock_acquires_rejected_total 1"), text);
         assertTrue(text.contains("vellum_lock_stale_breaks_total 1"), text);
+        // Exported, not merely counted: the skew rejection is the one refusal an operator can act on by
+        // stopping a rollout, and a counter no scrape can see is not an operator signal.
+        assertTrue(text.contains("vellum_commit_metamodel_skew_rejections_total 1"), text);
     }
 
     @Test void exportsSnapshotCacheFamiliesOnlyWhenTracked() {

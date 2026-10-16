@@ -142,10 +142,12 @@ final class Cookbook {
     /**
      * Classifies a refused commit and takes the step that reason actually needs. Returns what to tell the user.
      *
-     * <p>Driven by {@code CookbookTest} against <em>both</em> reachable reasons, because which one a caller sees
-     * is a property of timing rather than of the code: a well-behaved holder releases its lock the moment its sync
-     * finishes, so the usual refusal is a moved head. A {@code LOCKED} one means the other client is still inside
-     * its critical section — or that its lease expired and someone else took the project.
+     * <p>Driven by {@code CookbookTest} against both of the reasons <em>contention</em> produces, because which
+     * one a caller sees is a property of timing rather than of the code: a well-behaved holder releases its lock
+     * the moment its sync finishes, so the usual refusal is a moved head. A {@code LOCKED} one means the other
+     * client is still inside its critical section — or that its lease expired and someone else took the project.
+     * {@code METAMODEL_SKEW} is not contention at all and cannot be provoked by timing: it needs a client
+     * declaring the wrong metamodel, which {@code MetamodelSkewAtTheCommitSeamTest} does directly.
      */
     static String diagnoseARefusedCommit(WorkspaceProject mine) {
         // #region diagnose-a-refused-commit
@@ -174,6 +176,10 @@ final class Cookbook {
                 // else's lock, and if you are already at head it is a round trip that changes nothing.
                 // syncWhenFree() owns that loop, backing off and capping the wait by the holder's lease.
                 case LOCKED -> "someone else is saving right now; waiting for them to finish";
+
+                // This build declared a metamodel the project is not under (§14.1's vintage check). Neither
+                // updating nor waiting helps: the client is wrong for the library, so stop and say so.
+                case METAMODEL_SKEW -> "cannot save: this version of the application does not match the library";
 
                 // A server too old to tag its 409s. Update first (the commoner case); if it is still refused,
                 // treat it as busy.

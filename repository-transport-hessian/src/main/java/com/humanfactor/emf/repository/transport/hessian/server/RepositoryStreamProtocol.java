@@ -136,9 +136,12 @@ public final class RepositoryStreamProtocol {
         LogMessage log = WireCodec.decodeLog(header.get("log"));
         Object tokenValue = header.get("token");
         CommitToken token = tokenValue == null ? null : new CommitToken((String) tokenValue);
-        Version v = endpoint.commit((String) header.get("projectId"), (String) header.get("branch"),
+        // commitDeclaring unconditionally, as the map wire does: a null declaration is contractually the plain
+        // commit, so one path serves both and an absent header field means "undeclared".
+        Version v = endpoint.commitDeclaring((String) header.get("projectId"), (String) header.get("branch"),
                 VersionId.of((String) header.get("expectedBase")),
-                new ChangePackage(operations, log), log, (String) header.get("owner"), token);
+                new ChangePackage(operations, log), log, (String) header.get("owner"), token,
+                (String) header.get("declaredMetamodel"));
         return map("result", map("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence()));
     }
 
@@ -214,6 +217,7 @@ public final class RepositoryStreamProtocol {
             // client keeps matching it.
             return switch (rejected.reason()) {
                 case STALE_BASE -> "commit-rejected:stale-base";
+                case METAMODEL_SKEW -> "commit-rejected:metamodel-skew";
                 case LOCKED -> "commit-rejected:locked";
                 case UNKNOWN -> "commit-rejected";
             };

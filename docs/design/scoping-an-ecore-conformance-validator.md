@@ -256,9 +256,33 @@ build generated from an older `.ecore` committing into a library shared under a 
 is precisely the handle for that, and the check is a string comparison with no resolve, no walk and no validator:
 the committing client declares the metamodel id it was generated from, and the server refuses a mismatch.
 
-The seam does not exist yet. `RepositoryService.commit` carries an owner, an idempotency token and a `mergedFrom`,
-and nothing else; `uploadMetamodel`/`metamodel(projectId)` store and read the id but no commit ever presents one.
-Adding it is bounded, O(1) per commit, and buys the one guarantee that made governance look necessary.
+**Built, 2026-10-16.** The seam is `RepositoryEndpoint.commitDeclaring(…, declaredMetamodelId)`, and
+`RepositoryService` refuses a mismatch with `CommitRejectedException.Reason.METAMODEL_SKEW`. What it is:
+
+- **A string comparison against the project row**, `equals` and not normalised — a metamodel id is an opaque token
+  the embedder chose (ADR 0008 Option B), so trimming or lower-casing would be the server inventing an equivalence
+  nobody declared. No resolve, no walk, no validator, O(1) per commit.
+- **Before the lock and head checks**, which is the order a client needs: those two mean "retry differently", this
+  one means "do not retry". A skewed client told to update would merge, retry, be refused again, and loop.
+- **Through one commit body.** Every overload — plain, tokened, merge — funnels into the method that performs the
+  check, so there is no second path to forget it on.
+- **Skipped in both the absent cases**: a client that declares nothing (every client written before the method
+  existed), and a project with no recorded metamodel id. The second is every library Sonoteca creates today — all
+  of its `share` calls use the three-argument overload — so the check is inert there until the embedder records
+  one, which is the remaining half of adopting it.
+- **Carried by every transport**, proven by a round trip per wire rather than asserted: the JSON port's
+  `X-Declared-Metamodel` header (buffered and streamed), the Hessian map wire's request field, the Hessian RPC
+  dialect, and the hybrid's stream header frame. A declaration an endpoint cannot carry is *refused*, never
+  dropped — the `commitDeclaring` default throws, because the idempotency token taught that a silently dropped
+  capability is worse than an absent one.
+- **Counted and exported** as `vellum_commit_metamodel_skew_rejections_total`: one rejection is a misconfigured
+  client, a rising rate during a rollout is the rollout.
+
+Tests: `MetamodelSkewAtTheCommitSeamTest` (the rules and the two skips),
+`ADeclaredMetamodelSurvivesEveryTransportTest` (arrival, per wire),
+`SessionScopedRepositoryCarriesEveryEndpointCallTest` (the guarded adapter, which is also where extending that
+guard found lease renewal silently unavailable over every Hessian route — a second instance of the dropped-token
+shape, fixed in the same change).
 
 > **Which is the useful shape of this whole investigation.** The question was "should we pay 4.5× per commit to
 > enforce a schema?" and the answer is that the expensive mechanism was aimed at a cheap problem. The part worth

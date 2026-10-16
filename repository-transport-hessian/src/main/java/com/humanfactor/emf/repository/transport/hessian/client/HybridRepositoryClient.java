@@ -155,7 +155,7 @@ public final class HybridRepositoryClient implements RepositoryEndpoint {
             return rpc.commit(projectId, branch, expectedBase, changePackage, log, owner);
         }
         lastCommitTransport = "stream";
-        return streamCommit(projectId, branch, expectedBase, changePackage, log, owner, null);
+        return streamCommit(projectId, branch, expectedBase, changePackage, log, owner, null, null);
     }
 
     /**
@@ -173,15 +173,38 @@ public final class HybridRepositoryClient implements RepositoryEndpoint {
             return commit(projectId, branch, expectedBase, changePackage, log, owner);
         }
         lastCommitTransport = "stream";
-        return streamCommit(projectId, branch, expectedBase, changePackage, log, owner, token);
+        return streamCommit(projectId, branch, expectedBase, changePackage, log, owner, token, null);
+    }
+
+    /**
+     * The declaring commit, routed to the <b>streaming</b> wire for the same reason a tokened one is: that wire
+     * carries neutral header fields and the RPC proxy's skeleton dispatches a fixed set of overloads. A
+     * declaration must not be silently dropped — that is the whole lesson of the idempotency token — so it picks
+     * the wire that can carry it rather than the wire that would lose it. A {@code null} declaration falls back
+     * to the ordinary size-based routing, so an undeclared client is unaffected.
+     */
+    @Override
+    public Version commitDeclaring(String projectId, String branch, VersionId expectedBase,
+                                   ChangePackage changePackage, LogMessage log, String owner, CommitToken token,
+                                   String declaredMetamodelId) {
+        if (declaredMetamodelId == null) {
+            return commit(projectId, branch, expectedBase, changePackage, log, owner, token);
+        }
+        lastCommitTransport = "stream";
+        return streamCommit(projectId, branch, expectedBase, changePackage, log, owner, token,
+                declaredMetamodelId);
     }
 
     private Version streamCommit(String projectId, String branch, VersionId expectedBase,
-                                 ChangePackage cp, LogMessage log, String owner, CommitToken token) {
+                                 ChangePackage cp, LogMessage log, String owner, CommitToken token,
+                                 String declaredMetamodelId) {
         Map<String, Object> header = map("projectId", projectId, "branch", branch,
                 "expectedBase", expectedBase.value(), "log", WireCodec.encodeLog(log), "owner", owner);
         if (token != null) {
             header.put("token", token.value());
+        }
+        if (declaredMetamodelId != null) {
+            header.put("declaredMetamodel", declaredMetamodelId);
         }
         Iterable<byte[]> body = () -> deflating(new Iterator<byte[]>() {
             private int i = -1; // -1 emits the header frame first, then one operation per frame
@@ -368,6 +391,8 @@ public final class HybridRepositoryClient implements RepositoryEndpoint {
                     message, CommitRejectedException.Reason.STALE_BASE, null, null);
             case "commit-rejected:locked" -> new CommitRejectedException(
                     message, CommitRejectedException.Reason.LOCKED, null, null);
+            case "commit-rejected:metamodel-skew" -> new CommitRejectedException(
+                    message, CommitRejectedException.Reason.METAMODEL_SKEW, null, null);
             case "lock-unavailable" -> new LockUnavailableException(message);
             case "already-exists" -> new AlreadyExistsException(message);
             case "validation" -> new ValidationException(message);

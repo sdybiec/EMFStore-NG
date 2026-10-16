@@ -80,6 +80,12 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
 
     private static final String SESSION_HEADER = TransportHeaders.SESSION;
     private static final String IDEMPOTENCY_HEADER = "X-Idempotency-Key";
+    /**
+     * The metamodel id this client declares it was generated from (§14.1's vintage check), sent only when a
+     * caller declares one. A header rather than a body field so the streaming path carries it identically, and
+     * so a server that does not know it ignores it instead of failing to parse the commit.
+     */
+    private static final String DECLARED_METAMODEL_HEADER = "X-Declared-Metamodel";
     private static final String QUOTA_SCOPE_HEADER = "X-Quota-Scope";
     /** Which domain outcome a 409 carries; absent from a server that predates it. */
     private static final String CONFLICT_KIND_HEADER = "X-Vellum-Conflict";
@@ -427,6 +433,27 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                 ((Number) resp.get("sequence")).intValue(), null, null, changePackage, null);
     }
 
+    /**
+     * Optimistic commit declaring the metamodel this client was generated from (§14.1): the declaration rides
+     * the {@code X-Declared-Metamodel} header and the server refuses the commit with
+     * {@link CommitRejectedException.Reason#METAMODEL_SKEW} when it is not the project's. A {@code null}
+     * declaration sends no header and is exactly the tokened commit above — which is what every client written
+     * before this method does, and why an undeclared client is unaffected.
+     *
+     * <p>Overridden rather than inherited for the reason {@link RepositoryEndpoint#commitDeclaring} states: the
+     * default <em>throws</em> when a declaration is made, so an endpoint that can carry one must say so, and one
+     * that cannot cannot silently drop it.
+     */
+    @Override
+    public Version commitDeclaring(String projectId, String branch, VersionId expectedBase,
+                                   ChangePackage changePackage, LogMessage log, String owner, CommitToken token,
+                                   String declaredMetamodelId) {
+        Map<String, Object> resp = doCommit(projectId, branch, expectedBase, changePackage, log, token, false,
+                null, declaredMetamodelId);
+        return new Version(VersionId.of((String) resp.get("version")), (String) resp.get("branch"),
+                ((Number) resp.get("sequence")).intValue(), null, null, changePackage, null);
+    }
+
     private Map<String, Object> doCommit(String projectId, String branch, VersionId expectedBase,
                                          ChangePackage cp, LogMessage log, CommitToken token, boolean forceStream) {
         return doCommit(projectId, branch, expectedBase, cp, log, token, forceStream, null);
@@ -435,10 +462,23 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     private Map<String, Object> doCommit(String projectId, String branch, VersionId expectedBase,
                                          ChangePackage cp, LogMessage log, CommitToken token, boolean forceStream,
                                          VersionId mergedFrom) {
+        return doCommit(projectId, branch, expectedBase, cp, log, token, forceStream, mergedFrom, null);
+    }
+
+    private Map<String, Object> doCommit(String projectId, String branch, VersionId expectedBase,
+                                         ChangePackage cp, LogMessage log, CommitToken token, boolean forceStream,
+                                         VersionId mergedFrom, String declaredMetamodelId) {
         if (forceStream || cp.size() >= streamThreshold) {
-            return sendCommitStream(projectId, branch, expectedBase, cp, log, token, mergedFrom);
+            return sendCommitStream(projectId, branch, expectedBase, cp, log, token, mergedFrom,
+                    declaredMetamodelId);
         }
-        Map<String, String> headers = token == null ? Map.of() : Map.of(IDEMPOTENCY_HEADER, token.value());
+        Map<String, String> headers = new LinkedHashMap<>();
+        if (token != null) {
+            headers.put(IDEMPOTENCY_HEADER, token.value());
+        }
+        if (declaredMetamodelId != null) {
+            headers.put(DECLARED_METAMODEL_HEADER, declaredMetamodelId);
+        }
         return post("/projects/" + seg(projectId) + "/commit?branch=" + q(branch) + mergedFromParam(mergedFrom),
                 Json.obj("expectedBase", expectedBase.value(),
                         "changePackage", WireCodec.encodeChangePackage(cp),
@@ -450,6 +490,13 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     private Map<String, Object> sendCommitStream(String projectId, String branch, VersionId expectedBase,
                                                  ChangePackage cp, LogMessage log, CommitToken token,
                                                  VersionId mergedFrom) {
+        return sendCommitStream(projectId, branch, expectedBase, cp, log, token, mergedFrom, null);
+    }
+
+    /** Streams the change package as NDJSON: one header line, then one operation per line. */
+    private Map<String, Object> sendCommitStream(String projectId, String branch, VersionId expectedBase,
+                                                 ChangePackage cp, LogMessage log, CommitToken token,
+                                                 VersionId mergedFrom, String declaredMetamodelId) {
         Object header = Json.obj("expectedBase", expectedBase.value(), "log", WireCodec.encodeLog(log));
         Iterable<byte[]> lines = () -> ndjson(header, cp.operations());
         HttpRequest.Builder builder = HttpRequest.newBuilder(
@@ -459,6 +506,9 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                 .POST(HttpRequest.BodyPublishers.ofByteArrays(lines));
         if (token != null) {
             builder.header(IDEMPOTENCY_HEADER, token.value());
+        }
+        if (declaredMetamodelId != null) {
+            builder.header(DECLARED_METAMODEL_HEADER, declaredMetamodelId);
         }
         return send(builder);
     }
@@ -1703,6 +1753,8 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                         message, CommitRejectedException.Reason.STALE_BASE, null, null);
                 case "locked" -> new CommitRejectedException(
                         message, CommitRejectedException.Reason.LOCKED, null, null);
+                case "metamodel-skew" -> new CommitRejectedException(
+                        message, CommitRejectedException.Reason.METAMODEL_SKEW, null, null);
                 default -> new CommitRejectedException(message); // older server: Reason.UNKNOWN
             };
             case 413 -> new PayloadTooLargeException(message);

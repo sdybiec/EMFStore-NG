@@ -150,6 +150,48 @@ public interface RepositoryEndpoint {
         return commit(projectId, branch, expectedBase, changePackage, log, owner);
     }
 
+    /**
+     * A commit that <b>declares the metamodel the client was generated from</b>, so the server can refuse a
+     * build of the wrong vintage (spec §14.1's trust boundary).
+     *
+     * <h2>What this checks, and what it deliberately does not</h2>
+     *
+     * <p>The structural trust boundary already refuses a package whose operations do not fit the base state:
+     * bounds, create-before-use, and no introduced edge to an id that will not exist. What it cannot see is
+     * whether the client's <em>model</em> is the project's model — a build generated from an older {@code .ecore}
+     * emits structurally perfect operations about features the project's metamodel does not have. That is a
+     * string comparison against the id {@code uploadMetamodel} recorded, and it is all this is: no resolve, no
+     * walk, no validator. Enforcing the metamodel's <em>content</em> is a different and much more expensive
+     * thing, scoped in {@code docs/design/scoping-an-ecore-conformance-validator.md} and deliberately not built.
+     *
+     * <p><b>A null declaration is not a refusal.</b> Every client written before this method is undeclared, and a
+     * server that refused them would refuse everything. So null means "this client does not say", which is
+     * exactly today's behaviour, and the check applies only to a client that chose to declare. A project with no
+     * recorded metamodel id is likewise unchecked — there is nothing to disagree with.
+     *
+     * <h2>Why the default throws rather than ignoring</h2>
+     *
+     * <p>Because a dropped declaration is worse than an absent one: the client believes it is protected and is
+     * not. That is precisely how the idempotency token was lost over Hessian — a {@code default} that quietly
+     * resolved locally and sent nothing — so this default declines the call it cannot honour instead of
+     * answering it. An endpoint that can check overrides this; an endpoint that cannot says so.
+     *
+     * @param declaredMetamodelId the metamodel id this client was generated from, or null to declare nothing
+     * @throws UnsupportedOperationException if this endpoint cannot check a declaration and one was made
+     * @throws CommitRejectedException with {@link CommitRejectedException.Reason#METAMODEL_SKEW} when the
+     *     declaration is not the project's recorded metamodel id
+     */
+    default Version commitDeclaring(String projectId, String branch, VersionId expectedBase,
+                                    ChangePackage changePackage, LogMessage log, String owner, CommitToken token,
+                                    String declaredMetamodelId) {
+        if (declaredMetamodelId == null) {
+            return commit(projectId, branch, expectedBase, changePackage, log, owner, token);
+        }
+        throw new UnsupportedOperationException(getClass().getSimpleName()
+                + " cannot check a declared metamodel id, so declaring one to it would protect nothing. Commit "
+                + "without a declaration, or use an endpoint that checks it.");
+    }
+
     /** The current head version of a branch (spec §7.2). */
     VersionId headOf(String projectId, String branch);
 
