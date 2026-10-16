@@ -1,10 +1,12 @@
 # ADR 0019 — Optional metamodel conformance, decided per writer, accepting and flagging by default
 
-- **Status:** **Accepted — slice 1 built.** The postures, the per-writer policy seam, the accept-and-flag path and
-  its report and counters exist and are tested (§7). **Governance is still not reachable for an Ecore project**,
-  because nothing can build a validator from a stored `.ecore` (§3) — slice 1 decides *what to do about*
-  conformance, and the thing that turns it on for the only metamodel family Sonoteca uses is slice 2. Slices 2–6 are
-  not built, and §7 says which of them any particular claim here depends on.
+- **Status:** **Accepted — slices 1 and 2 built.** Slice 1 is the decision layer: the postures, the per-writer
+  policy seam, the accept-and-flag path, its report and its counters. **Slice 2 makes it reachable** — an
+  `EcoreConformance` factory reconstructs a validator from a project's stored `.ecore`, so a governed Ecore
+  project is now enforced end to end (§7). Building it exposed a defect in the artifact path that had been
+  latent since ADR 0008 Option B: `EmfMetamodels` wrote `.ecore` bytes that could not be read back with their
+  inheritance intact, and this slice was the first code ever to read one (§6). Slices 3–6 are not built, and §7
+  says which of them any particular claim here depends on.
 - **Date:** 2026-10-16
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0013](0013-enforcing-the-rubric-grammar.md) (the reusable validator, the five enforcement seams,
@@ -126,11 +128,25 @@ re-resolving the committed version on a background executor, with its own memory
 about what a report means when it lags the head. Named as slice 5; not built, and not quietly assumed by anything
 here.
 
-**And the honest limit of slice 1: for an Ecore project, every posture is `OFF` today.** The server's
-`ConformanceValidatorFactory` defaults to `NONE` and no implementation exists, so `conformanceValidator(projectId)`
-is empty, so the policy is never even asked. `RubricValidator` is the only `ModelValidator` there is, it lives in
-the JSON-LD client kit, and Sonoteca's metamodel is Ecore. Slice 1 is the *decision* layer; slice 2 is what makes
-it reachable for the family the trigger named.
+**What the measurement above does not cover, and slice 2 now does.** When slice 1 landed, the server's
+`ConformanceValidatorFactory` defaulted to `NONE` with no implementation, so `conformanceValidator(projectId)`
+was always empty for an Ecore project and the policy was never even asked. Slice 2 supplies the factory, and
+with it a second cost figure that is the one a deployment actually pays — **the Ecore validator's own cost, not
+a Rubric proxy for it**, over the vendored 30,292-element Gutenberg library on the real `library220` metamodel:
+
+| validation | two runs, same machine |
+|---|---|
+| full | 31.5 and 37.3 ms — about 1 µs per element |
+| incremental, attribute edit | 0.001 and 0.002 ms — work proportional to the change, which is the common commit |
+| incremental, create or delete | 6.2 and 6.9 ms — the referrer scan, about 0.2 µs per element |
+
+**Two runs, deliberately, and no single figure quoted as the answer.** They differ by ~15%, which is what a
+millisecond measurement on one machine is worth; `EcoreConformanceOnARealModelTest` prints them on every build
+and asserts the *shape* instead — an attribute edit at least an order of magnitude below a full pass, the scan
+within the same order as one. What settles the scoping note's §5/§6 decision rule is the ratio, which is stable
+across both runs: a non-promoting referrer scan over a real library costs **roughly a fifth** of a full
+validation, so option 1 is the whole answer and the client-side rule and the reverse-reference index stay
+unbuilt.
 
 ## 4. Options considered
 
@@ -218,6 +234,17 @@ it too.
   writer, a listener seam, and two counters with scrape assertions.
 - `OFF` is genuinely free, and that is measured rather than asserted.
 
+- **Slice 2 found a defect that had been latent since ADR 0008 Option B, and the finding is the kind this
+  arrangement exists to produce.** `EmfMetamodels` serialized `.ecore` bytes into a resource with a *relative*
+  URI, so EMF wrote intra-resource references as `eSuperTypes="metamodel.ecore#//Person"` instead of `#//Person`;
+  `fromEcore` read them under a different relative URI, and every supertype, every `EClass`-valued `eType` and
+  every `eOpposite` came back an unresolved proxy. A `Writer` loaded from an artifact had no `firstName`. It
+  survived because register-on-checkout *skips* an nsURI the client can already resolve — so the round-tripped
+  package was never the one in use — and because until this slice nothing on the server read the bytes at all.
+  The first thing to interpret a stored artifact reported an undeclared feature for every inherited feature in
+  the model. Fixed on both sides (self-contained bytes now; a read-side repair for the artifacts already sitting
+  in `metamodel_content` rows), guarded by `EcoreArtifactRoundTripTest`.
+
 **Costs and hazards.**
 
 - **`FLAG` is not cheap.** It is the same resolve and the same validation as `REJECT`; only the refusal is gone.
@@ -263,9 +290,40 @@ integration tests above now declare `REJECT_EVERY_WRITER` (see §6), and `withCo
 config key in the same change that first gives a *deployment* a way to turn governance on, and no test can catch
 that omission.
 
-**Slice 2 — an Ecore `ConformanceValidatorFactory`.** The one class that makes any of this reachable for an Ecore
-project, scoped in detail already, including the part that makes the obvious implementation wrong: a validator
-reading through `Project.element` promotes the whole model and defeats ADR 0017.
+**Slice 2 — an Ecore `ConformanceValidatorFactory`. Built.** `EcoreConformance` (the factory) and
+`EcoreModelValidator` (the per-element interpreter), in `repository-emf` — the one module that may see both the
+server's `ConformanceValidatorFactory` and EMF, since `repository-server` must not acquire an EMF dependency and
+`ModuleBoundaryTest` forbids anything under `..clientkit..` from depending on the server tier.
+
+It is the scoping note's **Shape B**: the metamodel is read as *data* and interpreted per element, which is what
+keeps it off the OOM path that EMF's own `Diagnostician` is on (`EmfValidationConstraint` maps the whole project
+into a `ResourceSet`; that stays where it is, for a sweep). It never calls `Project.element` — existence is
+`contains`, every read is `elementForReading` — and `EcoreConformanceOnARealModelTest` asserts that with
+`residentElements()`, including for the structural referrer scan, rather than arguing it.
+
+Four things it gets right that are easy to get wrong, each with a test that fails if it is undone:
+
+- **It under-reports rather than over-reports**, in the two places the neutral model is lossy. EMF reports a
+  required single-valued feature when `eGet(f, false)` is null, and a primitive never is — so a `lowerBound="1"`
+  `EInt` is not a violation to EMF either, and Sonoteca's metamodel has 231 such features. And
+  `ModelElement.setAttribute(f, null)` *removes* the key, so "unset" and "set to null" are one state here while
+  EMF distinguishes them. A validator whose verdict can refuse a commit must fail open on an ambiguity, not
+  closed.
+- **It agrees with the mapper about what a value looks like.** An enum travels as its literal name, a custom
+  datatype as its EMF factory string, a feature-map member is dropped in favour of its group. Those predicates
+  are now *shared* with `EmfModelMapper` rather than re-derived (`EmfEnums`, `EmfFeatureMaps`, `EmfMaps` gained
+  the public methods), because a rule in two places is the shape ADR 0018 is about.
+- **It skips Vellum's own structure nodes** by the container chain, exactly as `domainOnly` does and for the same
+  reason — a domain class called `Model` must stay validated — but without `domainOnly`'s full copy.
+- **It never throws.** `RepositoryService` calls the factory inside `commit.validate`, *before* the policy is
+  asked, so an exception there fails the write for every writer including one the policy declined. An ambiguous
+  type name is a violation, not an `IllegalArgumentException`; unreadable bytes are an empty `Optional` and a
+  `WARN`. Because an empty answer is indistinguishable from an ungoverned project, `validatorFor` is the same
+  work with the exception left in, so an assembler can fail loudly at startup instead.
+
+`GovernedEcoreCommitTest` closes it end to end — share, upload the `.ecore`, commit something the metamodel
+forbids — and shows the per-writer policy doing the thing it exists for: the same change refused for one writer
+and accepted for another, on one project with one stored metamodel.
 
 **Slice 3 — the promotion audit.** `RubricValidator` reads through `project.element(...)` in nine places;
 `element` promotes into the overlay and keeps the result, while `elementForReading`, `contains` and `elementIds`

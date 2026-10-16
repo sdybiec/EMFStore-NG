@@ -1,14 +1,17 @@
 # Scoping an Ecore conformance validator, against the promotion constraint
 
-**Status:** scope only — nothing is built *of the validator this scopes*. **The adoption decision it would serve
-was taken on 2026-10-16 and the answer is no**: §10 settles the premise, and §11 is the cheaper pair of changes
-that replaces it. **Both halves of §11 are now built** — §11.2 here, §11.1 in Sonoteca (D-398) — and §11.1 says
-why it did not use this repository's `EmfValidationConstraint` to do it. The rest of this document stands as the
-scope to pick up if §10's trigger ever fires — and **§10's trigger has since been asked prospectively and
-answered**: [ADR 0019](../adr/0019-optional-per-writer-metamodel-conformance.md) decides *what a governed project
-does about a violation* (three postures, chosen per writer, accepting-and-flagging by default) and leaves this
-note's scope as the piece that makes any of it reachable for Ecore at all — its slice 2. §3 and §5 below are the
-parts ADR 0019 depends on and does not restate.
+**Status: built.** This began as a scope with nothing built of it, written to serve an adoption decision that
+was then **taken as no** (§10) in favour of the cheaper pair of changes in §11 — both of which were built, §11.2
+here and §11.1 in Sonoteca (D-398). Then §10's trigger was asked prospectively, and
+[ADR 0019](../adr/0019-optional-per-writer-metamodel-conformance.md) answered it: governance is optional, chosen
+**per writer**, and accepts-and-flags by default. That left this document's own scope as the piece that made any
+of it reachable for Ecore, and **it is now built as ADR 0019 slice 2** — `EcoreConformance` and
+`EcoreModelValidator` in `repository-emf`.
+
+**What was built is §4's Shape B with §5's option 1, which is what §6's decision rule chose once the numbers
+came in.** §12 records what the building changed about this scope, including the three things it got wrong and
+the defect it uncovered in a path this document assumed worked. §10's "no" still stands on its own terms: it was
+about whether *Sonoteca today* should pay for governance, not about whether Vellum should be able to offer it.
 **Date:** 2026-10-16.
 **Related:** [ADR 0008](../adr/0008-framework-neutral-model-mapper-seam.md) (Option B: the stored metamodel artifact),
 [ADR 0013](../adr/0013-enforcing-the-rubric-grammar.md) (the reusable validator, the incremental-validation
@@ -318,3 +321,77 @@ shape, fixed in the same change).
 > enforce a schema?" and the answer is that the expensive mechanism was aimed at a cheap problem. The part worth
 > having — *this client is not from the future* — needs a string comparison. The part that costs a resolve per
 > commit re-checks what generated code already makes unrepresentable.
+
+## 12. What the building changed about this scope
+
+Written after the fact, against what this document predicted.
+
+**Shape B was the right shape, and the promotion constraint of §3 was the whole of the design.** The validator
+never calls `Project.element`: existence is `contains`, every read is `elementForReading`, and
+`EcoreConformanceOnARealModelTest` asserts `residentElements()` is unchanged by a full validation *and* by the
+structural referrer scan. §3's audit — "every whole-state walker in this repository reads through
+`element(id)`" — now has one walker that does not.
+
+**§5's referrer problem turned out to be cheap, so options 2 and 3 stay unbuilt.** The decision rule in §6 said
+to measure option 1 first and take it if it fits. It fits with room to spare, on the vendored 30,292-element
+Gutenberg library on the real `library220` metamodel:
+
+| validation | two runs, same machine |
+|---|---|
+| full | 31.5 and 37.3 ms — about 1 µs/element |
+| incremental, attribute edit (no scan) | 0.001 and 0.002 ms |
+| incremental, create or delete (the scan) | 6.2 and 6.9 ms — about 0.2 µs/element |
+
+Both runs are recorded because they disagree by ~15%, which is what §11.1 already says a millisecond figure on
+one machine is worth; `EcoreConformanceOnARealModelTest` prints them on every build and asserts the shape rather
+than a threshold. The ratio is what matters and it is stable: a structural commit costs **roughly a fifth of a
+full validation**, because the scan reads every element's references but validates only the few it finds. So
+§5's option 2 (make the change carry its referrers — "a burden on the client and a rule it can be held to") and
+option 3 (a reverse-reference index in the blob) are not needed, and ADR 0017 §5.1's bar for a format change is
+not met.
+
+**Three things this scope did not foresee, each of which would have made governance unusable.**
+
+1. **The false-positive classes, which are the real risk and are not in §4's list.** §4 says Shape B can check
+   "every declared attribute's value is … present when `lowerBound >= 1`". Implemented literally, that reports a
+   violation for every unset required feature whose *type has a default* — which EMF itself does not report,
+   because it tests `eGet(f, false) == null` and a primitive never is. On Sonoteca's metamodel that is **231
+   features**. The same applies to unsettable features, where the neutral model cannot tell "unset" from "set to
+   null" at all because `setAttribute(f, null)` removes the key. The rule the validator ended up with is: report
+   only where EMF would, and where the neutral form can tell. It under-reports; refusing a legal write is the
+   worse failure.
+2. **Vellum's own reserved structure.** A project shared through the client kit carries a `ProjectStructure`
+   root and `Folder`/`Model` nodes that the *domain* metamodel does not declare — an `unknown-type` per node on
+   every commit. `domainOnly` strips them, by container chain rather than by type name so a domain class called
+   `Model` is safe, but it strips them into a fresh `InMemoryProject`: a full copy, which is the thing being
+   avoided. So the same container-chain test is applied in place, and only when the project holds a structure
+   root at all.
+3. **The artifact this whole scope rests on could not be read back.** §9 lists two prerequisites and neither is
+   this one. `EmfMetamodels` serialized `.ecore` bytes into a resource with a *relative* URI, so EMF wrote
+   intra-resource references as `eSuperTypes="metamodel.ecore#//Person"` rather than `#//Person`, and
+   `fromEcore` read them under a different relative URI — so every supertype, every `EClass`-valued `eType` and
+   every `eOpposite` came back an unresolved proxy. A `Writer` read from an artifact had lost the `firstName` it
+   inherits from `Person`. **Nothing had noticed because nothing had ever read one**: register-on-checkout skips
+   an nsURI the client can already resolve, so the round-tripped package was never the one in use, and the
+   server stored the bytes opaquely by design. The first code to interpret a stored artifact reported an
+   undeclared feature for every inherited feature in the model. Fixed on both sides — self-contained bytes going
+   forward, and a read-side repair for the artifacts already uploaded — and guarded by
+   `EcoreArtifactRoundTripTest`.
+
+**§8's four tests all exist**, in the modules that can host them: the `residentElements()` guard and the
+incremental-equals-full contract in `repository-integration-tests` (which is the only place a real
+`BlobBackedProject` and a real mapper are on one classpath), the factory-over-a-real-`.ecore` test in
+`repository-emf`, and the refused-commit negative case end to end in `GovernedEcoreCommitTest`. One test §8 did
+not ask for turned out to be the most valuable: a real model through the real `EmfModelMapper`, validated,
+expecting **zero** violations. Every other test constructs its elements by hand and so only proves the validator
+agrees with its author about what a mapped element looks like.
+
+**§9's placement held, with one correction.** The factory could not go in `repository-server` (no EMF) — correct —
+but it could not go in the client kit either, which §9 offered as an alternative: `ConformanceValidatorFactory`
+is `repository-server`'s, and `ModuleBoundaryTest` forbids anything under `..clientkit..` from depending on the
+server tier. `repository-emf` already depends on both, by design, and is where it lives.
+
+**§9's two Sonoteca-side prerequisites are still owed**, unchanged: `EmbeddedRepository.share` must upload the
+`.ecore` the product generated from, and an existing library needs the upload-then-validate-then-enforce
+migration. Nothing here changes that, and until the first of them is done Sonoteca's own libraries record no
+metamodel and so stay ungoverned whatever the server can now build.

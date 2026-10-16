@@ -68,8 +68,10 @@ class SpecNamesTest {
     private static final Map<String, String> DESIGNED_NOT_BUILT = new LinkedHashMap<>();
 
     static {
+        EXTERNAL.put("Diagnostician", "EMF — org.eclipse.emf.ecore.util; §14.1 names it as the more thorough instrument the Ecore conformance validator is deliberately not");
         EXTERNAL.put("EAnnotation", "EMF — org.eclipse.emf.ecore");
         EXTERNAL.put("EClass", "EMF — org.eclipse.emf.ecore");
+        EXTERNAL.put("EObject", "EMF — org.eclipse.emf.ecore; §14.1 contrasts interpreting a metamodel as data with materialising the project as these");
         EXTERNAL.put("EditingDomain", "EMF Edit — org.eclipse.emf.edit.domain");
         EXTERNAL.put("Notification", "EMF — org.eclipse.emf.common.notify");
         EXTERNAL.put("NotificationFilter", "EMF — org.eclipse.emf.common.notify");

@@ -30,7 +30,7 @@ import java.util.function.Function;
  * <p>Out of scope (a documented non-goal): XML <em>mixed content</em> feature maps, whose entries use the
  * synthetic {@code text()}/{@code comment()}/{@code cDATA()} pseudo-features rather than model features.
  */
-final class EmfFeatureMaps {
+public final class EmfFeatureMaps {
 
     private static final String FEATURE_MAP_ENTRY = "org.eclipse.emf.ecore.util.FeatureMap$Entry";
     private static final String EXTENDED_METADATA = "http:///org/eclipse/emf/ecore/util/ExtendedMetaData";
@@ -39,14 +39,14 @@ final class EmfFeatureMaps {
     }
 
     /** True if {@code f} is a feature-map feature (the {@code EFeatureMapEntry}-typed group storage). */
-    static boolean isFeatureMapFeature(EStructuralFeature f) {
+    public static boolean isFeatureMapFeature(EStructuralFeature f) {
         return f instanceof EAttribute && f.isMany()
                 && f.getEType() != null
                 && FEATURE_MAP_ENTRY.equals(f.getEType().getInstanceClassName());
     }
 
     /** True if {@code f} is a derived member <em>view</em> of a feature-map group (skip it — the group carries it). */
-    static boolean isFeatureMapMember(EStructuralFeature f) {
+    public static boolean isFeatureMapMember(EStructuralFeature f) {
         EAnnotation a = f.getEAnnotation(EXTENDED_METADATA);
         return a != null && a.getDetails().containsKey("group");
     }

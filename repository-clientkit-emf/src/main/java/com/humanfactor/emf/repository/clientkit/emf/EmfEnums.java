@@ -30,7 +30,7 @@ import java.util.Set;
  *       supplies the factory, so an EObject-valued datatype round-trips exactly when its factory can.</li>
  * </ul>
  */
-final class EmfEnums {
+public final class EmfEnums {
 
     /** Datatype instance classes the core carries losslessly on their own — never factory-converted. */
     private static final Set<Class<?>> NATIVE_SCALARS = Set.of(
@@ -86,7 +86,7 @@ final class EmfEnums {
     }
 
     /** True if the datatype's values are a JDK scalar the core stores directly (String, boxed/primitive number, …). */
-    private static boolean isNativeScalar(EDataType dt) {
+    public static boolean isNativeScalar(EDataType dt) {
         Class<?> instanceClass = dt.getInstanceClass();
         return instanceClass != null && (instanceClass.isPrimitive() || NATIVE_SCALARS.contains(instanceClass));
     }

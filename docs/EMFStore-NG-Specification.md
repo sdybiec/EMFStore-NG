@@ -1539,7 +1539,16 @@ of what stays reachable, and the alternative — EMF's own validation on a sched
 are in [`docs/design/scoping-an-ecore-conformance-validator.md`](design/scoping-an-ecore-conformance-validator.md).
 An embedder that needs it can still register a `ModelValidator` per project through the `ConformanceRegistry`
 (ADR 0013), or let the server reconstruct one from the uploaded artifact through a `ConformanceValidatorFactory`,
-which is opt-in and pays that cost knowingly.
+which is opt-in and pays that cost knowingly. **For Ecore that factory now exists** — `EcoreConformance`
+(ADR 0019 slice 2, in `repository-emf`) builds a per-element validator from the `.ecore` a client uploaded at
+share, so a governed Ecore project is enforced from the schema that travelled with it and the server still holds
+nothing but opaque bytes. It interprets the metamodel as data rather than materialising the project as
+`EObject`s, which is what keeps it off the commit path's memory profile; EMF's own `Diagnostician`
+(`EmfValidationConstraint`) remains the more thorough instrument and remains a scheduled one. Measured on a
+30,292-element model, over two runs: 31–37 ms for a full validation, under 0.01 ms for an attribute edit, and
+6–7 ms for a structural change (the referrer scan) — so the common commit is proportional to the change and the
+worst case is a fraction of a full pass. `EcoreConformanceOnARealModelTest` prints the figures on every build
+rather than this section quoting one as a fact.
 
 **What a governed project does about a violation is chosen per writer, and the default accepts it.**
 [ADR 0019](adr/0019-optional-per-writer-metamodel-conformance.md) replaces the single opt-in switch with a

@@ -24,7 +24,7 @@ import java.util.function.Function;
  * round-trips back to the same EObject. Its <b>value</b> is a {@link MapValue} cell — a datatype, or
  * (when the entry's {@code value} feature is a reference/containment) another element.
  */
-final class EmfMaps {
+public final class EmfMaps {
 
     private static final String MAP_ENTRY = "java.util.Map$Entry";
 
@@ -32,7 +32,7 @@ final class EmfMaps {
     }
 
     /** True if {@code f} is a map-valued feature (an EMap). */
-    static boolean isMapFeature(EStructuralFeature f) {
+    public static boolean isMapFeature(EStructuralFeature f) {
         if (!(f instanceof EReference r) || !r.isMany()) {
             return false;
         }
