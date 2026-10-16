@@ -90,23 +90,27 @@ public final class EmfWorkspaceProject implements AutoCloseable {
      */
     static EmfWorkspaceProject checkout(ServerConnection conn, String projectId, EPackage metamodel,
                                         String resourceName, String clientId, Clock clock,
-                                        Function<XMIResource, ChangeRecorder> recording) {
+                                        Function<XMIResource, ChangeRecorder> recording,
+                                        String declaredMetamodelId) {
         CheckoutResult co = conn.checkout(projectId);
         return build(conn, projectId, co.project(), co.version(), metamodel, resourceName, clientId, clock,
-                recording);
+                recording, declaredMetamodelId);
     }
 
     /** Publish a seed project, then wire the EMF spine over it at the shared root version. */
     static EmfWorkspaceProject share(ServerConnection conn, String projectId, Project seed, EPackage metamodel,
                                      String message, String resourceName, String clientId, Clock clock,
-                                     Function<XMIResource, ChangeRecorder> recording) {
+                                     Function<XMIResource, ChangeRecorder> recording,
+                                     String declaredMetamodelId) {
         VersionId root = conn.share(projectId, seed, new LogMessage(clientId, clock.instant(), message));
-        return build(conn, projectId, seed, root, metamodel, resourceName, clientId, clock, recording);
+        return build(conn, projectId, seed, root, metamodel, resourceName, clientId, clock, recording,
+                declaredMetamodelId);
     }
 
     private static EmfWorkspaceProject build(ServerConnection conn, String projectId, Project base, VersionId version,
                                              EPackage metamodel, String resourceName, String clientId, Clock clock,
-                                             Function<XMIResource, ChangeRecorder> recording) {
+                                             Function<XMIResource, ChangeRecorder> recording,
+                                             String declaredMetamodelId) {
         EmfModelMapper mapper = new EmfModelMapper();
         ResourceSet resourceSet = mapper.newResourceSet(metamodel);
         // Populate the write-through resource from the checkout BEFORE the recorder is installed, so the initial
@@ -122,7 +126,9 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         // names. On the merger only — see SynchronizationController.withMergeOpposites for why that is sound
         // against this controller's gate and refused against any other.
         SynchronizationController controller = new SynchronizationController(conn.endpoint(), space)
-                .withMergeOpposites(new EmfMetamodelBinding(metamodel).singleValuedOpposites());
+                .withMergeOpposites(new EmfMetamodelBinding(metamodel).singleValuedOpposites())
+                // Null unless EmfWorkspace.declaring was used, and null is contractually "declares nothing".
+                .withDeclaredMetamodel(declaredMetamodelId);
         RecorderManagedController managed = new RecorderManagedController(recorder, controller); // installs the recorder
         return new EmfWorkspaceProject(projectId, resource, metamodel, mapper, managed, space, clientId, clock);
     }

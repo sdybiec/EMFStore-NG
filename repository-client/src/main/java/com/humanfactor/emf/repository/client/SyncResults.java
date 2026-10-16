@@ -93,6 +93,11 @@ public final class SyncResults {
                     case LOCKED -> "commit rejected: another client holds the sync lock — wait and retry the "
                             + "commit (updating will not release it)";
                     case STALE_BASE -> "commit rejected: the server head moved — update before committing";
+                    // Reachable only for a result a caller built or a layer other than
+                    // SynchronizationController produced: that controller *throws* a skew refusal rather than
+                    // returning it, because a returned rejection is retried by construction. Kept because this
+                    // type is a value anyone may hold, and a switch that is exhaustive by accident is one
+                    // reason away from being wrong.
                     case METAMODEL_SKEW -> "commit rejected: this build declared a metamodel the project is not "
                             + "under — neither updating nor waiting helps; the build is wrong for this library "
                             + "(upgrade the client, or migrate the project's metamodel)";

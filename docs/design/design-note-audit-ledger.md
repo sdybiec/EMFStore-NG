@@ -18735,3 +18735,35 @@ speculative now.
 While here, two tripwires that the previous commit left red were cleared: the scope doc had no row in
 `docs/design/README.md` (`DocLinksTest`) and the ledger header still counted 102 files and 99 notes
 (`LedgerCoverageTest`). Both were this session's own drift.
+
+### The declaration reaches the server through the SDK, and the push loop was spinning on it (2026-10-16)
+
+The commit seam's check landed earlier today with no SDK path to it: a product does not call `commitDeclaring`,
+it calls `push()` on a handle, and between the two sit `EmfWorkspace`, `EmfWorkspaceProject` and
+`SynchronizationController`. That path is wired now — `SynchronizationController.withDeclaredMetamodel` and
+`EmfWorkspace.declaring(id)` — and `AnEmfHandleDeclaresItsMetamodelTest` drives the whole stack to a refusal,
+which only a declaration that travelled every layer can produce. Three layers is three places to accept an
+argument and not pass it on, which is the idempotency token's shape exactly.
+
+**The id is the caller's string and not the metamodel's nsURI, and that is the design decision in this slice.**
+Deriving it from the `EPackage` handed to `checkout` would impose exact-version equality on every embedder.
+Sonoteca's own rule is looser on purpose — a library a minor version behind opens, is written, and is offered a
+migration — so an nsURI-derived declaration would have the server refuse commits that product considers
+legitimate. A multi-package metamodel has no single nsURI to take either.
+
+> **And writing the test found the check being retried into uselessness.** Both push loops treat `REJECTED` as
+> "update, pause, try again", so a skew refusal spent the entire retry budget and surfaced as
+> `SyncNotConvergedException` — naming neither the reason nor the remedy. **The server orders this check before
+> the lock and head checks precisely so a client is told "do not retry", and the last client layer threw that
+> away.** The first run of the new test took 30 seconds and failed on the wrong exception type; it now takes
+> 0.3.
+>
+> The fix is in `SynchronizationController`, not in the two loops: a skew refusal is **thrown** rather than
+> returned. One place instead of two, no future loop to remember it in, and the server's message — which names
+> both metamodel ids and is the whole of what a human diagnosing this has — survives, where a `CommitResult` has
+> nowhere to put it. `SyncRefusal.of(CommitResult)` keeps its arm, documented as reachable only for a result some
+> other layer built.
+
+While there: the controller had been counting **every** non-locked rejection as a stale base, so a wrong-vintage
+refusal would have moved the one ratio an operator tunes optimistic concurrency against. It now counts neither
+contention signal for a skew, and says why — the server counts that refusal itself.

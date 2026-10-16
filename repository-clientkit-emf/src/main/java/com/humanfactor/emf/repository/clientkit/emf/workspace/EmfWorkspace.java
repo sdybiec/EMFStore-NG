@@ -44,23 +44,25 @@ public final class EmfWorkspace {
     private final String clientId;
     private final Clock clock;
     private final Function<XMIResource, ChangeRecorder> recording;
+    private final String declaredMetamodelId; // null = handles from this workspace declare nothing
 
     private EmfWorkspace(ServerConnection connection, String clientId, Clock clock,
-                         Function<XMIResource, ChangeRecorder> recording) {
+                         Function<XMIResource, ChangeRecorder> recording, String declaredMetamodelId) {
         this.connection = connection;
         this.clientId = clientId;
         this.clock = clock;
         this.recording = recording;
+        this.declaredMetamodelId = declaredMetamodelId;
     }
 
     /** Bind a connection with default identity ({@link #DEFAULT_CLIENT_ID}) and the system clock. */
     public static EmfWorkspace of(ServerConnection connection) {
-        return new EmfWorkspace(connection, DEFAULT_CLIENT_ID, Clock.systemUTC(), NOTIFICATION_RECORDING);
+        return new EmfWorkspace(connection, DEFAULT_CLIENT_ID, Clock.systemUTC(), NOTIFICATION_RECORDING, null);
     }
 
     /** Bind a connection with an explicit client id (stamped into commit log messages) and clock. */
     public static EmfWorkspace of(ServerConnection connection, String clientId, Clock clock) {
-        return new EmfWorkspace(connection, clientId, clock, NOTIFICATION_RECORDING);
+        return new EmfWorkspace(connection, clientId, clock, NOTIFICATION_RECORDING, null);
     }
 
     /**
@@ -93,7 +95,30 @@ public final class EmfWorkspace {
      */
     public EmfWorkspace recordedBy(Function<XMIResource, ChangeRecorder> recording) {
         return new EmfWorkspace(connection, clientId, clock,
-                Objects.requireNonNull(recording, "recording"));
+                Objects.requireNonNull(recording, "recording"), declaredMetamodelId);
+    }
+
+    /**
+     * The same workspace, whose handles <b>declare {@code metamodelId}</b> on every commit, so a server that
+     * recorded a metamodel id for the project refuses a build of the wrong vintage (spec §14.1). The default
+     * declares nothing, which is what every caller written before this method does.
+     *
+     * <pre>{@code
+     * EmfWorkspaceProject p = EmfWorkspace.of(conn)
+     *         .declaring("http://example.org/library/2")   // this build's metamodel line
+     *         .checkout("library", metamodel);
+     * }</pre>
+     *
+     * <p>A string the caller chooses rather than {@code metamodel.getNsURI()} of the package passed to
+     * {@link #checkout(String, EPackage)}, and the reason is on
+     * {@link com.humanfactor.emf.repository.client.SynchronizationController#withDeclaredMetamodel}: what
+     * identity a mismatch is worth refusing over is the embedder's compatibility rule, and an nsURI would impose
+     * exact-version equality on embedders whose own rule is looser. A multi-package metamodel has no single
+     * nsURI to take, either — this method's caller knows which of the eight is the identity, and this class
+     * does not.
+     */
+    public EmfWorkspace declaring(String metamodelId) {
+        return new EmfWorkspace(connection, clientId, clock, recording, metamodelId);
     }
 
     /**
@@ -107,7 +132,7 @@ public final class EmfWorkspace {
     /** {@link #checkout(String, EPackage)} with an explicit resource URI name. */
     public EmfWorkspaceProject checkout(String projectId, EPackage metamodel, String resourceName) {
         return EmfWorkspaceProject.checkout(connection, projectId, metamodel, resourceName, clientId, clock,
-                recording);
+                recording, declaredMetamodelId);
     }
 
     /** Publish {@code seed} as a new project and return an EMF-backed handle over it. */
@@ -119,6 +144,6 @@ public final class EmfWorkspace {
     public EmfWorkspaceProject share(String projectId, Project seed, EPackage metamodel, String message,
                                      String resourceName) {
         return EmfWorkspaceProject.share(connection, projectId, seed, metamodel, message, resourceName, clientId,
-                clock, recording);
+                clock, recording, declaredMetamodelId);
     }
 }

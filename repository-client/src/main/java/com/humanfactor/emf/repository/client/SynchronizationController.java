@@ -66,6 +66,7 @@ public final class SynchronizationController {
     private final String clientId;
     private Merger merger;
     private ModelValidator preCommitValidator; // null = no gate (ADR 0013 step 3)
+    private String declaredMetamodelId;        // null = this client declares nothing (see withDeclaredMetamodel)
     private DriftPolicy driftPolicy;           // null = not looking (see withDriftDetection)
     private boolean driftChecksOnlyWhenFree;   // see withOpportunisticDriftDetection
     private Consumer<HistoryChainMismatch> historySink; // null = not verifying history (option D)
@@ -271,6 +272,35 @@ public final class SynchronizationController {
      */
     public SynchronizationController withPreCommitValidator(ModelValidator validator) {
         this.preCommitValidator = validator;
+        return this;
+    }
+
+    /**
+     * Declares the <b>metamodel id this client was generated from</b>, so the server can refuse a commit from a
+     * build of the wrong vintage (spec §14.1). {@code null}, the default, declares nothing and is exactly today's
+     * behaviour.
+     *
+     * <h2>What the server does with it, and what it deliberately does not</h2>
+     * It compares the declaration with the id the project recorded when it was shared, with {@code equals}, and
+     * refuses a mismatch with {@link CommitRejectedException.Reason#METAMODEL_SKEW} before it takes a lock or
+     * reads the head — the one refusal that means <em>do not retry</em> rather than <em>retry differently</em>.
+     * It is not conformance: nothing validates the model's content against a metamodel, which
+     * {@code docs/design/scoping-an-ecore-conformance-validator.md} measured and decided against.
+     *
+     * <h2>Why the id is the caller's to choose, and not read off the metamodel</h2>
+     * This takes a string rather than deriving one from a {@code MetamodelBinding} or an {@code EPackage}, because
+     * the embedder decides what identity a mismatch is worth refusing over (ADR 0008 Option B). An nsURI carries
+     * a full version, and whether a client at {@code 2.1.0} may write to a library recorded at {@code 2.0.0} is
+     * the embedder's compatibility rule, not this SDK's — Sonoteca, for instance, opens an older <em>minor</em>
+     * deliberately and offers a migration, so it declares its major line and leaves the minor-version question to
+     * the check it already performs at open. Deriving an id here would quietly impose exact-version equality on
+     * every embedder, which for that one would refuse commits the product considers legitimate.
+     *
+     * <p>The declaration must reach a server that can check it: a declared commit over an endpoint which cannot
+     * carry one throws rather than committing undeclared, so a dropped declaration cannot happen silently.
+     */
+    public SynchronizationController withDeclaredMetamodel(String metamodelId) {
+        this.declaredMetamodelId = metamodelId;
         return this;
     }
 
@@ -728,8 +758,10 @@ public final class SynchronizationController {
         CommitToken token = projectSpace.currentCommitToken();
         report(ClientHealth::commitAttempted);
         try {
-            Version created = server.commit(projectSpace.projectId(), branch,
-                    projectSpace.baseVersion(), cp, log, owner, token);
+            // commitDeclaring unconditionally: its contract makes a null declaration the plain tokened commit, so
+            // one call serves the declared and undeclared cases and there is no branch here to get backwards.
+            Version created = server.commitDeclaring(projectSpace.projectId(), branch,
+                    projectSpace.baseVersion(), cp, log, owner, token, declaredMetamodelId);
             // Order matters for crash safety, and it is decided in ProjectSpace.confirmCommitted rather than by
             // these two statements: the two writes go to two files with no atomicity between them, so which
             // half-done state a power loss leaves is a durability question, not a protocol one. See that method
@@ -745,10 +777,31 @@ public final class SynchronizationController {
             report(h -> {
                 if (rejected.reason() == CommitRejectedException.Reason.LOCKED) {
                     h.commitRefusedLocked();
-                } else {
+                } else if (rejected.reason() != CommitRejectedException.Reason.METAMODEL_SKEW) {
+                    // Deliberately not counted as either contention signal. A wrong-vintage build is not a
+                    // collision on the head and not a held lock, and folding it into the stale-base counter
+                    // would move the one ratio an operator tunes optimistic concurrency against. The server
+                    // counts this refusal itself (vellum_commit_metamodel_skew_rejections_total), which is where
+                    // it belongs: it is a fact about the fleet's builds, not about this client's luck.
                     h.commitRejectedStaleBase();
                 }
             });
+            if (rejected.reason() == CommitRejectedException.Reason.METAMODEL_SKEW) {
+                // THROWN, not returned, and that is the one place this method does not hand back a result.
+                //
+                // Every other rejection is something a caller can answer: update and retry, or wait and retry.
+                // This one cannot be answered from here at all — the build is wrong for the library — and a
+                // *returned* rejection is retried by construction: both push loops treat REJECTED as "update,
+                // pause, try again", so a skew spent the whole retry budget and surfaced as
+                // SyncNotConvergedException, which names neither the reason nor the remedy. The server orders
+                // this check before the lock and head checks precisely so a client is told "do not retry", and
+                // returning it here threw that away at the last layer.
+                //
+                // Rethrowing also keeps the server's message, which carries both metamodel ids and is the whole
+                // of what a human diagnosing this has to go on; a CommitResult has nowhere to put it. And it is
+                // structural: no loop anywhere, including one an embedder writes, can spin on it.
+                throw rejected;
+            }
             return rejected(rejected.reason());
         }
     }

@@ -127,7 +127,11 @@ example gallery; the architecture and the low-level path were already in place.
   means this build declared a metamodel the project is not under, so the remedy is a different build (or a
   migration of the project), and a client that keeps retrying is wasting round trips. A client opts into the
   check by declaring its metamodel id — `commitDeclaring(...)`, which rides the `X-Declared-Metamodel` header
-  over the JSON port and a request/header field over the Hessian routes. Declaring nothing is unchanged
+  over the JSON port and a request/header field over the Hessian routes; through the SDK that is
+  `EmfWorkspace.declaring(id)` (or `SynchronizationController.withDeclaredMetamodel`), and the id is the
+  caller's to choose rather than the metamodel's nsURI, because what a mismatch is worth refusing over is the
+  embedder's compatibility rule. A declared refusal is **thrown** rather than returned, since a returned
+  rejection is retried by construction and no retry can clear this one. Declaring nothing is unchanged
   behaviour, and `SyncRefusal.Kind.METAMODEL_SKEW` is the one-shape view of it. A lock refusal likewise carries the holder's **remaining lease** (`Retry-After` on the
   423; a `retryAfterMillis` key over Hessian). It is a **ceiling, not a delay**: a lock is held for a measured p95
   of 1 ms against a 30 s lease, so sleeping the lease out would be ~30,000x worse than backing off. `syncWhenFree`
