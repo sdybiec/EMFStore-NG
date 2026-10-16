@@ -40,7 +40,7 @@ that makes the obvious implementation wrong**: a validator that reads a lazily-r
 | `ConformanceValidatorFactory` | interface only; the field defaults to `NONE` | Nothing in main code can turn those bytes into a validator. The seam is right; the implementation was never written. |
 | `RubricValidator` | built, for `rubric-json`, in the JSON-LD client kit | The only `ModelValidator` there is. It is the reference for *shape* (full + incremental, violation vocabulary) and a warning about *access* (§3). |
 | `EmfValidationConstraint` | built, in the EMF client kit | The obvious EMF route exists and shows what it costs: it calls `mapper.toResource(project, …)` and runs `Diagnostician` per root — **the whole library as `EObject`s**. |
-| Nothing in Sonoteca | — | No call to `uploadMetamodel`, no factory installed. `EmbeddedRepository.share` passes a project and a log message. |
+| Nothing in Sonoteca | — | No call to `uploadMetamodel`, no factory installed. `EmbeddedRepository.share` passes a project and a log message. **Half of this is no longer true**: since §12's last entry every creation path uploads the artifact; no factory is installed, which is §10's decision rather than an omission. |
 
 **So the gap is one class plus two lines of wiring, and the hard part is none of that.** It is what the class is
 allowed to touch.
@@ -201,7 +201,8 @@ Ecore factory **cannot** live in `repository-server`, which has no EMF dependenc
 belongs beside `EmfModelMapper` in an EMF module — `repository-emf` or the EMF client kit — and the assembler
 installs it: for Sonoteca, `EmbeddedServerLauncher`, with `withConformanceFactory(...)`.
 
-Two prerequisites on the Sonoteca side, neither of them hard and neither of them optional:
+Two prerequisites on the Sonoteca side, neither of them hard and neither of them optional — **both now built**,
+with what that took recorded in §12:
 
 - **`uploadMetamodel` at share.** `EmbeddedRepository.share` must upload the `.ecore` the product generated from,
   or the project has no recorded metamodel and is ungoverned whatever the server can build.
@@ -442,7 +443,35 @@ was already in the J2CL browser closure, so the interpreter had somewhere to liv
 identically in the JVM and in the browser. Neither was arranged for this; both were checked before the split
 rather than hoped for.
 
-**§9's two Sonoteca-side prerequisites are still owed**, unchanged: `EmbeddedRepository.share` must upload the
-`.ecore` the product generated from, and an existing library needs the upload-then-validate-then-enforce
-migration. Nothing here changes that, and until the first of them is done Sonoteca's own libraries record no
-metamodel and so stay ungoverned whatever the server can now build.
+**§9's two Sonoteca-side prerequisites are done, and the second turned out to be smaller than it looked.**
+
+The first was literal: `EmbeddedRepository.share` — and five other creation paths, the sixth found by a grep
+after the other five were converted — now records the `.ecore` as well as the metamodel id, through one place
+that cannot be half-applied. Sonoteca's artifact is 110,439 bytes, eight packages, 97 types, serialized from the
+live `EPackage`s rather than from the `.ecore` in its source tree, because a validator built from the artifact
+judges elements its mapper wrote from those classes. Worth recording for anyone else bundling a multi-package
+metamodel: **`EmfMetamodels.toEcoreBundle` follows references, not supertypes and not attribute types**, so a
+package reached only one of those ways is left out silently and every instance of its classes then reports
+`unknown-type`. Sonoteca's eight happen to be reference-reachable from its library package; that is now a test
+rather than a property nobody had looked at.
+
+The second — "an existing library needs the upload-then-validate-then-enforce migration" — was three steps, and
+only the first needed building. **Upload** is a backfill at open on both of Sonoteca's openers, idempotent and
+one write, rather than the tool this note imagined: a tool nobody runs leaves the libraries that need it
+unrepaired. **Validate** is §11's own instrument, already shipped and running hourly — the sweep's
+`METAMODEL_VIOLATIONS` pass over the live model — so building a second validation pass for the migration would
+have been the duplication §11 chose to avoid. What the migration did add is the gate specific to *enforcement*,
+which the sweep cannot give: a validator built from the **stored artifact**, the way a governed server builds
+one, over a fresh library and a 200-track synthetic one (1,273 elements, 11.5 ms) — **zero violations**. That is
+the first direct evidence that §10's decision could be reversed without refusing the product's own libraries.
+**Enforce** stays unbuilt and un-switched-on, which is §10 unchanged.
+
+**What this changes about §10, and what it does not.** Nothing about the decision: one writer, that writer is
+the editing domain, and the cost is the one this note measured. What changes is the *size* of the step behind
+the trigger — it was "build the prerequisites, then decide", and it is now "wire a factory and a posture".
+
+**The old wording, for the record**, because this note carried it for six weeks and it is what every slice
+report repeated: "`EmbeddedRepository.share` must upload the `.ecore` the product generated from, and an
+existing library needs the upload-then-validate-then-enforce migration. Nothing here changes that, and until
+the first of them is done Sonoteca's own libraries record no metamodel and so stay ungoverned whatever the
+server can now build."

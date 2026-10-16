@@ -560,6 +560,14 @@ at random, a schema cannot be cached by its bytes, and two schemas cannot be dif
 upload changed. Nothing reads the order back — both ends do set membership — so the codec sorts, and the claim is
 a test rather than the absence of a failure.
 
+**And the embedder's side of this is no longer owed.** Every slice report since slice 2 ended with the same two
+sentences: Sonoteca's `share` records the metamodel id and not the artifact, so its libraries stay ungoverned
+whatever this ADR builds. They now record both, through one place, with a backfill at open for the libraries that
+predate it — so an artifact a validator can be reconstructed from exists for the one embedder this work was
+scoped against, and a validator built from those stored bytes reports **zero** violations over a 200-track
+library. Governance itself stays off there by that product's own decision (the scoping note's §10): what changed
+is that turning it on is now wiring a factory and a posture rather than a project.
+
 **What slice 6 does not do.** It does not decide whether a commit will be accepted: that depends on the posture,
 on which validator the server actually runs, and on a head that may have moved — `validate` is that question.
 It checks only what the projection can express, so whole-state invariants, `EValidator`s and OCL are outside it,
