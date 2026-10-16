@@ -66,16 +66,25 @@ through `element(id)`.** All five integrity constraints — `SingleContainerCons
 `ContainmentAcyclicConstraint` — and `RubricValidator.validate(Project)`. Two of them are already pinned as
 promoting; the others are the same shape and have simply never been asked.
 
+> **Since (ADR 0019 slice 3):** `RubricValidator` no longer does, in any of its five promoting reads, and nor
+> does the new `EcoreModelValidator`; both are pinned by `residentElements()` guards. The four integrity
+> constraints that still read promotingly are the *sweep* path, deliberately left — see §12. The audit also
+> missed a second defect class, which §12 records: a read can fail to be one by **writing**, not only by
+> promoting.
+
+
+
 **And the leak is not only in whole-state walks.** `RubricValidator.checkReference` tests the target with
 `project.contains(target)` — free — and then reads the target's class with `project.element(target).type()`, which
 promotes **the target**. So validating one element promotes its referenced neighbours: a Sonoteca `Release` pulls
 in its tracks, each track its contents, each content its files. A per-element validator written in the local idiom
 still materialises a connected component.
 
-> The fix for that one line is `elementForReading(target).type()`. The better fix is not to decode the target at
-> all: the type is the second field of an element's framing in the blob, and `SnapshotIndex` already reads an id's
-> hash at an offset without constructing anything. A `typeAt(offset)` would answer every reference-type check from
-> the bytes. That is a named follow-on, not a prerequisite.
+> The fix for that one line is `elementForReading(target).type()`, **now applied** (ADR 0019 slice 3). The better
+> fix is still not to decode the target at all: the type is the second field of an element's framing in the blob,
+> and `SnapshotIndex` already reads an id's hash at an offset without constructing anything. A `typeAt(offset)`
+> would answer every reference-type check from the bytes. That remains a named follow-on, not a prerequisite —
+> the residency it would save is already zero; what it would save is the decode.
 
 ## 4. Three shapes
 
@@ -330,7 +339,29 @@ Written after the fact, against what this document predicted.
 never calls `Project.element`: existence is `contains`, every read is `elementForReading`, and
 `EcoreConformanceOnARealModelTest` asserts `residentElements()` is unchanged by a full validation *and* by the
 structural referrer scan. §3's audit — "every whole-state walker in this repository reads through
-`element(id)`" — now has one walker that does not.
+`element(id)`" — now has two walkers that do not: the new Ecore validator, and `RubricValidator`, which ADR
+0019 slice 3 converted and pinned the same way.
+
+**§3's audit was right about the hazard and incomplete about its shapes.** It names one way a read fails to be
+one — promoting — and there is a second: `ModelElement`'s per-feature accessors (`references(f)`,
+`featureMap(f)`, `attributeValues(f)`) are `computeIfAbsent`, so **asking whether a feature holds anything
+creates an empty entry under that name**. That is a write, and `elementForReading`'s contract forbids exactly
+it. On a lazy project the decoded element is discarded and the write disappears; on an `InMemoryProject`,
+`elementForReading` is a default delegating to `element`, so it is the project's own element — which means a
+validator asking about every declared feature of every element rewrote the model it was validating.
+
+Four such reads in `RubricValidator`, and one in production code neither this note nor ADR 0019 had in scope:
+`EmfModelMapper.domainOnly`'s container-chain walk, which did it to every element of every structured checkout
+on its way to building the domain view. Both fixed.
+
+**And a digest cannot see it.** `WireCodec.encodeElement` skips a feature whose collection is empty, on
+purpose, so an empty entry is genuinely not a change in content — measured, by reverting the fix and watching a
+`ProjectDigest` comparison pass. It is a change in *shape*, which is what every reader asking "which features
+does this element have?" from `allReferences().keySet()` sees, and is precisely how this defect produced false
+`undeclared-feature` violations in the Ecore validator above. So both guards census feature keys and keep the
+digest only as a check that nothing else moved. **A promotion audit that only counts accessors is therefore
+not enough**: the question is not which method a walker calls but whether what it does to what it is handed is
+a read.
 
 **§5's referrer problem turned out to be cheap, so options 2 and 3 stay unbuilt.** The decision rule in §6 said
 to measure option 1 first and take it if it fits. It fits with room to spare, on the vendored 30,292-element

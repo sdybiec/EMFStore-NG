@@ -1,12 +1,14 @@
 # ADR 0019 — Optional metamodel conformance, decided per writer, accepting and flagging by default
 
-- **Status:** **Accepted — slices 1 and 2 built.** Slice 1 is the decision layer: the postures, the per-writer
+- **Status:** **Accepted — slices 1, 2 and 3 built.** Slice 1 is the decision layer: the postures, the per-writer
   policy seam, the accept-and-flag path, its report and its counters. **Slice 2 makes it reachable** — an
   `EcoreConformance` factory reconstructs a validator from a project's stored `.ecore`, so a governed Ecore
   project is now enforced end to end (§7). Building it exposed a defect in the artifact path that had been
   latent since ADR 0008 Option B: `EmfMetamodels` wrote `.ecore` bytes that could not be read back with their
-  inheritance intact, and this slice was the first code ever to read one (§6). Slices 3–6 are not built, and §7
-  says which of them any particular claim here depends on.
+  inheritance intact, and this slice was the first code ever to read one (§6). Slice 3 then audited what a governed validation
+  actually reads, and found two defect classes rather than one — the promoting read it was written for, and a
+  *mutating* one nobody had named, including one instance in production code outside this ADR's scope (§7).
+  Slices 4–6 are not built, and §7 says which of them any particular claim here depends on.
 - **Date:** 2026-10-16
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0013](0013-enforcing-the-rubric-grammar.md) (the reusable validator, the five enforcement seams,
@@ -325,11 +327,41 @@ Four things it gets right that are easy to get wrong, each with a test that fail
 forbids — and shows the per-writer policy doing the thing it exists for: the same change refused for one writer
 and accepted for another, on one project with one stored metamodel.
 
-**Slice 3 — the promotion audit.** `RubricValidator` reads through `project.element(...)` in nine places;
-`element` promotes into the overlay and keeps the result, while `elementForReading`, `contains` and `elementIds`
-do not. A server-side validate therefore materialises what it walks. The fix is mechanical and needs a
-`residentElements()` guard to prove it, because `Project.elementForReading` is a *default delegating to `element`*,
-so laziness exists only where an implementation overrides it.
+**Slice 3 — the promotion audit. Built.** `RubricValidator` now reads a lazily-resolved project without
+materialising it, proven by `residentElements()` in `RubricValidatorLeavesALazyProjectLazyTest` for a full
+validation, an incremental one, and the structural referrer scan.
+
+**First, a correction to this entry.** It said "nine places", which came from grepping `.element(` — four of
+those nine were `Violation.element(...)`, a static factory that reads no project at all. The real count of
+promoting reads was **five**: the whole-project walk, the referrer scan, the affected closure, the
+recorded-owner lookup, and the reference target's class. The last is the one worth naming, because it is not a
+loop: `checkReference` tested its target with `contains` (free) and then read the target's *class* with
+`element(target).type()`, so validating one element promoted its referenced neighbours — on a music library, a
+release its tracks, each track its contents. A per-element validator in the local idiom still materialised a
+connected component.
+
+**And the audit found a second way a read fails to be one, which this ADR had not anticipated.**
+`elementForReading`'s contract is that the caller neither retains *nor mutates* what it is handed, and
+`ModelElement`'s per-feature accessors — `references(f)`, `featureMap(f)`, `attributeValues(f)` — are
+`computeIfAbsent`. So merely asking *whether* a feature holds anything leaves an empty entry behind under that
+name. On a `BlobBackedProject` the decoded element is discarded and the write vanishes; on an
+`InMemoryProject`, `elementForReading` is a default delegating to `element`, so it is the project's own element
+— a validator asking about every declared feature of every element rewrote the model it was validating. Four
+such reads in `RubricValidator`, and **one in production code outside this slice**:
+`EmfModelMapper.domainOnly`'s container-chain walk did it to every element of every structured checkout.
+
+**A digest does not see that second defect**, which is why it went unnoticed and is worth recording:
+`WireCodec.encodeElement` skips a feature whose collection is empty, on purpose, so an empty entry is not a
+change in content. It is a change in *shape* — what every reader asking "which features does this element
+have?" from `allReferences().keySet()` sees, and exactly how the same defect produced false
+`undeclared-feature` violations in slice 2's Ecore validator. Both guards therefore census feature keys and
+keep the digest only as a check that nothing else moved.
+
+**What slice 3 deliberately did not touch.** The scoping note's §3 audit also names the five
+`IntegrityConstraint`s, and four of them still read through `element(id)` (five call sites). They are the
+*sweep* path rather than the commit path, their current answers are pinned as promoting in
+`WhoLeavesALazyProjectLazyTest`, and some of their callers may legitimately want a materialised project — so
+converting them is a separate decision with a different cost/benefit, not a continuation of this one.
 
 **Slice 4 — a durable conformance watermark.** `lastConformant` in memory means a full validation on every
 project's first commit after every restart. Persisting it is what makes the incremental path the common one rather

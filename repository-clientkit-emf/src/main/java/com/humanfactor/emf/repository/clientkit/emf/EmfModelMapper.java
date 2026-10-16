@@ -386,7 +386,15 @@ public final class EmfModelMapper {
                     break;
                 }
                 // For reading: a container chain per element is the same whole-project walk, read more than once.
-                List<ModelElementId> container = project.elementForReading(cur).references(Structure.CONTAINER);
+                // And read through allReferences(), not references(CONTAINER): the per-feature accessor is
+                // get-or-create, so asking the question wrote an empty `container` entry onto every element it
+                // asked about. On a lazy project the decoded element is discarded and the write vanished; on an
+                // InMemoryProject, elementForReading is a default delegating to element, so it was the
+                // project's own element -- a read that quietly added a reserved feature to every domain element
+                // of the model it was about to strip. (ADR 0019 slice 3 found the same shape in RubricValidator.)
+                ModelElement owner = project.elementForReading(cur);
+                List<ModelElementId> container = owner == null
+                        ? List.of() : owner.allReferences().getOrDefault(Structure.CONTAINER, List.of());
                 cur = container.isEmpty() ? null : container.get(0);
             }
         }

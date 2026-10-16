@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.workspace.directory.Structure;
+import com.humanfactor.emf.repository.drift.ProjectDigest;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
@@ -122,6 +125,57 @@ class ACheckoutStaysLazyWhileItIsMappedTest {
                         + "reached -- every production caller runs it immediately before toResource");
         assertTrue(count(stripped.elementIds()) > 0, "and it produced a view");
         assertTrue(!stripped.contains(Structure.STRUCTURE_ROOT), "with the reserved structure taken off");
+    }
+
+    /**
+     * And it does not <em>write</em> to the project it strips either.
+     *
+     * <p>The companion to the residency claim above, and the half a lazy fixture cannot show. {@code domainOnly}
+     * finds the reserved nodes by walking each element's {@code container} chain, and
+     * {@code ModelElement.references(f)} is <b>get-or-create</b> — so asking the question left an empty
+     * {@code container} entry on every element it asked about. Against a {@code BlobBackedProject} the decoded
+     * element is thrown away and the write with it, which is why the test above passed while this one would not
+     * have; against an {@code InMemoryProject}, {@code elementForReading} is a default delegating to
+     * {@code element}, so it was the project's own element being edited by a read.
+     *
+     * <p><b>A digest does not see this, and that is not a flaw in the digest.</b> The first version of this test
+     * compared {@code ProjectDigest.of} before and after, and reverting the fix did not fail it:
+     * {@code WireCodec.encodeElement} skips a feature whose collection is empty, on purpose, so an empty entry
+     * is genuinely not a change in content. It is a change in <em>shape</em> — which is what every reader that
+     * asks "which features does this element have?" by iterating {@code allReferences().keySet()} actually sees,
+     * and which is how the same defect produced false violations in the Ecore validator of ADR 0019 slice 2. So
+     * the instrument here is a census of feature keys; the digest stays as a check that nothing else moved.
+     */
+    @Test
+    void and_stripping_an_eager_project_does_not_write_to_it() throws Exception {
+        EPackage library = libraryMetamodel();
+        Project structured = structuredProjectOf(library, 20);
+        List<String> keysBefore = featureKeys(structured);
+        String digestBefore = ProjectDigest.of(structured);
+
+        Project stripped = EmfModelMapper.domainOnly(structured);
+
+        assertEquals(keysBefore, featureKeys(structured),
+                "domainOnly added a reserved `container` feature to the elements it read");
+        assertEquals(digestBefore, ProjectDigest.of(structured), "and nothing else about them moved");
+        assertTrue(count(stripped.elementIds()) > 0, "and it still produced a view");
+    }
+
+    /** Every (element, feature) key the project holds a value under — the shape a digest does not compare. */
+    private static List<String> featureKeys(Project project) {
+        List<String> keys = new java.util.ArrayList<>();
+        for (ModelElementId id : project.elementIds()) {
+            ModelElement element = project.elementForReading(id);
+            if (element == null) {
+                continue;
+            }
+            element.attributes().keySet().forEach(f -> keys.add(id.value() + ".attr." + f));
+            element.allMultiAttributes().keySet().forEach(f -> keys.add(id.value() + ".multi." + f));
+            element.allReferences().keySet().forEach(f -> keys.add(id.value() + ".ref." + f));
+            element.allMaps().keySet().forEach(f -> keys.add(id.value() + ".map." + f));
+            element.allFeatureMaps().keySet().forEach(f -> keys.add(id.value() + ".fmap." + f));
+        }
+        return keys.stream().sorted().toList();
     }
 
     // ---- fixtures --------------------------------------------------------------

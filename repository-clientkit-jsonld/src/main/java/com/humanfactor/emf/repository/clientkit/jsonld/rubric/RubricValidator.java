@@ -91,7 +91,10 @@ public final class RubricValidator implements ModelValidator {
     public List<Violation> validate(Project project) {
         List<Violation> out = new ArrayList<>();
         for (ModelElementId id : project.elementIds()) {
-            ModelElement element = project.element(id);
+            // elementForReading, not element: this is a walk over every element of the project, and `element`
+            // keeps what it decodes in a lazy project's overlay (ADR 0017 §4.4). Nothing below retains or
+            // mutates what it is handed, which is what that contract asks of a caller.
+            ModelElement element = project.elementForReading(id);
             if (element != null) {
                 validateElement(project, element, out);
             }
@@ -129,7 +132,9 @@ public final class RubricValidator implements ModelValidator {
         }
         if (!structural.isEmpty()) {
             for (ModelElementId id : resulting.elementIds()) {
-                ModelElement e = resulting.element(id);
+                // The referrer scan is the one O(model) walk this design keeps, so it is also the one that most
+                // needs to read without promoting: see validate(Project) above.
+                ModelElement e = resulting.elementForReading(id);
                 if (e != null && referencesAny(e, structural)) {
                     affected.add(id);
                 }
@@ -138,7 +143,7 @@ public final class RubricValidator implements ModelValidator {
 
         List<Violation> out = new ArrayList<>();
         for (ModelElementId id : affected) {
-            ModelElement element = resulting.element(id);
+            ModelElement element = resulting.elementForReading(id);
             if (element != null) {
                 validateElement(resulting, element, out);
             }
@@ -238,7 +243,7 @@ public final class RubricValidator implements ModelValidator {
         if (recorded == null) {
             return; // records no owner: a root, which is legal
         }
-        ModelElement owner = project.element(recorded.owner());
+        ModelElement owner = project.elementForReading(recorded.owner());
         if (owner == null) {
             out.add(Violation.element("orphaned-child", elementId,
                     "records owner '" + recorded.owner().value() + "' via '" + recorded.feature()
@@ -253,12 +258,20 @@ public final class RubricValidator implements ModelValidator {
         }
     }
 
-    /** Whether {@code owner} holds {@code childId} under {@code feature}, in either structure that can. */
+    /**
+     * Whether {@code owner} holds {@code childId} under {@code feature}, in either structure that can.
+     *
+     * <p>Read through the {@code all*()} views rather than {@code references(f)} / {@code featureMap(f)}, which
+     * are <b>get-or-create</b> ({@code computeIfAbsent}) and so leave an empty entry behind under every feature
+     * name they are asked about. That is a write, and {@link Project#elementForReading}'s contract is that the
+     * caller does neither retain nor mutate what it is handed — which on an {@code InMemoryProject} is the
+     * project's own element, because {@code elementForReading} is a default delegating to {@code element}.
+     */
     private static boolean holds(ModelElement owner, String feature, ModelElementId childId) {
-        if (owner.references(feature).contains(childId)) {
+        if (referencesOf(owner, feature).contains(childId)) {
             return true;
         }
-        for (FeatureMapEntry entry : owner.featureMap(feature)) {
+        for (FeatureMapEntry entry : owner.allFeatureMaps().getOrDefault(feature, List.of())) {
             if (entry.isReference() && childId.equals(entry.value().reference())) {
                 return true;
             }
@@ -302,7 +315,7 @@ public final class RubricValidator implements ModelValidator {
 
     private void checkReference(Project project, ModelElement element, String elementId, Reference r,
                                 List<Violation> out) {
-        List<ModelElementId> targets = element.references(r.name());
+        List<ModelElementId> targets = referencesOf(element, r.name());
         checkMultiplicity(elementId, r.name(), r.many(), r.required(), r.lower(), r.upper(), targets.size(), out);
 
         if (new HashSet<>(targets).size() != targets.size()) {
@@ -319,7 +332,11 @@ public final class RubricValidator implements ModelValidator {
             }
             // Type conformance only when both the declared and the actual target class are local to this Rubric.
             if (declaredTarget != null && declaredTarget.rubric() == rubric) {
-                Resolved actual = resolveClass(project.element(target).type());
+                // Reading the target's class promoted the target, so validating one element pulled in its
+                // referenced neighbours: a Release its tracks, each track its contents. contains() above is
+                // free; this is the read that was not.
+                ModelElement targetElement = project.elementForReading(target);
+                Resolved actual = targetElement == null ? null : resolveClass(targetElement.type());
                 if (actual != null && actual.rubric() == rubric
                         && !rubric.isKindOf(actual.className(), declaredTarget.className())) {
                     out.add(Violation.feature("type-mismatch", elementId, r.name(),
@@ -375,10 +392,15 @@ public final class RubricValidator implements ModelValidator {
 
     private static List<Object> attributeValues(ModelElement element, Attribute a) {
         if (a.many()) {
-            return element.attributeValues(a.name());
+            return element.allMultiAttributes().getOrDefault(a.name(), List.of());
         }
         Object single = element.getAttribute(a.name());
         return single == null ? List.of() : List.of(single);
+    }
+
+    /** This element's targets under {@code feature}, read without creating anything — see {@link #holds}. */
+    private static List<ModelElementId> referencesOf(ModelElement element, String feature) {
+        return element.allReferences().getOrDefault(feature, List.of());
     }
 
     private static List<String> ids(List<ModelElementId> ids) {
