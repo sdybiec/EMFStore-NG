@@ -64,8 +64,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * governed rows slower and would not change the resolve counts by one, because the count is decided by the shape
  * of the commit path and not by what the validator concludes.
  *
- * <h2>How to read the numbers</h2>
- *
  * <h2>The before-figure, measured</h2>
  *
  * <p>Two sizes on this project's build machine, 8 edits a commit. Resolve <em>counts</em> are a property of the
@@ -96,6 +94,33 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * governance moves the line: without it, a wide interval has already removed 28 of the 30 resolves, so the
  * handoff is competing with {@code due()} rather than adding to it.
  *
+ * <h2>Re-run 2026-10-16: unchanged, and the re-run was asked for on a wrong premise</h2>
+ *
+ * <p>Four changes landed after this table was measured, two of them aimed squarely at what a resolve costs: the
+ * snapshot cache began serving the lazy snapshot read from a cached blob (ADR 0017 §5.2), and then a decode
+ * stopped materialising its snapshot at all, so a cached version holds its bytes rather than the graph. The
+ * governed arm resolves on every commit, so the expectation — stated out loud before running it — was that these
+ * rows would fall materially. <b>They did not move.</b> At interval 25 on the 4,601-element model: 815.9 KB
+ * ungoverned and 3,678.6 KB governed, against the 816 and 3,679 recorded above, with the resolve counts
+ * identical. The ratio is <b>4.51</b>. (Two runs: the first read 806 and 3,530, so run-to-run variation here is
+ * a percent or three, and the recorded figures are reproduced by the second.)
+ *
+ * <p><b>The reason is the unit, and it is the one this file already states.</b> {@code getThreadAllocatedBytes}
+ * counts what the thread asked for whether or not it survived. Both of those changes moved <em>peak and
+ * retained</em> heap and neither was ever going to move allocation: the lazy read builds its span index with the
+ * real readers, decoding every element and dropping it, which phase 9 measured at 1.02x a full decode and
+ * {@code WhatTheIndexPassAllocatesTest} now reports within 0.2% of the materialising arm. So a benchmark
+ * denominated in garbage is insensitive to how the base state is <em>held</em> — which is exactly right, and
+ * exactly why asking it this question was a mistake worth leaving written down.
+ *
+ * <p><b>What that means for anyone reading these rows to decide on governance.</b> The 4.5x is a garbage ratio
+ * and it is current. It is not a statement about peak, and the blob-backed reads did improve peak — so a
+ * deployment whose constraint is peak (the embedder's was: two {@code OutOfMemoryError}s on one import) needs a
+ * retained-heap arm here, or {@code TransientHeapConcurrencyBenchmarkTest} pointed at a governed commit path,
+ * and will not find the answer in this table. The permissive-validator floor above is the other half of that
+ * warning: the term most likely to decide a real governance adoption is the validator's own walk, and nothing
+ * in this suite measures it.
+ *
  * <h2>The extra resolve, which is neither governance nor the interval</h2>
  *
  * <p>Every arm resolves <b>one more time than its shape predicts</b> — 61 for 60 governed commits, 13 for 60
@@ -108,6 +133,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * index miss happens on a base this process has never seen, which is the one commit no predecessor can hand
  * anything to.
  *
+ * <h2>How to read the numbers</h2>
+ *
  * <p>Resolves are counted from {@code PerformanceMetrics.resolveReplayDepth().count()} — the engine records one
  * observation per {@code resolve}, so this is an exact count rather than an estimate, and it needs no production
  * change to obtain. Bytes are {@code getThreadAllocatedBytes}, which counts what the thread asked for whether or
@@ -117,6 +144,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * count is machine-specific and a threshold on one is a number pretending to be a claim. What is asserted is what
  * would still be true on another machine — that an ungoverned run resolves about once per snapshot interval, that
  * a governed run resolves once per commit, and that the governed run therefore allocates more.
+ *
+ * <p><b>Opt-in, and both sizes, because the table above quotes one the default run does not produce.</b> The
+ * 47-element rows are {@code mvn -q -pl repository-integration-tests test
+ * -Dtest=ResolvesPerCommitBenchmarkTest -Dvellum.bench=true}; the 4,601-element rows add
+ * {@code -Dvellum.bench.books=4000 -Dvellum.bench.versions=30}. That second invocation was not written down
+ * when the figures were, and had to be reconstructed from the fixture to reproduce them — which is the whole
+ * argument for naming an invocation beside a number.
  */
 @EnabledIfSystemProperty(named = "vellum.bench", matches = "true")
 class ResolvesPerCommitBenchmarkTest {
