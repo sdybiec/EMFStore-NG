@@ -4,6 +4,9 @@ import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.WireCodec;
+import com.humanfactor.emf.repository.validate.ConformanceDryRun;
+import com.humanfactor.emf.repository.validate.ConformanceSchemaCodec;
+import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.api.BlobRef;
 import com.humanfactor.emf.repository.blob.BlobStore;
 import com.humanfactor.emf.repository.change.ChangePackage;
@@ -1113,6 +1116,33 @@ public final class RepositoryHttpServer {
                         return Json.obj("uploaded", projectId);
                     }
                     break;
+                case "conformanceSchema":
+                    // The project's metamodel as DATA (§14.1, ADR 0019 slice 6) -- the same projection the
+                    // server's own validator enforces, so a browser checks edits against the identical schema
+                    // rather than against a second reading of the .ecore. `schema: null` means this server
+                    // cannot describe what it checks, which a client reads as "ask /validate", NOT as
+                    // "unconstrained".
+                    if (method.equals("GET")) {
+                        return Json.obj("schema", server.conformanceSchemaOf(sid, projectId)
+                                .map(ConformanceSchemaCodec::encodeToMap).orElse(null));
+                    }
+                    break;
+                case "validate":
+                    // §14.1's pre-flight (ADR 0019 slice 6): would this change package be accepted? Nothing is
+                    // written. POST rather than GET because the question carries a change package as its body,
+                    // and a GET with a body is a request proxies and caches are entitled to mangle.
+                    if (method.equals("POST")) {
+                        Map<String, Object> dry = body(ex);
+                        ConformanceDryRun verdict = server.dryRunConformance(sid, projectId,
+                                q.getOrDefault("branch", Branch.DEFAULT),
+                                VersionId.of((String) dry.get("expectedBase")),
+                                WireCodec.decodeChangePackage(dry.get("changePackage")));
+                        return Json.obj(
+                                "governed", verdict.governed(),
+                                "enforced", verdict.enforced(),
+                                "violations", encodeViolations(verdict.violations()));
+                    }
+                    break;
                 case "commit":
                     if (method.equals("POST")) {
                         return commit(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT), mergedFrom(q), ex);
@@ -1603,6 +1633,22 @@ public final class RepositoryHttpServer {
         Version v = server.commit(sid, projectId, branch, expectedBase, cp, log, idempotencyToken(ex), mergedFrom,
                 declaredMetamodel(ex));
         return Json.obj("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
+    }
+
+    /**
+     * Violations as JSON — code, element, feature, message.
+     *
+     * <p>Four named fields rather than the {@code toString} a log line uses: a client that has to parse a
+     * sentence to find out which feature is wrong cannot render it against the element the user is editing,
+     * which is the whole point of answering before the commit rather than after.
+     */
+    private static List<Object> encodeViolations(List<Violation> violations) {
+        List<Object> out = new ArrayList<>(violations.size());
+        for (Violation v : violations) {
+            out.add(Json.obj("code", v.code(), "element", v.elementId(), "feature", v.feature(),
+                    "message", v.message()));
+        }
+        return out;
     }
 
     /**

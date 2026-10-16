@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RepositoryEndpoint } from "../src/endpoint.js";
+import { RepositoryEndpoint, wouldBeAccepted, wouldBeFlagged } from "../src/endpoint.js";
 import { VellumTransport } from "../src/transport.js";
 import {
   ConflictError,
@@ -30,6 +30,66 @@ describe("RepositoryEndpoint", () => {
     expect(mf.last().body).toEqual({ expectedBase: "v4", changePackage: { ops: [1, 2] }, log: { author: "a" } });
     expect(mf.last().headers["X-Idempotency-Key"]).toBeUndefined();
     expect(receipt).toEqual({ version: "v5", branch: "main", sequence: 4 });
+  });
+
+  it("asks whether a commit would be accepted, and reads all three fields of the verdict", async () => {
+    const mf = mockFetch({
+      json: {
+        governed: true,
+        enforced: true,
+        violations: [{ code: "type-mismatch", element: "book", feature: "pages", message: "expected Integer" }],
+      },
+    });
+    const verdict = await endpoint(mf).validate("p", "main", "v4", { ops: [1] });
+    expect(mf.last().method).toBe("POST");
+    expect(mf.last().url).toBe(`${BASE}/projects/p/validate?branch=main`);
+    expect(mf.last().body).toEqual({ expectedBase: "v4", changePackage: { ops: [1] } });
+    expect(verdict.governed).toBe(true);
+    expect(verdict.enforced).toBe(true);
+    expect(verdict.violations).toHaveLength(1);
+    // The feature, not just the message: a client that cannot find out WHICH feature is wrong cannot put the
+    // message on the field the user is editing, which is the whole reason for asking before the commit.
+    expect(verdict.violations[0]!.feature).toBe("pages");
+    expect(wouldBeAccepted(verdict)).toBe(false);
+    expect(wouldBeFlagged(verdict)).toBe(false);
+  });
+
+  it("distinguishes 'nothing governs this' from 'this is clean'", async () => {
+    const ungoverned = mockFetch({ json: { governed: false, enforced: false, violations: [] } });
+    const nothingChecked = await endpoint(ungoverned).validate("p", "main", "v4", {});
+    expect(nothingChecked.governed).toBe(false);
+    expect(wouldBeAccepted(nothingChecked)).toBe(true);
+
+    const clean = mockFetch({ json: { governed: true, enforced: true, violations: [] } });
+    const checked = await endpoint(clean).validate("p", "main", "v4", {});
+    expect(checked.governed).toBe(true);
+    expect(wouldBeAccepted(checked)).toBe(true);
+    // Both verdicts accept, and only `governed` says whether anybody looked. A client that collapses them
+    // treats "no validator" as "validated".
+    expect(nothingChecked.violations).toEqual(checked.violations);
+  });
+
+  it("reads a flagged verdict as accepted-and-recorded rather than as clean", async () => {
+    const mf = mockFetch({
+      json: {
+        governed: true,
+        enforced: false,
+        violations: [{ code: "multiplicity", element: "book", feature: null, message: "required" }],
+      },
+    });
+    const verdict = await endpoint(mf).validate("p", "main", "v4", {});
+    expect(wouldBeAccepted(verdict)).toBe(true);
+    expect(wouldBeFlagged(verdict)).toBe(true);
+    expect(verdict.violations[0]!.feature).toBeNull();
+  });
+
+  it("treats missing verdict fields as the cautious reading rather than as true", async () => {
+    // An older server, or a proxy that dropped the body: absent must not read as "governed and clean".
+    const mf = mockFetch({ json: {} });
+    const verdict = await endpoint(mf).validate("p", "main", "v4", {});
+    expect(verdict.governed).toBe(false);
+    expect(verdict.enforced).toBe(false);
+    expect(verdict.violations).toEqual([]);
   });
 
   it("carries the idempotency token on a commit when given", async () => {

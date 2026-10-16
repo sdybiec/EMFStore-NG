@@ -19,6 +19,7 @@ import com.humanfactor.emf.repository.transport.EndpointResolver;
 import com.humanfactor.emf.repository.transport.TransportHeaders;
 import com.humanfactor.emf.repository.transport.VersionSummaries;
 import com.humanfactor.emf.repository.transport.VersionSummary;
+import com.humanfactor.emf.repository.validate.ConformanceDryRun;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -97,6 +98,20 @@ public final class SessionScopedRepository
     @Override
     public VersionId headOf(String projectId, String branch) {
         return secured.headOf(session, projectId, branch);
+    }
+
+    /**
+     * The conformance pre-flight (§14.1, ADR 0019 slice 6), overridden rather than inherited for the reason this
+     * adapter exists: the interface default throws, because a {@code RepositoryEndpoint} with no server behind it
+     * cannot validate a hypothetical state. Inherited, every guarded transport would answer a client's "would
+     * this be accepted?" with an exception — and the {@code owner} argument the interface carries is ignored here
+     * in favour of the session's own user, since the posture is per writer and a caller must not name someone
+     * else's.
+     */
+    @Override
+    public ConformanceDryRun dryRunConformance(String projectId, String branch, VersionId expectedBase,
+                                               ChangePackage changePackage, String owner) {
+        return secured.dryRunConformance(session, projectId, branch, expectedBase, changePackage);
     }
 
     @Override

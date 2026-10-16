@@ -573,6 +573,70 @@ paths:
               schema: { type: object, properties: { uploaded: { type: string } } }
         "403": { $ref: '#/components/responses/Forbidden' }
 
+  /projects/{projectId}/conformanceSchema:
+    get:
+      summary: The project's metamodel as data
+      description: >
+        The projection of the project's metamodel that the server's own conformance validator enforces (ADR 0019
+        slice 6) — classes, features, bounds, value kinds and enum literals, in the conformance codec's JSON.
+        Distinct from metamodelContent, which serves the .ecore bytes the server never parses: those cannot be
+        read without EMF, and this can. A client runs the same validator over this schema to check an edit with
+        no round trip.
+
+
+        "schema": null means this server cannot describe what it checks — a validator may be an arbitrary
+        predicate with no data form. The only correct reading is "ask /validate"; reading it as "unconstrained"
+        turns a safety feature into a hazard.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The schema (nullable).
+          content:
+            application/json:
+              schema: { type: object, properties: { schema: { type: object, nullable: true } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+  /projects/{projectId}/validate:
+    post:
+      summary: Would this change package be accepted?
+      description: >
+        A pre-flight conformance check against the project's posture for the calling writer (ADR 0019 slice 6).
+        Nothing is written: no version, no conformance finding, no watermark. POST rather than GET because the
+        question carries a change package as its body.
+
+
+        "governed" is false when the writer's posture is OFF, in which case there is nothing to report.
+        "enforced" is true only under REJECT, which is what makes the verdict decisive: under FLAG a violation
+        is recorded and the commit still succeeds. A verdict describes the base it was asked about, so a head
+        that has since moved can still change the answer.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Branch' }
+      responses:
+        "200":
+          description: The verdict.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  governed: { type: boolean }
+                  enforced: { type: boolean }
+                  violations:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code: { type: string }
+                        element: { type: string }
+                        feature: { type: string, nullable: true }
+                        message: { type: string }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "409": { $ref: '#/components/responses/Conflict' }
+        "429": { $ref: '#/components/responses/RateLimited' }
+        "503": { $ref: '#/components/responses/Unavailable' }
+
   /projects/{projectId}/exportHistory:
     get:
       summary: Export the project's full history as a bundle

@@ -2,35 +2,15 @@ package com.humanfactor.emf.repository.emf;
 
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.client.workspace.directory.Structure;
-import com.humanfactor.emf.repository.clientkit.emf.EmfEnums;
-import com.humanfactor.emf.repository.clientkit.emf.EmfFeatureMaps;
-import com.humanfactor.emf.repository.clientkit.emf.EmfMaps;
-import com.humanfactor.emf.repository.model.ModelElement;
-import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
-import com.humanfactor.emf.repository.operation.AbstractOperation;
-import com.humanfactor.emf.repository.operation.CompositeOperation;
-import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
-import com.humanfactor.emf.repository.operation.FeatureOperation;
-import com.humanfactor.emf.repository.validate.ModelValidator;
+import com.humanfactor.emf.repository.validate.ConformanceSchema;
+import com.humanfactor.emf.repository.validate.ConformanceSchemaSource;
+import com.humanfactor.emf.repository.validate.SchemaModelValidator;
 import com.humanfactor.emf.repository.validate.Violation;
 
-import org.eclipse.emf.ecore.EAttribute;
-import org.eclipse.emf.ecore.EClass;
-import org.eclipse.emf.ecore.EClassifier;
-import org.eclipse.emf.ecore.EDataType;
-import org.eclipse.emf.ecore.EEnum;
 import org.eclipse.emf.ecore.EPackage;
-import org.eclipse.emf.ecore.EReference;
-import org.eclipse.emf.ecore.EStructuralFeature;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -131,47 +111,16 @@ import java.util.Set;
  * and therefore not available here. So the same container-chain test is applied in place, and only when the
  * project actually holds a structure root — a project without one pays a single {@code contains} call.
  */
-public final class EcoreModelValidator implements ModelValidator {
-
-    private static final Map<Class<?>, Class<?>> BOXED = Map.of(
-            boolean.class, Boolean.class, byte.class, Byte.class, short.class, Short.class,
-            int.class, Integer.class, long.class, Long.class, float.class, Float.class,
-            double.class, Double.class, char.class, Character.class);
+public final class EcoreModelValidator implements ConformanceSchemaSource {
 
     private final String metamodelId;
-    private final Map<String, EClass> byName;
-    private final Set<String> ambiguous;
+    private final ConformanceSchema schema;
+    private final SchemaModelValidator rules;
 
     EcoreModelValidator(String metamodelId, List<EPackage> packages) {
         this.metamodelId = metamodelId;
-        Map<String, EClass> index = new LinkedHashMap<>();
-        Map<String, String> declaringNsUri = new LinkedHashMap<>();
-        Set<String> clashes = new LinkedHashSet<>();
-        for (EPackage pkg : packages) {
-            indexPackage(pkg, index, declaringNsUri, clashes);
-        }
-        this.byName = Map.copyOf(index);
-        this.ambiguous = Set.copyOf(clashes);
-    }
-
-    /** Indexes {@code pkg}'s classes and, recursively, its sub-packages' — by simple name, recording clashes. */
-    private static void indexPackage(EPackage pkg, Map<String, EClass> index,
-                                     Map<String, String> declaringNsUri, Set<String> clashes) {
-        for (EClassifier classifier : pkg.getEClassifiers()) {
-            if (classifier instanceof EClass eClass && eClass.getName() != null) {
-                String name = eClass.getName();
-                String previous = declaringNsUri.get(name);
-                if (previous == null) {
-                    index.put(name, eClass);
-                    declaringNsUri.put(name, String.valueOf(pkg.getNsURI()));
-                } else if (!previous.equals(String.valueOf(pkg.getNsURI()))) {
-                    clashes.add(name); // two packages of one artifact, one simple name — see the class comment
-                }
-            }
-        }
-        for (EPackage sub : pkg.getESubpackages()) {
-            indexPackage(sub, index, declaringNsUri, clashes);
-        }
+        this.schema = EcoreSchemas.of(metamodelId, packages);
+        this.rules = new SchemaModelValidator(schema, Structure.STRUCTURE_ROOT, Structure.CONTAINER);
     }
 
     /** The metamodel id this validator was reconstructed for — what a diagnostic names. */
@@ -181,360 +130,41 @@ public final class EcoreModelValidator implements ModelValidator {
 
     /** The {@code EClass} simple names this validator will accept, for a caller that wants to report the set. */
     public Set<String> knownTypes() {
-        return byName.keySet();
+        return schema.classNames();
+    }
+
+    /**
+     * The projection this validator enforces — the same object a browser is served (ADR 0019 slice 6).
+     *
+     * <p>Exposed because it is the whole point of the projection being data: the server hands the identical
+     * schema to a client that wants to check an edit before pushing it, and a client validating against something
+     * else would be the divergence this design exists to prevent.
+     */
+    public ConformanceSchema schema() {
+        return schema;
+    }
+
+    @Override
+    public ConformanceSchema conformanceSchema() {
+        return schema;
     }
 
     @Override
     public List<Violation> validate(Project project) {
-        List<Violation> out = new ArrayList<>();
-        Set<ModelElementId> reserved = reservedStructure(project);
-        for (ModelElementId id : project.elementIds()) {
-            if (reserved.contains(id)) {
-                continue;
-            }
-            ModelElement element = project.elementForReading(id);
-            if (element != null) {
-                validateElement(project, element, out);
-            }
-        }
-        return out;
+        return rules.validate(project);
     }
 
-    /**
-     * Incremental validation (ADR 0013): the elements {@code change} could have made non-conformant, given a
-     * conformant base. That closure is the same one {@code RubricValidator} derives, for the same reason — every
-     * check here is local to the element it is reported on, except a reference check, which depends on its
-     * target's <em>existence</em> and <em>class</em>:
-     *
-     * <ul>
-     *   <li>every element the change <b>touched</b> (a feature edit, a create, a delete), since its own values
-     *       may now break a local rule; plus</li>
-     *   <li>when the change created or deleted anything, every element that <b>references</b> one of those ids,
-     *       since only an existence or class change at the target can turn a valid reference into a dangling or
-     *       mistyped one.</li>
-     * </ul>
-     *
-     * <p>So a change that only edits attributes costs work proportional to the change. A <b>structural</b> change
-     * costs a scan of the whole state — and that scan is the one cost this design does not remove, only make
-     * non-promoting (the scoping note's §5 option 1, chosen over a client-side rule or a reverse-reference index
-     * on its §6 decision rule: measure the cheap thing first). {@code EcoreValidationCostTest} prints what that
-     * scan costs at scale; it reads through {@link Project#elementForReading}, so it costs time and garbage and
-     * no residency.
-     */
     @Override
     public List<Violation> validate(Project resulting, ChangePackage change) {
-        Set<ModelElementId> touched = new LinkedHashSet<>();
-        Set<ModelElementId> structural = new LinkedHashSet<>();
-        collectAffected(change.operations(), touched, structural);
-
-        Set<ModelElementId> affected = new LinkedHashSet<>();
-        for (ModelElementId id : touched) {
-            if (resulting.contains(id)) {
-                affected.add(id); // a deleted element is gone; its referrers carry the check instead
-            }
-        }
-        if (!structural.isEmpty()) {
-            for (ModelElementId id : resulting.elementIds()) {
-                ModelElement e = resulting.elementForReading(id);
-                if (e != null && referencesAny(e, structural)) {
-                    affected.add(id);
-                }
-            }
-        }
-
-        List<Violation> out = new ArrayList<>();
-        for (ModelElementId id : affected) {
-            if (isReserved(resulting, id)) {
-                continue;
-            }
-            ModelElement element = resulting.elementForReading(id);
-            if (element != null) {
-                validateElement(resulting, element, out);
-            }
-        }
-        return out;
+        return rules.validate(resulting, change);
     }
 
-    private static void collectAffected(List<AbstractOperation> operations, Set<ModelElementId> touched,
-                                        Set<ModelElementId> structural) {
-        for (AbstractOperation op : operations) {
-            if (op instanceof CompositeOperation composite) {
-                collectAffected(composite.subOperations(), touched, structural);
-            } else if (op instanceof FeatureOperation feature) {
-                touched.add(feature.modelElementId());
-            } else if (op instanceof CreateDeleteOperation cd) {
-                for (ModelElement e : cd.elements()) {
-                    touched.add(e.id());
-                    structural.add(e.id());
-                }
-            }
-        }
-    }
-
-    private static boolean referencesAny(ModelElement element, Set<ModelElementId> targets) {
-        for (List<ModelElementId> refs : element.allReferences().values()) {
-            for (ModelElementId ref : refs) {
-                if (targets.contains(ref)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    // ---- reserved structure ---------------------------------------------------------------------------------
-
-    /**
-     * The reserved-structure ids, or an empty set when this project carries none — which is one
-     * {@link Project#contains} call in the common case. When it does carry them, this is the container-chain walk
-     * {@code EmfModelMapper.domainOnly} uses, read non-promotingly and without building a copy.
-     */
-    private static Set<ModelElementId> reservedStructure(Project project) {
-        if (!project.contains(Structure.STRUCTURE_ROOT)) {
-            return Set.of();
-        }
-        Set<ModelElementId> reserved = new HashSet<>();
-        reserved.add(Structure.STRUCTURE_ROOT);
-        for (ModelElementId id : project.elementIds()) {
-            if (reachesStructureRoot(project, id)) {
-                reserved.add(id);
-            }
-        }
-        return reserved;
-    }
-
-    /** Whether one id is reserved structure — the per-element form, for the incremental path's small closure. */
-    private static boolean isReserved(Project project, ModelElementId id) {
-        return project.contains(Structure.STRUCTURE_ROOT) && reachesStructureRoot(project, id);
-    }
-
-    private static boolean reachesStructureRoot(Project project, ModelElementId id) {
-        Set<ModelElementId> chain = new HashSet<>();
-        for (ModelElementId cur = id; cur != null && chain.add(cur); ) {
-            if (cur.equals(Structure.STRUCTURE_ROOT)) {
-                return true;
-            }
-            ModelElement element = project.elementForReading(cur);
-            if (element == null) {
-                return false;
-            }
-            List<ModelElementId> container = referencesOf(element, Structure.CONTAINER);
-            cur = container.isEmpty() ? null : container.get(0);
-        }
-        return false;
-    }
-
-    // ---- per-element checks --------------------------------------------------------------------------------
-
-    private void validateElement(Project project, ModelElement element, List<Violation> out) {
-        String elementId = element.id().value();
-        String type = element.type();
-        if (ambiguous.contains(type)) {
-            out.add(Violation.element("ambiguous-type", elementId,
-                    "the type name '" + type + "' is declared by more than one package of metamodel '"
-                            + metamodelId + "', and a Vellum element carries only the simple name, so which "
-                            + "class was meant cannot be recovered"));
-            return;
-        }
-        EClass eClass = byName.get(type);
-        if (eClass == null) {
-            out.add(Violation.element("unknown-type", elementId,
-                    "no EClass '" + type + "' in metamodel '" + metamodelId + "'"));
-            return;
-        }
-        if (eClass.isAbstract()) {
-            out.add(Violation.element("abstract-type", elementId,
-                    "'" + type + "' is abstract and cannot be instantiated"));
-        }
-        for (String feature : featuresPresentOn(element)) {
-            if (eClass.getEStructuralFeature(feature) == null) {
-                out.add(Violation.feature("undeclared-feature", elementId, feature,
-                        "'" + type + "' declares no feature '" + feature + "'"));
-            }
-        }
-        for (EStructuralFeature feature : eClass.getEAllStructuralFeatures()) {
-            if (feature.isTransient() || EmfFeatureMaps.isFeatureMapMember(feature)) {
-                continue; // not persisted by the mapper: a computed view, or a group member the group carries
-            }
-            if (feature instanceof EAttribute attribute) {
-                checkAttribute(element, elementId, attribute, out);
-            } else if (feature instanceof EReference reference) {
-                checkReference(project, element, elementId, reference, out);
-            }
-        }
-    }
-
-    /**
-     * Every feature name this element actually carries a value under, in all four structures that can hold one.
-     *
-     * <p>A name mapped to an <b>empty</b> collection carries nothing and is skipped. That is not defensive
-     * tidying: {@code ModelElement}'s per-feature accessors are get-or-create
-     * ({@code references(f).computeIfAbsent(...)}), so any reader that asks about a feature leaves an empty
-     * entry behind under that name — including, before this was fixed, this validator's own container-chain
-     * walk, which made every domain element report an undeclared {@code container} feature.
-     */
-    private static Set<String> featuresPresentOn(ModelElement element) {
-        Set<String> present = new LinkedHashSet<>(element.attributes().keySet());
-        addNonEmpty(element.allMultiAttributes(), present);
-        addNonEmpty(element.allReferences(), present);
-        addNonEmpty(element.allMaps(), present);
-        addNonEmpty(element.allFeatureMaps(), present);
-        return present;
-    }
-
-    /** Adds the names whose value is a non-empty collection or map; both shapes occur among the four views. */
-    private static void addNonEmpty(Map<String, ?> values, Set<String> into) {
-        values.forEach((feature, held) -> {
-            boolean empty = held instanceof Collection<?> c ? c.isEmpty()
-                    : held instanceof Map<?, ?> m && m.isEmpty();
-            if (!empty) {
-                into.add(feature);
-            }
-        });
-    }
-
-
-    /**
-     * This element's targets under {@code feature}, read without creating anything — see
-     * {@link #featuresPresentOn}. {@code element.references(f)} would both mutate an {@code InMemoryProject}'s
-     * own element (the contract on {@link Project#elementForReading} forbids exactly that) and allocate one
-     * list per declared feature per element on the commit path.
-     */
-    private static List<ModelElementId> referencesOf(ModelElement element, String feature) {
-        return element.allReferences().getOrDefault(feature, List.of());
-    }
-
-    private void checkAttribute(ModelElement element, String elementId, EAttribute attribute,
-                                List<Violation> out) {
-        String name = attribute.getName();
-        if (EmfFeatureMaps.isFeatureMapFeature(attribute)) {
-            // The group's storage: entries, not datatype values. Multiplicity is still checkable from the count.
-            checkMultiplicity(elementId, attribute,
-                    element.allFeatureMaps().getOrDefault(name, List.of()).size(), out);
-            return;
-        }
-        List<Object> values = attribute.isMany()
-                ? element.allMultiAttributes().getOrDefault(name, List.of())
-                : singleValue(element.getAttribute(name));
-        if (values.isEmpty() && !attribute.isMany() && attribute.getLowerBound() >= 1) {
-            // Only when EMF would report it too, and only when the neutral form can tell: see the class comment.
-            if (attribute.getDefaultValue() == null && !attribute.isUnsettable()) {
-                out.add(Violation.feature("multiplicity", elementId, name,
-                        "required attribute is not set, and '" + typeName(attribute) + "' has no default value"));
-            }
-            return;
-        }
-        checkMultiplicity(elementId, attribute, values.size(), out);
-        for (Object value : values) {
-            checkValue(elementId, attribute, value, out);
-        }
-    }
-
-    private void checkValue(String elementId, EAttribute attribute, Object value, List<Violation> out) {
-        if (value == null) {
-            return; // unrepresentable as "set to null" in the neutral model — see the class comment
-        }
-        String name = attribute.getName();
-        if (!(attribute.getEType() instanceof EDataType dataType)) {
-            return; // an EAttribute whose type is not a datatype is a malformed metamodel, not a model fault
-        }
-        if (dataType instanceof EEnum eEnum) {
-            if (!(value instanceof String literal)) {
-                out.add(Violation.feature("type-mismatch", elementId, name,
-                        "an enum value travels as its literal name, so a " + value.getClass().getSimpleName()
-                                + " cannot be a '" + eEnum.getName() + "'"));
-            } else if (eEnum.getEEnumLiteral(literal) == null) {
-                out.add(Violation.feature("enum-membership", elementId, name,
-                        "'" + literal + "' is not a literal of '" + eEnum.getName() + "' " + literals(eEnum)));
-            }
-            return;
-        }
-        Class<?> instanceClass = dataType.getInstanceClass();
-        if (instanceClass == null) {
-            return; // a dynamic datatype with no Java class: nothing to compare the value against
-        }
-        if (EmfEnums.isNativeScalar(dataType)) {
-            Class<?> expected = BOXED.getOrDefault(instanceClass, instanceClass);
-            if (!expected.isInstance(value)) {
-                out.add(Violation.feature("type-mismatch", elementId, name,
-                        "expected " + expected.getSimpleName() + " for '" + typeName(attribute) + "', got "
-                                + value.getClass().getSimpleName()));
-            }
-            return;
-        }
-        // A custom datatype travels as its EMF factory string; that it is a String is all this can check.
-        if (!(value instanceof String)) {
-            out.add(Violation.feature("type-mismatch", elementId, name,
-                    "a '" + typeName(attribute) + "' value travels as its factory string, got "
-                            + value.getClass().getSimpleName()));
-        }
-    }
-
-    private void checkReference(Project project, ModelElement element, String elementId, EReference reference,
-                                List<Violation> out) {
-        String name = reference.getName();
-        if (EmfMaps.isMapFeature(reference)) {
-            // Map cells live on the owner, not as reference targets. Multiplicity is still checkable.
-            checkMultiplicity(elementId, reference,
-                    element.allMaps().getOrDefault(name, Map.of()).size(), out);
-            return;
-        }
-        List<ModelElementId> targets = referencesOf(element, name);
-        checkMultiplicity(elementId, reference, targets.size(), out);
-        EClass expected = reference.getEReferenceType();
-        for (ModelElementId target : targets) {
-            if (!project.contains(target)) {
-                out.add(Violation.feature("dangling-reference", elementId, name,
-                        "references '" + target.value() + "', which is not in the project"));
-                continue;
-            }
-            if (expected == null || expected.eIsProxy() || byName.get(expected.getName()) == null) {
-                // The artifact does not carry the target's class (a single .ecore whose cross-metamodel href
-                // did not travel), so there is nothing to compare against. Reported once per element rather
-                // than guessed: a type check against a proxy would pass for everything.
-                continue;
-            }
-            ModelElement targetElement = project.elementForReading(target);
-            if (targetElement == null) {
-                continue; // contains() said yes; a race or a tombstone, not a conformance fault
-            }
-            EClass actual = byName.get(targetElement.type());
-            if (actual == null) {
-                continue; // the target's own unknown-type violation is reported on the target
-            }
-            if (!expected.isSuperTypeOf(actual)) {
-                out.add(Violation.feature("type-mismatch", elementId, name,
-                        "references '" + target.value() + "' of type '" + actual.getName() + "', but '" + name
-                                + "' accepts '" + expected.getName() + "'"));
-            }
-        }
-    }
-
-    private static void checkMultiplicity(String elementId, EStructuralFeature feature, int count,
-                                          List<Violation> out) {
-        int lower = feature.getLowerBound();
-        int upper = feature.getUpperBound();
-        if (count < lower) {
-            out.add(Violation.feature("multiplicity", elementId, feature.getName(),
-                    count + " value(s) for a feature whose lower bound is " + lower));
-        }
-        if (upper >= 0 && count > upper) {
-            out.add(Violation.feature("multiplicity", elementId, feature.getName(),
-                    count + " value(s) for a feature whose upper bound is " + upper));
-        }
-    }
-
-    private static List<Object> singleValue(Object value) {
-        return value == null ? List.of() : List.of(value);
-    }
-
-    private static String typeName(EAttribute attribute) {
-        return attribute.getEType() == null ? "?" : attribute.getEType().getName();
-    }
-
-    private static String literals(EEnum eEnum) {
-        Collection<String> names = new ArrayList<>();
-        eEnum.getELiterals().forEach(l -> names.add(l.getName()));
-        return names.toString();
+    @Override
+    public String provenance() {
+        // Names THIS class rather than the delegate's, because what proved a state is "the Ecore projection of
+        // artifact X interpreted by the shared rules" -- and the artifact's own hash is folded in separately by
+        // RepositoryService.conformanceProof. Were this the delegate's name, a registry-installed
+        // SchemaModelValidator over a hand-built schema would be indistinguishable from this one.
+        return getClass().getName() + "/" + metamodelId;
     }
 }

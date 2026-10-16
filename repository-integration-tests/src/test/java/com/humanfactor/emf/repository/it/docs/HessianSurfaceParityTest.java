@@ -102,7 +102,8 @@ class HessianSurfaceParityTest {
             Map.entry("share", "share"),
             Map.entry("tags", "tags"),
             Map.entry("unlock", "releaseLock"),
-            Map.entry("update", "update"));
+            Map.entry("update", "update"),
+            Map.entry("validate", "dryRunConformance"));
 
     /** Absent by decision: this capability should not be on the Hessian port, and the reason it should not. */
     private static final Map<String, String> NOT_APPLICABLE = Map.ofEntries(
@@ -135,6 +136,12 @@ class HessianSurfaceParityTest {
      * rationalisation of the situation rather than a decision anyone took.
      */
     private static final Map<String, String> KNOWN_GAPS = Map.of(
+            "conformanceSchema", "the metamodel as data, which a Hessian client could use and cannot get. The "
+                    + "near-substitute is real and not sufficient: a rich client has EMF, can already fetch the "
+                    + ".ecore through downloadMetamodel, and can build the identical projection locally with "
+                    + "EcoreSchemas — but only when the server's validator IS the one built from that artifact. "
+                    + "A ConformanceRegistry entry need not be, and then the locally-derived schema describes "
+                    + "rules the server does not enforce. So this is a debt rather than a decision",
             "logout", "a VellumHessianClient can present a session and cannot end one, so a caller must keep a "
                     + "JSON client alive purely to tear down — the asymmetry the session-refresh work found in "
                     + "the other direction, still open in this one",

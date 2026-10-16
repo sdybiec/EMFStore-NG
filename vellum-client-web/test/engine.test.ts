@@ -40,6 +40,18 @@ class FakeMergeCoreBundle implements MergeCoreBundle {
     };
     return JSON.stringify(sortKeys(JSON.parse(projectJson)));
   }
+
+  /**
+   * Not implemented: this fake exists for the merge/sync verbs and conformance is not one of them.
+   *
+   * <p>Throwing rather than answering `{"violations":[]}`, for the reason the fake digest carries a `fake:`
+   * prefix: a double that silently reports a model conformant is worse than one that cannot answer at all. A
+   * test that needs real verdicts uses the parity corpus against the transpiled bundle, or a validator built
+   * over a real schema.
+   */
+  validateJson(): string {
+    throw new Error("this fake engine does not validate conformance; see run-parity-conformance.mjs");
+  }
   readonly calls: Array<{ base: string; local: string; incoming: string; policy: string }> = [];
 
   mergeJson(baseJson: string, localJson: string, incomingJson: string, policy: string): string {
@@ -287,6 +299,11 @@ describe("write-lock discipline for the transpiled engine", () => {
       },
       canonicalFormJson: () => {
         throw new Error("this bundle is for the merge path; no test here digests");
+      },
+      // And a third time, for conformance (ADR 0019 slice 6). Each of these is the compiler refusing to let a
+      // literal claim a contract it does not implement -- which is the whole value of typechecking the fakes.
+      validateJson: () => {
+        throw new Error("this bundle is for the merge path; no test here validates conformance");
       },
     };
     // Wrap merge so we can observe interleaving through the lock.

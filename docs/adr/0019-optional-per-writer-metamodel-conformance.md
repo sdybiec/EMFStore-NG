@@ -11,8 +11,11 @@
   Slice 4 made the proven-base marker durable and, more to the point, made it carry a proof of
   *what* proved it — a stored claim outlives the process that qualified it. **Slice 5 takes `FLAG`'s cost off
   the committing thread**, which is what makes the default posture cheap rather than merely non-refusing, at the
-  price of a report that is a lower bound until its backlog drains (§7). Slice 6 is not built, and §7 says which
-  of the claims here depend on it.
+  price of a report that is a lower bound until its backlog drains (§7). **Slice 6 closes the client half** —
+  the browser runs the *server's own* validator over a data projection of the metamodel, and any client can ask
+  "would this be accepted?" before it pushes. Building it moved the rules out of the EMF module, which is what
+  makes one implementation serve both runtimes, and its mutation run found an encoding that reshuffled itself on
+  every JVM (§7). **All six slices are built.**
 - **Date:** 2026-10-16
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0013](0013-enforcing-the-rubric-grammar.md) (the reusable validator, the five enforcement seams,
@@ -220,11 +223,27 @@ The request asked for client-side construction and validation against the declar
 |---|---|---|
 | **EMF (rich, `repository-clientkit-emf`)** | generated model code — most non-conformance is unrepresentable | `EmfValidationConstraint` (`Diagnostician` over a materialised resource) |
 | **Rubric / JSON-LD (`repository-clientkit-jsonld`)** | `RubricEditor` rejects a violating edit before it is applied | `RubricValidator`, full and incremental, plus the pre-commit gate |
-| **Browser (`vellum-client-web`)** | the TS kit's own editing surface | **nothing** |
+| **Browser (`vellum-client-web`)** | the TS kit's own editing surface | `ConformanceValidator` — **the server's own rules**, over the schema as data (slice 6) |
 
-The browser kit can *fetch* the schema — `MetamodelGateway.contentOf` returns the project's `.ecore` bytes and
-`catalog()` lists the server-wide ones — and has no validator to hand them to. That is the one genuine gap in the
-client half, and it is exactly the client the trigger named. It is slice 6.
+**That row read "nothing" until slice 6.** The browser kit could *fetch* the schema — `MetamodelGateway.contentOf`
+returns the project's `.ecore` bytes and `catalog()` lists the server-wide ones — and had no validator to hand them
+to, because parsing Ecore means EMF and EMF does not transpile. That was the one genuine gap in the client half,
+and it was exactly the client the trigger named.
+
+What closed it is **not** a validator written in TypeScript. The rules moved out of `EcoreModelValidator` into one
+transpilable class over a data `ConformanceSchema`; the EMF side projects an `.ecore` into that schema; the server
+serves the projection on `GET /projects/{id}/conformanceSchema`; and both runtimes run the same class over the
+same data. A second implementation was the alternative and the worse one by a distance — two readings of the same
+rules diverge, and a client-side validator that disagrees with the server either blocks a legal write (the worse
+failure) or passes one the server refuses. §7's slice 6 entry has the two facts that made this sound rather than
+hopeful.
+
+**And a schema is not always available**, which is why slice 6 has a second half. A `ConformanceRegistry` entry is
+an arbitrary predicate with no data form, so the projection is a *capability* (`ConformanceSchemaSource`) and a
+validator that cannot describe itself is reported as undescribable rather than as unconstrained — `schema: null`,
+which a client must read as "ask the server", never as "nothing is checked". `POST /projects/{id}/validate` is
+that ask: a dry run that resolves, applies and validates, writes nothing, and answers `governed` / `enforced` /
+`violations`.
 
 Two things worth stating about the rich-client answer, because they are easy to over-read. `EmfValidationConstraint`
 takes a Vellum `Project` and runs `Diagnostician` per root, which **materialises the whole model** — fine for a
@@ -272,6 +291,16 @@ it too.
   question one layer up. Fixed, with a test that re-uploads a *stricter* schema and requires the next commit to
   be refused by it.
 
+- **Slice 6 removed a duplicate rather than adding a second implementation, which is the opposite of what a
+  client-side validator usually costs.** The rules now exist once (`SchemaModelValidator`), the EMF module keeps
+  only the projection, and `EcoreModelValidator` shrank from 540 lines to 165. The browser gained a validator and
+  the repository lost a place for two readings of the same rule to drift.
+
+- **Slice 6's mutation run found a nondeterministic encoding** — a JSON document that reshuffled its own arrays
+  on every JVM because `Set.copyOf`'s iteration order is salted. It was found through a golden going stale rather
+  than through the feature it broke, which is the second time in this ADR that a committed artifact caught
+  something no assertion was looking for.
+
 **Costs and hazards.**
 
 - **`FLAG` is not cheap.** It is the same resolve and the same validation as `REJECT`; only the refusal is gone.
@@ -287,6 +316,17 @@ it too.
 - **A flagged project drifts.** Accept-and-flag means the stored model can be non-conformant and stay that way,
   which is the trade the posture names: detection without refusal. A developer who needs conformance *at rest*
   wants `REJECT`, or a repair pass, and this ADR offers neither as a middle ground.
+- **A client-side verdict is not a server-side one, and the gap is named rather than closed.** The browser's
+  validator answers "is what I am holding conformant?" — not "would my commit be accepted?", which also depends
+  on the posture, on which validator the server runs, and on a head that may have moved. `validate` answers the
+  second question, for a base that may have moved by the time the commit arrives. Neither is a guarantee, and a
+  client that treats either as one will be surprised on a merge.
+
+- **`schema: null` is the dangerous reply to misread.** A validator with no data form reports as undescribable,
+  and a client that reads that as "unconstrained" reports every project clean while the server enforces rules it
+  cannot see. The HTTP route, the Java client, the TypeScript gateway and the capability interface each say so in
+  prose, because the type cannot.
+
 - **It is a behaviour change for an embedder who already called `withConformance`, and that is the one cost here
   worth calling a migration.** Before this, installing a registry or a factory *meant* reject; now it means flag
   unless a policy says otherwise, so an existing deployment's trust boundary weakens on upgrade with no error and
@@ -471,6 +511,58 @@ version exists is not a refusal. The audit is per node and in memory, like the r
 progress is empty and the durable watermark (slice 4) is the same answer and the place a catch-up would resume
 from — catching up is not built.
 
-**Slice 6 — the browser kit's validator.** The gap in §5: the schema is already fetchable and nothing validates
-against it. Also the natural home for a *dry-run* validate — let a client ask "would this be accepted?" before it
-pushes a session's work, which is the one thing that makes `REJECT` tolerable for an offline-first writer.
+**Slice 6 — the browser kit's validator, and a dry-run validate. Built.** The gap in §5, closed in the one way
+that does not create a second set of rules: the rules moved out of the EMF module.
+
+`SchemaModelValidator` (in `repository-core`, already inside the browser closure) is now **the** conformance
+interpreter, over a `ConformanceSchema` — classes, features, bounds, value kinds, enum literals, as data.
+`EcoreSchemas` projects an `.ecore` into one, so `EcoreModelValidator` went from 540 lines of interleaved EMF
+lookups and rules to 165 lines of projection plus a delegate, with its own 20 tests, the four mapper-agreement
+tests and the real-model ITs passing unchanged. `ConformanceSchemaCodec` moves the projection over the wire;
+`MergeCoreBundle.validateJson` is the transpiled entry point; `vellum-client-web`'s `ConformanceGateway` /
+`ConformanceValidator` are the browser surface.
+
+**Two facts made this sound rather than hopeful, and both were established by reading the code rather than
+assumed.** `com/humanfactor/emf/repository/validate/**` was *already* in the J2CL browser closure, so the rules
+had somewhere to live that both runtimes compile. And `WireCodec` tags every attribute value with its kind
+(`"i"` int, `"l"` long as a decimal string, `"d"` as `doubleToLongBits`) and reconstructs the exact Java type on
+decode — which is the single reason an `instanceof` type check answers identically in the JVM and in the browser.
+Without that second fact the shared interpreter would have been a shared *source* with two behaviours.
+
+**What is left after that is the compiler, and it has already diverged once.** J2CL's `Double.toString` defers to
+JavaScript's algorithm (`1.0` → `1`), which is why the merge parity gates exist. A validator whose messages embed
+rendered values is the same shape, so slice 6 ships a sixth parity runner:
+`ConformanceParityFixturesTest` generates eight goldens — every scalar kind right, every scalar kind wrong,
+numeric boundaries, enum membership, bounds, references including a legal **subtype**, and the two deliberate
+under-reports — and `run-parity-conformance.mjs` replays them through the transpiled bundle in the
+`transpiled-engine` workflow. The corpus is polarity-checked, because a corpus of only violating cases is
+satisfied by a validator that reports everything.
+
+**The dry run (`POST /projects/{id}/validate`) answers three fields rather than a boolean**, because
+"is it conformant?" and "would it be accepted?" are different questions: `governed` (is anything checking),
+`enforced` (would it be *refused*, i.e. `REJECT`), and the violations. `wouldBeFlagged()` is the reading a client
+should treat as its own failure even though the server will not. It writes nothing — no version, no finding, no
+watermark, no counter — and a mutation that recorded a watermark from it is killed by name, because a dry run that
+proved a base would let a client make the server trust state it never committed.
+
+**It requires WRITE, not READ.** The verdict is about a state the caller composed, it costs a resolve (the
+expensive half of a commit) with none of the accounting, and only a writer can act on the answer.
+
+**Six mutations, five killed on the spot.** The survivor was narrowing `declaredFeatureNames` to the features the
+rules actually walk — which revealed that the projection's deliberate *width* (transient features and feature-map
+members are declared but not checked) had no test, so a value stored under a transient feature's name could have
+started being reported as `undeclared-feature` on every commit with the whole suite green. That is now a test.
+
+**And the mutation run found a real defect of its own, in the encoding.** The corpus-freshness check failed with
+the only difference being the *order* of a JSON array: `Set.copyOf` returns a set whose iteration order is salted
+per JVM, so encoding one in its own order writes a different document on every run. A committed golden goes stale
+at random, a schema cannot be cached by its bytes, and two schemas cannot be diffed to see what a metamodel
+upload changed. Nothing reads the order back — both ends do set membership — so the codec sorts, and the claim is
+a test rather than the absence of a failure.
+
+**What slice 6 does not do.** It does not decide whether a commit will be accepted: that depends on the posture,
+on which validator the server actually runs, and on a head that may have moved — `validate` is that question.
+It checks only what the projection can express, so whole-state invariants, `EValidator`s and OCL are outside it,
+exactly as they are for `EcoreModelValidator` on the server. And the browser's own tests replay the JVM's goldens
+through a lookup engine rather than re-deriving them: the claim about the *transpiled* validator belongs to the
+parity runner, which needs the opt-in `-Pweb-engine-mergecore` bundle and therefore CI.

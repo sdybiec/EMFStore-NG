@@ -283,6 +283,21 @@ form outright.
 Sync failures map to typed errors: `ConflictError` (409, stale base), `LockUnavailableError` (423, lock held),
 `ValidationError` (422, invalid model), `PayloadTooLargeError` (413).
 
+**`validate` asks the server whether a commit would be accepted, without committing** (ADR 0019 slice 6) — the one
+thing that makes a refusing posture tolerable for a writer that has been offline, because a session's work is
+checked before it is pushed rather than after:
+
+```ts
+const verdict = await vellum.endpoint.validate("my-project", "main", head, changePackageWire);
+if (!wouldBeAccepted(verdict)) { /* the server WOULD refuse this */ }
+if (wouldBeFlagged(verdict)) { /* it would land, and be recorded against you */ }
+```
+
+Three fields, because they are three facts: `governed` (is anything checking this writer at all), `enforced`
+(would a violation *refuse* it), and `violations`. `governed: false` means nothing would check it, so an empty
+verdict there is not the same statement as an empty one from a governed project. It needs WRITE, it writes nothing
+server-side, and it answers for the base you name — a head that moves afterwards can still change the outcome.
+
 ## Metamodels (`MetamodelGateway`)
 
 The schema surface (ADR 0008), on `client.metamodels`. Two endpoints with different scope: `contentOf` / `upload`
@@ -296,6 +311,39 @@ Content is `Uint8Array` in both directions. The wire carries it base64-encoded i
 the gateway: an `.ecore` is arbitrary bytes, and a caller that had to know about base64 is a caller that can get it
 wrong. The catalog is content-addressed by plain SHA-256, so `publish`'s hash equals `sha256Hex(ecore)` computed in
 the browser.
+
+## Metamodel conformance (`ConformanceGateway`, `ConformanceValidator`)
+
+Check an edit against the project's metamodel **locally**, with no round trip (ADR 0019 slice 6), on
+`client.conformance`:
+
+```ts
+const validator = await conformanceValidatorFor(client.conformance, engine, "library");
+if (validator === null) {
+  // The server cannot describe what it checks -- ask it instead (see `validate` on the sync endpoint above).
+} else {
+  for (const [elementId, problems] of await validator.byElement(projectJson)) {
+    decorate(elementId, problems);
+  }
+}
+```
+
+`schemaOf` fetches the metamodel as **data** (`/projects/{id}/conformanceSchema`, READ) — not the `.ecore` bytes
+`MetamodelGateway.contentOf` serves. The two are different on purpose: parsing Ecore means EMF and EMF does not
+transpile, so the server projects the schema once and both sides run the *same* `SchemaModelValidator` over it.
+This is deliberately not a validator written in TypeScript — a second reading of the rules diverges, and a
+client-side validator that disagrees with the server either blocks a legal write or passes one the server refuses.
+`validateJson` on the engine bundle is the transpiled entry point, and
+`vellum-engine-mergecore/parity/run-parity-conformance.mjs` holds it to the JVM's verdicts in CI.
+
+**`schemaOf` returning `null` does not mean "unconstrained".** A project's validator may be a predicate with no
+data form, so `null` means "this server cannot tell you the rules" — and `conformanceValidatorFor` answers `null`
+rather than building a validator that would report every project clean. Use `endpoint.validate` then.
+
+A verdict here answers "is what I am holding conformant?" It does not answer "would my commit be accepted?", which
+also depends on the project's posture, on which validator the server runs, and on a head that may have moved —
+`endpoint.validate` is that question. And it checks only what the projection expresses: whole-state invariants,
+`EValidator`s and OCL are not in it, the same limits the server's own Ecore validator states.
 
 ## Workspace storage (`WorkspaceStore`)
 

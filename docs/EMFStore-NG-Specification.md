@@ -1608,6 +1608,31 @@ self-asserted on the bare service, while the declared metamodel id is *always* s
 catches a lie, but a writer that declares nothing is merely undeclared, and silence is not an identity. A policy
 keyed on the declaration in front of the secured facade is telling untrusted writers how to reach the lax path.
 
+**A client can check an edit itself, against the schema the server enforces** (ADR 0019 slice 6).
+`GET /projects/{projectId}/conformanceSchema` serves the project's metamodel as **data** — the same
+`ConformanceSchema` the server's own validator holds — and `SchemaModelValidator`, which is the interpreter both
+sides run, is in the browser closure. So the validator the TypeScript kit exposes *is* the server's validator
+rather than a second reading of the rules: there is one implementation, and nothing for a client and a server to
+disagree about. `vellum-engine-mergecore/parity/run-parity-conformance.mjs` holds the transpiled build to the
+JVM's verdicts over eight generated goldens, since the remaining risk is the compiler and J2CL has already
+diverged once (`Double.toString`).
+
+`schema: null` means **the server cannot describe what it checks** — a `ConformanceRegistry` entry is an
+arbitrary predicate, and describing itself is the opt-in `ConformanceSchemaSource` capability. The only correct
+reading is "ask the server", never "nothing is checked": a client that treats an absent schema as no constraints
+reports every project clean while the server enforces rules it cannot see.
+
+**And any client can ask whether a change would be accepted, before sending it.**
+`POST /projects/{projectId}/validate` resolves `expectedBase`, applies the change package to that copy and
+validates it under the caller's own posture, writing nothing at all — no version, no finding, no watermark, no
+counter. It answers three fields rather than a boolean, because they are three different facts: `governed` (is
+anything checking this writer), `enforced` (would a violation *refuse* it — true only under `REJECT`), and the
+violations. Under `FLAG`, `wouldBeAccepted()` is true while `wouldBeFlagged()` is also true: the commit lands and
+is recorded against the writer, which a client should treat as its own failure even though the server will not.
+It requires **WRITE**: the verdict is about a state the caller composed, it costs a resolve with none of a
+commit's accounting, and only a writer can act on the answer. A verdict describes the base it was asked about, so
+a head that moves afterwards can still change the outcome.
+
 **Upgrading.** `withConformance` / `withConformanceFactory` used to *mean* reject. They now mean flag unless a
 policy says otherwise, so an embedder that wants the previous behaviour must say
 `.withConformancePolicy(ConformancePolicy.REJECT_EVERY_WRITER)`.

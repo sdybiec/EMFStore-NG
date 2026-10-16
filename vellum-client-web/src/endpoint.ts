@@ -14,6 +14,51 @@ export type WireOperations = unknown;
 /** A `sync`-lock token as the server returned it (`WireCodec.decodeLock` input). Opaque; pass it back to release. */
 export type WireLockToken = unknown;
 
+/** One instance-conformance violation, as the server's validator reported it (§14.1). */
+export interface ConformanceViolation {
+  /** A stable kebab-case slug for the violated constraint — `unknown-type`, `multiplicity`, `type-mismatch`, … */
+  code: string;
+  /** The offending element's id. */
+  element: string;
+  /** The feature the violation is about, or `null` for an element-level one (an unknown or abstract type). */
+  feature: string | null;
+  message: string;
+}
+
+/**
+ * The verdict of {@link RepositoryEndpoint.validate}: **would this commit be accepted?** (§14.1, ADR 0019 slice 6).
+ *
+ * <p>Three readings, not one, because an empty `violations` list is not a single fact:
+ *
+ * <ul>
+ *   <li>`governed: false` — no validator covers this project, so *nothing was checked*. An empty list here means
+ *       nobody looked, which a client must not read as "conformant".</li>
+ *   <li>`governed: true, enforced: false` — the project is governed and this writer is only *flagged*: a violating
+ *       commit would be **accepted** and recorded against them. Use {@link wouldBeFlagged}.</li>
+ *   <li>`governed: true, enforced: true` — the writer's posture is `REJECT`: violations mean refusal.</li>
+ * </ul>
+ */
+export interface ConformanceVerdict {
+  governed: boolean;
+  enforced: boolean;
+  violations: ConformanceViolation[];
+}
+
+/**
+ * Whether the server would accept this commit as far as conformance goes — true for an ungoverned project, a clean
+ * governed one, and a violating one whose writer is only flagged. It says nothing about the stale-base check, the sync
+ * lock, the quotas or the metamodel-skew check, any of which can still refuse the commit.
+ */
+export const wouldBeAccepted = (verdict: ConformanceVerdict): boolean =>
+  !verdict.enforced || verdict.violations.length === 0;
+
+/**
+ * Whether the commit would land **and** be recorded as non-conformant. Usually a failure the client should treat as
+ * its own even though the server does not — it ships the violation and leaves a finding naming this writer.
+ */
+export const wouldBeFlagged = (verdict: ConformanceVerdict): boolean =>
+  verdict.governed && !verdict.enforced && verdict.violations.length > 0;
+
 /** The receipt a commit returns: the new version id, its branch, and its sequence number. */
 export interface CommitReceipt {
   version: string;
@@ -136,6 +181,42 @@ export class RepositoryEndpoint {
       body: { expectedBase, changePackage, log },
       ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
     });
+  }
+
+  /**
+   * **Would this commit be accepted?** (`POST /projects/{id}/validate`) — §14.1's pre-flight, answered without
+   * writing anything (ADR 0019 slice 6).
+   *
+   * <p>Under the `REJECT` posture a non-conformant commit is refused with no state change. For a browser client
+   * that has been editing offline, finding that out at push time means a session's work bounces and the cause is
+   * an edit from twenty minutes ago. This asks the question while there is still something to do about it, and the
+   * answer comes from the server's own validator rather than a second opinion.
+   *
+   * <p>**It costs what a governed commit costs** (one resolve plus one full validation server-side), so it is a
+   * pre-flight before pushing a session — not a per-keystroke check. The local {@link
+   * import("./conformance.js").ConformanceValidator} is the edit-time answer, with no round trip.
+   *
+   * <p>**It is an answer, not a promise.** The head can move, the project's metamodel artifact can be replaced and
+   * the writer's posture can change between asking and committing, so a clean verdict followed by a refusal is not
+   * a contradiction — handle the refusal anyway. Requires WRITE: a session that cannot commit cannot ask.
+   */
+  async validate(
+    projectId: string,
+    branch: string,
+    expectedBase: string,
+    changePackage: WireChangePackage,
+  ): Promise<ConformanceVerdict> {
+    const reply = await this.transport.request<{
+      governed?: boolean; enforced?: boolean; violations?: ConformanceViolation[];
+    }>("POST", `/projects/${seg(projectId)}/validate`, {
+      query: { branch },
+      body: { expectedBase, changePackage },
+    });
+    return {
+      governed: reply.governed === true,
+      enforced: reply.enforced === true,
+      violations: reply.violations ?? [],
+    };
   }
 
   /**

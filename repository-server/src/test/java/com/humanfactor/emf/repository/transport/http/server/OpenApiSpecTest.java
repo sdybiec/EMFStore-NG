@@ -25,6 +25,8 @@ class OpenApiSpecTest {
             "/projects/{projectId}/checkoutVersion-stream",
             "/projects/{projectId}/head",
             "/projects/{projectId}/metamodel",
+            "/projects/{projectId}/conformanceSchema",
+            "/projects/{projectId}/validate",
             "/projects/{projectId}/commit",
             "/projects/{projectId}/commit-stream",
             "/projects/{projectId}/changes",

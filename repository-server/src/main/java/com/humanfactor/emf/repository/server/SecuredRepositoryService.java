@@ -34,6 +34,8 @@ import com.humanfactor.emf.repository.transport.http.NodeDrainingException;
 import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.validate.ConformanceDryRun;
+import com.humanfactor.emf.repository.validate.ConformanceSchema;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
@@ -462,6 +464,44 @@ public final class SecuredRepositoryService {
     public void uploadMetamodel(SessionId sid, String projectId, byte[] ecore) {
         guard(sid, projectId, Action.ADMINISTER);
         delegate.uploadMetamodel(projectId, ecore);
+    }
+
+    /**
+     * <b>Would this commit be accepted?</b> — §14.1's pre-flight (ADR 0019 slice 6). Requires <b>WRITE</b>, and
+     * is charged against no budget.
+     *
+     * <h2>Why WRITE and not READ</h2>
+     * It answers a question only a writer can act on, and it leaks the project's schema verdict about a state
+     * the caller composed — which a reader has no business learning in a form this precise. Gating it at READ
+     * would also let a session that cannot commit spend a resolve per call, which is the expensive half of a
+     * commit with none of the accounting.
+     *
+     * <h2>Why no quota reservation</h2>
+     * The budgets meter <em>operations landed</em>: a reservation is held across the commit and confirmed only
+     * if it sticks, so charging a dry run would bill a writer for work it explicitly did not do, and the same
+     * change would then be billed twice when it was finally committed. What bounds this is the edge rate
+     * limiter, which is the right instrument for "an expensive read a client may repeat" — the same answer
+     * {@code checkout} gets. That is a deliberate choice and not an oversight: it is written here because the
+     * cost is real (one resolve and one full validation per call) and an operator sizing a deployment needs to
+     * know which dial governs it.
+     */
+    public ConformanceDryRun dryRunConformance(SessionId sid, String projectId, String branch,
+                                               VersionId expectedBase, ChangePackage cp) {
+        Session session = guard(sid, projectId, Action.WRITE);
+        refuseWhileDraining();
+        // The session's own username, never a caller-supplied one: the posture is chosen per writer, and a dry
+        // run that let a client name someone else would report the posture of a writer it is not.
+        return delegate.dryRunConformance(projectId, branch, expectedBase, cp, session.username());
+    }
+
+    /**
+     * The project's metamodel as data (§14.1, ADR 0019 slice 6) — requires <b>READ</b>, like the {@code .ecore}
+     * it is projected from. It describes the schema, not anyone's model, and a reader that may check out the
+     * project may know what shape it is in.
+     */
+    public java.util.Optional<ConformanceSchema> conformanceSchemaOf(SessionId sid, String projectId) {
+        guard(sid, projectId, Action.READ);
+        return delegate.conformanceSchemaOf(projectId);
     }
 
     /** The project's metamodel content (Option B(i)), or empty; requires READ — the checkout-time fetch. */

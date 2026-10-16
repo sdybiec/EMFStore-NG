@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
+import com.humanfactor.emf.repository.validate.ConformanceDryRun;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
@@ -190,6 +191,42 @@ public interface RepositoryEndpoint {
         throw new UnsupportedOperationException(getClass().getSimpleName()
                 + " cannot check a declared metamodel id, so declaring one to it would protect nothing. Commit "
                 + "without a declaration, or use an endpoint that checks it.");
+    }
+
+    /**
+     * <b>Would this commit be accepted?</b> — metamodel conformance checked against the state the change would
+     * produce, with nothing written (§14.1, ADR 0019 slice 6).
+     *
+     * <h2>Why this exists</h2>
+     * {@code REJECT} refuses a non-conformant commit with no state change. For a client that edits online and
+     * commits every few seconds that is a fine contract; for an offline-first one it means a session's work is
+     * pushed and bounced, and the client learns only then that an edit from twenty minutes ago is the problem.
+     * This is the same validation the commit path runs, asked ahead of time, so a client can find out while it
+     * can still do something about it.
+     *
+     * <h2>It costs what a governed commit costs</h2>
+     * It resolves the base and applies the change to validate the result — the same work, minus the append. So
+     * it is a <em>pre-flight</em>, not a keystroke-time check: a client calls it before pushing a session, not
+     * on every edit. The browser kit's own validator (slice 6's other half) is what answers at edit time,
+     * without a round trip.
+     *
+     * <h2>It is an answer, not a promise</h2>
+     * The verdict is about one hypothetical state. The head can move, the project's metamodel artifact can be
+     * replaced and the writer's posture can change between the question and the commit, so a clean dry run
+     * followed by a refusal is not a contradiction. {@link ConformanceDryRun} says which readings are which, and
+     * why "no violations" needs {@code governed} beside it to mean anything.
+     *
+     * <p>The default throws rather than answering {@code UNGOVERNED}, for the reason
+     * {@link #commitDeclaring} does: a client that believes it has pre-flighted its commit and has not is worse
+     * off than one that knows it cannot.
+     *
+     * @throws UnsupportedOperationException if this endpoint cannot validate a hypothetical state
+     */
+    default ConformanceDryRun dryRunConformance(String projectId, String branch, VersionId expectedBase,
+                                                ChangePackage changePackage, String owner) {
+        throw new UnsupportedOperationException(getClass().getSimpleName()
+                + " cannot validate a hypothetical state, so a clean answer from it would mean nothing. Commit "
+                + "and handle the refusal, or use an endpoint that can.");
     }
 
     /** The current head version of a branch (spec §7.2). */

@@ -430,6 +430,18 @@ but it could not go in the client kit either, which §9 offered as an alternativ
 is `repository-server`'s, and `ModuleBoundaryTest` forbids anything under `..clientkit..` from depending on the
 server tier. `repository-emf` already depends on both, by design, and is where it lives.
 
+**And §9's placement moved again, which is the one structural thing the building changed.** This note assumed
+the rules would live wherever the EMF reader lives, and for four slices they did —
+`EcoreModelValidator` was 540 lines of Ecore lookups and conformance rules interleaved. ADR 0019 slice 6 split
+them: the rules are now `SchemaModelValidator` in `repository-core`, over a data `ConformanceSchema`, and
+`repository-emf` keeps only the projection (`EcoreSchemas`) plus a delegate — 165 lines. Shape B is unchanged as
+a *shape*; what changed is that the per-element interpreter no longer needs EMF to run, which is what let the
+browser get a validator without a second implementation of these rules. `com/humanfactor/emf/repository/validate/**`
+was already in the J2CL browser closure, so the interpreter had somewhere to live that both runtimes compile, and
+`WireCodec` tags every attribute value's kind — which is the one fact that makes an `instanceof` type check answer
+identically in the JVM and in the browser. Neither was arranged for this; both were checked before the split
+rather than hoped for.
+
 **§9's two Sonoteca-side prerequisites are still owed**, unchanged: `EmbeddedRepository.share` must upload the
 `.ecore` the product generated from, and an existing library needs the upload-then-validate-then-enforce
 migration. Nothing here changes that, and until the first of them is done Sonoteca's own libraries record no

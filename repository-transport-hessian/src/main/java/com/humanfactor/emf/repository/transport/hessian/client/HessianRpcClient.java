@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.protocol.CommitToken;
+import com.humanfactor.emf.repository.validate.ConformanceDryRun;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory;
@@ -178,6 +179,18 @@ public final class HessianRpcClient implements RepositoryEndpoint {
     @Override
     public VersionId headOf(String projectId, String branch) {
         return proxy.headOf(projectId, branch);
+    }
+
+    /**
+     * The conformance pre-flight (§14.1, ADR 0019 slice 6). Overridden for the reason this class exists: the
+     * interface default throws, so an inherited one would answer "would this be accepted?" locally, with an
+     * exception, and never reach the server. {@code owner} rides along because the interface carries it; the
+     * server ignores it and uses the session's own user, since the posture is per writer.
+     */
+    @Override
+    public ConformanceDryRun dryRunConformance(String projectId, String branch, VersionId expectedBase,
+                                               ChangePackage changePackage, String owner) {
+        return proxy.dryRunConformance(projectId, branch, expectedBase, changePackage, owner);
     }
 
     @Override

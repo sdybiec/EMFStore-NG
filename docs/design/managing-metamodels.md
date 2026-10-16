@@ -149,6 +149,24 @@ it could not render or validate against it, and an app offering a choice of meta
 server held. Both were recorded as known gaps in a route-parity test rather than silently tolerated, which is
 what eventually closed them.
 
+**And fetching the bytes turned out not to be enough to validate against them**, which added a third endpoint
+(ADR 0019 slice 6). An `.ecore` is only readable with EMF, and EMF does not transpile — so a browser holding the
+artifact still had nothing it could do with it. `GET /projects/{id}/conformanceSchema` serves the metamodel as
+**data** instead: the same `ConformanceSchema` projection the server's own validator holds, which the shared
+`SchemaModelValidator` interprets in both runtimes. `READ`, like the bytes.
+
+The three now divide cleanly, and conflating them is the mistake to avoid:
+
+| Endpoint | Carries | Who can read it |
+|---|---|---|
+| `metamodelContent` | the project's `.ecore` **bytes**, served opaquely — the server never parses them | anything that has EMF, or wants to store them |
+| `conformanceSchema` | the **projection** the server enforces, as JSON | anything at all, including the browser |
+| `/metamodels` | the server-wide catalog, by nsURI | a session |
+
+`conformanceSchema` answering `null` is not "unconstrained": a project's validator can be an arbitrary predicate
+with no data form, so describing itself is an opt-in capability and `null` means "this server cannot tell you the
+rules". The honest fallback is `POST /projects/{id}/validate`, which asks the server for the verdict instead.
+
 ## 8. One thing keyed by metamodel type that is not distribution
 
 Quotas can be scoped by **metamodel type**: a cap on how many operations may touch elements of a given type, so

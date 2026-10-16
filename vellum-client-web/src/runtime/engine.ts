@@ -46,6 +46,16 @@ export interface MergeCoreBundle {
    * *which* part of the model the two sides disagree about.
    */
   canonicalFormJson(projectJson: string): string;
+  /**
+   * **Metamodel conformance** (§14.1, ADR 0019 slice 6): the violations in a `WireCodec` project, judged against a
+   * `ConformanceSchema` in the codec's JSON. Returns `{"violations":[{code, element, feature, message}, …]}`.
+   *
+   * The same `SchemaModelValidator` the server runs, over the same projection the server enforces — which is the
+   * whole design. A validator written separately in TypeScript would be a second implementation of one set of
+   * schema rules, and a client-side validator that disagrees with the server either blocks a legal write or
+   * passes one the server refuses.
+   */
+  validateJson(projectJson: string, schemaJson: string): string;
 }
 
 /**
@@ -107,6 +117,7 @@ export function resolveMergeCoreBundle(goog: GoogRuntime): MergeCoreBundle {
   if (
     !bundle ||
     typeof bundle.mergeJson !== "function" ||
+    typeof bundle.validateJson !== "function" ||
     typeof bundle.maxSeverity !== "function" ||
     typeof bundle.openSession !== "function"
   ) {

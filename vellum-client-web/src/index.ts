@@ -4,6 +4,13 @@ export { VellumTransport } from "./transport.js";
 export type { FetchLike, TransportOptions, RequestOptions } from "./transport.js";
 export { RepositoryGateway, AclGateway, HistoryGateway } from "./gateways.js";
 export { MetamodelGateway } from "./metamodels.js";
+export {
+  ConformanceGateway,
+  ConformanceValidator,
+  conformanceValidatorFor,
+  type ConformanceEngine,
+  type ConformanceSchema,
+} from "./conformance.js";
 export { RepositoryEndpoint, DEFAULT_STREAM_THRESHOLD } from "./endpoint.js";
 export type {
   CommitReceipt,

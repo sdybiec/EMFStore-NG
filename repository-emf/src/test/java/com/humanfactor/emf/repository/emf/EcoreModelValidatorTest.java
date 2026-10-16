@@ -10,6 +10,7 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.validate.ConformanceSchema;
 import com.humanfactor.emf.repository.validate.Violation;
 
 import org.eclipse.emf.ecore.EAttribute;
@@ -373,6 +374,39 @@ class EcoreModelValidatorTest {
                 "reserved-ness is decided by the container chain, not by the type name -- exactly as "
                         + "EmfModelMapper.domainOnly decides it, and for the same reason");
         assertEquals("m2", found.get(0).elementId());
+    }
+
+    @Test
+    void aTransientFeatureIsNotCheckedButIsStillDeclared() {
+        // A transient feature is computed, so the mapper never persists one and the rules never walk it. It is
+        // nevertheless a feature the class ANSWERS TO, and `undeclared-feature` is judged against the declared
+        // set -- so narrowing that set to the checked features would turn a value stored under a transient name
+        // into a violation on every commit, which is the false-positive direction governance cannot afford.
+        EPackage pkg = library();
+        EClass book = (EClass) pkg.getEClassifier("Book");
+        EAttribute computed =
+                attribute(EcoreFactory.eINSTANCE, "wordCount", EcorePackage.eINSTANCE.getEInt(), 0, 1, false);
+        computed.setTransient(true);
+        book.getEStructuralFeatures().add(computed);
+
+        EcoreModelValidator validator = new EcoreModelValidator("http://example.com/lib", List.of(pkg));
+        ConformanceSchema.SchemaClass projected = validator.conformanceSchema().classNamed("Book");
+
+        assertTrue(projected.declaredFeatureNames().contains("wordCount"),
+                "the class answers to it: " + projected.declaredFeatureNames());
+        assertTrue(projected.checkedFeatures().stream().noneMatch(f -> f.name().equals("wordCount")),
+                "but nothing persists it, so there is nothing to check");
+
+        InMemoryProject p = (InMemoryProject) conformant();
+        p.element(ModelElementId.fromString("b1")).setAttribute("wordCount", 80_000);
+        assertEquals(List.of(), codes(validator.validate(p)),
+                "a value under a transient feature's name is not a violation. If this reports anything, the "
+                        + "projection has narrowed its declared set to the features it walks");
+
+        p.element(ModelElementId.fromString("b1")).setAttribute("noSuchFeature", 1);
+        assertEquals(List.of("undeclared-feature"), codes(validator.validate(p)),
+                "and the rule still works -- a name the class does not answer to at all IS reported, so the "
+                        + "assertion above is about width rather than about the rule being switched off");
     }
 
     @Test

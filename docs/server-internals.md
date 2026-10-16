@@ -82,6 +82,15 @@ See [`architecture-overview.svg`](diagrams/architecture-overview.svg) (§3) and
    version. One project's examinations are drained in commit order by a single examiner, so each proves the
    next one's base and the incremental path above survives a burst — back-pressure, which examines the newest
    version while older ones wait, is what loses it.
+7. **A client can ask what the server checks, and whether a change would pass, without committing**
+   ([ADR 0019](adr/0019-optional-per-writer-metamodel-conformance.md) slice 6). `conformanceSchemaOf(projectId)`
+   returns the project's metamodel as **data** — the projection the server's own validator holds — through the
+   `ConformanceSchemaSource` capability, so a validator with no data form reports as *undescribable* (empty)
+   rather than as unconstrained. `dryRunConformance(projectId, branch, base, change, owner)` resolves the base,
+   applies the change to that copy and validates it under the caller's posture **outside** the per-project
+   critical section, writing nothing: no version, no finding, no watermark, no counter. It is WRITE-authorized,
+   because the verdict is about a state the caller composed and it costs a resolve with none of a commit's
+   accounting. Both are questions rather than steps of the commit, and neither can refuse one.
 
 **Checkout / resolve** (§6.2) — the read path. `VersioningEngine.resolve` walks a version back to its nearest
 ancestor **snapshot** (each hop a `PersistenceProvider.version` call — a `SnapshotCache` hit or a store

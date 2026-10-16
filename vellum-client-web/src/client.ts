@@ -1,4 +1,5 @@
 import { AclGateway, HistoryGateway, RepositoryGateway } from "./gateways.js";
+import { ConformanceGateway } from "./conformance.js";
 import { MetamodelGateway } from "./metamodels.js";
 import { Realtime, type RealtimeOptions } from "./realtime.js";
 import { RepositoryEndpoint } from "./endpoint.js";
@@ -29,6 +30,13 @@ export class VellumClient {
   readonly history: HistoryGateway;
   /** The schema surface (ADR 0008): this project's `.ecore` content, and the server-wide metamodel catalog. */
   readonly metamodels: MetamodelGateway;
+  /**
+   * The schema as **data** (§14.1, ADR 0019 slice 6) — the projection the server's own validator enforces, which
+   * {@link ConformanceValidator} hands to the transpiled engine. Beside `metamodels` rather than inside it
+   * because the two serve different things: that one serves `.ecore` bytes the browser cannot parse, this one
+   * serves the form it can actually use.
+   */
+  readonly conformance: ConformanceGateway;
   readonly realtime: Realtime;
   /** The sync-protocol endpoint (commit / head / changes / locking) the offline engine drives. */
   readonly endpoint: RepositoryEndpoint;
@@ -41,6 +49,7 @@ export class VellumClient {
     this.acl = new AclGateway(transport);
     this.history = new HistoryGateway(transport);
     this.metamodels = new MetamodelGateway(transport);
+    this.conformance = new ConformanceGateway(transport);
     this.realtime = new Realtime(transport, realtime);
     this.endpoint = new RepositoryEndpoint(transport);
     this.blobs = transportBlobs(transport);

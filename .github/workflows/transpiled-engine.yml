@@ -26,6 +26,11 @@
 #   run-parity-store      the offline client loop over async stores, incl. reload    19
 #   run-parity-conflicts  the conflict / resolve verbs                               18 checks
 #
+# and a sixth over a *different* corpus (`vellum-client-web/parity/conformance/`, 8 fixtures), added with ADR
+# 0019 slice 6:
+#
+#   run-parity-conformance  metamodel-conformance verdicts (validateJson)            8 fixtures
+#
 # Measured: ~2 s for all five runners. Why they belong in CI: this is the only thing standing between "the Java
 # engine is correct" (which the reactor gates) and "the engine users actually run in a browser is correct". A
 # transpile-level divergence is invisible to every Java test and to every vitest suite.
@@ -127,6 +132,15 @@ jobs:
       - name: 'Parity: conflict / resolve verbs'
         if: ${{ !cancelled() }}
         run: node vellum-engine-mergecore/parity/run-parity-conflicts.mjs
+
+      # The sixth runner, and the only one over a different corpus: metamodel conformance (ADR 0019 slice 6). The
+      # browser does not reimplement the schema rules — it runs the server's own validator class over a data
+      # projection of the `.ecore` — so what is left to prove is the compiler, and this is the shape most exposed
+      # to it: type checks are `instanceof` over boxed types and the messages embed rendered values, which is
+      # exactly where J2CL's `Double.toString` already diverged once.
+      - name: 'Parity: metamodel conformance verdicts'
+        if: ${{ !cancelled() }}
+        run: node vellum-engine-mergecore/parity/run-parity-conformance.mjs
 
       # the engine-soak tier last: it is the long pole at 101 s, and a parity divergence is the more basic failure — if the
       # transpiled engine does not reproduce the goldens, the engine-soak tier's convergence result is not the interesting news.

@@ -56,6 +56,18 @@ export class FakeBundle implements MergeCoreBundle {
     };
     return JSON.stringify(sortKeys(JSON.parse(projectJson)));
   }
+
+  /**
+   * Not implemented: this fake exists for the merge/sync verbs and conformance is not one of them.
+   *
+   * <p>Throwing rather than answering `{"violations":[]}`, for the reason the fake digest carries a `fake:`
+   * prefix: a double that silently reports a model conformant is worse than one that cannot answer at all. A
+   * test that needs real verdicts uses the parity corpus against the transpiled bundle, or a validator built
+   * over a real schema.
+   */
+  validateJson(): string {
+    throw new Error("this fake engine does not validate conformance; see run-parity-conformance.mjs");
+  }
 }
 
 export class FakeSession implements WorkspaceSession {

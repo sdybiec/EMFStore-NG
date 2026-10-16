@@ -26,6 +26,9 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.api.ValidationException;
+import com.humanfactor.emf.repository.validate.ConformanceDryRun;
+import com.humanfactor.emf.repository.validate.ConformanceSchema;
+import com.humanfactor.emf.repository.validate.ConformanceSchemaSource;
 import com.humanfactor.emf.repository.validate.ModelValidator;
 import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.validation.CommitValidator;
@@ -1014,6 +1017,106 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                 summarize(violations));
         if (metrics != null) metrics.recordConformanceFinding();
         conformanceReport.record(projectId, branchName, created.id(), writer, violations);
+    }
+
+    /**
+     * The project's metamodel as <b>data</b> — the projection its own validator enforces, for a client that wants
+     * to check an edit without a round trip (§14.1, ADR 0019 slice 6). Empty when nothing governs the project, or
+     * when its validator is not one that can describe itself.
+     *
+     * <h2>Why serve this and not the {@code .ecore}</h2>
+     * The artifact has been fetchable since ADR 0008 and the browser could not use it: reading Ecore needs EMF,
+     * which does not transpile. Serving the projection moves the one step that needs EMF to the side that has it,
+     * and — the part that matters — means the client validates against <em>the same object the server does</em>.
+     * A client that parsed the artifact itself would be a second implementation of the schema reader, and a
+     * client-side validator that disagrees with the server is worse than none: it either blocks a legal write or
+     * passes one the server refuses.
+     *
+     * <p><b>Not every validator can be projected</b>, and that is reported rather than papered over. A
+     * {@code ConformanceRegistry} entry is an arbitrary {@code ModelValidator} — a lambda, a Rubric validator,
+     * anything — and there is no general way to turn one into data. Empty therefore means "this server cannot
+     * tell you what it checks", which a client must read as "validate on the server" rather than as "nothing is
+     * checked". {@link #dryRunConformance} is that fallback, and it is why both halves of this slice exist.
+     */
+    public Optional<ConformanceSchema> conformanceSchemaOf(String projectId) {
+        return conformanceValidator(projectId).flatMap(RepositoryService::describe);
+    }
+
+    /**
+     * A validator's schema, when it has one to give.
+     *
+     * <p>Asked through {@link ConformanceSchemaSource} rather than by type, because the Ecore validator lives in
+     * {@code repository-emf} and {@code repository-server} must not depend on it (ADR 0008 Option B). The seam is
+     * also what keeps "cannot describe itself" distinguishable from "describes nothing".
+     */
+    private static Optional<ConformanceSchema> describe(ModelValidator validator) {
+        return validator instanceof ConformanceSchemaSource source
+                ? Optional.ofNullable(source.conformanceSchema())
+                : Optional.empty();
+    }
+
+    /**
+     * <b>Would this commit be accepted?</b> — the pre-flight of §14.1, answered without writing anything
+     * (ADR 0019 slice 6). See {@link RepositoryEndpoint#dryRunConformance} for why a client needs to ask and
+     * {@link ConformanceDryRun} for what the three readings mean.
+     *
+     * <h2>What it does, and the three things it deliberately does not</h2>
+     *
+     * <p>It resolves {@code expectedBase}, applies {@code changePackage} to that fresh copy, and asks the
+     * project's validator about the result — the same validation {@code commit} runs, so the answer is the
+     * authoritative one rather than a second opinion.
+     *
+     * <p><b>It takes no critical section.</b> Nothing is written, and the version it resolves is immutable, so
+     * serializing it against commits would make a question block the writes it exists to help. The cost is that
+     * the head may move underneath it, which is the staleness {@link ConformanceDryRun} names: a dry run is an
+     * answer about the base the caller asked about, not about whatever the head is when the commit lands.
+     *
+     * <p><b>It always validates fully, never incrementally.</b> The incremental contract is "the violations the
+     * change introduces, <em>given a conformant base</em>" — and the whole point of asking is that the caller
+     * does not know that yet. Taking the shortcut would answer a different question than the one asked, and the
+     * saving would land on the one call where correctness matters most.
+     *
+     * <p><b>It proves nothing and records nothing.</b> No watermark (the state was never appended, so there is
+     * no version to vouch for), no finding (nothing was accepted, so there is nothing to report), and no
+     * counter. A dry run that moved the watermark would let a client make the server trust a state it never
+     * committed, which is the one way this could be worse than not existing.
+     *
+     * <p>A validator that throws is <b>propagated</b> here, unlike on the commit path. There the version already
+     * exists and an exception would turn detection into a write failure; here there is no commit to protect and
+     * the caller asked a direct question, so answering "clean" when the validator could not answer at all would
+     * be a lie it would act on.
+     */
+    public ConformanceDryRun dryRunConformance(String projectId, String branch, VersionId expectedBase,
+                                               ChangePackage changePackage, String owner) {
+        Objects.requireNonNull(expectedBase, "expectedBase");
+        Objects.requireNonNull(changePackage, "changePackage");
+        Optional<ModelValidator> schema = conformanceValidator(projectId);
+        if (schema.isEmpty()) {
+            return ConformanceDryRun.UNGOVERNED;
+        }
+        // The posture is asked for the same writer the commit would be attributed to, because the question is
+        // "would MY commit be accepted" and the posture is per writer. The declared metamodel id is not part of
+        // the question: the skew check is a separate refusal with its own counter, and a dry run that folded it
+        // in would answer "no" for a reason this method is not about.
+        ConformancePosture chosen = conformancePolicy.postureFor(new WriterIdentity(owner, null), projectId);
+        ConformancePosture posture = chosen == null ? ConformancePosture.OFF : chosen;
+        if (posture == ConformancePosture.OFF) {
+            // Governed, but not for this writer: nothing would be checked at commit time either, so reporting
+            // violations here would describe a server that does not exist.
+            return ConformanceDryRun.UNGOVERNED;
+        }
+        Project resulting;
+        try (Span ignored = tracer.start("conformance.dryRun")) {
+            resulting = engine.resolve(projectId, expectedBase);
+            changePackage.apply(resulting);
+        }
+        List<Violation> violations;
+        try (Span ignored = tracer.start("conformance.dryRunValidate")) {
+            violations = schema.get().validate(resulting);
+        }
+        LOG.debug("conformance dry run project={} branch={} base={} owner={} violations={}",
+                projectId, branch, expectedBase.value(), owner, violations.size());
+        return new ConformanceDryRun(true, posture == ConformancePosture.REJECT, violations);
     }
 
     /**

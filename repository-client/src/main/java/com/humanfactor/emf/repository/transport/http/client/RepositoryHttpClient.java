@@ -6,6 +6,10 @@ import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.VersionSummary;
 import com.humanfactor.emf.repository.transport.WireCodec;
+import com.humanfactor.emf.repository.validate.ConformanceDryRun;
+import com.humanfactor.emf.repository.validate.ConformanceSchema;
+import com.humanfactor.emf.repository.validate.ConformanceSchemaCodec;
+import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;
@@ -452,6 +456,62 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                 null, declaredMetamodelId);
         return new Version(VersionId.of((String) resp.get("version")), (String) resp.get("branch"),
                 ((Number) resp.get("sequence")).intValue(), null, null, changePackage, null);
+    }
+
+    /**
+     * <b>Would this commit be accepted?</b> — §14.1's pre-flight over HTTP (ADR 0019 slice 6). One
+     * {@code POST /projects/{id}/validate} carrying the base and the change package; nothing is written.
+     *
+     * <p>Overridden rather than inherited for the reason {@code RepositoryEndpoint.dryRunConformance} gives: the
+     * default throws, so a client that can ask has to say so and one that cannot cannot answer "clean" by
+     * accident. The {@code owner} argument is ignored on the wire — the server attributes the question to the
+     * authenticated session, because a posture is per writer and a client naming someone else would be asking
+     * about a writer it is not.
+     */
+    @Override
+    public ConformanceDryRun dryRunConformance(String projectId, String branch, VersionId expectedBase,
+                                               ChangePackage changePackage, String owner) {
+        Map<String, Object> resp = post(
+                "/projects/" + seg(projectId) + "/validate?branch=" + q(branch),
+                Json.obj("expectedBase", expectedBase.value(),
+                        "changePackage", WireCodec.encodeChangePackage(changePackage)));
+        List<Violation> violations = new ArrayList<>();
+        Object raw = resp.get("violations");
+        if (raw instanceof List<?> list) {
+            for (Object entry : list) {
+                if (entry instanceof Map<?, ?> m) {
+                    violations.add(new Violation(str(m.get("code")), str(m.get("element")),
+                            str(m.get("feature")), str(m.get("message"))));
+                }
+            }
+        }
+        return new ConformanceDryRun(
+                Boolean.TRUE.equals(resp.get("governed")), Boolean.TRUE.equals(resp.get("enforced")), violations);
+    }
+
+    /**
+     * The project's metamodel as data (§14.1, ADR 0019 slice 6), or empty when this server cannot describe what it
+     * checks. Requires READ.
+     *
+     * <p>Empty is not "unconstrained": it means the project's validator cannot be projected (a registry entry is
+     * an arbitrary predicate), so a client that wants a verdict asks {@link #dryRunConformance} instead. Treating
+     * it as "nothing to check" is the one misreading this method makes possible, which is why the javadoc says so
+     * rather than leaving the {@code Optional} to speak for itself.
+     */
+    public java.util.Optional<ConformanceSchema> conformanceSchemaOf(String projectId) {
+        Map<String, Object> resp = get("/projects/" + seg(projectId) + "/conformanceSchema");
+        Object schema = resp.get("schema");
+        if (!(schema instanceof Map<?, ?>)) {
+            return java.util.Optional.empty();
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> tree = (Map<String, Object>) schema;
+        return java.util.Optional.of(ConformanceSchemaCodec.decodeFromMap(tree));
+    }
+
+    /** A JSON string field, or null — a violation's {@code feature} is null for an element-level one. */
+    private static String str(Object value) {
+        return value == null ? null : (String) value;
     }
 
     private Map<String, Object> doCommit(String projectId, String branch, VersionId expectedBase,

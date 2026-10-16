@@ -275,6 +275,7 @@ node vellum-engine-mergecore/parity/run-parity-worker.mjs
 node vellum-engine-mergecore/parity/run-parity-session.mjs
 node vellum-engine-mergecore/parity/run-parity-store.mjs
 node vellum-engine-mergecore/parity/run-parity-conflicts.mjs
+node vellum-engine-mergecore/parity/run-parity-conformance.mjs   # a different corpus -- see §8
 ```
 
 All five run in the `transpiled-engine` workflow on every pull request, alongside the engine-soak harness
@@ -284,3 +285,29 @@ one because the prerequisites barely overlap, so it runs in parallel and costs n
 **Adding a fixture** means adding a scenario to one of the Java generators and regenerating with
 `-Dvellum.parity.write=true` — not hand-writing JSON. A hand-written golden is an expectation someone believed,
 where every other one is an output the validated merger produced.
+
+## 8. A sixth runner, over a different corpus: metamodel conformance
+
+`run-parity-conformance.mjs` is not one of the five above and does not share their corpus. It belongs here
+because it exists for the same reason and answers to the same risk.
+
+ADR 0019 slice 6 gave the browser a conformance validator without writing one: the rules live in one
+transpilable Java class over a *data* projection of the metamodel, the EMF side produces that projection, and
+both runtimes run that class over that data. So there is no second implementation to diverge **in the source** —
+which is exactly the position the merge engine is in, and exactly why that is not enough. What is left is the
+compiler, and the compiler has already been caught once: J2CL's `Double.toString` defers to JavaScript's
+algorithm, so `1.0` came out as `1`.
+
+The conformance validator is the same shape as that failure. Its type checks are `instanceof` over a closed set
+of boxed types, and its messages embed the expected kind and the value's — so a divergence would show up as a
+message that reads almost right. `ConformanceParityFixturesTest` generates eight goldens chosen for that: every
+scalar kind holding a correct value, every scalar kind holding a wrong one, numeric boundaries
+(`Long.MAX_VALUE`, `1.0e21`, `BigDecimal`), enum membership, bounds, references including a legal **subtype**
+reference, undeclared features and abstract types, and the two deliberate under-reports a validator that had
+quietly lost a check would get wrong.
+
+The runner enforces the same corpus polarity rule §3 states, for the same reason: a corpus of only violating
+cases is satisfied by a validator that reports everything, and one of only clean cases by a validator that
+reports nothing.
+
+Regenerate it with `mvn test -pl repository-core -Dtest=ConformanceParityFixturesTest -Dvellum.parity.write=true`.

@@ -66,6 +66,44 @@ public final class MergeCoreBundle {
         WireCodec.decodeProject(Json.parse(projectJson)));
   }
 
+  /**
+   * <b>Metamodel conformance, in the browser</b> (§14.1, ADR 0019 slice 6): validates a project in
+   * {@code WireCodec} JSON against a {@link com.humanfactor.emf.repository.validate.ConformanceSchema} in the
+   * codec's JSON, and returns the violations.
+   *
+   * <p>This is the entry point §5 of ADR 0019 was waiting on. The browser kit could fetch a project's
+   * {@code .ecore} and had nothing to interpret it, because the interpreter needed EMF and EMF does not
+   * transpile. The fix was not a second validator in TypeScript — two implementations of one set of schema rules
+   * diverge, and a client-side validator that disagrees with the server either blocks a legal write or passes one
+   * the server refuses. It was to separate the rules from the schema <em>reader</em>: the EMF side projects an
+   * {@code .ecore} into data, {@code SchemaModelValidator} interprets that data, and this exposes the identical
+   * interpreter to JavaScript. The server runs the same class over the same projection.
+   *
+   * <p>Sound only because {@code WireCodec} carries each attribute value's <em>kind</em> on the wire and
+   * reconstructs the real boxed type on decode, so a value that is an {@code Integer} here is an {@code Integer}
+   * there. Had the wire carried bare JSON numbers, the type checks would answer differently in the two runtimes
+   * and this could only have checked multiplicities.
+   *
+   * @param projectJson the project to check, in WireCodec JSON
+   * @param schemaJson  the metamodel as data, as {@code ConformanceSchemaCodec} writes it
+   * @return {@code {"violations":[{code, element, feature, message}, …]}} as a JSON string
+   */
+  public static String validateJson(String projectJson, String schemaJson) {
+    Project project = WireCodec.decodeProject(Json.parse(projectJson));
+    com.humanfactor.emf.repository.validate.ConformanceSchema schema =
+        com.humanfactor.emf.repository.validate.ConformanceSchemaCodec.decode(schemaJson);
+    // No structure root: a browser workspace holds the domain project the engine opened, not a client kit's
+    // structured checkout. Passing one that is not there would make every element look reserved.
+    com.humanfactor.emf.repository.validate.SchemaModelValidator rules =
+        new com.humanfactor.emf.repository.validate.SchemaModelValidator(schema);
+    java.util.List<Object> encoded = new java.util.ArrayList<>();
+    for (com.humanfactor.emf.repository.validate.Violation violation : rules.validate(project)) {
+      encoded.add(Json.obj("code", violation.code(), "element", violation.elementId(),
+          "feature", violation.feature(), "message", violation.message()));
+    }
+    return Json.write(Json.obj("violations", encoded));
+  }
+
   /** The stronger of two conflict severities — a pure merge-core primitive, callable from JS. */
   public static String maxSeverity(String a, String b) {
     Severity max = Severity.max(Severity.valueOf(a), Severity.valueOf(b));
