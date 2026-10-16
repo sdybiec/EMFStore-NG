@@ -1,8 +1,10 @@
 # Scoping an Ecore conformance validator, against the promotion constraint
 
-**Status:** scope only — nothing is built. **The adoption decision it would serve was taken on 2026-10-16 and
-the answer is no**: §10 settles the premise, and §11 is the cheaper pair of changes that replaces it. The rest of
-this document stands as the scope to pick up if §10's trigger ever fires.
+**Status:** scope only — nothing is built *of the validator this scopes*. **The adoption decision it would serve
+was taken on 2026-10-16 and the answer is no**: §10 settles the premise, and §11 is the cheaper pair of changes
+that replaces it. **Both halves of §11 are now built** — §11.2 here, §11.1 in Sonoteca (D-398) — and §11.1 says
+why it did not use this repository's `EmfValidationConstraint` to do it. The rest of this document stands as the
+scope to pick up if §10's trigger ever fires.
 **Date:** 2026-10-16.
 **Related:** [ADR 0008](../adr/0008-framework-neutral-model-mapper-seam.md) (Option B: the stored metamodel artifact),
 [ADR 0013](../adr/0013-enforcing-the-rubric-grammar.md) (the reusable validator, the incremental-validation
@@ -247,8 +249,29 @@ Adopt the scope above when a **writer that is not this build** can commit:
 the complete answer to Fact 3's remainder — intrinsic constraints, required features, bounds, and any registered
 `EValidator`. It materialises the project, which is exactly why it belongs on a schedule and not on a commit: the
 semantic sweep has a scheduler, the Problems view has a surface, and detection latency for "a required feature is
-unset" is measured in minutes without consequence. This is one constraint added to a checker that is already
-assembled, not new machinery.
+unset" is measured in minutes without consequence.
+
+~~This is one constraint added to a checker that is already assembled, not new machinery.~~ **That last sentence
+was wrong and this document's own Fact 4 says so**: nothing in Sonoteca constructs an `IntegrityChecker`, so
+there was no assembled checker to add a constraint to.
+
+**Built on the Sonoteca side, 2026-10-16** (Sonoteca D-398), and *not* by constructing this class — which is the
+part worth recording here, because the next person to read §11.1 will reach for it:
+
+- **The class takes a `Project` and the sweep holds the live EMF graph.** Using it would mean mapping EMF to a
+  `Project` and back, a second full copy of the library — the restart `OutOfMemoryError` that Sonoteca's own
+  D-262 is about — and its findings come out as `ModelElementId`s, which no Sonoteca view can draw. So the
+  semantics transfer and the class does not: leaf diagnostics only, a severity threshold at `WARNING`, the
+  offending element out of the diagnostic's `data`.
+- **`check(Project)`'s one `diagnostician.validate(root)` per root is also the wrong shape for a budgeted
+  caller**, measured on Sonoteca's model: **89–130 ms over a 5,000-track library** and uninterruptible, against
+  the 100 ms its display thread allows. `Diagnostician.VALIDATE_RECURSIVELY` (public since EMF 2.14) lets the
+  caller iterate instead and ask about one object at a time — **2.6 µs an object** — which is what made the pass
+  schedulable at all. Anything here that ever wants to validate incrementally wants that lever too.
+- **One hazard this class is exposed to as written.** It builds a fresh `Diagnostician` and context per `check`,
+  so it is safe today; a caller that cached either across calls would get a false *"an object may not circularly
+  contain itself"* about the root, because `EObjectValidator.validate_NoCircularContainment` marks the first
+  object it is given in a context and complains if asked about that one again.
 
 **11.2 Detect metamodel skew, which is the valuable 5% of governance and costs nothing.** What a central server
 genuinely cannot trust is not a client's *structure* — `CommitValidator` has that — it is a client's *vintage*: a

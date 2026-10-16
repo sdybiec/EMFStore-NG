@@ -186,7 +186,10 @@ same six-point structural contract (identity, type, features, containment, order
   Sonoteca does not need governance, because `CommitValidator` is already the structural trust boundary and generated
   EMF API makes the rest unrepresentable at compile time. §10 records the decision and its re-open triggers; §11 the two
   cheap replacements that took its place — EMF's own validation on the existing sweep, and the **metamodel-skew check at
-  the commit seam**, which is the valuable 5% of governance for a string comparison.
+  the commit seam**, which is the valuable 5% of governance for a string comparison. **Both are now built**: the skew
+  check here, EMF's validation in Sonoteca's sweep (its D-398) — and §11.1 records why that did not use this
+  repository's `EmfValidationConstraint`, together with the one measurement a future incremental validator here would
+  want (`Diagnostician.VALIDATE_RECURSIVELY`, 2.6 µs an object against 89–130 ms for a whole-tree call).
 - **[rubric-emf-fidelity.md](rubric-emf-fidelity.md)** — *What a production Ecore loses in Rubric, and what to do
   about it* (**analysis, not built**). The grammar above, measured against a metamodel nobody here wrote: two
   production `.ecore` files (103 classes, 56 enums, **525 features**) plus the external package they inherit from.
