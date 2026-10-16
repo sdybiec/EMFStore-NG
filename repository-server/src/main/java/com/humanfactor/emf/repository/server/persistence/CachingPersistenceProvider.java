@@ -406,6 +406,21 @@ public final class CachingPersistenceProvider implements PersistenceProvider, La
     }
 
     @Override
+    public void setConformanceWatermark(String projectId, String versionId, String proof) {
+        delegate.setConformanceWatermark(projectId, versionId, proof);
+    }
+
+    @Override
+    public java.util.Optional<String[]> conformanceWatermark(String projectId) {
+        return delegate.conformanceWatermark(projectId);
+    }
+
+    @Override
+    public void clearConformanceWatermark(String projectId) {
+        delegate.clearConformanceWatermark(projectId);
+    }
+
+    @Override
     public String putCatalogMetamodel(String nsUri, byte[] ecore) {
         return delegate.putCatalogMetamodel(nsUri, ecore);
     }

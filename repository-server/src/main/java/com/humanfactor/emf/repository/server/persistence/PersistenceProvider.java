@@ -200,6 +200,42 @@ public interface PersistenceProvider {
     }
 
     /**
+     * Records that a version's state has been <b>proven conformant</b>, with the proof of what established it
+     * (ADR 0019 slice 4) — one per project, replacing any previous.
+     *
+     * <p>This is the marker the incremental-validation contract rests on: the server may validate only a
+     * change's affected closure exactly when it can vouch for the base the change applied to. Held in heap it
+     * was lost on restart and invisible to every other node, so the <em>first</em> commit to every project after
+     * every bounce, and most commits on a second node, paid a full validation of the whole model.
+     *
+     * <p><b>A provider that does not implement this is not wrong, only slower</b>, and that is why this is a
+     * no-op default rather than an abstract method: an unstored watermark reads back empty, which falls to full
+     * validation, which is always correct. The failure mode of the pair is in one direction only.
+     *
+     * <p>Called inside the per-project commit critical section, so writes to one project are serialized. A
+     * write that fails must not fail the commit — see {@code RepositoryService.auditConformance}.
+     */
+    default void setConformanceWatermark(String projectId, String versionId, String proof) {
+    }
+
+    /**
+     * The project's conformance watermark as {@code [versionId, proof]}, or empty when none is recorded (or when
+     * this provider does not store one). Both halves are opaque strings here: the server compares them and never
+     * parses them, so the storage layer needs no notion of what a proof means.
+     */
+    default java.util.Optional<String[]> conformanceWatermark(String projectId) {
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * Discards a project's conformance watermark, so the next governed commit validates fully and re-establishes
+     * it. The operator lever for the one staleness a stored proof cannot detect — a validator upgraded in place
+     * whose provenance did not change (see {@code ConformanceWatermark}).
+     */
+    default void clearConformanceWatermark(String projectId) {
+    }
+
+    /**
      * Puts a metamodel into the <b>server-wide catalog</b> (Option B(ii); metamodel distribution) — keyed by namespace
      * URI, <b>content-addressed</b> so identical {@code .ecore} bytes are stored once no matter how many projects share
      * the metamodel. Stored opaquely (never parsed server-side), preserving the metamodel-agnostic invariant. Returns

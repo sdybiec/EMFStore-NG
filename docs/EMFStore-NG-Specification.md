@@ -1576,6 +1576,15 @@ it has a counter of its own. And **only a clean validation proves a base**, beca
 conformant base*; marking a flagged version conformant would make every later incremental validation on that line
 unsound.
 
+**The proven base is durable** (ADR 0019 slice 4): `projects.conformant_version` and
+`projects.conformant_proof`, added by migration V14, so a restart or a second node does not re-validate the whole
+model to get back to where it was. The record stores *what proved it* — the metamodel id, a SHA-256 of the stored
+artifact, and the validator's own provenance — and the incremental path is taken only when the proof the server
+would compute now matches. The artifact hash is the load-bearing part: `uploadMetamodel` replaces a project's
+`.ecore` **without changing its id**, so nothing but the content can see that change. Any mismatch, an absent
+record, an unreadable one and an unwritable one all fall to full validation, which is always correct;
+`forgetConformanceWatermark` discards a project's proof for an operator who wants it re-established.
+
 The posture is chosen from a `WriterIdentity`, whose two fields are **not equally trustworthy** and are named
 separately for that reason: `owner` is the authenticated session's username behind `SecuredRepositoryService` and
 self-asserted on the bare service, while the declared metamodel id is *always* self-asserted — the skew check

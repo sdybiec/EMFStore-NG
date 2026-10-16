@@ -409,6 +409,14 @@ not met.
    forward, and a read-side repair for the artifacts already uploaded — and guarded by
    `EcoreArtifactRoundTripTest`.
 
+**And a fourth, from the same corner, found later.** The server caches a factory-built validator **by metamodel
+id**, and `uploadMetamodel` replaces a project's `.ecore` *without changing that id* — because a corrected
+schema is normally the same metamodel. So re-uploading an artifact left the previous validator enforcing for the
+life of the process, with nothing to say so. Found while ADR 0019 slice 4 worked out what a durable
+"this version is conformant" record has to carry, which is the same question one layer up: an artifact's bytes,
+not its id, are what a claim about them is qualified by. Both now key on a hash of the content — the cache by
+clearing on upload, the watermark by carrying the hash in its proof.
+
 **§8's four tests all exist**, in the modules that can host them: the `residentElements()` guard and the
 incremental-equals-full contract in `repository-integration-tests` (which is the only place a real
 `BlobBackedProject` and a real mapper are on one classpath), the factory-over-a-real-`.ecore` test in

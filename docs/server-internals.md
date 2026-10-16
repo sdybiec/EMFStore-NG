@@ -45,11 +45,23 @@ See [`architecture-overview.svg`](diagrams/architecture-overview.svg) (§3) and
    and returns `OFF` (no conformance validation at all), `FLAG` (**the default**: validate in `commit.audit`,
    *after* the append, and record a `ConformanceFinding` + `vellum_commit_conformance_findings_total`; the
    commit stands) or `REJECT` (validate inside `commit.validate` and refuse with `ValidationException`, no
-   state change). Both paying postures resolve the base and validate — fully on a base this node has not
-   proven conformant, incrementally otherwise — so `FLAG` removes the refusal and not the cost, and it sits
+   state change). Both paying postures resolve the base and validate — fully on a base nothing has proven
+   conformant yet, incrementally otherwise — so `FLAG` removes the refusal and not the cost, and it sits
    **inside the critical section**, where it serializes other writers on the project. A validator that *throws*
    under `FLAG` is counted as `vellum_commit_conformance_validator_failures_total` and never propagated: the
    version already exists, and that failure otherwise reads exactly like a conformant fleet.
+4. **Which of those two validations a paying posture runs — full or incremental — is the conformance
+   watermark's answer** ([ADR 0019](adr/0019-optional-per-writer-metamodel-conformance.md) slice 4). A clean
+   validation records `projects.conformant_version` plus a `conformant_proof` naming what proved it — the
+   metamodel id, a SHA-256 of the stored `.ecore`, and the validator's `provenance()` — and a later commit
+   validates only its change's closure when the proof it would compute *now* matches the recorded one against
+   the base it is building on. So a restart, or a second node, no longer re-validates a whole model to get
+   back to where the fleet already was; the marker used to be a map in heap, which made every process's first
+   governed commit on a project a full validation. A mismatch, an absent record, an unreadable one or an
+   unwritable one all fall to full validation: nothing about an optimisation may fail a commit, and the
+   fallback is slower rather than wrong. The one staleness the proof cannot see is a validator whose *rules*
+   changed without its class name or the artifact changing — `RepositoryService.forgetConformanceWatermark`
+   discards one project's proof, which is the lever after upgrading a validator in place.
 
 **Checkout / resolve** (§6.2) — the read path. `VersioningEngine.resolve` walks a version back to its nearest
 ancestor **snapshot** (each hop a `PersistenceProvider.version` call — a `SnapshotCache` hit or a store

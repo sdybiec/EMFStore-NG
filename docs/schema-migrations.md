@@ -68,6 +68,12 @@ During a rolling upgrade both old and new nodes run against the same store, so m
   is the worked example: `ALTER TABLE versions ADD COLUMN IF NOT EXISTS seq BIGINT`, the column the
   history/audit projection (PROD-09) will tail by. Nothing writes it yet, so adding it is a no-op for running
   nodes.
+- **Two columns that must be read together**, and a null that means *take the slower correct path*. `V14` is
+  that worked example: `projects.conformant_version` and `projects.conformant_proof`, the conformance watermark
+  (ADR 0019 slice 4). Either alone is a claim nobody can check, so the provider returns the pair or nothing, and
+  nothing is what an older node's rows read as — which falls to validating the whole model, which is always
+  correct. The thing to copy is the *direction* of the degradation: across a rolling upgrade the only property
+  that changes is how often a full validation runs, never its answer.
 - **Never** drop or rename a column/table, or narrow a type, in the same release that still-running old nodes
   depend on. A destructive change is a **two-release** dance: release N adds the new shape and dual-writes;
   release N+1 (once no old nodes remain) removes the old shape in a later migration.

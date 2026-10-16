@@ -35,6 +35,8 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     private final Map<String, String> contentTypes = new LinkedHashMap<>(); // projectId → content-type (ADR 0014)
     private final Map<String, String> containment = new LinkedHashMap<>(); // projectId → published policy (§8.5)
     private final Map<String, byte[]> metamodelContents = new LinkedHashMap<>(); // projectId → .ecore bytes (B(i))
+    // projectId → [versionId, proof]: the state proven conformant and what proved it (ADR 0019 slice 4).
+    private final Map<String, String[]> conformanceWatermarks = new LinkedHashMap<>();
     private final Map<String, byte[]> catalogBlobs = new LinkedHashMap<>(); // content hash → .ecore bytes (B(ii))
     private final Map<String, String> catalogByNsUri = new LinkedHashMap<>(); // nsURI → content hash (B(ii))
 
@@ -88,6 +90,7 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
         contentTypes.remove(projectId);
         containment.remove(projectId);
         metamodelContents.remove(projectId);
+        conformanceWatermarks.remove(projectId);
     }
 
     @Override
@@ -144,6 +147,21 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     @Override
     public java.util.Optional<byte[]> metamodelContent(String projectId) {
         return java.util.Optional.ofNullable(metamodelContents.get(projectId)).map(byte[]::clone);
+    }
+
+    @Override
+    public void setConformanceWatermark(String projectId, String versionId, String proof) {
+        conformanceWatermarks.put(projectId, new String[] {versionId, proof});
+    }
+
+    @Override
+    public java.util.Optional<String[]> conformanceWatermark(String projectId) {
+        return java.util.Optional.ofNullable(conformanceWatermarks.get(projectId)).map(String[]::clone);
+    }
+
+    @Override
+    public void clearConformanceWatermark(String projectId) {
+        conformanceWatermarks.remove(projectId);
     }
 
     @Override

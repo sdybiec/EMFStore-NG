@@ -34,6 +34,7 @@ import com.humanfactor.emf.repository.validation.ConformancePolicy;
 import com.humanfactor.emf.repository.validation.ConformancePosture;
 import com.humanfactor.emf.repository.validation.ConformanceReport;
 import com.humanfactor.emf.repository.validation.ConformanceValidatorFactory;
+import com.humanfactor.emf.repository.validation.ConformanceWatermark;
 import com.humanfactor.emf.repository.validation.WriterIdentity;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
@@ -80,11 +81,13 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     private ConformancePolicy conformancePolicy = ConformancePolicy.FLAG_EVERY_WRITER;
     private final ConformanceReport conformanceReport = new ConformanceReport();
     private final Map<String, Optional<ModelValidator>> artifactValidators = new ConcurrentHashMap<>(); // by metamodel id
-    // The most recent version this node has proven conformant, per project — the base a commit may validate
-    // incrementally against (ADR 0013). In-memory and per-node: a base that does not match (a fresh node, a branch this
-    // node has not validated, or a version another node advanced) simply falls back to full validation, which is always
-    // correct. Writes are serialized by the per-project commit critical section.
-    private final Map<String, VersionId> lastConformant = new ConcurrentHashMap<>();
+    // A cache of the conformance watermark (ADR 0019 slice 4) in front of the durable one the
+    // PersistenceProvider holds, so the hot path is a map lookup rather than a query. The durable record is the
+    // authority: this is populated from it on a miss and written through on every update, and a value here is
+    // only ever one this node itself established or read. Writes are serialized by the per-project commit
+    // critical section. A base that does not match -- a branch nobody validated, a changed artifact, a
+    // different validator -- simply falls back to full validation, which is always correct.
+    private final Map<String, ConformanceWatermark> lastConformant = new ConcurrentHashMap<>();
     private NotificationTransport notifications;
     private Tracer tracer = Tracer.NOOP;
     private com.humanfactor.emf.repository.observability.PerformanceMetrics metrics; // optional (spec §13.3)
@@ -316,6 +319,12 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
      */
     public void uploadMetamodel(String projectId, byte[] ecore) {
         engine.provider().setMetamodelContent(projectId, ecore);
+        // And drop the validator built from the PREVIOUS bytes. It is cached by metamodel ID, and a corrected
+        // schema is normally the same metamodel -- so without this, re-uploading an artifact left the old
+        // validator enforcing for the life of the process, with nothing to say so. The conformance watermark
+        // needs no explicit invalidation for the same event: its proof carries a hash of the artifact, so the
+        // next commit recomputes a proof that no longer matches and validates fully.
+        artifactValidators.clear();
     }
 
     /** The project's metamodel content (Option B(i)) as opaque {@code .ecore} bytes, or empty when none was uploaded. */
@@ -649,6 +658,10 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                     // validation happens there: a flagged commit is recorded, not refused, so it must already exist.
                     ConformancePosture posture = ConformancePosture.OFF;
                     boolean baseConformant = false;
+                    // What would prove this project's state conformant right now: see conformanceProof. Computed
+                    // in the validate block and reused by the write sites, so the proof a commit is judged
+                    // against is exactly the one it records.
+                    String proof = null;
                     try (Span ignored = tracer.start("commit.validate")) {
                         // §14.1's structural trust boundary, on the UNADVANCED base, from the engine's id index
                         // rather than from a materialised project. The validator reads exactly one thing from a
@@ -678,10 +691,12 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                             // heap. In place rather than copied because `base` is not read again below.
                             cp.apply(base);
                             resulting = base;
-                            // Incremental only when this node has already proven the exact base conformant; otherwise
-                            // (the first governed commit, or a base this node has not validated) validate fully — which
-                            // also catches a non-conformant shared base and thereby establishes the invariant.
-                            baseConformant = expectedBase.equals(lastConformant.get(projectId));
+                            // Incremental only when the base is proven conformant BY THE SAME THING that would
+                            // validate it now; otherwise (no watermark, a different artifact, a different
+                            // validator, a branch nobody validated) validate fully — which also catches a
+                            // non-conformant shared base and thereby establishes the invariant.
+                            proof = conformanceProof(projectId, schema.get());
+                            baseConformant = provenConformant(projectId, expectedBase, proof);
                             if (posture == ConformancePosture.REJECT) {
                                 enforceConformance(
                                         schema.get(), resulting, cp, projectId, branchName, baseConformant);
@@ -718,12 +733,12 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                     if (posture == ConformancePosture.REJECT) {
                         // Validation passed above, so this new state is proven conformant: a later commit whose base is
                         // this version may validate incrementally against it.
-                        lastConformant.put(projectId, created.id());
+                        recordConformant(projectId, created.id(), proof);
                     } else if (posture == ConformancePosture.FLAG) {
                         // Here rather than above, which is the whole of the FLAG posture: the version exists, so no
                         // verdict this reaches can refuse it, and a validator that throws cannot take a commit with it.
                         auditConformance(schema.get(), resulting, cp, projectId, branchName, created, writer,
-                                baseConformant);
+                                baseConformant, proof);
                     }
                     if (metrics != null) metrics.recordCommit(); // successful optimistic commit (§13.3)
                     if (token != null) {
@@ -765,11 +780,117 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     }
 
     /**
+     * What would prove this project's state conformant <b>right now</b> — the metamodel id, a hash of the stored
+     * artifact, and the validator's own provenance, joined into an opaque token (ADR 0019 slice 4).
+     *
+     * <p>Each part answers a way a stored "this version is conformant" can be stale. The <b>artifact hash</b> is
+     * the one that is easy to miss: {@code uploadMetamodel} replaces a project's {@code .ecore} <em>without
+     * changing its id</em>, because a corrected schema is normally the same metamodel — so the id alone cannot
+     * see the change and nothing but the content can. The <b>provenance</b> separates two validators that could
+     * both govern the same project: a {@code ConformanceRegistry} entry on one node and a factory-built
+     * validator on another are different code, and only one of them proved anything.
+     *
+     * <p>Hashing the artifact costs a SHA-256 over the stored bytes per governed commit, which is the cheapest
+     * thing on this path by orders of magnitude — the commit it belongs to resolves a project and validates it.
+     * It is <em>not</em> cached against the bytes, deliberately: a cache keyed on the thing whose change it
+     * exists to detect is how this kind of check stops working.
+     *
+     * <p>Never null, so a project with no recorded id or no stored artifact still gets a stable token (the empty
+     * parts simply stay empty) — which lets a registry-governed project with no artifact at all carry a
+     * watermark proven by its validator's provenance alone.
+     */
+    private String conformanceProof(String projectId, ModelValidator validator) {
+        String metamodelId = engine.provider().metamodel(projectId).orElse("");
+        String artifact = engine.provider().metamodelContent(projectId)
+                .map(RepositoryService::sha256).orElse("");
+        return metamodelId + "|" + artifact + "|" + validator.provenance();
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                hex.append(Character.forDigit((b >> 4) & 0xf, 16)).append(Character.forDigit(b & 0xf, 16));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is required of every JVM", impossible);
+        }
+    }
+
+    /**
+     * Whether {@code base} is proven conformant under {@code proof} — the read side of the watermark.
+     *
+     * <p>The cache is consulted first and the durable record only on a miss, so a steady-state commit costs a
+     * map lookup. A durable record that does not match is <b>not</b> cached as a negative: the next commit on
+     * this project would be the one that writes a matching one, so there is nothing to remember.
+     *
+     * <p>A read that throws is swallowed to {@code false}. The watermark is an optimisation whose absence is
+     * always correct, and a storage hiccup must not be able to fail a commit through it.
+     */
+    private boolean provenConformant(String projectId, VersionId base, String proof) {
+        ConformanceWatermark cached = lastConformant.get(projectId);
+        if (cached != null) {
+            return cached.proves(base, proof);
+        }
+        try {
+            Optional<String[]> stored = engine.provider().conformanceWatermark(projectId);
+            if (stored.isEmpty()) {
+                return false;
+            }
+            ConformanceWatermark durable =
+                    new ConformanceWatermark(VersionId.of(stored.get()[0]), stored.get()[1]);
+            lastConformant.put(projectId, durable);
+            return durable.proves(base, proof);
+        } catch (RuntimeException unreadable) {
+            LOG.warn("could not read the conformance watermark for project={}; validating fully", projectId,
+                    unreadable);
+            return false;
+        }
+    }
+
+    /**
+     * Records that {@code version} is proven conformant under {@code proof}, in the cache and durably.
+     *
+     * <p>A durable write that fails is logged and swallowed, for the reason the read is: this runs after the
+     * version has been appended, and losing an optimisation is not worth failing a commit that already
+     * succeeded. The cache is still updated, so the saving holds for this node's lifetime even then.
+     */
+    private void recordConformant(String projectId, VersionId version, String proof) {
+        if (proof == null) {
+            return; // nothing validated this commit, so there is nothing to claim
+        }
+        lastConformant.put(projectId, new ConformanceWatermark(version, proof));
+        try {
+            engine.provider().setConformanceWatermark(projectId, version.value(), proof);
+        } catch (RuntimeException unwritable) {
+            LOG.warn("could not persist the conformance watermark for project={} version={}; it holds for this "
+                    + "node only", projectId, version.value(), unwritable);
+        }
+    }
+
+    /**
+     * Discards a project's conformance watermark, so the next governed commit validates the whole model and
+     * re-establishes it (ADR 0019 slice 4).
+     *
+     * <p>The operator lever for the one staleness a stored proof cannot detect by itself: a validator upgraded
+     * <em>in place</em> whose {@link ModelValidator#provenance()} did not change, where the new release's
+     * stricter check would have found something in a base an older release called clean. Also the way to force
+     * a full re-validation for any other reason.
+     */
+    public void forgetConformanceWatermark(String projectId) {
+        lastConformant.remove(projectId);
+        engine.provider().clearConformanceWatermark(projectId);
+    }
+
+    /**
      * Metamodel conformance at the trust boundary (ADR 0013 step 4): validate the state this commit would produce
-     * and reject with no state change if it violates the project's schema. When {@code baseConformant} — this node
-     * has already proven the base conformant — the validator is asked only for the violations the change
-     * <em>introduces</em> (incremental, cost proportional to the change); otherwise the whole resulting state is
-     * validated (full), which is always correct and also proves an as-yet-unvalidated base.
+     * and reject with no state change if it violates the project's schema. When {@code baseConformant} — the
+     * watermark proves the base conformant under the proof that would be computed now (ADR 0019 slice 4) — the
+     * validator is asked only for the violations the change <em>introduces</em> (incremental, cost proportional
+     * to the change); otherwise the whole resulting state is validated (full), which is always correct and also
+     * proves an as-yet-unvalidated base.
      *
      * <p>The state is passed in rather than computed here, and the javadoc used to say "on a throwaway copy of the
      * base" because that is what this method made. It was not throwaway: the prepare below needed the same state
@@ -808,14 +929,14 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
      * otherwise be invisible — zero violations and a healthy-looking project — which is why it has a counter of its
      * own rather than a log line.
      *
-     * <p><b>A flagged commit does not prove its base.</b> {@code lastConformant} is the marker the incremental
+     * <p><b>A flagged commit does not prove its base.</b> The conformance watermark is the marker the incremental
      * contract rests on ("the same violations a full validation would return, <em>given a conformant base</em>"), so
      * only a clean result may set it. Marking a non-conformant version conformant would make every later incremental
      * validation on that line unsound, and silently.
      */
     private void auditConformance(ModelValidator schema, Project resulting, ChangePackage cp,
                                   String projectId, String branchName, Version created, WriterIdentity writer,
-                                  boolean baseConformant) {
+                                  boolean baseConformant, String proof) {
         List<Violation> violations;
         try (Span ignored = tracer.start("commit.audit")) {
             violations = baseConformant ? schema.validate(resulting, cp) : schema.validate(resulting);
@@ -826,7 +947,7 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
             return; // and the base stays unproven, so the next commit validates fully
         }
         if (violations.isEmpty()) {
-            lastConformant.put(projectId, created.id());
+            recordConformant(projectId, created.id(), proof);
             return;
         }
         LOG.warn("commit accepted non-conformant project={} branch={} version={} writer={} violations={} {}",

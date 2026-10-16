@@ -228,6 +228,47 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
     }
 
     @Override
+    public void setConformanceWatermark(String projectId, String versionId, String proof) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "UPDATE projects SET conformant_version = ?, conformant_proof = ? WHERE id = ?")) {
+            ps.setString(1, versionId);
+            ps.setString(2, proof);
+            ps.setString(3, projectId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw fail("setConformanceWatermark", e);
+        }
+    }
+
+    @Override
+    public java.util.Optional<String[]> conformanceWatermark(String projectId) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT conformant_version, conformant_proof FROM projects WHERE id = ?")) {
+            ps.setString(1, projectId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return java.util.Optional.empty();
+                }
+                String version = rs.getString(1);
+                String proof = rs.getString(2);
+                // Both halves or neither: a row with one of them is a watermark that cannot be checked, and an
+                // unverifiable proof must read as absent rather than as true.
+                return version == null || proof == null
+                        ? java.util.Optional.empty() : java.util.Optional.of(new String[] {version, proof});
+            }
+        } catch (SQLException e) {
+            throw fail("conformanceWatermark", e);
+        }
+    }
+
+    @Override
+    public void clearConformanceWatermark(String projectId) {
+        setConformanceWatermark(projectId, null, null);
+    }
+
+    @Override
     public void append(String projectId, Version version) {
         try (Connection c = dataSource.getConnection()) {
             insertVersion(c, projectId, version);

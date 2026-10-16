@@ -115,7 +115,12 @@ public final class VellumSchema {
                 "CREATE TABLE IF NOT EXISTS projects (id VARCHAR PRIMARY KEY)",
                 "ALTER TABLE projects ADD COLUMN IF NOT EXISTS metamodel VARCHAR",   // ADR 0008
                 "ALTER TABLE projects ADD COLUMN IF NOT EXISTS content_type VARCHAR",  // ADR 0014
-                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS containment VARCHAR")); // published policy, §8.5
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS containment VARCHAR",  // published policy, §8.5
+                // The conformance watermark (ADR 0019 slice 4): the version proven conformant, and an opaque
+                // token saying what proved it. Two columns rather than one so neither half can be read without
+                // the other; both null means "no watermark", which falls to full validation.
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS conformant_version VARCHAR",
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS conformant_proof VARCHAR"));
         // The header columns (D-207) are a denormalised copy of six fields that are also inside `data`, and
         // `data` stays authoritative. They exist because the commit path needs three of them and the blob can
         // be hundreds of megabytes: reading it to learn a branch name is what exhausted a heap twice. A row
@@ -343,7 +348,25 @@ public final class VellumSchema {
                         s.execute("ALTER TABLE versions ALTER COLUMN data " + snapshotBytes(connection));
                     }
                 }
-            });
+            },
+            // V14: the conformance watermark (ADR 0019 slice 4). Until now the "this version is proven
+            // conformant" marker was a ConcurrentHashMap on RepositoryService, so every project's FIRST commit
+            // after every bounce validated the whole model, and on a second node most commits did -- the
+            // incremental path ADR 0013 built was the lucky case rather than the common one.
+            //
+            // Two columns, because the version alone would be a claim nobody can check. The proof names what
+            // established it (the metamodel id, a hash of the stored artifact, and the validator's provenance),
+            // and the server takes the incremental path only when the proof it would compute now matches the
+            // one stored. A changed artifact therefore invalidates the marker by itself, which matters because
+            // uploadMetamodel replaces a project's .ecore WITHOUT changing its id.
+            //
+            // Additive and nullable, so a rolling upgrade is safe in both directions and there is no backfill:
+            // an older node ignores both columns, a newer one writes them after a clean validation, and a null
+            // reads as "no watermark" -- which falls to full validation, which is always correct. The only
+            // thing that changes across the boundary is how often a full validation runs, never its answer.
+            Migration.sql(14, "add the projects conformance watermark so a proven base survives a restart",
+                    "ALTER TABLE projects ADD COLUMN IF NOT EXISTS conformant_version VARCHAR",
+                    "ALTER TABLE projects ADD COLUMN IF NOT EXISTS conformant_proof VARCHAR"));
 
     private static Migration baselineV1() {
         List<String> stmts = new ArrayList<>();
@@ -370,6 +393,8 @@ public final class VellumSchema {
         }
         stmts.add("ALTER TABLE projects ADD COLUMN IF NOT EXISTS content_type VARCHAR");
         stmts.add("ALTER TABLE projects ADD COLUMN IF NOT EXISTS containment VARCHAR");
+        // NOT the conformance watermark columns: those are V14's, and a historical migration's statements are
+        // fixed. V5 is what it was when it was written.
         return stmts.toArray(new String[0]);
     }
 

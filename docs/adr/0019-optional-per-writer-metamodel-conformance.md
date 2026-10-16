@@ -1,6 +1,6 @@
 # ADR 0019 — Optional metamodel conformance, decided per writer, accepting and flagging by default
 
-- **Status:** **Accepted — slices 1, 2 and 3 built.** Slice 1 is the decision layer: the postures, the per-writer
+- **Status:** **Accepted — slices 1, 2, 3 and 4 built.** Slice 1 is the decision layer: the postures, the per-writer
   policy seam, the accept-and-flag path, its report and its counters. **Slice 2 makes it reachable** — an
   `EcoreConformance` factory reconstructs a validator from a project's stored `.ecore`, so a governed Ecore
   project is now enforced end to end (§7). Building it exposed a defect in the artifact path that had been
@@ -8,7 +8,9 @@
   inheritance intact, and this slice was the first code ever to read one (§6). Slice 3 then audited what a governed validation
   actually reads, and found two defect classes rather than one — the promoting read it was written for, and a
   *mutating* one nobody had named, including one instance in production code outside this ADR's scope (§7).
-  Slices 4–6 are not built, and §7 says which of them any particular claim here depends on.
+  Slice 4 made the proven-base marker durable and, more to the point, made it carry a proof of
+  *what* proved it — a stored claim outlives the process that qualified it. Slices 5–6 are not built, and
+  §7 says which of them any particular claim here depends on.
 - **Date:** 2026-10-16
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0013](0013-enforcing-the-rubric-grammar.md) (the reusable validator, the five enforcement seams,
@@ -121,8 +123,10 @@ bill. There are three triggers for a *full* (materialising) validation and the t
 people:
 
 1. the first governed commit on a project;
-2. a base this node has not proven — and `lastConformant` is an in-memory `ConcurrentHashMap`, so that is **every
-   project's first commit after every restart**, and most commits on a second node;
+2. a base nobody has proven *under the proof that applies now* — which, before slice 4, meant **every project's
+   first commit after every restart** and most commits on a second node, because the marker was an in-memory
+   `ConcurrentHashMap`. It is now durable and fleet-wide (§7 slice 4), so this trigger fires on a genuinely new
+   line of history, a changed metamodel artifact, or a different validator — not on a bounce;
 3. any structural change, because incremental validation covers the change's affected closure.
 
 **Taking the cost off the commit thread is a separate decision**, not something `FLAG` implies. It means
@@ -247,6 +251,13 @@ it too.
   the model. Fixed on both sides (self-contained bytes now; a read-side repair for the artifacts already sitting
   in `metamodel_content` rows), guarded by `EcoreArtifactRoundTripTest`.
 
+- **Slice 4 found a second staleness bug of the same family as slice 2's.** `uploadMetamodel` wrote new bytes
+  and did **not** invalidate `artifactValidators`, which is cached *by metamodel id* — so re-uploading a
+  corrected `.ecore` for the same metamodel left the previous validator enforcing for the life of the process,
+  with nothing to say so. Found while working out what the watermark's proof had to contain, which is the same
+  question one layer up. Fixed, with a test that re-uploads a *stricter* schema and requires the next commit to
+  be refused by it.
+
 **Costs and hazards.**
 
 - **`FLAG` is not cheap.** It is the same resolve and the same validation as `REJECT`; only the refusal is gone.
@@ -363,9 +374,43 @@ keep the digest only as a check that nothing else moved.
 `WhoLeavesALazyProjectLazyTest`, and some of their callers may legitimately want a materialised project — so
 converting them is a separate decision with a different cost/benefit, not a continuation of this one.
 
-**Slice 4 — a durable conformance watermark.** `lastConformant` in memory means a full validation on every
-project's first commit after every restart. Persisting it is what makes the incremental path the common one rather
-than the lucky one.
+**Slice 4 — a durable conformance watermark. Built.** `lastConformant` is now a cache in front of a record the
+`PersistenceProvider` holds (`projects.conformant_version` / `conformant_proof`, migration V14), so a proven base
+survives a restart and is visible to every node. Before this, the incremental path ADR 0013 built was the lucky
+case rather than the common one.
+
+**The storage was the easy half. The design content is that a durable claim means less than an in-heap one.**
+Held in a field, "version X is conformant" was implicitly qualified by the process that held it: by the artifact
+the validator was built from, by the validator that ran, and by that JVM's lifetime. Written to a table it keeps
+none of those qualifications and gains a reader — another node, or the same node after an upgrade. So the record
+carries a **proof** of what established it, and the incremental path is taken only when the proof the server
+would compute *now* matches the one stored:
+
+| part of the proof | the staleness it detects |
+|---|---|
+| the metamodel id | the project was re-bound to a different schema |
+| **a SHA-256 of the stored artifact** | `uploadMetamodel` replaced the `.ecore` — **without changing its id**, because a corrected schema is normally the same metamodel, so nothing else can see this |
+| `ModelValidator.provenance()` | a different validator governs it here than there: a registry entry on one node, a factory-built one on another |
+
+A mismatch is not an error; it falls to full validation, which is always correct and re-establishes the invariant
+rather than asserting it. The same is true of a provider that stores no watermark at all (every method is a
+`default`), an unreadable record, and an unwritable one: **nothing about an optimisation may fail a commit**, and
+each of those is a test.
+
+**What the proof cannot detect, named rather than papered over.** A validator whose provenance is unchanged but
+whose *behaviour* changed — the ordinary case of upgrading Vellum in place, where a stricter check is exactly
+what the release adds — leaves a stored watermark claiming more than the new code would, so violations the new
+check would find in that base go unreported until something else forces a full pass. There is no data-driven fix,
+so there are two levers: `provenance()` is the validator's own to define and an implementation that changes what
+it checks is expected to change what it returns, and `RepositoryService.forgetConformanceWatermark` discards one
+project's proof for an operator who has upgraded and wants it re-established from scratch.
+
+**One limitation slice 4 does not remove:** the watermark is one version per project, not per branch, so a commit
+based on anything but that version validates fully. The half worth stating is the cost: a clean commit on a
+second branch *replaces* the record, so the first branch's proven base is gone and its next commit pays a full
+validation too — writers alternating between branches thrash it and each pay in full. That was equally true of
+the in-heap map, which was also one entry per project, so slice 4 made the property durable rather than
+introducing it; a per-branch watermark is what would fix it. Both halves are a test.
 
 **Slice 5 — validation off the committing thread.** What actually makes `FLAG` cheap, as opposed to merely
 non-refusing. Needs a decision about what a report means when it trails the head.

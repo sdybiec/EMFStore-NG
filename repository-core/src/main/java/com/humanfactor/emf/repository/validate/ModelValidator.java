@@ -42,4 +42,25 @@ public interface ModelValidator {
     default List<Violation> validate(Project resulting, ChangePackage change) {
         return validate(resulting);
     }
+
+    /**
+     * A token identifying <b>which validator, checking what</b> — recorded alongside a conformance watermark so
+     * that a durable "this version is conformant" can say what proved it (ADR 0019 slice 4).
+     *
+     * <p>The server compares it for equality and never parses it. It exists because a stored proof outlives the
+     * process that made it: a project enforced by a registry entry on one node and by a factory-built validator
+     * on another is governed by different code, and only one of them proved anything, so the marker has to be
+     * able to tell them apart.
+     *
+     * <p><b>An implementation that changes what it checks is expected to change what it returns.</b> The default
+     * is the class name, which distinguishes two validators but not two versions of one — so adding a check
+     * without changing this leaves older watermarks claiming more than the new code would. That is the one
+     * staleness a stored proof cannot detect on its own, it is named in {@code ConformanceWatermark}, and the
+     * operator lever for it is {@code RepositoryService.forgetConformanceWatermark}. A validator built from
+     * stored bytes should fold those bytes in: the artifact is already part of the proof the server composes, so
+     * what is left for this method is the <em>code</em>.
+     */
+    default String provenance() {
+        return getClass().getName();
+    }
 }
