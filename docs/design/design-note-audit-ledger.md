@@ -18613,3 +18613,39 @@ point of consumption is not kept — and this is what it looks like when it *is*
 > observation was one in three** — on a four-core box running a sixteen-worker benchmark. The re-run is spent,
 > so this is recorded rather than chased: the next person to open that file should treat the rate as unmeasured
 > rather than as the map's figure, and the first thing to rule out is the box, not the transport.
+
+### Scoping an Ecore conformance validator, and the audit that scoping it forced (2026-10-16)
+
+`docs/design/scoping-an-ecore-conformance-validator.md` scopes the piece Sonoteca would need to adopt a governed
+model. Nothing is built; the entry is here for the two findings the scope turned up, both of which are facts about
+code that already exists.
+
+**One: every whole-state walker in this repository reads through `Project.element`, the promoting accessor.** All
+five integrity constraints — single-container, referential integrity, keyed uniqueness, sibling uniqueness,
+containment acyclicity — and `RubricValidator.validate(Project)`. Two were already pinned as promoting by
+`WhoLeavesALazyProjectLazyTest`; the rest are the same shape and had simply never been asked. None of them is on
+the commit path today, so none of them is a defect today. A governed Sonoteca would give that shape a production
+caller at 500,000 elements, which is the whole reason the scope is written against the constraint rather than
+around it.
+
+**Two, and smaller but sharper: the leak is not confined to whole-state walks.**
+`RubricValidator.checkReference` tests a target's existence with `contains` — which decodes nothing — and then
+reads its class with `project.element(target).type()`, which promotes **the target**. So a per-element validator
+written in the local idiom still materialises a connected component: a release pulls in its tracks, each track its
+contents. One line, and it would have been copied into the new validator by anyone following the only example
+there is.
+
+> **What the scope recommends, with its cost stated:** per-element Ecore checks on the commit path reading through
+> `elementForReading`, and EMF's `Diagnostician` kept where it is — a scheduled sweep — because the only existing
+> EMF-validation binding materialises the whole library as `EObject`s. That is a weaker promise than "the metamodel
+> is enforced": keyed uniqueness and acyclicity are then detected late. The scope says so rather than letting an
+> operator guide imply otherwise.
+
+> **And the referrer problem is the only hard part**, with a decision rule written before the numbers: measure a
+> non-promoting referrer scan first, move the burden into the change package second, and change the blob format
+> only if both fail — which is ADR 0017 §5.1's own bar for a stored index, applied to someone else's index.
+
+**The premise is left open on purpose.** For an embedded single-user library the EMF editing domain already
+enforces the schema on the way in, so governance buys enforcement against a different writer — sync, promotion, a
+future server, or a bug in the product's own command stack. That is worth wanting and it is not free. Settling it
+is a decision, not a measurement, and the scope refuses to pretend otherwise.
