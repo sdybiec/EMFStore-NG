@@ -86,6 +86,17 @@ class CompositionSurfaceTest {
                         + "pool is choosing to own the lifecycle");
         put("RepositoryService#withConformance", Kind.BY_DESIGN, "test-conformance seam, not a deployment knob");
         put("RepositoryService#withConformanceFactory", Kind.BY_DESIGN, "test-conformance seam");
+        put("RepositoryService#withConformancePolicy", Kind.BY_DESIGN,
+                "the per-writer conformance posture (ADR 0019). Unkeyed for one reason only: it is asked "
+                        + "solely for a project that already has a validator, and neither seam that "
+                        + "installs one is reachable from a deployment (the two entries above). A key "
+                        + "here would be a dial on a machine with no power switch. DISCHARGE CONDITION: "
+                        + "the moment withConformance or withConformanceFactory gets a key -- which is "
+                        + "what slice 2 of ADR 0019 is for -- the posture needs one in the same change, "
+                        + "because an operator who can turn governance on and cannot choose between "
+                        + "accept-and-flag and refuse has been handed the cost without the decision. "
+                        + "This test will not catch that: closing the gap above leaves this entry "
+                        + "legitimately declared, so the obligation is written here instead");
         put("RepositoryService#withValidator", Kind.BY_DESIGN,
                 "a deployment supplies its own ModelValidator; there is no built-in to select by key");
         // RepositoryService#withTagStore was here, declared BY_DESIGN: "tags are served from the default store;

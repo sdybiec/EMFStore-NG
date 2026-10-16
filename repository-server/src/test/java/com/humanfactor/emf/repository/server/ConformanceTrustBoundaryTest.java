@@ -17,6 +17,8 @@ import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.validate.ModelValidator;
 import com.humanfactor.emf.repository.validate.Violation;
+import com.humanfactor.emf.repository.validation.ConformancePolicy;
+import com.humanfactor.emf.repository.validation.ConformancePosture;
 import com.humanfactor.emf.repository.validation.ConformanceRegistry;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
@@ -32,6 +34,13 @@ import org.junit.jupiter.api.Test;
  * non-conformant version. Enforcement is per project — a project with no registered validator is unaffected — and the
  * server stays metamodel-agnostic (it holds a {@link ConformanceRegistry}, and this test supplies a plain
  * {@link ModelValidator}, standing in for any binding's validator).
+ *
+ * <p><b>Rejection is now a posture rather than the only behaviour</b> (ADR 0019): a governed project's default is
+ * {@link ConformancePosture#FLAG}, so the test below that is about <em>refusal</em> installs
+ * {@link ConformancePolicy#REJECT_EVERY_WRITER} and says so. The tests that are about which projects are governed at
+ * all, and about computing the resulting state once, hold under either posture and are left alone — under FLAG the
+ * validator is still called with the same state, just after the append instead of before it. What FLAG does instead
+ * of refusing is {@code ConformancePerWriterPostureTest}'s subject.
  */
 class ConformanceTrustBoundaryTest {
 
@@ -120,7 +129,9 @@ class ConformanceTrustBoundaryTest {
 
     @Test
     void aNonConformantCommitIsRejectedAndNoVersionIsAppended() {
-        RepositoryService svc = new RepositoryService(new InMemoryPersistenceProvider()).withConformance(governs("p"));
+        RepositoryService svc = new RepositoryService(new InMemoryPersistenceProvider())
+                .withConformance(governs("p"))
+                .withConformancePolicy(ConformancePolicy.REJECT_EVERY_WRITER);
         Version v0 = svc.share("p", seed(), LOG);
 
         assertThrows(ValidationException.class,

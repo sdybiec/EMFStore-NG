@@ -15,6 +15,7 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.validation.ConformancePolicy;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.validate.ModelValidator;
 import com.humanfactor.emf.repository.validation.ConformanceValidatorFactory;
@@ -72,7 +73,11 @@ class RubricServerArtifactProvisioningTest {
     }
 
     private static RepositoryService serviceWithFactory() {
-        return new RepositoryService(new InMemoryPersistenceProvider()).withConformanceFactory(RUBRIC_FACTORY);
+        return new RepositoryService(new InMemoryPersistenceProvider()).withConformanceFactory(RUBRIC_FACTORY)
+                // REJECT, declared rather than inherited: the server's default posture is FLAG (accept and
+                // record) since ADR 0019, and every assertThrows below is about the refusal, so the posture
+                // these tests mean has to be the one they install.
+                .withConformancePolicy(ConformancePolicy.REJECT_EVERY_WRITER);
     }
 
     @Test

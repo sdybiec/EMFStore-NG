@@ -16,6 +16,7 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.validation.ConformancePolicy;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.validation.ConformanceRegistry;
 import com.humanfactor.emf.repository.version.Branch;
@@ -63,7 +64,10 @@ class RubricServerConformanceGateTest {
     private static RepositoryService governedService() {
         ConformanceRegistry registry =
                 id -> "lib".equals(id) ? Optional.of(RubricValidator.of(RUBRIC)) : Optional.empty();
-        return new RepositoryService(new InMemoryPersistenceProvider()).withConformance(registry);
+        return new RepositoryService(new InMemoryPersistenceProvider()).withConformance(registry)
+                // REJECT, declared rather than inherited: FLAG is the default since ADR 0019, and the
+                // refusal is what this gate is about.
+                .withConformancePolicy(ConformancePolicy.REJECT_EVERY_WRITER);
     }
 
     @Test

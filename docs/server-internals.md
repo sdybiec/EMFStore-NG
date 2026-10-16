@@ -37,8 +37,19 @@ See [`architecture-overview.svg`](diagrams/architecture-overview.svg) (§3) and
 2. Inside (`commit.criticalSection` span): idempotency check (`CommitTokenStore`) → `sync`-lock check
    (`LockStore.heldByOther`) → **head check** (base == branch head, else `CommitRejectedException` +
    `vellum_commit_stale_base_rejections_total`) → **validate** (`commit.validate` span, resolves the base) →
-   **append** (`commit.append` span; writes a snapshot here every *N* versions) → record `vellum_commits_total`,
-   record token, publish a `VersionEvent`.
+   **append** (`commit.append` span; writes a snapshot here every *N* versions) → **audit** (`commit.audit`
+   span, only under the `FLAG` posture) → record `vellum_commits_total`, record token, publish a `VersionEvent`.
+3. **Which of those two conformance steps runs is a per-writer choice** (§14.1,
+   [ADR 0019](adr/0019-optional-per-writer-metamodel-conformance.md)). A `ConformancePolicy` is asked once per
+   commit — *before* `commit.validate` resolves anything, so declining to govern a writer costs a map lookup —
+   and returns `OFF` (no conformance validation at all), `FLAG` (**the default**: validate in `commit.audit`,
+   *after* the append, and record a `ConformanceFinding` + `vellum_commit_conformance_findings_total`; the
+   commit stands) or `REJECT` (validate inside `commit.validate` and refuse with `ValidationException`, no
+   state change). Both paying postures resolve the base and validate — fully on a base this node has not
+   proven conformant, incrementally otherwise — so `FLAG` removes the refusal and not the cost, and it sits
+   **inside the critical section**, where it serializes other writers on the project. A validator that *throws*
+   under `FLAG` is counted as `vellum_commit_conformance_validator_failures_total` and never propagated: the
+   version already exists, and that failure otherwise reads exactly like a conformant fleet.
 
 **Checkout / resolve** (§6.2) — the read path. `VersioningEngine.resolve` walks a version back to its nearest
 ancestor **snapshot** (each hop a `PersistenceProvider.version` call — a `SnapshotCache` hit or a store

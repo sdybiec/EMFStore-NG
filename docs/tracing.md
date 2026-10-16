@@ -28,8 +28,10 @@ commit critical section:
 commit                       project, branch, ops
 └─ commit.criticalSection    (coordinator latch + lock/head checks)
    ├─ commit.validate        (trust-boundary validation)
-   └─ commit.append          (engine append + persistence)
-      └─ cipher.seal         (EncryptingVersionCodec, if encryption at rest is on)
+   ├─ commit.append          (engine append + persistence)
+   │  └─ cipher.seal         (EncryptingVersionCodec, if encryption at rest is on)
+   └─ commit.audit           (conformance validation under the FLAG posture, §14.1 — after the append,
+                              so no verdict it reaches can refuse the commit; absent under OFF and REJECT)
 checkout                     project, branch/version
 getChanges                   project, from, to
 ```

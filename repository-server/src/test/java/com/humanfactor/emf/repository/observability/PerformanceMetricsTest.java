@@ -58,6 +58,8 @@ class PerformanceMetricsTest {
         m.recordLockRejected();
         m.recordLockStaleBreak();
         m.recordMetamodelSkewRejection();
+        m.recordConformanceFinding();
+        m.recordConformanceValidatorFailure();
         m.recordLockHoldMillis(1500);
         PrometheusExporter exporter = new PrometheusExporter();
         m.export(exporter);
@@ -76,6 +78,11 @@ class PerformanceMetricsTest {
         // Exported, not merely counted: the skew rejection is the one refusal an operator can act on by
         // stopping a rollout, and a counter no scrape can see is not an operator signal.
         assertTrue(text.contains("vellum_commit_metamodel_skew_rejections_total 1"), text);
+        // Under FLAG the commit is kept, so the counter is the only trace a non-conformant write leaves in
+        // the scrape; and a validator that threw is counted apart from one that found violations, because
+        // the first means nobody knows and the second means somebody should look.
+        assertTrue(text.contains("vellum_commit_conformance_findings_total 1"), text);
+        assertTrue(text.contains("vellum_commit_conformance_validator_failures_total 1"), text);
     }
 
     @Test void exportsSnapshotCacheFamiliesOnlyWhenTracked() {

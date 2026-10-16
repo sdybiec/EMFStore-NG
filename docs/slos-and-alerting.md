@@ -23,7 +23,7 @@ new RepositoryHttpServer(secured, sessions, port, tls)
 
 | Metric | Type | Meaning |
 |---|---|---|
-| `vellum_operation_duration_seconds{operation}` | histogram | latency per traced op — `commit`, `commit.criticalSection` (latch/lock wait), `commit.validate`, `commit.append`, `checkout`, `getChanges`, `cipher.seal`, `cipher.open` |
+| `vellum_operation_duration_seconds{operation}` | histogram | latency per traced op — `commit`, `commit.criticalSection` (latch/lock wait), `commit.validate`, `commit.append`, `commit.audit` (conformance under `FLAG`), `checkout`, `getChanges`, `cipher.seal`, `cipher.open` |
 | `vellum_operation_errors_total{operation}` | counter | errors recorded on an operation's span |
 | `vellum_http_requests_total` / `_errors_total` / `_rate_limited_total` | counter | edge request outcomes |
 | `vellum_projects` / `vellum_versions_total` / `vellum_versions{project}` | gauge | repository size |

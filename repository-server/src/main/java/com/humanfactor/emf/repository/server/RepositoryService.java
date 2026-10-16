@@ -30,7 +30,11 @@ import com.humanfactor.emf.repository.validate.ModelValidator;
 import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.validation.CommitValidator;
 import com.humanfactor.emf.repository.validation.ConformanceRegistry;
+import com.humanfactor.emf.repository.validation.ConformancePolicy;
+import com.humanfactor.emf.repository.validation.ConformancePosture;
+import com.humanfactor.emf.repository.validation.ConformanceReport;
 import com.humanfactor.emf.repository.validation.ConformanceValidatorFactory;
+import com.humanfactor.emf.repository.validation.WriterIdentity;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -42,6 +46,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.Map;
 import java.util.Optional;
@@ -68,6 +73,12 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     private CommitValidator validator = new CommitValidator();
     private ConformanceRegistry conformance = ConformanceRegistry.EMPTY; // opt-in per project (ADR 0013 step 4)
     private ConformanceValidatorFactory conformanceFactory = ConformanceValidatorFactory.NONE; // from stored artifacts
+    // Which posture applies to which writer (§14.1). FLAG by default -- validate and record, never refuse -- for the
+    // reason ConformancePosture.FLAG gives: the commit seam sits at the merge boundary, and ADR 0013's own rule is
+    // that a refusal there is safe only while every replica would refuse identically. REJECT is one call away and is
+    // what a server behind writers it does not control should choose.
+    private ConformancePolicy conformancePolicy = ConformancePolicy.FLAG_EVERY_WRITER;
+    private final ConformanceReport conformanceReport = new ConformanceReport();
     private final Map<String, Optional<ModelValidator>> artifactValidators = new ConcurrentHashMap<>(); // by metamodel id
     // The most recent version this node has proven conformant, per project — the base a commit may validate
     // incrementally against (ADR 0013). In-memory and per-node: a base that does not match (a fresh node, a branch this
@@ -141,6 +152,28 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         this.conformanceFactory = factory;
         this.artifactValidators.clear(); // a new factory may build different validators
         return this;
+    }
+
+    /**
+     * Chooses the {@link ConformancePosture} per writer (§14.1) — the switch that makes server-side metamodel
+     * enforcement optional at the granularity the mixed-fleet case has.
+     *
+     * <p>Only consulted for a project that has a validator at all, so this never turns governance <em>on</em>:
+     * it decides what to do about it. The default is {@link ConformancePolicy#FLAG_EVERY_WRITER}.
+     */
+    public RepositoryService withConformancePolicy(ConformancePolicy policy) {
+        this.conformancePolicy = Objects.requireNonNull(policy, "policy");
+        return this;
+    }
+
+    /**
+     * The non-conformant commits this node accepted under {@link ConformancePosture#FLAG}, bounded per project.
+     *
+     * <p>In memory and per node — see {@link ConformanceReport}. Install a
+     * {@link ConformanceReport.Listener} on it to persist or forward findings.
+     */
+    public ConformanceReport conformanceReport() {
+        return conformanceReport;
     }
 
     /**
@@ -566,6 +599,12 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                           ChangePackage cp, LogMessage log, String owner, CommitToken token, VersionId mergedFrom,
                           String declaredMetamodelId) {
         refuseMetamodelSkew(projectId, declaredMetamodelId);
+        // Who is writing, for the conformance policy below (§14.1). Built from what the seam already has rather
+        // than from a new parameter: `owner` is the authenticated session's username when the commit came through
+        // SecuredRepositoryService, which passes session.username() and cannot be given another, and is
+        // self-asserted on this bare service. WriterIdentity's javadoc is where that distinction is written down,
+        // because a policy that keys on the wrong field is a boundary that only looks like one.
+        WriterIdentity writer = new WriterIdentity(owner, declaredMetamodelId);
         Span span = tracer.start("commit");
         span.attribute("project", projectId).attribute("branch", branchName).attribute("ops", cp.size());
         if (mergedFrom != null) span.attribute("mergedFrom", mergedFrom.value());
@@ -605,6 +644,11 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                     // The state this commit will store, when something above has already had to compute it.
                     // Null when nothing has: see the prepare below.
                     Project resulting = null;
+                    // What this writer's commits are governed by, and whether the base was already proven. Both are
+                    // decided in the validate block below and read again after the append, because under FLAG the
+                    // validation happens there: a flagged commit is recorded, not refused, so it must already exist.
+                    ConformancePosture posture = ConformancePosture.OFF;
+                    boolean baseConformant = false;
                     try (Span ignored = tracer.start("commit.validate")) {
                         // §14.1's structural trust boundary, on the UNADVANCED base, from the engine's id index
                         // rather than from a materialised project. The validator reads exactly one thing from a
@@ -614,7 +658,14 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                         // VersioningEngine.elementIdsAt for why an index can answer this exactly.
                         validator.validate(engine.elementIdsAt(projectId, expectedBase), cp);
                         schema = conformanceValidator(projectId);
+                        // Asked before anything is resolved, so OFF costs a map lookup rather than a materialised
+                        // project. A policy that returns null is a programming error and is treated as OFF rather
+                        // than as a NullPointerException inside somebody's commit.
                         if (schema.isPresent()) {
+                            ConformancePosture chosen = conformancePolicy.postureFor(writer, projectId);
+                            posture = chosen == null ? ConformancePosture.OFF : chosen;
+                        }
+                        if (schema.isPresent() && posture != ConformancePosture.OFF) {
                             // Resolved only here, and only for the metamodel: enforcing conformance means
                             // validating the state the change would produce, so a governed commit genuinely
                             // needs the whole project. An ungoverned one never materialises it at all now.
@@ -630,8 +681,11 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                             // Incremental only when this node has already proven the exact base conformant; otherwise
                             // (the first governed commit, or a base this node has not validated) validate fully — which
                             // also catches a non-conformant shared base and thereby establishes the invariant.
-                            boolean baseConformant = expectedBase.equals(lastConformant.get(projectId));
-                            enforceConformance(schema.get(), resulting, cp, projectId, branchName, baseConformant);
+                            baseConformant = expectedBase.equals(lastConformant.get(projectId));
+                            if (posture == ConformancePosture.REJECT) {
+                                enforceConformance(
+                                        schema.get(), resulting, cp, projectId, branchName, baseConformant);
+                            }
                         }
                     }
                     // Capture and digest the snapshot this commit will store — if one is due — before the engine
@@ -661,10 +715,15 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                                 ? engine.commit(projectId, branchName, cp, log, prepared)
                                 : engine.commitMerge(projectId, branchName, mergedFrom, cp, log, prepared);
                     }
-                    if (schema.isPresent()) {
+                    if (posture == ConformancePosture.REJECT) {
                         // Validation passed above, so this new state is proven conformant: a later commit whose base is
                         // this version may validate incrementally against it.
                         lastConformant.put(projectId, created.id());
+                    } else if (posture == ConformancePosture.FLAG) {
+                        // Here rather than above, which is the whole of the FLAG posture: the version exists, so no
+                        // verdict this reaches can refuse it, and a validator that throws cannot take a commit with it.
+                        auditConformance(schema.get(), resulting, cp, projectId, branchName, created, writer,
+                                baseConformant);
                     }
                     if (metrics != null) metrics.recordCommit(); // successful optimistic commit (§13.3)
                     if (token != null) {
@@ -731,6 +790,50 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
             throw new ValidationException("commit rejected: the change would violate the project metamodel ("
                     + violations.size() + " violation(s)): " + summarize(violations));
         }
+    }
+
+    /**
+     * {@link ConformancePosture#FLAG}: validate the state this commit <em>did</em> produce and record what is wrong
+     * with it, without refusing anything (§14.1).
+     *
+     * <p>Three things this gets right that a reject-only design does not have to think about.
+     *
+     * <p><b>It runs after the append</b>, so there is no verdict it can reach that would undo the commit — which is
+     * what makes the posture safe at the merge boundary, where ADR 0013 says a refusal is not. It is still on the
+     * committing thread, so flagging removes the refusal and not the cost; moving it off needs the committed version
+     * re-resolved on an executor, and that is a separate decision with its own memory profile.
+     *
+     * <p><b>A validator that throws is counted, not propagated.</b> The commit has already happened; letting an
+     * exception out would turn a detection feature into a write failure. It is also the one failure mode that would
+     * otherwise be invisible — zero violations and a healthy-looking project — which is why it has a counter of its
+     * own rather than a log line.
+     *
+     * <p><b>A flagged commit does not prove its base.</b> {@code lastConformant} is the marker the incremental
+     * contract rests on ("the same violations a full validation would return, <em>given a conformant base</em>"), so
+     * only a clean result may set it. Marking a non-conformant version conformant would make every later incremental
+     * validation on that line unsound, and silently.
+     */
+    private void auditConformance(ModelValidator schema, Project resulting, ChangePackage cp,
+                                  String projectId, String branchName, Version created, WriterIdentity writer,
+                                  boolean baseConformant) {
+        List<Violation> violations;
+        try (Span ignored = tracer.start("commit.audit")) {
+            violations = baseConformant ? schema.validate(resulting, cp) : schema.validate(resulting);
+        } catch (RuntimeException e) {
+            LOG.warn("conformance validation failed project={} branch={} version={} writer={}",
+                    projectId, branchName, created.id().value(), writer.owner(), e);
+            if (metrics != null) metrics.recordConformanceValidatorFailure();
+            return; // and the base stays unproven, so the next commit validates fully
+        }
+        if (violations.isEmpty()) {
+            lastConformant.put(projectId, created.id());
+            return;
+        }
+        LOG.warn("commit accepted non-conformant project={} branch={} version={} writer={} violations={} {}",
+                projectId, branchName, created.id().value(), writer.owner(), violations.size(),
+                summarize(violations));
+        if (metrics != null) metrics.recordConformanceFinding();
+        conformanceReport.record(projectId, branchName, created.id(), writer, violations);
     }
 
     /** A short, bounded rendering of conformance violations for a rejection message (first few, then an ellipsis). */

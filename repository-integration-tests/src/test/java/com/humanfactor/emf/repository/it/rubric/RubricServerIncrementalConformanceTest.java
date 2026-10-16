@@ -17,6 +17,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.validation.ConformancePolicy;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
@@ -66,7 +67,11 @@ class RubricServerIncrementalConformanceTest {
     private static RepositoryService governed() {
         return new RepositoryService(new InMemoryPersistenceProvider())
                 .withConformance(projectId -> "lib".equals(projectId)
-                        ? Optional.of(RubricValidator.of(RUBRIC)) : Optional.empty());
+                        ? Optional.of(RubricValidator.of(RUBRIC)) : Optional.empty())
+                // REJECT, declared rather than inherited: FLAG is the default since ADR 0019. The
+                // incremental contract this exercises is the same under either posture -- what differs is
+                // whether a violation refuses the commit or is recorded against it.
+                .withConformancePolicy(ConformancePolicy.REJECT_EVERY_WRITER);
     }
 
     /** Share, then a first conformant commit that validates fully and establishes the conformant baseline (→ v1). */

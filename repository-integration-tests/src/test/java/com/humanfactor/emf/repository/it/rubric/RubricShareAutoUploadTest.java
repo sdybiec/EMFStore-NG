@@ -21,6 +21,7 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.validation.ConformancePolicy;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.validation.ConformanceValidatorFactory;
 import com.humanfactor.emf.repository.version.Branch;
@@ -91,7 +92,10 @@ class RubricShareAutoUploadTest {
 
         // Server: self-provision conformance from those uploaded bytes — nothing registered per project.
         RepositoryService svc =
-                new RepositoryService(new InMemoryPersistenceProvider()).withConformanceFactory(RUBRIC_FACTORY);
+                new RepositoryService(new InMemoryPersistenceProvider()).withConformanceFactory(RUBRIC_FACTORY)
+                        // REJECT, declared rather than inherited: FLAG is the default since ADR 0019, and the
+                        // point here is that the reconstructed validator actually refuses.
+                        .withConformancePolicy(ConformancePolicy.REJECT_EVERY_WRITER);
         Version v0 = svc.share("lib", seed(), LOG, RUBRIC.id());
         svc.uploadMetamodel("lib", published); // the very bytes the client published
 

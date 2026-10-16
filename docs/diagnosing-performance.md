@@ -40,12 +40,17 @@ vellum_resolve_replay_depth high?
 ### Slow / low-throughput commits
 
 ```
-commit.criticalSection span ≫ commit.validate + commit.append?
+commit.criticalSection span ≫ commit.validate + commit.append + commit.audit?
 ├─ yes → contention for the per-project critical section (single-writer).
 │        staleBaseRejectionRatio high?  yes → many clients on one hot head → locked sync / finer branching.
 │                                       no  → serialization ceiling reached → spread load across projects, not nodes.  [FleetThroughput]
 └─ no  → commit.validate high → validate resolves the base → this is a resolve-cost problem (above).
          commit.append high → snapshot creation on this commit → widen the interval.
+         commit.audit high → a FLAG-posture conformance validation, inside the critical section and therefore
+                             serializing every other writer on the project. It resolves the base, so the same
+                             resolve-cost reasoning applies; a project whose first commit after a restart is
+                             always slow is the per-node lastConformant marker (§14.1) forcing a full
+                             validation. Posture OFF for that writer removes it outright.  [ADR 0019]
 ```
 
 ### OOM / high heap

@@ -1254,6 +1254,7 @@ graph LR
 | **Snapshot spacing** (§6.2) — replay cost vs snapshot storage | `vellum_resolve_replay_depth` (histogram), `vellum_resolve_replay_depth_peak` (gauge) | Change packages replayed to materialize a version. Rising depth ⇒ shorten the interval; the storage half of the tradeoff is already visible on disk. |
 | **Optimistic-commit contention** (§7.1) | `vellum_commits_total`, `vellum_commit_stale_base_rejections_total` | A high rejection/attempt ratio ⇒ clients keep colliding on the branch head; move to locked `sync` or finer branching. |
 | **Client vintage** (§14.1) | `vellum_commit_metamodel_skew_rejections_total` | Commits refused because the client declared a metamodel the project is not under. One is a misconfigured client; a rising rate during a rollout **is** the rollout — the new build is pointed at a library it does not match. Zero forever on a deployment where no client declares. |
+| **Metamodel conformance** (§14.1) | `vellum_commit_conformance_findings_total`, `vellum_commit_conformance_validator_failures_total` | Under the `FLAG` posture the commit is *kept*, so the first counter is the only trace a non-conformant write leaves in a scrape: read it per writer from the log line beside it, because a rising rate usually names one client rather than a trend. The second is separate on purpose — a validator that throws reports no violations and therefore looks exactly like a conformant fleet. Zero on a deployment that governs nobody. |
 | **Sync-lock behavior** (§7.3, §14.8) | `vellum_lock_hold_seconds` (histogram); `vellum_lock_acquires_granted_total`, `vellum_lock_acquires_rejected_total`, `vellum_lock_stale_breaks_total` | Long holds or many stale-breaks ⇒ clients lock too coarsely or crash mid-`sync`; a high reject ratio ⇒ the lease is a bottleneck. |
 
 **The lease model has no server-side wait.** `sync` locks are **non-blocking leases**
@@ -1537,7 +1538,44 @@ against a client whose generated API already makes an undeclared feature unsetta
 of what stays reachable, and the alternative — EMF's own validation on a schedule rather than on the commit —
 are in [`docs/design/scoping-an-ecore-conformance-validator.md`](design/scoping-an-ecore-conformance-validator.md).
 An embedder that needs it can still register a `ModelValidator` per project through the `ConformanceRegistry`
-(ADR 0013), which is opt-in and pays that cost knowingly.
+(ADR 0013), or let the server reconstruct one from the uploaded artifact through a `ConformanceValidatorFactory`,
+which is opt-in and pays that cost knowingly.
+
+**What a governed project does about a violation is chosen per writer, and the default accepts it.**
+[ADR 0019](adr/0019-optional-per-writer-metamodel-conformance.md) replaces the single opt-in switch with a
+`ConformancePolicy` — asked once per commit, *before anything is resolved*, so declining to govern a writer costs
+a map lookup — returning one of three postures:
+
+| Posture | What the server does | Cost |
+|---|---|---|
+| `OFF` | does not validate; indistinguishable from an ungoverned project | a map lookup |
+| `FLAG` | **the default.** Validates *after* the version is appended and records what is wrong, never refuses | one resolve + one validation, on the committing thread |
+| `REJECT` | validates before the append and refuses a non-conformant commit with no state change | the same |
+
+`FLAG` is the default for a reason that is about correctness and not only about gentleness. ADR 0013's
+load-bearing rule is that **a reject at or after the merge boundary is unsafe** — if one replica's rebased state
+validates and another's does not, they diverge or a client wedges — and this commit seam *is* that boundary.
+`FLAG` is the posture that rule permits unconditionally; `REJECT` additionally needs the writer population uniform
+enough for every replica to refuse identically, which in practice means the metamodel vintage is pinned, and the
+skew check above is what pins it.
+
+Three consequences worth stating at the boundary itself. **Flagging removes the refusal, not the cost**: a flagged
+commit resolves and validates exactly as a rejected one would. **A validator that throws is counted, never
+propagated** — the commit has already landed, and that failure otherwise reads as a conformant fleet, which is why
+it has a counter of its own. And **only a clean validation proves a base**, because the incremental contract
+(§14.1's `validate(resulting, change)` path) promises the same violations a full validation would return *given a
+conformant base*; marking a flagged version conformant would make every later incremental validation on that line
+unsound.
+
+The posture is chosen from a `WriterIdentity`, whose two fields are **not equally trustworthy** and are named
+separately for that reason: `owner` is the authenticated session's username behind `SecuredRepositoryService` and
+self-asserted on the bare service, while the declared metamodel id is *always* self-asserted — the skew check
+catches a lie, but a writer that declares nothing is merely undeclared, and silence is not an identity. A policy
+keyed on the declaration in front of the secured facade is telling untrusted writers how to reach the lax path.
+
+**Upgrading.** `withConformance` / `withConformanceFactory` used to *mean* reject. They now mean flag unless a
+policy says otherwise, so an embedder that wants the previous behaviour must say
+`.withConformancePolicy(ConformancePolicy.REJECT_EVERY_WRITER)`.
 
 ### 14.2 Client-side durability of pending operations
 

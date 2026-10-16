@@ -40,6 +40,8 @@ public final class PerformanceMetrics {
     private final LongAdder staleBaseRejections = new LongAdder();
     private final LongAdder lockedCommitRejections = new LongAdder();
     private final LongAdder metamodelSkewRejections = new LongAdder();
+    private final LongAdder conformanceFindings = new LongAdder();
+    private final LongAdder conformanceValidatorFailures = new LongAdder();
 
     private final Histogram lockHoldSeconds = new Histogram(); // default Prometheus seconds buckets
     private final LongAdder lockAcquiresGranted = new LongAdder();
@@ -95,6 +97,18 @@ public final class PerformanceMetrics {
      * rejection is a misconfigured client; a rising rate during a rollout is the rollout.
      */
     public void recordMetamodelSkewRejection() { metamodelSkewRejections.increment(); }
+
+    /** A commit accepted while violating its project's metamodel, under {@code ConformancePosture.FLAG}. */
+    public void recordConformanceFinding() { conformanceFindings.increment(); }
+
+    /**
+     * A conformance validator that <b>threw</b> rather than answering, under {@code FLAG}.
+     *
+     * <p>Counted separately and deliberately: a flagging server whose validator always throws reports
+     * zero violations and looks exactly like a conformant project. Without this counter the feature's
+     * own failure mode is indistinguishable from its success.
+     */
+    public void recordConformanceValidatorFailure() { conformanceValidatorFailures.increment(); }
 
     /** A {@code sync} lock was released after being held for {@code millis} — the hold-time signal. */
     public void recordLockHoldMillis(long millis) { lockHoldSeconds.observe(millis / 1000.0); }
@@ -160,6 +174,12 @@ public final class PerformanceMetrics {
     /** Commits refused for a declared metamodel that is not the project's — see {@link #recordMetamodelSkewRejection}. */
     public long metamodelSkewRejections() { return metamodelSkewRejections.sum(); }
 
+    /** Commits accepted while non-conformant — see {@link #recordConformanceFinding}. */
+    public long conformanceFindings() { return conformanceFindings.sum(); }
+
+    /** Conformance validations that threw — see {@link #recordConformanceValidatorFailure}. */
+    public long conformanceValidatorFailures() { return conformanceValidatorFailures.sum(); }
+
     /** Fraction of commit attempts rejected for a stale base — the optimistic-contention signal (0 if none). */
     public double staleBaseRejectionRatio() {
         long attempts = commits() + staleBaseRejections();
@@ -215,6 +235,14 @@ public final class PerformanceMetrics {
                 "Commits refused because the client declared a metamodel the project is not under (§14.1's "
                         + "vintage check) — a build of the wrong version is writing, or trying to",
                 metamodelSkewRejections());
+        exporter.counter("vellum_commit_conformance_findings_total",
+                "Commits accepted while violating the project's metamodel (§14.1 under the FLAG posture) — a "
+                        + "rising rate names a writer that is not building conformant state",
+                conformanceFindings());
+        exporter.counter("vellum_commit_conformance_validator_failures_total",
+                "Conformance validations that threw instead of answering — read with conformance_findings, "
+                        + "because a validator that always throws reports no violations and looks healthy",
+                conformanceValidatorFailures());
         exporter.counter("vellum_lock_stale_breaks_total",
                 "Expired leases reclaimed from a dead holder (spec §14.8 stale-lock break)", lockStaleBreaks());
 

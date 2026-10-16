@@ -1,0 +1,285 @@
+# ADR 0019 — Optional metamodel conformance, decided per writer, accepting and flagging by default
+
+- **Status:** **Accepted — slice 1 built.** The postures, the per-writer policy seam, the accept-and-flag path and
+  its report and counters exist and are tested (§7). **Governance is still not reachable for an Ecore project**,
+  because nothing can build a validator from a stored `.ecore` (§3) — slice 1 decides *what to do about*
+  conformance, and the thing that turns it on for the only metamodel family Sonoteca uses is slice 2. Slices 2–6 are
+  not built, and §7 says which of them any particular claim here depends on.
+- **Date:** 2026-10-16
+- **Deciders:** Vellum maintainers
+- **Related:** [ADR 0013](0013-enforcing-the-rubric-grammar.md) (the reusable validator, the five enforcement seams,
+  the incremental-validation contract, and the **merge-horizon rule** this ADR leans on),
+  [ADR 0008](0008-framework-neutral-model-mapper-seam.md) (the stored metamodel artifact and the per-project
+  metamodel id, which is what a writer declares),
+  [ADR 0012](0012-emfjson-shape-and-rubric-json-metamodel.md) (Rubric — the metamodel family a non-EMF client would
+  use),
+  [ADR 0015](0015-vellum-in-the-browser-offline-first-spas.md) (the browser client tier, where the client-side half
+  of this question has its one real gap),
+  [ADR 0017](0017-snapshots-without-a-resident-project.md) (§4.4 — the promotion constraint, which decides what a
+  server-side validator is allowed to touch),
+  [`docs/design/scoping-an-ecore-conformance-validator.md`](../design/scoping-an-ecore-conformance-validator.md)
+  (§10's decision and §10's *trigger*, which is what this ADR answers),
+  `ResolvesPerCommitBenchmarkTest` (what a governed commit costs),
+  spec [§14.1](../EMFStore-NG-Specification.md) (the trust boundary this sits in).
+
+---
+
+## 1. Context: the trigger in §10, arriving as a question rather than an incident
+
+Two weeks ago the adoption question for conformance-per-commit was settled as **no**, for a stated reason:
+Sonoteca has exactly one writer, it is EMF generated code, and most non-conformance is therefore not
+*representable* rather than merely not *detected*. That decision wrote down the condition under which it flips —
+"adopt the scope above when a writer that is not this build can commit", naming an HTTP endpoint for scripted
+importers, product builds of different vintages, and hand-written repair tools.
+
+The question this ADR answers is that trigger, asked prospectively: a future client that is not this build — the
+example given was *a React SPA over Rubric rather than Ecore* — would be an untrusted writer to the same stored
+model, and a developer connecting a metamodel to their models should be able to choose what the repository does
+about compliance. Server side, client side, or both; and **optional on both sides**.
+
+So the shape of the question is not "should Vellum enforce metamodels". It is **what the choices are, who makes
+them, and at what granularity** — because the cost is real (31 resolves against 2 over 30 commits, and 4.5× the
+garbage per commit, `ResolvesPerCommitBenchmarkTest`) and, as the request put it, that trade is the developer's to
+decide.
+
+### What was already built, which changes the question
+
+Most of the mechanism exists. ADR 0013 built five seams, and four of them are client-side:
+
+| Seam | Posture | Where |
+|---|---|---|
+| `RubricEditor` | reject the edit | client, edit time |
+| `RubricNormalizer` (in `RubricProjectLift`) | repair | client, ingress |
+| `SynchronizationController.withPreCommitValidator` | reject, pre-share | client, pre-commit |
+| `RepositoryService.withConformance` / `withConformanceFactory` | reject | **server**, opt-in per project |
+| `ModelValidator.validate(resulting, change)` + a `lastConformant` proof marker | — | server, incremental |
+
+What was missing was not enforcement. It was **choice**: the server's single switch was *validate and reject, or
+nothing*, chosen per project by whether a validator could be built at all. A mixed fleet — one writer whose
+generated API makes non-conformance unrepresentable, one hand-written client where none of that holds, committing
+to the same project — had to be answered once for both: pay for the trusted writer, or trust the untrusted one.
+
+## 2. Decision
+
+**1. Three postures, not a boolean.** `ConformancePosture` is `OFF` (do not validate), `FLAG` (validate and
+record, never refuse) and `REJECT` (validate and refuse, no state change — what ADR 0013 built). "Enforce the
+metamodel" is two separable decisions — whether to *look*, and whether to *refuse* — and a developer adopting
+governance usually wants the first before the second.
+
+**2. The posture is chosen per writer.** `ConformancePolicy.postureFor(WriterIdentity, String projectId)`, asked
+once per commit, installed with `RepositoryService.withConformancePolicy`. Per writer because that is the
+granularity the mixed-fleet case actually has (§4). The server stays metamodel-agnostic *and* policy-agnostic: it
+asks the question and acts on the answer.
+
+**3. `FLAG` is the default**, and for two reasons rather than one. The obvious one is that an accepted commit
+cannot lose a writer's work, so the safe default for a feature a developer has not configured is to observe. The
+load-bearing one is ADR 0013's own rule: *a reject at or after the merge boundary is unsafe — if one replica's
+rebased state validates and another's does not, they diverge or a client wedges.* **The server commit seam is at
+that boundary.** `FLAG` is the posture that rule permits unconditionally; `REJECT` is the one that additionally
+needs the writer population uniform enough for every replica to refuse identically. Choosing accept-and-flag as
+the default is therefore not only the gentler option — it is the one that stops the server's own posture from
+contradicting the ADR that defined it.
+
+**4. A flagged commit is validated *after* the version is appended.** This is the whole of the posture and not an
+implementation detail: once the version exists, no verdict the validator reaches can refuse it, and a validator
+that throws cannot take a commit down with it. It is still on the committing thread — **flagging removes the
+refusal, not the cost** (§3).
+
+**5. What a flagged violation produces.** A `ConformanceFinding` — project, branch, **the version id**, the
+writer, the violations — into a bounded in-memory `ConformanceReport` (50 per project, counting what it dropped),
+with a `Listener` seam for an embedder that wants to persist or forward them, plus a `WARN` log line and the
+counter `vellum_commit_conformance_findings_total`. It names the version because that is what makes it
+actionable: the state is in history, so a developer can resolve that version and look, and a later commit that
+fixes it does not erase the record that it was once wrong. It names the writer because "this project has 400
+violations" is a number and "every one arrived from the writer that declares nothing" is a diagnosis.
+
+**6. A validator that throws is counted separately, not propagated.**
+`vellum_commit_conformance_validator_failures_total`. The commit has already happened, so letting the exception
+out would turn a detection feature into a write failure — and this is the one failure mode that is otherwise
+*invisible*: zero violations and a healthy-looking project. It gets a counter of its own precisely because it
+reads the same as success.
+
+**7. A flagged commit does not prove its base.** `lastConformant` is the marker the incremental contract rests on
+("the same violations a full validation would return, *given a conformant base*"), so only a clean result sets it.
+Marking a non-conformant version conformant would make every later incremental validation on that line unsound,
+and silently so.
+
+## 3. What this costs, stated plainly, because the request asked for the tradeoffs
+
+**`OFF` costs a map lookup.** The policy is consulted before anything is resolved, so an ungoverned writer never
+materialises a project — which is also what makes the per-writer switch worth having rather than merely tidy. That
+is asserted by measuring resolves, not by asserting the validator was not called: declining to govern a writer
+costs 0 extra resolves across four commits where governing it costs 5.
+
+**`FLAG` costs exactly what `REJECT` costs.** Both resolve the base, both validate — fully on a base this node has
+not proven, incrementally otherwise. Flagging moves the validation after the append and changes nothing about the
+bill. There are three triggers for a *full* (materialising) validation and the third is the one that surprises
+people:
+
+1. the first governed commit on a project;
+2. a base this node has not proven — and `lastConformant` is an in-memory `ConcurrentHashMap`, so that is **every
+   project's first commit after every restart**, and most commits on a second node;
+3. any structural change, because incremental validation covers the change's affected closure.
+
+**Taking the cost off the commit thread is a separate decision**, not something `FLAG` implies. It means
+re-resolving the committed version on a background executor, with its own memory profile and its own question
+about what a report means when it lags the head. Named as slice 5; not built, and not quietly assumed by anything
+here.
+
+**And the honest limit of slice 1: for an Ecore project, every posture is `OFF` today.** The server's
+`ConformanceValidatorFactory` defaults to `NONE` and no implementation exists, so `conformanceValidator(projectId)`
+is empty, so the policy is never even asked. `RubricValidator` is the only `ModelValidator` there is, it lives in
+the JSON-LD client kit, and Sonoteca's metamodel is Ecore. Slice 1 is the *decision* layer; slice 2 is what makes
+it reachable for the family the trigger named.
+
+## 4. Options considered
+
+### Granularity
+
+**A — one switch per server.** Rejected: it forces the mixed fleet to answer once for both writers, which is the
+problem.
+
+**B — one switch per project.** This is what `withConformance` effectively was. Better, and still wrong for the
+case the trigger describes: the untrusted React client and the trusted desktop build write *the same project*.
+Per-project cannot express "govern that writer, not this one" at all.
+
+**C — per writer (chosen).** The granularity the case has. It subsumes A and B — `FLAG_EVERY_WRITER`,
+`REJECT_EVERY_WRITER` and `UNGOVERNED` are one-liners over the same interface — and costs a lookup.
+
+**D — per operation or per element.** Rejected as a false economy: deciding per operation requires knowing what
+the operation means, which is the metamodel knowledge the server does not have, and a policy that must be asked a
+thousand times per commit cannot be the cheap guard that makes `OFF` free.
+
+### The default posture
+
+**E — `REJECT` by default** (the "secure default" instinct). Rejected on two counts. It contradicts ADR 0013's
+merge-horizon rule at the one seam that *is* the merge boundary. And a refusal there is whole-package: an
+offline-first client that queued a session's work learns at push time that none of it is acceptable, which is the
+worst available moment to learn it.
+
+**F — `OFF` by default.** Rejected because it makes the feature invisible. A developer who stores a metamodel and
+sees nothing cannot tell whether their models conform or whether nothing is looking.
+
+**G — `FLAG` by default (chosen).** Observes without refusing, surfaces a counter and a report, cannot lose work,
+and is the posture the merge-horizon rule permits with no further conditions. `REJECT` remains one call away and is
+what a server behind writers it does not control should choose *once its writer population is uniform* — which in
+practice means the metamodel vintage is pinned, and `METAMODEL_SKEW` (§14.1) is what pins it.
+
+### What identity a policy may key on
+
+This is the security question, and it is why `WriterIdentity` is a record with two named fields instead of an
+opaque string:
+
+- **`owner` is authenticated** when the commit arrived through `SecuredRepositoryService`, which passes the
+  resolved session's own `username()` and cannot be given another. On the bare `RepositoryService` — an in-process
+  embedder, a test — it is whatever the caller passed, and nothing checks it.
+- **`declaredMetamodelId` is always self-asserted.** The skew check refuses a declaration that is not the
+  project's, so a *lie* is caught whenever the project recorded an id at all; but a writer that declares nothing is
+  merely undeclared, and **silence is not an identity**.
+
+So a per-writer policy is a real boundary behind the secured façade and a convention in front of it, and
+`ConformancePolicy.flagDeclaredWritersAndRejectTheRest()` — the convenience for the mixed-fleet shape — is
+explicitly documented as the wrong choice for a public endpoint, where the posture should key on `owner` or on
+nothing at all. Neither field was invented for this: both were already arguments at the commit seam, so per-writer
+governance needed **no wire change**.
+
+## 5. The client-side half, which is mostly built and has one real hole
+
+The request asked for client-side construction and validation against the declared metamodel, for rich clients
+*and* offline-first web clients. Three families, three different answers today:
+
+| Client family | Construction | Validation |
+|---|---|---|
+| **EMF (rich, `repository-clientkit-emf`)** | generated model code — most non-conformance is unrepresentable | `EmfValidationConstraint` (`Diagnostician` over a materialised resource) |
+| **Rubric / JSON-LD (`repository-clientkit-jsonld`)** | `RubricEditor` rejects a violating edit before it is applied | `RubricValidator`, full and incremental, plus the pre-commit gate |
+| **Browser (`vellum-client-web`)** | the TS kit's own editing surface | **nothing** |
+
+The browser kit can *fetch* the schema — `MetamodelGateway.contentOf` returns the project's `.ecore` bytes and
+`catalog()` lists the server-wide ones — and has no validator to hand them to. That is the one genuine gap in the
+client half, and it is exactly the client the trigger named. It is slice 6.
+
+Two things worth stating about the rich-client answer, because they are easy to over-read. `EmfValidationConstraint`
+takes a Vellum `Project` and runs `Diagnostician` per root, which **materialises the whole model** — fine for a
+scheduled check, wrong for an edit-time guard, and the reason Sonoteca's own EMF validation pass (D-398) transferred
+its semantics rather than calling it. And `Diagnostician.VALIDATE_RECURSIVELY` is the lever that makes per-object,
+budgeted validation possible at all; anything here that ever wants to validate incrementally on a UI thread wants
+it too.
+
+## 6. Consequences
+
+**Good.**
+
+- Server-side enforcement is now optional *and* graduated, at the granularity the mixed-fleet case has, chosen by
+  the developer rather than by what a factory happened to be able to build.
+- The default no longer contradicts ADR 0013. Before this, the server's only governed behaviour was a refusal at
+  the merge boundary that ADR 0013's own rule calls unsafe; that behaviour is still available and is now a
+  deliberate choice with its precondition written down.
+- A non-conformant write leaves a trace that is not a log line: a bounded report naming the version and the
+  writer, a listener seam, and two counters with scrape assertions.
+- `OFF` is genuinely free, and that is measured rather than asserted.
+
+**Costs and hazards.**
+
+- **`FLAG` is not cheap.** It is the same resolve and the same validation as `REJECT`; only the refusal is gone.
+  A developer who turns governance on expecting observation to be free will be surprised, which is why
+  `ConformancePosture.FLAG`'s own javadoc says so first.
+- **Self-declaration.** A policy keyed on `declaredMetamodelId` in front of `SecuredRepositoryService` is telling
+  untrusted writers how to reach the lax path. Mitigated by naming which field is which rather than by removing
+  the option; the developer's judgement is the point.
+- **The report is in memory and per node.** It is a diagnosis aid, not an audit log. An embedder that needs
+  durability installs a `Listener`. (So is `lastConformant` — slice 4.)
+- **`REJECT` at the merge boundary is still unsafe in a non-uniform fleet.** This ADR does not fix that; it stops
+  it being the default and writes down the precondition.
+- **A flagged project drifts.** Accept-and-flag means the stored model can be non-conformant and stay that way,
+  which is the trade the posture names: detection without refusal. A developer who needs conformance *at rest*
+  wants `REJECT`, or a repair pass, and this ADR offers neither as a middle ground.
+- **It is a behaviour change for an embedder who already called `withConformance`, and that is the one cost here
+  worth calling a migration.** Before this, installing a registry or a factory *meant* reject; now it means flag
+  unless a policy says otherwise, so an existing deployment's trust boundary weakens on upgrade with no error and
+  no log line at the seam that changed. This is not a theoretical reading: the reactor caught it immediately —
+  five assertions across four of ADR 0013's own step-4 integration tests
+  (`RubricServerConformanceGateTest`, `RubricServerArtifactProvisioningTest`,
+  `RubricServerIncrementalConformanceTest`, `RubricShareAutoUploadTest`) stopped seeing a `ValidationException`.
+  They now install `REJECT_EVERY_WRITER` explicitly, which is better than what they had — a test that asserts a
+  refusal should name the posture it is asserting rather than inherit it — but the tests are ours and an
+  embedder's are not. **An embedder upgrading past this change and wanting the old behaviour must add
+  `.withConformancePolicy(ConformancePolicy.REJECT_EVERY_WRITER)`.** There is no way to have both this default and
+  no migration; the alternative was keeping `REJECT` the default and contradicting the merge-horizon rule by
+  default instead, which is the worse of the two.
+
+## 7. The slices, and which of this depends on which
+
+**Slice 1 — the decision layer. Built.** `ConformancePosture`, `WriterIdentity`, `ConformancePolicy`,
+`ConformanceFinding`, `ConformanceReport`, `RepositoryService.withConformancePolicy` / `conformanceReport()`, the
+post-append `auditConformance`, and the two counters. Tested by `ConformancePerWriterPostureTest` (14) and
+`ConformanceTrustBoundaryTest` (6), including: the default accepts and reports; the finding's version resolves;
+two writers get different postures; declining to govern a writer costs no resolve *and* no validation; a flagged
+non-conformant commit leaves the base unproven while a clean one proves it; a throwing validator does not take the
+commit, is counted apart, and proves nothing; the report is bounded and counts what it dropped; a throwing listener
+cannot fail a commit. Three mutations were exercised — one of which showed an assertion that proved nothing and was
+rewritten to measure resolves instead. Two consequences the reactor surfaced rather than review: the four Rubric
+integration tests above now declare `REJECT_EVERY_WRITER` (see §6), and `withConformancePolicy` is declared in
+`CompositionSurfaceTest` as deliberately unkeyed — **with a discharge condition**, because the posture must get a
+config key in the same change that first gives a *deployment* a way to turn governance on, and no test can catch
+that omission.
+
+**Slice 2 — an Ecore `ConformanceValidatorFactory`.** The one class that makes any of this reachable for an Ecore
+project, scoped in detail already, including the part that makes the obvious implementation wrong: a validator
+reading through `Project.element` promotes the whole model and defeats ADR 0017.
+
+**Slice 3 — the promotion audit.** `RubricValidator` reads through `project.element(...)` in nine places;
+`element` promotes into the overlay and keeps the result, while `elementForReading`, `contains` and `elementIds`
+do not. A server-side validate therefore materialises what it walks. The fix is mechanical and needs a
+`residentElements()` guard to prove it, because `Project.elementForReading` is a *default delegating to `element`*,
+so laziness exists only where an implementation overrides it.
+
+**Slice 4 — a durable conformance watermark.** `lastConformant` in memory means a full validation on every
+project's first commit after every restart. Persisting it is what makes the incremental path the common one rather
+than the lucky one.
+
+**Slice 5 — validation off the committing thread.** What actually makes `FLAG` cheap, as opposed to merely
+non-refusing. Needs a decision about what a report means when it trails the head.
+
+**Slice 6 — the browser kit's validator.** The gap in §5: the schema is already fetchable and nothing validates
+against it. Also the natural home for a *dry-run* validate — let a client ask "would this be accepted?" before it
+pushes a session's work, which is the one thing that makes `REJECT` tolerable for an offline-first writer.

@@ -4,7 +4,11 @@
 was taken on 2026-10-16 and the answer is no**: §10 settles the premise, and §11 is the cheaper pair of changes
 that replaces it. **Both halves of §11 are now built** — §11.2 here, §11.1 in Sonoteca (D-398) — and §11.1 says
 why it did not use this repository's `EmfValidationConstraint` to do it. The rest of this document stands as the
-scope to pick up if §10's trigger ever fires.
+scope to pick up if §10's trigger ever fires — and **§10's trigger has since been asked prospectively and
+answered**: [ADR 0019](../adr/0019-optional-per-writer-metamodel-conformance.md) decides *what a governed project
+does about a violation* (three postures, chosen per writer, accepting-and-flagging by default) and leaves this
+note's scope as the piece that makes any of it reachable for Ecore at all — its slice 2. §3 and §5 below are the
+parts ADR 0019 depends on and does not restate.
 **Date:** 2026-10-16.
 **Related:** [ADR 0008](../adr/0008-framework-neutral-model-mapper-seam.md) (Option B: the stored metamodel artifact),
 [ADR 0013](../adr/0013-enforcing-the-rubric-grammar.md) (the reusable validator, the incremental-validation
