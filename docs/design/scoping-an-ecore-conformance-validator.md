@@ -264,10 +264,12 @@ part worth recording here, because the next person to read §11.1 will reach for
   semantics transfer and the class does not: leaf diagnostics only, a severity threshold at `WARNING`, the
   offending element out of the diagnostic's `data`.
 - **`check(Project)`'s one `diagnostician.validate(root)` per root is also the wrong shape for a budgeted
-  caller**, measured on Sonoteca's model: **89–130 ms over a 5,000-track library** and uninterruptible, against
-  the 100 ms its display thread allows. `Diagnostician.VALIDATE_RECURSIVELY` (public since EMF 2.14) lets the
-  caller iterate instead and ask about one object at a time — **2.6 µs an object** — which is what made the pass
-  schedulable at all. Anything here that ever wants to validate incrementally wants that lever too.
+  caller**, measured on Sonoteca's model: **60.9 ms over a 5,000-track library**, warm, in a call that cannot
+  yield, against the 100 ms its display thread allows. `Diagnostician.VALIDATE_RECURSIVELY` (public since EMF
+  2.14) lets the caller iterate instead and ask about one object at a time — **about 2 µs an object, a 4.4 ms
+  hop** — which is what made the pass schedulable at all. Anything here that ever wants to validate
+  incrementally wants that lever too. (Sonoteca's `SemanticSweepScaleTest` prints both figures; an earlier
+  unwarmed probe said 89–130 ms, which is the number its D-398 corrects.)
 - **One hazard this class is exposed to as written.** It builds a fresh `Diagnostician` and context per `check`,
   so it is safe today; a caller that cached either across calls would get a false *"an object may not circularly
   contain itself"* about the root, because `EObjectValidator.validate_NoCircularContainment` marks the first
