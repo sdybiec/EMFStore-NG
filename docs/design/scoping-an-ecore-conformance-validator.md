@@ -475,3 +475,56 @@ report repeated: "`EmbeddedRepository.share` must upload the `.ecore` the produc
 existing library needs the upload-then-validate-then-enforce migration. Nothing here changes that, and until
 the first of them is done Sonoteca's own libraries record no metamodel and so stay ungoverned whatever the
 server can now build."
+
+## 13. Sonoteca turned it on, at FLAG, and what that cost
+
+The step §12 called "wire a factory and a posture" has been taken. Sonoteca's `SonotecaGovernance` installs
+`EcoreConformance` as the factory, `ConformancePolicy.FLAG_EVERY_WRITER` as the posture and slice 5's off-thread
+audit on the one place it builds its engine; its D-400 is the entry. **§10 is unchanged**: this is the flagging
+posture, so a non-conformant commit is recorded and accepted, and REJECT still waits behind §10's trigger — a
+writer that is not this build.
+
+**Why flagging is worth anything if the answer to enforcement is no.** §10's Fact 3 is an *argument*: through
+generated EMF API a feature a class does not declare cannot be set, a value of the wrong type cannot be
+assigned, and an abstract class cannot be instantiated. Nothing had ever tested that argument against the commit
+path — §12's zero-violation evidence is about two libraries *at rest*. Flagging tests it continuously, and it
+gives a violation its **version and its writer**, which §11's hourly sweep structurally cannot: the sweep finds
+that the library is wrong, not which commit made it so.
+
+**Fact 5 priced four costs, and the slices after it retired three.** The promotion hazard of §3 went to slice
+3's audit; the per-node `lastConformant` that made the first commit after every restart a full validation went
+to slice 4's durable watermark; the 4.5× garbage per commit went to slice 5, which moved the validation off the
+committing thread. The fourth — "a new runtime failure class with no surface in the product" — is a cost of
+REJECT: a flagged commit is not refused, so there is no refusal to explain to anybody.
+
+**Measured on the embedder's side**, 200 tracks, nine commits per arm, three arms alternating in one loop so JIT
+state and machine load move them together (`ConformanceCostScaleTest`):
+
+| arm | ms/commit | MB allocated **by the committing thread** |
+|---|---|---|
+| ungoverned | 0.51–0.62 | **0.68** |
+| FLAG, validating on the committing thread | 1.65–2.19 | **1.56** |
+| FLAG, examined off the thread (what ships) | 0.51–1.44 | **0.68** |
+
+Validating on the commit path multiplies that thread's allocation by **2.3×**; examined off the thread the commit
+pays **nothing measurable** — 0.68 MB either way, stable across three runs — and the examiner allocates about
+**1.3 MB per version** instead. That is not a refutation of Fact 5's 4.5×, which was measured on a different
+library with a different commit; it is the same phenomenon in the embedder's own shape, and the number that
+matters is the third row.
+
+**A warning for anyone measuring slice 5 themselves: do not measure it in wall clock.** A loop that commits as
+fast as it can gives the examiner no idle time, so it is always busy with the previous version and the two FLAG
+arms converge *in time* however little the commit itself does — the first version of the measurement above read
+that convergence as "the audit is not attached" and was wrong twice over, because its allocation accounting also
+used one before/after pair spanning an interleaved loop and so charged each arm with the other two's work. Per-commit
+allocation **on the committing thread** is the figure that cannot be confounded either way, and it is what the
+assertion uses.
+
+**What the embedder had to add that this note did not anticipate: a reader.** Under FLAG the commit succeeds, so
+a finding that reaches no surface changes nothing observable at all — the feature would be indistinguishable from
+not having it. `ConformanceReport` is deliberately in-memory and bounded, and transports nowhere, so the
+embedder's side of flagging is not the posture but the *reading*: two gauges on its Diagnostics page, and the
+log as the durable copy. And **two** rather than one, which is this note's own lower-bound caveat turned into a
+requirement: with the audit attached, zero findings means "examined and clean" *or* "not examined yet", so a
+backlog gauge has to sit beside the count or the count cannot be read at all. An embedder wiring slice 5 should
+treat `ConformanceAudit.backlog()` as part of the feature rather than as instrumentation.

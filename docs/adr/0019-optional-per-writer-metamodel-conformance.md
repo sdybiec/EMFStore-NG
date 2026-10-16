@@ -568,6 +568,22 @@ scoped against, and a validator built from those stored bytes reports **zero** v
 library. Governance itself stays off there by that product's own decision (the scoping note's §10): what changed
 is that turning it on is now wiring a factory and a posture rather than a project.
 
+**And it has been wired, at FLAG, which taught this ADR one thing about slice 5.** Sonoteca installs
+`EcoreConformance`, `FLAG_EVERY_WRITER` and `withAsyncConformanceAudit` on the one place it builds its engine;
+its own measurement, 200 tracks and three arms alternating in one loop, is that the committing thread allocates
+**0.68 MB per commit ungoverned and 0.68 MB flagged off-thread**, against **1.56 MB** when the same validation
+runs on that thread, with about 1.3 MB per version moving to the examiner. REJECT stays off there, by §10.
+
+What the embedder had to add is the part this ADR treats as instrumentation: **a reader, and two numbers rather
+than one.** Under FLAG the commit succeeds, so a finding reaching no surface changes nothing observable at all —
+and because the examination trails the commit, a count of zero findings means "examined and clean" *or* "not
+examined yet". `ConformanceAudit.backlog()` is therefore not optional telemetry for a FLAG deployment; it is
+half of the verdict, and an embedder that draws the report without it has built a gauge that reads clean before
+it has looked. The same measurement also came out of a warning worth repeating here: slice 5's benefit does not
+show up in wall clock under a tight commit loop, because the examiner then has no idle time and competes for a
+core — per-commit allocation on the committing thread is the figure that separates "the commit does the work"
+from "something else is busy".
+
 **What slice 6 does not do.** It does not decide whether a commit will be accepted: that depends on the posture,
 on which validator the server actually runs, and on a head that may have moved — `validate` is that question.
 It checks only what the projection can express, so whole-state invariants, `EValidator`s and OCL are outside it,
