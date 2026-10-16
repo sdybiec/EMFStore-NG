@@ -18649,3 +18649,42 @@ there is.
 enforces the schema on the way in, so governance buys enforcement against a different writer — sync, promotion, a
 future server, or a bug in the product's own command stack. That is worth wanting and it is not free. Settling it
 is a decision, not a measurement, and the scope refuses to pretend otherwise.
+
+### The premise, settled: Sonoteca does not need governance, and the valuable part of it is a string comparison (2026-10-16)
+
+The scope written earlier today deferred the question it existed to serve. It is settled now, in that document's
+§10 and §11, and the settlement is worth an entry because the investigation inverted the question rather than
+answering it.
+
+**The answer is no.** Every write Sonoteca makes is recorded from an EMF model mutation — one file in the product
+even mentions Vellum's operation types, `VellumChangeHistory`, and it reads them to draw the History page. The
+ungoverned commit path is already a trust boundary: `CommitValidator` runs on every commit, from the id index
+rather than a materialised project, and enforces bounds, create-before-use three ways, and no introduced edge to
+an id that will not exist. So conformance would add metamodel semantics only — and through generated EMF API, an
+undeclared feature cannot be set, a wrong-typed value cannot be assigned and an abstract class cannot be
+instantiated. Those are compile-time properties, not runtime hopes.
+
+What stays reachable is short: an unset required feature, a many-valued feature past its upper bound, a datatype
+or OCL constraint. **And that short list is checked by nothing today** — nothing in Sonoteca constructs an
+`EmfValidationConstraint`, a `Diagnostician` or an `IntegrityChecker`, and the L2 job checks domain rules of its
+own. That is a real gap, found by asking the cost question, and its fix is one constraint added to a checker that
+is already assembled and already scheduled. Not a validator on the commit path.
+
+> **And the part that genuinely needed a server-side check turns out not to be structure at all.** What a central
+> server cannot trust about a client is not its shape — `CommitValidator` has that — but its *vintage*: a build
+> generated from an older `.ecore` committing into a library shared under a newer one. ADR 0008's metamodel id is
+> exactly that handle, and the check is a string comparison with no resolve, no walk and no validator. The seam
+> does not exist: `commit` carries an owner, a token and a `mergedFrom`, and no commit ever presents a metamodel
+> id. **So the expensive mechanism was aimed at a cheap problem**, and the 4.5×-per-commit machinery re-checks
+> what generated code already makes unrepresentable.
+
+**The trigger for revisiting is written down rather than left to judgement**: a writer that is not this build —
+an endpoint taking change packages from something other than the product, a central server taking commits from
+product builds of different versions, or a repair tool that constructs state directly. Until one of those exists,
+the scope stays on the shelf, which is where a scope that measured its own premise honestly belongs.
+
+**One asymmetry worth recording, because it would have bitten late.** Conformance is enforced on *commits* and not
+on `share`, so the two writers that do construct model state programmatically — the Cambium migration and
+promotion — would have been caught by the *first commit after* they ran, with a violation attributed to an
+innocent change. A state checker on a schedule finds that where it happened. A transition checker on the commit
+path finds it where it did not.

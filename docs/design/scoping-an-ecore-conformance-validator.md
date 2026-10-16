@@ -1,6 +1,8 @@
 # Scoping an Ecore conformance validator, against the promotion constraint
 
-**Status:** scope only — nothing is built, and the adoption decision this would serve has not been taken.
+**Status:** scope only — nothing is built. **The adoption decision it would serve was taken on 2026-10-16 and
+the answer is no**: §10 settles the premise, and §11 is the cheaper pair of changes that replaces it. The rest of
+this document stands as the scope to pick up if §10's trigger ever fires.
 **Date:** 2026-10-16.
 **Related:** [ADR 0008](../adr/0008-framework-neutral-model-mapper-seam.md) (Option B: the stored metamodel artifact),
 [ADR 0013](../adr/0013-enforcing-the-rubric-grammar.md) (the reusable validator, the incremental-validation
@@ -190,11 +192,75 @@ Two prerequisites on the Sonoteca side, neither of them hard and neither of them
   commit refused. That ordering — upload, then validate what is already there, then enforce — is the migration, and
   it is where a real adoption would actually fail.
 
-## 10. What this does not decide
+## 10. The premise, settled: Sonoteca does not need governance
 
-Whether Sonoteca should adopt governance at all. For an embedded single-user library the EMF editing domain
-already enforces the schema on the way in, so what governance buys is enforcement against a *different* writer:
-sync, promotion, a future central server, or a bug in the product's own command stack. That is a real thing to want
-and it is not free — 4.5× the garbage per commit before the validator does any work. **The premise is worth
-settling before the measurements**, because if the answer is "the client is the only writer and it is trusted", none
-of the above needs building.
+**Decision: do not adopt conformance-per-commit.** Not for the embedded library that ships today, and not for the
+central server as currently specified. The reasoning is five facts and one judgement, and the judgement is marked.
+
+**Fact 1 — there is exactly one writer, and it is the editing domain.** Every write Sonoteca makes is *recorded*
+from an EMF model mutation. One file in the product mentions Vellum's operation types at all,
+`VellumChangeHistory`, and it reads them to draw the History page. Nothing builds a `ChangePackage` by hand: not
+the import applier, not Backfill, not the merge or split wizards, not the metadata mappers.
+
+**Fact 2 — the ungoverned commit path is already a trust boundary.** `CommitValidator` runs on *every* commit,
+governed or not, from the engine's id index rather than a materialised project: the package is bounded, every
+operated element exists in the base or is created earlier in the package, a delete targets something that exists,
+a create targets something that does not, and no operation may *leave* an edge naming an id that neither exists
+nor is created anywhere in the package. Referential integrity against the base is enforced today.
+
+**Fact 3 — so conformance adds metamodel semantics only, and most of those are unreachable.** Through generated
+EMF API, a feature that the class does not declare cannot be set, a value of the wrong type cannot be assigned, and
+an abstract class cannot be instantiated: those are compile-time properties of the generated model code, not
+runtime hopes. What stays reachable is the short list EMF permits at runtime and reports only when you ask it to —
+**an unset required feature, a many-valued feature past its upper bound, and a datatype or OCL constraint**.
+
+**Fact 4 — and that short list is checked by nothing today, which is a real gap with a cheap fix.** Nothing in
+Sonoteca constructs an `EmfValidationConstraint`, a `Diagnostician` or an `IntegrityChecker`; the L2 validation job
+checks domain rules of its own. So the remainder of Fact 3 is unchecked — and the instrument for it already exists
+on the shelf, needs no commit-path cost, and fits the surface Sonoteca already shows problems in. §11.
+
+**Fact 5 — the cost is the one this line of work has been paying all month.** 4.5× the garbage per commit before
+the validator walks anything, on the path where both import `OutOfMemoryError`s happened; the promotion hazard of
+§3, which every existing walker in Vellum would have walked into; a per-node `lastConformant` that makes the first
+commit after every restart and every promotion a *full* validation; and a new runtime failure class — a refused
+commit that is structurally well-formed — with no surface in the product to show it.
+
+**The judgement:** enforcing at commit time what one trusted writer cannot express, at that price, is the wrong
+trade. Conformance validation is a defence against writers you do not control. Sonoteca controls its only writer.
+
+### When this flips, written as a trigger rather than a feeling
+
+Adopt the scope above when a **writer that is not this build** can commit:
+
+- an HTTP or RPC endpoint that accepts change packages from something other than the product (a scripted importer,
+  an integration, a third-party client);
+- a central server taking commits from **product builds of different versions** — which is the multi-user case of
+  09 §6.2 the moment two installations are not upgraded together;
+- a hand-written migration or repair tool that constructs model state directly rather than through the editing
+  domain. (The existing `LibraryMigration` and the promotion path both *share* rather than commit, and conformance
+  is enforced only on commits, so they would be caught late and confusingly — one more reason §11's instrument is
+  the better fit for them.)
+
+## 11. What replaces it: two cheap changes, neither of them a validator on the commit path
+
+**11.1 Put EMF's own validation into the sweep that already exists.** `EmfValidationConstraint` is built, and it is
+the complete answer to Fact 3's remainder — intrinsic constraints, required features, bounds, and any registered
+`EValidator`. It materialises the project, which is exactly why it belongs on a schedule and not on a commit: the
+semantic sweep has a scheduler, the Problems view has a surface, and detection latency for "a required feature is
+unset" is measured in minutes without consequence. This is one constraint added to a checker that is already
+assembled, not new machinery.
+
+**11.2 Detect metamodel skew, which is the valuable 5% of governance and costs nothing.** What a central server
+genuinely cannot trust is not a client's *structure* — `CommitValidator` has that — it is a client's *vintage*: a
+build generated from an older `.ecore` committing into a library shared under a newer one. ADR 0008's metamodel id
+is precisely the handle for that, and the check is a string comparison with no resolve, no walk and no validator:
+the committing client declares the metamodel id it was generated from, and the server refuses a mismatch.
+
+The seam does not exist yet. `RepositoryService.commit` carries an owner, an idempotency token and a `mergedFrom`,
+and nothing else; `uploadMetamodel`/`metamodel(projectId)` store and read the id but no commit ever presents one.
+Adding it is bounded, O(1) per commit, and buys the one guarantee that made governance look necessary.
+
+> **Which is the useful shape of this whole investigation.** The question was "should we pay 4.5× per commit to
+> enforce a schema?" and the answer is that the expensive mechanism was aimed at a cheap problem. The part worth
+> having — *this client is not from the future* — needs a string comparison. The part that costs a resolve per
+> commit re-checks what generated code already makes unrepresentable.
