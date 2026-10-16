@@ -52,6 +52,7 @@ public final class PerformanceMetrics {
     private final LongAdder softConflictSweepFailures = new LongAdder();
     private final LongAccumulator softConflictViolations = new LongAccumulator((prev, next) -> next, -1);
 
+    private volatile Supplier<ConformanceAuditSource> conformanceAudit; // optional (§14.1, ADR 0019 slice 5)
     private volatile Supplier<CacheStatsSource> snapshotCache; // optional (spec §12, §13.3.1)
     private volatile ReuseDistanceProfiler reuseProfiler;      // optional cache diagnostic (spec §13.3.1)
 
@@ -158,6 +159,17 @@ public final class PerformanceMetrics {
     /** Attaches a snapshot-cache reuse-distance profiler (spec §13.3.1); its distribution exports on scrape. */
     public void trackReuseDistance(ReuseDistanceProfiler profiler) { this.reuseProfiler = profiler; }
 
+    /**
+     * Attaches an off-thread conformance audit (§14.1, ADR 0019 slice 5) so its backlog, throughput and
+     * back-pressure export on scrape. Pulled fresh at each {@link #export}, so pass a supplier over the live
+     * audit: {@code metrics.trackConformanceAudit(() -> service.conformanceAudit().orElse(null))}.
+     *
+     * <p>Unattached, the backlog exports as {@code -1}. That is the reading for a node whose flagging runs on the
+     * committing thread, and it is deliberately not {@code 0}: a zero backlog is the claim that an audit is
+     * running and has caught up, and a node with no audit at all must not make it.
+     */
+    public void trackConformanceAudit(Supplier<ConformanceAuditSource> source) { this.conformanceAudit = source; }
+
     // ---- reads ----
 
     public Histogram resolveReplayDepth() { return resolveReplayDepth; }
@@ -243,6 +255,29 @@ public final class PerformanceMetrics {
                 "Conformance validations that threw instead of answering — read with conformance_findings, "
                         + "because a validator that always throws reports no violations and looks healthy",
                 conformanceValidatorFailures());
+        // The backlog is the metric that makes an asynchronous audit honest: once the examination trails the
+        // commit, "no findings" means "nothing found YET", and nothing else on this scrape can tell an operator
+        // which. Exported unconditionally, -1 when no audit is attached, so "flagging runs inline" and "the
+        // audit has caught up" are different readings rather than the same quiet zero.
+        Supplier<ConformanceAuditSource> auditSource = conformanceAudit;
+        ConformanceAuditSource audit = auditSource == null ? null : auditSource.get();
+        exporter.gauge("vellum_commit_conformance_audit_backlog",
+                "Committed versions awaiting off-thread conformance validation (§14.1) — a backlog above zero "
+                        + "means a clean conformance report is a lower bound; -1 when the validation runs on the "
+                        + "committing thread instead",
+                audit == null ? -1 : audit.backlog());
+        if (audit != null) {
+            exporter.counter("vellum_commit_conformance_audits_total",
+                    "Conformance examinations completed off the committing thread — flat with a non-zero backlog "
+                            + "means the audit has stopped running, which reads exactly like a conformant fleet",
+                    audit.audits());
+            exporter.counter("vellum_commit_conformance_audit_backpressure_total",
+                    "Conformance examinations that had to run on the committing thread because the queue was "
+                            + "full or the executor refused — a slower commit, never a lost finding; a rising "
+                            + "rate sizes the executor",
+                    audit.backPressure());
+        }
+
         exporter.counter("vellum_lock_stale_breaks_total",
                 "Expired leases reclaimed from a dead holder (spec §14.8 stale-lock break)", lockStaleBreaks());
 

@@ -1255,6 +1255,7 @@ graph LR
 | **Optimistic-commit contention** (§7.1) | `vellum_commits_total`, `vellum_commit_stale_base_rejections_total` | A high rejection/attempt ratio ⇒ clients keep colliding on the branch head; move to locked `sync` or finer branching. |
 | **Client vintage** (§14.1) | `vellum_commit_metamodel_skew_rejections_total` | Commits refused because the client declared a metamodel the project is not under. One is a misconfigured client; a rising rate during a rollout **is** the rollout — the new build is pointed at a library it does not match. Zero forever on a deployment where no client declares. |
 | **Metamodel conformance** (§14.1) | `vellum_commit_conformance_findings_total`, `vellum_commit_conformance_validator_failures_total` | Under the `FLAG` posture the commit is *kept*, so the first counter is the only trace a non-conformant write leaves in a scrape: read it per writer from the log line beside it, because a rising rate usually names one client rather than a trend. The second is separate on purpose — a validator that throws reports no violations and therefore looks exactly like a conformant fleet. Zero on a deployment that governs nobody. |
+| **Conformance audit** (§14.1, ADR 0019 slice 5) | `vellum_commit_conformance_audit_backlog`, `vellum_commit_conformance_audits_total`, `vellum_commit_conformance_audit_backpressure_total` | Only when the `FLAG` validation runs off the committing thread. The **backlog** is the one that changes how the two counters above are read: while it is non-zero, "no findings" means "nothing found *yet*", and nothing else in a scrape says which. It exports as `-1` when no audit is attached, so "flagging runs inline" and "the audit has caught up" are different readings rather than the same quiet zero. A non-zero backlog with a flat `audits_total` is an audit that has stopped running — which otherwise looks exactly like a conformant fleet. `backpressure_total` counts examinations that had to run on the committing thread because the queue was full or the executor refused: a slower commit, never a lost finding, and the signal that sizes the executor. |
 | **Sync-lock behavior** (§7.3, §14.8) | `vellum_lock_hold_seconds` (histogram); `vellum_lock_acquires_granted_total`, `vellum_lock_acquires_rejected_total`, `vellum_lock_stale_breaks_total` | Long holds or many stale-breaks ⇒ clients lock too coarsely or crash mid-`sync`; a high reject ratio ⇒ the lease is a bottleneck. |
 
 **The lease model has no server-side wait.** `sync` locks are **non-blocking leases**
@@ -1584,6 +1585,22 @@ would compute now matches. The artifact hash is the load-bearing part: `uploadMe
 `.ecore` **without changing its id**, so nothing but the content can see that change. Any mismatch, an absent
 record, an unreadable one and an unwritable one all fall to full validation, which is always correct;
 `forgetConformanceWatermark` discards a project's proof for an operator who wants it re-established.
+
+**Where the validation runs is the embedder's choice** (ADR 0019 slice 5).
+`RepositoryService.withAsyncConformanceAudit(Executor)` moves `FLAG`'s validation off the committing thread: the
+commit appends, queues the version's id and returns, and an examiner re-resolves that version and validates it
+on the supplied pool. Without it — the default — `FLAG` resolves, applies, hashes and validates *inside the
+per-project critical section*, so it removes the refusal and not the cost. `REJECT` cannot use it and does not:
+a refusal that arrives after the version exists is not a refusal.
+
+**The price is paid by the report, not by the commit, and it is a real one.** While the audit has a backlog, the
+absence of a finding for a version no longer means "examined and clean" — it means that *or* "not examined yet".
+A reader that needs a statement about a branch head compares `ConformanceAudit.examined(projectId)` with it, or
+waits for the backlog to reach zero; §13.3's `vellum_commit_conformance_audit_backlog` is the same answer for a
+dashboard. A full queue, a refusing executor and a closed audit each send the examination back to the committing
+thread, so the degradation is a slower commit and never an unexamined version. Because one project's
+examinations are drained in commit order by a single examiner, each one proves the next one's base, so the
+incremental path of slice 4 survives a burst; back-pressure is what loses it.
 
 The posture is chosen from a `WriterIdentity`, whose two fields are **not equally trustworthy** and are named
 separately for that reason: `owner` is the authenticated session's username behind `SecuredRepositoryService` and

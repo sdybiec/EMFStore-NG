@@ -31,12 +31,25 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     // atomic; the only compound accesses are createProject's check-then-put (serialized per id by the engine's
     // per-project write lock) and projectIds()'s iteration (which synchronizes on the map explicitly).
     private final Map<String, Store> projects = Collections.synchronizedMap(new LinkedHashMap<>());
-    private final Map<String, String> metamodels = new LinkedHashMap<>(); // projectId → metamodel id (ADR 0008)
-    private final Map<String, String> contentTypes = new LinkedHashMap<>(); // projectId → content-type (ADR 0014)
-    private final Map<String, String> containment = new LinkedHashMap<>(); // projectId → published policy (§8.5)
-    private final Map<String, byte[]> metamodelContents = new LinkedHashMap<>(); // projectId → .ecore bytes (B(i))
+    // The per-project scalars, synchronized for the same reason and by the same device as the registry above:
+    // they are read and written from threads the engine's per-project locks do not serialize against each other.
+    // ADR 0019 slice 5 made that concrete rather than theoretical -- a conformance examination running on an
+    // executor reads a project's metamodel id, its artifact and its watermark while another project's commit
+    // thread may be writing its own entries, and a LinkedHashMap being resized under a concurrent get is how a
+    // reader ends up in a loop that never returns. Every access here is a single get/put/remove by key, so
+    // per-call atomicity is the whole requirement; nothing iterates these, so insertion order still costs
+    // nothing and is kept.
+    private final Map<String, String> metamodels =
+            Collections.synchronizedMap(new LinkedHashMap<>()); // projectId → metamodel id (ADR 0008)
+    private final Map<String, String> contentTypes =
+            Collections.synchronizedMap(new LinkedHashMap<>()); // projectId → content-type (ADR 0014)
+    private final Map<String, String> containment =
+            Collections.synchronizedMap(new LinkedHashMap<>()); // projectId → published policy (§8.5)
+    private final Map<String, byte[]> metamodelContents =
+            Collections.synchronizedMap(new LinkedHashMap<>()); // projectId → .ecore bytes (B(i))
     // projectId → [versionId, proof]: the state proven conformant and what proved it (ADR 0019 slice 4).
-    private final Map<String, String[]> conformanceWatermarks = new LinkedHashMap<>();
+    private final Map<String, String[]> conformanceWatermarks =
+            Collections.synchronizedMap(new LinkedHashMap<>());
     private final Map<String, byte[]> catalogBlobs = new LinkedHashMap<>(); // content hash → .ecore bytes (B(ii))
     private final Map<String, String> catalogByNsUri = new LinkedHashMap<>(); // nsURI → content hash (B(ii))
 

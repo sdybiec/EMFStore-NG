@@ -148,6 +148,53 @@ class GovernedEcoreCommitTest {
     }
 
     // ---- FLAG, the default --------------------------------------------------------------------------------
+    /**
+     * The off-thread audit against a <b>real Ecore validator and a real mapped model</b> (ADR 0019 slice 5).
+     *
+     * <p>{@code ConformanceAuditTest} proves the mechanism with a stub validator; this proves the mechanism and
+     * the Ecore validator work together through the one path that has both on a classpath — the examiner
+     * re-resolves a committed version, rebuilds nothing it should not, and reaches the same verdict the
+     * synchronous posture reaches on the same commit. Without this, "it works asynchronously" would be a claim
+     * about a test double.
+     */
+    @Test
+    void and_off_the_committing_thread_it_reaches_the_same_verdict() throws Exception {
+        EPackage library = metamodel();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor(
+                r -> new Thread(r, "it-conformance-audit"));
+        try {
+            RepositoryService service = governed(ConformancePolicy.FLAG_EVERY_WRITER)
+                    .withAsyncConformanceAudit(pool);
+            Project seed = seed(library);
+            Version v0 = service.share(PROJECT, seed, LOG, library.getNsURI());
+            service.uploadMetamodel(PROJECT, EmfMetamodels.toEcoreBundle(library));
+            ModelElementId book = firstBook(seed);
+            Object pages = seed.elementForReading(book).getAttribute("pages");
+
+            Version v1 = service.commit(PROJECT, Branch.DEFAULT, v0.id(),
+                    mistypePages(book, pages), LOG, "scripted");
+
+            assertTrue(service.conformanceAudit().orElseThrow()
+                            .awaitQuiet(java.time.Duration.ofSeconds(30)),
+                    "the audit never drained");
+            assertEquals(v1.id(), service.headOf(PROJECT, Branch.DEFAULT), "FLAG still accepts");
+            List<ConformanceFinding> findings = service.conformanceReport().of(PROJECT);
+            assertEquals(1, findings.size(), "and still records: " + findings);
+            assertEquals(v1.id(), findings.get(0).version());
+            assertEquals("scripted", findings.get(0).writer().owner(),
+                    "the writer survives the hop onto another thread, which is the whole point of queuing it "
+                            + "rather than looking it up later");
+            assertEquals("type-mismatch", findings.get(0).violations().get(0).code(),
+                    findings.get(0).violations().toString());
+            assertEquals("pages", findings.get(0).violations().get(0).feature());
+            assertEquals(java.util.Optional.of(v1.id()),
+                    service.conformanceAudit().orElseThrow().examined(PROJECT),
+                    "and the audit says how far it has got, which is what makes a clean report trustworthy");
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
 
     @Test
     void under_the_default_posture_the_same_commit_lands_and_is_reported() throws Exception {

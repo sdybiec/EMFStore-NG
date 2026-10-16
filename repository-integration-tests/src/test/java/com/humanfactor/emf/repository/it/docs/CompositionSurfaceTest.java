@@ -97,6 +97,18 @@ class CompositionSurfaceTest {
                         + "accept-and-flag and refuse has been handed the cost without the decision. "
                         + "This test will not catch that: closing the gap above leaves this entry "
                         + "legitimately declared, so the obligation is written here instead");
+        put("RepositoryService#withAsyncConformanceAudit", Kind.BY_DESIGN,
+                "where FLAG's validation runs (ADR 0019 slice 5). An Executor, not a setting: the thread "
+                        + "pool's lifecycle is the embedder's, which is the same reason "
+                        + "RepositoryHttpServer#withExecutor is declared above, and a config key cannot "
+                        + "supply one. A key would also be premature for the reason the posture's entry "
+                        + "gives -- there is still no deployment-reachable way to install a validator, so "
+                        + "there is nothing for this to take off a thread. DISCHARGE CONDITION: when "
+                        + "governance becomes keyable, this wants a BOOLEAN key (whether to run the audit "
+                        + "off-thread) wired to a pool the launcher owns -- not an Executor key -- plus the "
+                        + "queue depth if MAX_PENDING_PER_PROJECT ever needs tuning. An operator who turns "
+                        + "governance on and cannot take it off the commit path has been handed the "
+                        + "serialized cost with no way to decline it");
         put("RepositoryService#withValidator", Kind.BY_DESIGN,
                 "a deployment supplies its own ModelValidator; there is no built-in to select by key");
         // RepositoryService#withTagStore was here, declared BY_DESIGN: "tags are served from the default store;

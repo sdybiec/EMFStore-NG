@@ -9,8 +9,10 @@
   actually reads, and found two defect classes rather than one — the promoting read it was written for, and a
   *mutating* one nobody had named, including one instance in production code outside this ADR's scope (§7).
   Slice 4 made the proven-base marker durable and, more to the point, made it carry a proof of
-  *what* proved it — a stored claim outlives the process that qualified it. Slices 5–6 are not built, and
-  §7 says which of them any particular claim here depends on.
+  *what* proved it — a stored claim outlives the process that qualified it. **Slice 5 takes `FLAG`'s cost off
+  the committing thread**, which is what makes the default posture cheap rather than merely non-refusing, at the
+  price of a report that is a lower bound until its backlog drains (§7). Slice 6 is not built, and §7 says which
+  of the claims here depend on it.
 - **Date:** 2026-10-16
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0013](0013-enforcing-the-rubric-grammar.md) (the reusable validator, the five enforcement seams,
@@ -129,10 +131,14 @@ people:
    line of history, a changed metamodel artifact, or a different validator — not on a bounce;
 3. any structural change, because incremental validation covers the change's affected closure.
 
-**Taking the cost off the commit thread is a separate decision**, not something `FLAG` implies. It means
-re-resolving the committed version on a background executor, with its own memory profile and its own question
-about what a report means when it lags the head. Named as slice 5; not built, and not quietly assumed by anything
-here.
+**Taking the cost off the commit thread is a separate decision**, not something `FLAG` implies — and it is now
+taken (§7 slice 5). `RepositoryService.withAsyncConformanceAudit` queues the committed version's id and the
+examiner re-resolves it, so a flagged commit costs the committing thread what an ungoverned one costs: no
+resolve, no apply, no artifact hash, nothing inside the critical section. **It is opt-in**, because the price is
+paid by the report rather than by the commit: until the backlog drains, the absence of a finding no longer
+distinguishes "examined and clean" from "not examined yet", and no amount of care inside the server removes that.
+The figures above are the synchronous ones and remain the cost of the *work*; asynchrony moves it and adds one
+resolve, it does not make it smaller.
 
 **What the measurement above does not cover, and slice 2 now does.** When slice 1 landed, the server's
 `ConformanceValidatorFactory` defaulted to `NONE` with no implementation, so `conformanceValidator(projectId)`
@@ -250,6 +256,14 @@ it too.
   The first thing to interpret a stored artifact reported an undeclared feature for every inherited feature in
   the model. Fixed on both sides (self-contained bytes now; a read-side repair for the artifacts already sitting
   in `metamodel_content` rows), guarded by `EcoreArtifactRoundTripTest`.
+
+- **Slice 5 made a theoretical concurrency hazard a real one, and fixed it.** `InMemoryPersistenceProvider`
+  held its per-project scalars — metamodel id, artifact bytes, conformance watermark — in plain
+  `LinkedHashMap`s. Nothing had raced them while every conformance read happened inside the per-project commit
+  critical section; an examination on an executor reads them while another project's commit thread writes its
+  own entries, and a `LinkedHashMap` resized under a concurrent `get` is how a reader ends up in a loop that
+  never returns. They are now synchronized, by the same device and for the same stated reason as the project
+  registry beside them.
 
 - **Slice 4 found a second staleness bug of the same family as slice 2's.** `uploadMetamodel` wrote new bytes
   and did **not** invalidate `artifactValidators`, which is cached *by metamodel id* — so re-uploading a
@@ -412,8 +426,50 @@ validation too — writers alternating between branches thrash it and each pay i
 the in-heap map, which was also one entry per project, so slice 4 made the property durable rather than
 introducing it; a per-branch watermark is what would fix it. Both halves are a test.
 
-**Slice 5 — validation off the committing thread.** What actually makes `FLAG` cheap, as opposed to merely
-non-refusing. Needs a decision about what a report means when it trails the head.
+**Slice 5 — validation off the committing thread. Built.** What actually makes `FLAG` cheap, as opposed to
+merely non-refusing. `ConformanceAudit` holds a bounded queue per project over an `Executor` the embedder
+supplies and owns; the commit path appends, queues four small values (project, branch, version, writer) and
+returns. A guard test counts `PersistenceProvider.version` calls *per thread* and requires a flagged commit to
+cost the committing thread exactly what an ungoverned one costs.
+
+**The queue holds a version id, never a project.** A queue of resolved projects is the memory shape this
+repository has run out of heap over four times, so the examiner re-resolves when it runs — sound because a
+finding is *derived*, which is the same property that lets `ConformanceReport` not be durable. The trade is
+explicit: the work moves off the commit path and grows by one decode.
+
+**The decision this slice owed: what a report means when it trails the head.** It becomes a **lower bound**. "No
+finding for version V" meant "V was examined and was clean"; it now means that *or* "V has not been examined
+yet", and nothing in a report can tell them apart. So the audit publishes its progress — `backlog()`,
+`examined(projectId)` — and the scrape gains `vellum_commit_conformance_audit_backlog`, exported as `-1` when no
+audit is attached so that "flagging runs inline" and "the audit has caught up" are different readings rather
+than the same quiet zero. A reader that needs a statement about a branch head compares `examined` with it. This
+is the whole reason the slice is opt-in: it is a real loss of meaning, not an implementation detail.
+
+**Back-pressure rather than loss.** A full queue, a refusing executor and a closed audit all send the
+examination back to the committing thread — the behaviour this slice replaces — so the degradation is a slower
+commit and never an unexamined version. Every fallback is counted, because a node permanently in back-pressure
+is a node whose audit is not actually asynchronous.
+
+**One expectation the building falsified.** The reasoning said asynchrony would cost the incremental path: the
+incremental contract needs a base some validation has proven, the watermark is only advanced by a validation
+that has *finished*, so a burst should queue behind an unproven base and each commit pay a full validation. The
+test written for that failed. Because a project's lane is drained **in commit order by one examiner**,
+examination *N* runs after *N−1* recorded its watermark, so *N−1* is exactly what proves *N*'s base — the chain
+survives the queue, and a clean burst still pays one full validation and the rest incremental. What does cost it
+is back-pressure, which examines the newest version while older ones wait: its own base is unproven, and a clean
+verdict then advances the watermark past the versions still queued. So one slow examiner costs more than the
+commits it could not keep up with, which is the argument for sizing the executor rather than enlarging the
+queue. Both halves are tests.
+
+**And one defect of its own, found by a mutation.** `backlog()` first counted only what was waiting, not the
+version being examined — so a version polled off the queue and not yet validated was neither reported nor
+pending, and a backlog of zero could be reached while the validation that might object was still running. That
+is precisely the reading the backlog exists to support, so the number now counts the in-flight examination too.
+
+**What slice 5 does not change.** `REJECT` cannot use this and does not: a refusal that arrives after the
+version exists is not a refusal. The audit is per node and in memory, like the report; after a restart its
+progress is empty and the durable watermark (slice 4) is the same answer and the place a catch-up would resume
+from — catching up is not built.
 
 **Slice 6 — the browser kit's validator.** The gap in §5: the schema is already fetchable and nothing validates
 against it. Also the natural home for a *dry-run* validate — let a client ask "would this be accepted?" before it

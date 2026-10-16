@@ -33,6 +33,12 @@ import java.util.concurrent.atomic.AtomicLong;
  * embedder that wants findings to survive a restart installs a listener and writes them where it
  * keeps everything else — which is also how they reach a client, since nothing transports them yet.
  *
+ * <p><b>Under an off-thread audit this is a lower bound.</b> With {@link ConformanceAudit} attached (ADR 0019
+ * slice 5) the examination trails the commit, so the absence of a finding for a version means "examined and
+ * clean" <em>or</em> "not examined yet". The audit's backlog is what tells those apart; nothing in here can. A
+ * reader that needs a statement about a branch head compares {@code ConformanceAudit.examined} with it, or waits
+ * for the backlog to drain.
+ *
  * <p>Thread-safe. Commits to one project are serialized by the commit critical section, but
  * different projects are not, and a reader may be asking at any time.
  */
@@ -70,10 +76,12 @@ public final class ConformanceReport {
     /**
      * Also hand every finding to {@code listener} as it is recorded.
      *
-     * <p>Called on the committing thread, after the version is appended, so a listener that blocks
-     * delays a commit and one that throws would otherwise escape into a commit that has already
-     * succeeded. It therefore cannot: a throwing listener is swallowed, because the alternative is a
-     * detection feature that breaks writes.
+     * <p>Called after the version is appended — on the committing thread by default, or on the audit's
+     * executor when one is attached ({@link ConformanceAudit}). A listener must assume neither: it may delay a
+     * commit, or it may run on a thread the commit stopped waiting for long ago. One that throws would
+     * otherwise escape into a commit that has already succeeded, or into a borrowed thread with nobody to catch
+     * it. It therefore cannot: a throwing listener is swallowed, because the alternative is a detection feature
+     * that breaks writes.
      */
     public ConformanceReport addListener(Listener listener) {
         listeners.add(Objects.requireNonNull(listener, "listener"));

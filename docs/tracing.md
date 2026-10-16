@@ -31,9 +31,17 @@ commit                       project, branch, ops
    ├─ commit.append          (engine append + persistence)
    │  └─ cipher.seal         (EncryptingVersionCodec, if encryption at rest is on)
    └─ commit.audit           (conformance validation under the FLAG posture, §14.1 — after the append,
-                              so no verdict it reaches can refuse the commit; absent under OFF and REJECT)
+                              so no verdict it reaches can refuse the commit; absent under OFF and REJECT,
+                              and absent when the audit runs off-thread: see conformance.audit below)
 checkout                     project, branch/version
 getChanges                   project, from, to
+
+conformance.audit            (a root span, not nested under a commit: the FLAG validation of an already
+                              committed version, on the executor given to withAsyncConformanceAudit — ADR
+                              0019 slice 5. Its absence from the commit trace is the point; the commit it
+                              belongs to returned before this started, so there is no parent to attach to.
+                              A commit trace carrying commit.audit instead means the validation ran inline:
+                              either no audit is attached, or that one hit back-pressure)
 ```
 
 `EncryptingVersionCodec.withTracer` adds `cipher.seal` / `cipher.open` spans, so cipher latency is visible

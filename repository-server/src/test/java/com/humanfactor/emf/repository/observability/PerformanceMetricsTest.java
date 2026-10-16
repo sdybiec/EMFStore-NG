@@ -83,6 +83,36 @@ class PerformanceMetricsTest {
         // the first means nobody knows and the second means somebody should look.
         assertTrue(text.contains("vellum_commit_conformance_findings_total 1"), text);
         assertTrue(text.contains("vellum_commit_conformance_validator_failures_total 1"), text);
+        // -1 and not absent, because an alert cannot be written against a series that only appears once it is
+        // interesting. This is the reading for a node whose flagging runs on the committing thread, where a
+        // report needs no qualification (ADR 0019 slice 5).
+        assertTrue(text.contains("vellum_commit_conformance_audit_backlog -1"), text);
+        assertTrue(!text.contains("vellum_commit_conformance_audits_total"), text);
+    }
+
+    /**
+     * The off-thread audit's three families (§14.1, ADR 0019 slice 5).
+     *
+     * <p>The backlog is the one that has to be exported: once the examination trails the commit, "no findings"
+     * means "nothing found <em>yet</em>", and the conformance counters alone read identically either way. The
+     * throughput counter is here for the same reason the soft-conflict sweep counter is — a backlog above zero
+     * with a flat audit count is an audit that has stopped, which otherwise looks exactly like a conformant
+     * fleet.
+     */
+    @Test void exportsConformanceAuditFamiliesWhenOneIsTracked() {
+        PerformanceMetrics m = new PerformanceMetrics();
+        m.trackConformanceAudit(() -> new ConformanceAuditSource() {
+            @Override public long backlog() { return 7; }
+            @Override public long audits() { return 42; }
+            @Override public long backPressure() { return 3; }
+        });
+        PrometheusExporter exporter = new PrometheusExporter();
+        m.export(exporter);
+        String text = exporter.expose();
+
+        assertTrue(text.contains("vellum_commit_conformance_audit_backlog 7"), text);
+        assertTrue(text.contains("vellum_commit_conformance_audits_total 42"), text);
+        assertTrue(text.contains("vellum_commit_conformance_audit_backpressure_total 3"), text);
     }
 
     @Test void exportsSnapshotCacheFamiliesOnlyWhenTracked() {

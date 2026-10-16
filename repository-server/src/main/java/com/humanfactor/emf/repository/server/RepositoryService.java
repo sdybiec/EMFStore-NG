@@ -34,6 +34,7 @@ import com.humanfactor.emf.repository.validation.ConformancePolicy;
 import com.humanfactor.emf.repository.validation.ConformancePosture;
 import com.humanfactor.emf.repository.validation.ConformanceReport;
 import com.humanfactor.emf.repository.validation.ConformanceValidatorFactory;
+import com.humanfactor.emf.repository.validation.ConformanceAudit;
 import com.humanfactor.emf.repository.validation.ConformanceWatermark;
 import com.humanfactor.emf.repository.validation.WriterIdentity;
 import com.humanfactor.emf.repository.version.Branch;
@@ -88,6 +89,11 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     // critical section. A base that does not match -- a branch nobody validated, a changed artifact, a
     // different validator -- simply falls back to full validation, which is always correct.
     private final Map<String, ConformanceWatermark> lastConformant = new ConcurrentHashMap<>();
+    // Where FLAG's validation runs. Null is the default and means "on the committing thread", which is what
+    // slices 1-4 did. Attached (ADR 0019 slice 5), the commit path resolves nothing, validates nothing and
+    // hashes nothing under FLAG: it queues the version's id and returns. See ConformanceAudit for what that
+    // costs -- a re-resolve per examination, and a report that becomes a lower bound until the backlog drains.
+    private ConformanceAudit asyncAudit;
     private NotificationTransport notifications;
     private Tracer tracer = Tracer.NOOP;
     private com.humanfactor.emf.repository.observability.PerformanceMetrics metrics; // optional (spec §13.3)
@@ -177,6 +183,43 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
      */
     public ConformanceReport conformanceReport() {
         return conformanceReport;
+    }
+
+    /**
+     * Runs {@link ConformancePosture#FLAG}'s validation on {@code executor} instead of the committing thread
+     * (ADR 0019 slice 5) — what makes flagging cheap rather than merely non-refusing.
+     *
+     * <p>Without this, a flagged commit resolves the base, applies the change, hashes the artifact and validates
+     * the whole model <em>inside the per-project critical section</em>, so every other writer on that project
+     * waits behind it. With it, the commit path under {@code FLAG} does none of those: it appends, queues the
+     * version's id and returns. {@code REJECT} is unaffected and cannot use this — a refusal that arrives after
+     * the version exists is not a refusal.
+     *
+     * <p><b>Two things an embedder is buying into.</b> The examination re-resolves the committed version, so the
+     * work is one decode more than the synchronous path, moved off the commit. And a conformance report becomes
+     * a <em>lower bound</em> while the backlog is non-empty: absence of a finding no longer distinguishes
+     * "examined and clean" from "not examined yet". {@link #conformanceAudit()} is how a reader tells those
+     * apart, and {@code PerformanceMetrics.trackConformanceAudit} is how a dashboard does.
+     *
+     * <p>The executor is the caller's to size and shut down. A single thread is a reasonable default: the
+     * per-project lanes are already serialized, so extra threads only help a node serving many projects at once.
+     * When the queue for a project fills, or the executor refuses the work, the examination runs on the
+     * committing thread after all — slower, never skipped.
+     */
+    public RepositoryService withAsyncConformanceAudit(java.util.concurrent.Executor executor) {
+        this.asyncAudit = new ConformanceAudit(executor, this::examineConformance);
+        return this;
+    }
+
+    /**
+     * The off-thread conformance audit, if one is attached — its backlog, its throughput, and how far each
+     * project has been examined.
+     *
+     * <p>Empty means {@code FLAG} validates on the committing thread, in which case a report needs no
+     * qualification: every accepted version has already been examined by the time its commit returned.
+     */
+    public Optional<ConformanceAudit> conformanceAudit() {
+        return Optional.ofNullable(asyncAudit);
     }
 
     /**
@@ -678,7 +721,13 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                             ConformancePosture chosen = conformancePolicy.postureFor(writer, projectId);
                             posture = chosen == null ? ConformancePosture.OFF : chosen;
                         }
-                        if (schema.isPresent() && posture != ConformancePosture.OFF) {
+                        // Whether the state has to be computed HERE. REJECT always: it has to decide before the
+                        // append. FLAG only when its validation runs on this thread -- with an audit attached
+                        // (ADR 0019 slice 5) the examiner resolves the committed version itself, so a flagged
+                        // commit no longer resolves, applies, hashes or validates inside the critical section.
+                        boolean stateNeededHere = posture == ConformancePosture.REJECT
+                                || (posture == ConformancePosture.FLAG && asyncAudit == null);
+                        if (schema.isPresent() && stateNeededHere) {
                             // Resolved only here, and only for the metamodel: enforcing conformance means
                             // validating the state the change would produce, so a governed commit genuinely
                             // needs the whole project. An ungoverned one never materialises it at all now.
@@ -737,8 +786,16 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                     } else if (posture == ConformancePosture.FLAG) {
                         // Here rather than above, which is the whole of the FLAG posture: the version exists, so no
                         // verdict this reaches can refuse it, and a validator that throws cannot take a commit with it.
-                        auditConformance(schema.get(), resulting, cp, projectId, branchName, created, writer,
-                                baseConformant, proof);
+                        if (asyncAudit == null) {
+                            // On this thread, with the state already in hand -- no second resolve.
+                            auditConformance(schema.get(), resulting, cp, projectId, branchName, created, writer,
+                                    baseConformant, proof);
+                        } else if (!asyncAudit.submit(projectId, branchName, created.id(), writer)) {
+                            // The queue for this project is full, or the audit is closed. Examined here instead,
+                            // which is the synchronous behaviour exactly: a commit pays rather than a version
+                            // going unexamined. ConformanceAudit counts every one of these.
+                            examineConformance(projectId, branchName, created.id(), writer);
+                        }
                     }
                     if (metrics != null) metrics.recordCommit(); // successful optimistic commit (§13.3)
                     if (token != null) {
@@ -920,9 +977,11 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
      * <p>Three things this gets right that a reject-only design does not have to think about.
      *
      * <p><b>It runs after the append</b>, so there is no verdict it can reach that would undo the commit — which is
-     * what makes the posture safe at the merge boundary, where ADR 0013 says a refusal is not. It is still on the
-     * committing thread, so flagging removes the refusal and not the cost; moving it off needs the committed version
-     * re-resolved on an executor, and that is a separate decision with its own memory profile.
+     * what makes the posture safe at the merge boundary, where ADR 0013 says a refusal is not. It runs on the
+     * committing thread, so this path removes the refusal and not the cost. That is now a choice rather than the
+     * only option: {@link #withAsyncConformanceAudit} moves the examination onto an executor, where it re-resolves
+     * the committed version instead of being handed state — see {@link #examineConformance}, and
+     * {@link ConformanceAudit} for what asynchrony costs a report.
      *
      * <p><b>A validator that throws is counted, not propagated.</b> The commit has already happened; letting an
      * exception out would turn a detection feature into a write failure. It is also the one failure mode that would
@@ -955,6 +1014,81 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                 summarize(violations));
         if (metrics != null) metrics.recordConformanceFinding();
         conformanceReport.record(projectId, branchName, created.id(), writer, violations);
+    }
+
+    /**
+     * {@link ConformancePosture#FLAG}'s validation, run against a version that <b>already exists</b> rather than
+     * against state the commit path had in hand (ADR 0019 slice 5).
+     *
+     * <p>This is what {@link ConformanceAudit} calls on its executor, and what the commit path calls itself when
+     * the audit declines the work. It takes four small values and finds everything else again, which is the
+     * whole reason the queue can be bounded without holding a project: a finding is derived, so the version id
+     * is enough.
+     *
+     * <h2>Why this is a second path and not a replacement for {@link #auditConformance}</h2>
+     * The synchronous posture already holds the resulting state — it resolved the base and applied the change to
+     * validate it, and the snapshot prepare uses the same object. Routing it through here would throw that away
+     * and resolve the committed version a second time, which would make the default slower to make the opt-in
+     * tidier. So the two coexist: one validates state it was handed, this one validates state it fetches.
+     *
+     * <h2>Everything here can have moved on, and none of it is an error</h2>
+     * Between the commit and the examination a project can be deleted, its governance withdrawn, or its
+     * metamodel artifact replaced. Each of those ends the examination quietly, because none of them is a
+     * statement about the version: there is nothing to report and nothing to prove. What is <em>not</em> quiet is
+     * a validator that throws — that is counted, for the reason {@link #auditConformance} gives.
+     *
+     * <h2>The incremental decision is made here, not at commit time</h2>
+     * The examiner asks the watermark about this version's own predecessor when it runs. Under a backlog that
+     * usually answers "not proven", because the thing that would have proven it is the examination still queued
+     * in front of this one — so a burst of flagged commits validates fully and an audit that keeps up validates
+     * incrementally. Correct either way, and the honest cost of asynchrony: the incremental path needs a
+     * <em>finished</em> validation, and asynchrony is the decision to not wait for one.
+     */
+    private void examineConformance(String projectId, String branchName, VersionId versionId,
+                                    WriterIdentity writer) {
+        Optional<ModelValidator> schema = conformanceValidator(projectId);
+        if (schema.isEmpty()) {
+            return; // governance was withdrawn between the commit and the examination
+        }
+        Version version;
+        Project state;
+        try {
+            // versionMetadata rather than version: the latter decodes whatever snapshot the version stored, and
+            // this wants the change package and the predecessor id, not a second copy of the project.
+            version = engine.versionMetadata(projectId, versionId);
+            if (version == null) {
+                return; // the project or the version is gone
+            }
+            state = engine.resolve(projectId, versionId);
+        } catch (RuntimeException gone) {
+            LOG.warn("conformance examination could not read project={} version={}; nothing examined",
+                    projectId, versionId.value(), gone);
+            return;
+        }
+        String proof = conformanceProof(projectId, schema.get());
+        boolean baseConformant = version.previous() != null
+                && version.changePackage() != null
+                && provenConformant(projectId, version.previous(), proof);
+        List<Violation> violations;
+        try (Span ignored = tracer.start("conformance.audit")) {
+            violations = baseConformant
+                    ? schema.get().validate(state, version.changePackage())
+                    : schema.get().validate(state);
+        } catch (RuntimeException e) {
+            LOG.warn("conformance validation failed project={} branch={} version={} writer={}",
+                    projectId, branchName, versionId.value(), writer.owner(), e);
+            if (metrics != null) metrics.recordConformanceValidatorFailure();
+            return; // and the version stays unproven, so a later commit on it validates fully
+        }
+        if (violations.isEmpty()) {
+            recordConformant(projectId, versionId, proof);
+            return;
+        }
+        LOG.warn("commit accepted non-conformant project={} branch={} version={} writer={} violations={} {}",
+                projectId, branchName, versionId.value(), writer.owner(), violations.size(),
+                summarize(violations));
+        if (metrics != null) metrics.recordConformanceFinding();
+        conformanceReport.record(projectId, branchName, versionId, writer, violations);
     }
 
     /** A short, bounded rendering of conformance violations for a rejection message (first few, then an ellipsis). */

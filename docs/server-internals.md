@@ -62,6 +62,26 @@ See [`architecture-overview.svg`](diagrams/architecture-overview.svg) (§3) and
    fallback is slower rather than wrong. The one staleness the proof cannot see is a validator whose *rules*
    changed without its class name or the artifact changing — `RepositoryService.forgetConformanceWatermark`
    discards one project's proof, which is the lever after upgrading a validator in place.
+5. **Where `FLAG`'s validation runs is the embedder's choice**
+   ([ADR 0019](adr/0019-optional-per-writer-metamodel-conformance.md) slice 5). By default it is step 2's
+   `commit.audit`, on the committing thread and inside the critical section, so the posture removes the refusal
+   and not the cost. `RepositoryService.withAsyncConformanceAudit(Executor)` moves it: the commit appends,
+   queues the version's id with its branch and writer, and returns, and an examiner re-resolves that version on
+   the supplied pool under its own `conformance.audit` root span. A flagged commit then costs the committing
+   thread what an ungoverned one costs — no resolve, no apply, no artifact hash — which a test asserts by
+   counting the provider's version decodes per thread. The queue holds ids and never projects, and the examiner
+   re-resolves, because a finding is derived; the work moves off the commit and grows by one decode.
+   `REJECT` cannot use this and does not: a refusal arriving after the version exists is not a refusal.
+6. **An asynchronous audit makes a conformance report a lower bound**, and that is the price rather than a
+   detail. "No finding for version V" meant "V was examined and was clean"; with a backlog it means that *or*
+   "V has not been examined yet". So the audit publishes `backlog()` and `examined(projectId)`, and the scrape
+   gains `vellum_commit_conformance_audit_backlog`, exported as `-1` when no audit is attached so that
+   "flagging runs inline" and "the audit has caught up" are different readings. A full queue
+   (`MAX_PENDING_PER_PROJECT`, 64), a refusing executor and a closed audit each send the examination back to the
+   committing thread and count a back-pressure event: the degradation is a slower commit, never an unexamined
+   version. One project's examinations are drained in commit order by a single examiner, so each proves the
+   next one's base and the incremental path above survives a burst — back-pressure, which examines the newest
+   version while older ones wait, is what loses it.
 
 **Checkout / resolve** (§6.2) — the read path. `VersioningEngine.resolve` walks a version back to its nearest
 ancestor **snapshot** (each hop a `PersistenceProvider.version` call — a `SnapshotCache` hit or a store
