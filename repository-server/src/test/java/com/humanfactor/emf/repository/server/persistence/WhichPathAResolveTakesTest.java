@@ -218,10 +218,30 @@ class WhichPathAResolveTakesTest {
             }
         }
 
+        /**
+         * The binary name of a source file, built from the path's <b>segments</b> rather than its spelling.
+         *
+         * <p>This read {@code main.relativize(source).toString().replace('/', '.')}, which does nothing at all
+         * wherever the separator is not {@code /}. A Windows {@code mvn clean install} failed here with
+         * {@code NoClassDefFoundError: com/humanfactor/emf/repository/chaos/FaultInjectingPersistenceProvider}
+         * {@code (wrong name: com\humanfactor\emf\repository\chaos\FaultInjectingPersistenceProvider)} — the
+         * file found, the class present and compiled, and the name handed to {@code Class.forName} unusable. The
+         * whole of {@code repository-server} and the twenty modules after it did not build.
+         *
+         * <p>Walking the path's own elements has no question of spelling in it, which is why
+         * {@code RepoPaths.slashed} does the same thing for the same reason. {@code NoPathSpellingReachesALiteralTest}
+         * now fails any method that relativizes a path and then reads the result as a string.
+         */
         private String fullyQualified(Path source) {
             Path main = Path.of("src", "main", "java").toAbsolutePath().normalize();
-            String relative = main.relativize(source).toString();
-            return relative.substring(0, relative.length() - ".java".length()).replace('/', '.');
+            StringBuilder name = new StringBuilder();
+            for (Path segment : main.relativize(source)) {
+                if (name.length() > 0) {
+                    name.append('.');
+                }
+                name.append(segment);
+            }
+            return name.substring(0, name.length() - ".java".length());
         }
     }
 

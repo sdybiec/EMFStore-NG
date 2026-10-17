@@ -131,6 +131,13 @@ final class RepoPaths {
      * pattern caught it. Worth stating plainly — the rule is not "avoid substring matching on paths", it is
      * <b>never let a path's spelling reach a comparison</b>. Where a literal is genuinely the clearest way to
      * name a file, put it through here and the spelling stops mattering.
+     *
+     * <p><b>The rule is now checked.</b> It was prose here for a while, and a test written afterwards reintroduced
+     * the bug anyway — {@code relativize(source).toString().replace('/', '.')}, which failed a Windows
+     * {@code mvn clean install} on {@code Class.forName} and took the twenty modules behind
+     * {@code repository-server} with it. {@link NoPathSpellingReachesALiteralTest} fails any method that
+     * relativizes a path and then reads the result as a string without normalising it first, so the next one is
+     * caught on Linux instead of on somebody's workstation.
      */
     static String slashed(Path relative) {
         StringBuilder out = new StringBuilder();
