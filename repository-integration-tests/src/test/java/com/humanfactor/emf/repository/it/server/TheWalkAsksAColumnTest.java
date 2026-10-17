@@ -249,8 +249,37 @@ class TheWalkAsksAColumnTest {
          * measuring separately because the lazy path is not free of it: building the span index decodes every
          * element with the real readers and drops it (phase 1 chose that deliberately, so that there is one
          * reader of the format rather than two), so <em>asking</em> allocates about a project's worth too —
-         * transiently, retaining 16 bytes an element. Hence the ratio here is about 2 and not about 100. If a
-         * later slice wants the rate as well as the peak, the index pass is where it is.
+         * transiently, retaining 16 bytes an element. Hence the ratio here is about 2 and not about 100.
+         *
+         * <h2>Why the magnitude is printed and only the direction is asserted</h2>
+         *
+         * <p>This asserted {@code withDecode > withColumn + 100 bytes per element}, and <b>a Windows
+         * {@code mvn clean install} failed on it</b> — not because the lazy walk had stopped working, but
+         * because the baseline moved under it. The same test, same commit, two machines:
+         *
+         * <pre>
+         *   Linux, JDK 21     asking   668,312 (167/el)   decoding 1,209,632 (302/el)   diff 541,320
+         *   Windows           asking 1,593,392 (398/el)   decoding 1,767,888 (441/el)   diff 174,496
+         * </pre>
+         *
+         * <p>The <em>asking</em> arm allocated <b>2.4× more</b> there. That arm is the one made of short-lived
+         * index objects — exactly what escape analysis removes when the JIT gets to it and keeps when it does
+         * not — so its figure is a property of the JVM and the moment, not of this repository. The difference
+         * between two such figures is a worse number still, and a threshold on it was the javadoc's own
+         * "machine-specific number pretending to be a claim" written into an assertion two paragraphs below
+         * the sentence warning against it.
+         *
+         * <p>So the asserted claim is in two parts, neither of which is a size. <b>The direction</b>: decoding
+         * to ask allocates strictly more than asking, which held on both machines. And <b>the decode count</b>,
+         * which is what the byte threshold was reaching for all along — the extra allocation is one decode of
+         * one version, and which version it is can be asserted exactly. The old arm decodes the
+         * snapshot-carrying version and the new one does not, so the printed difference is attributable to
+         * that decode rather than to whatever the JIT did with the index pass this morning.
+         *
+         * <p>The counting pass runs <b>beside</b> the measured one rather than inside it, because the proxy and
+         * its two lists allocate too, and a measurement that included them would be measuring the instrument.
+         * {@code The_walk} asserts the same counts as a property of the walk; here they are the attribution of
+         * a number, which is why they are repeated rather than cited.
          */
         @Test
         void the_decode_of_a_whole_project_per_resolve() {
@@ -264,6 +293,15 @@ class TheWalkAsksAColumnTest {
             long withColumn = allocatedBy(() -> engine.resolve(f.project, f.target));
             long withDecode = allocatedBy(() -> asPhaseSixDid(f.provider, f.project, f.target));
 
+            // The same two arms again, over a counting provider, so that the bytes above have a cause. Not
+            // inside the measurement: the proxy allocates, and an instrument that shows up in its own reading
+            // is the thing WhoTheResolvedBaseIsCopiedFor warns about.
+            List<String> askingDecoded = new ArrayList<>();
+            List<String> decodingDecoded = new ArrayList<>();
+            new VersioningEngine(counting(f.provider, askingDecoded, new ArrayList<>()), INTERVAL)
+                    .resolve(f.project, f.target);
+            asPhaseSixDid(counting(f.provider, decodingDecoded, new ArrayList<>()), f.project, f.target);
+
             System.out.printf("%n==== resolve's walk, %,d elements, replay depth %d ====%n"
                             + "  asking has_snapshot  allocates %,d bytes (%,d per element)%n"
                             + "  decoding to ask      allocates %,d bytes (%,d per element)%n"
@@ -275,10 +313,22 @@ class TheWalkAsksAColumnTest {
                     withDecode - withColumn,
                     (double) withDecode / Math.max(1, withColumn));
 
-            assertTrue(withDecode > withColumn + wholeProjectBytes(),
-                    "decoding to ask should cost at least one whole project more than asking: "
-                            + withDecode + " vs " + withColumn + ", and a project of " + ELEMENTS
-                            + " elements is at least " + wholeProjectBytes() + " bytes");
+            assertTrue(withDecode > withColumn,
+                    "decoding to ask should allocate strictly more than asking a column: "
+                            + withDecode + " vs " + withColumn + ". The magnitude is not asserted and the "
+                            + "javadoc says why -- the asking arm's own figure moved 2.4x between two "
+                            + "machines on the same commit -- so this is the part of the claim that is "
+                            + "about the code rather than about the JVM");
+
+            // And the cause of that difference, counted rather than weighed: one decode, of the version the
+            // snapshot is on. This is the assertion the byte threshold was standing in for, and unlike a byte
+            // figure it is the same on every machine and every JVM.
+            assertEquals(List.of("v8", "v7", "v6"), askingDecoded,
+                    "asking the column decodes the versions it replays and not the one it stops on");
+            assertEquals(List.of("v8", "v7", "v6", "v5"), decodingDecoded,
+                    "decoding to ask decodes exactly one more, and it is the one carrying the whole project");
+            assertEquals(askingDecoded.size() + 1, decodingDecoded.size(),
+                    "so the printed difference above is one decoded project rather than measurement noise");
         }
 
         private long allocatedBy(Runnable work) {
@@ -452,10 +502,6 @@ class TheWalkAsksAColumnTest {
      * project rather than a tuned constant: one {@code ModelElement} with one attribute whose value is a string
      * of about fifty characters cannot be built in under a hundred bytes.
      */
-    private static long wholeProjectBytes() {
-        return 100L * ELEMENTS;
-    }
-
     private static DataSource freshDatabase() {
         JdbcDataSource ds = new JdbcDataSource();
         ds.setURL("jdbc:h2:mem:walk-" + (++dbSeq) + ";DB_CLOSE_DELAY=-1");
