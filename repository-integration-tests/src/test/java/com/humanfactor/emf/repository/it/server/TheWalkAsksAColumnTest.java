@@ -269,11 +269,17 @@ class TheWalkAsksAColumnTest {
          * "machine-specific number pretending to be a claim" written into an assertion two paragraphs below
          * the sentence warning against it.
          *
-         * <p>So the assertion is now the direction, which held on both machines: decoding to ask allocates
-         * strictly more than asking. The magnitude is printed for the next person who asks whether this is
-         * still worth it. <b>If a later slice wants the magnitude back, the thing to count is decodes, not
-         * bytes</b> — how many times each arm asks the codec for a whole project is a property of the code
-         * and the same on every machine, which is what this assertion was reaching for and could not hold.
+         * <p>So the asserted claim is in two parts, neither of which is a size. <b>The direction</b>: decoding
+         * to ask allocates strictly more than asking, which held on both machines. And <b>the decode count</b>,
+         * which is what the byte threshold was reaching for all along — the extra allocation is one decode of
+         * one version, and which version it is can be asserted exactly. The old arm decodes the
+         * snapshot-carrying version and the new one does not, so the printed difference is attributable to
+         * that decode rather than to whatever the JIT did with the index pass this morning.
+         *
+         * <p>The counting pass runs <b>beside</b> the measured one rather than inside it, because the proxy and
+         * its two lists allocate too, and a measurement that included them would be measuring the instrument.
+         * {@code The_walk} asserts the same counts as a property of the walk; here they are the attribution of
+         * a number, which is why they are repeated rather than cited.
          */
         @Test
         void the_decode_of_a_whole_project_per_resolve() {
@@ -286,6 +292,15 @@ class TheWalkAsksAColumnTest {
 
             long withColumn = allocatedBy(() -> engine.resolve(f.project, f.target));
             long withDecode = allocatedBy(() -> asPhaseSixDid(f.provider, f.project, f.target));
+
+            // The same two arms again, over a counting provider, so that the bytes above have a cause. Not
+            // inside the measurement: the proxy allocates, and an instrument that shows up in its own reading
+            // is the thing WhoTheResolvedBaseIsCopiedFor warns about.
+            List<String> askingDecoded = new ArrayList<>();
+            List<String> decodingDecoded = new ArrayList<>();
+            new VersioningEngine(counting(f.provider, askingDecoded, new ArrayList<>()), INTERVAL)
+                    .resolve(f.project, f.target);
+            asPhaseSixDid(counting(f.provider, decodingDecoded, new ArrayList<>()), f.project, f.target);
 
             System.out.printf("%n==== resolve's walk, %,d elements, replay depth %d ====%n"
                             + "  asking has_snapshot  allocates %,d bytes (%,d per element)%n"
@@ -304,6 +319,16 @@ class TheWalkAsksAColumnTest {
                             + "javadoc says why -- the asking arm's own figure moved 2.4x between two "
                             + "machines on the same commit -- so this is the part of the claim that is "
                             + "about the code rather than about the JVM");
+
+            // And the cause of that difference, counted rather than weighed: one decode, of the version the
+            // snapshot is on. This is the assertion the byte threshold was standing in for, and unlike a byte
+            // figure it is the same on every machine and every JVM.
+            assertEquals(List.of("v8", "v7", "v6"), askingDecoded,
+                    "asking the column decodes the versions it replays and not the one it stops on");
+            assertEquals(List.of("v8", "v7", "v6", "v5"), decodingDecoded,
+                    "decoding to ask decodes exactly one more, and it is the one carrying the whole project");
+            assertEquals(askingDecoded.size() + 1, decodingDecoded.size(),
+                    "so the printed difference above is one decoded project rather than measurement noise");
         }
 
         private long allocatedBy(Runnable work) {
