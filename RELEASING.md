@@ -1,14 +1,26 @@
 # Releasing Vellum
 
-Four steps, and only one of them is irreversible.
+Five steps, and only one of them is irreversible.
 
 ```
 mvn -Pbump -Dnewversion=X.Y.Z validate     # 1. state the new version everywhere
 git commit -am "chore: state version X.Y.Z everywhere, ahead of the vX.Y.Z tag"
 java tools/ReleaseGate.java --tag vX.Y.Z   # 2. prove every place agrees
-git push origin vX.Y.Z                     # 3. the irreversible one
-                                           # 4. publish the draft release
+git tag -a vX.Y.Z -m "Vellum X.Y.Z"        # 3. name that commit -- local, and still undoable
+git push origin vX.Y.Z                     # 4. the irreversible one
+                                           # 5. publish the draft release
 ```
+
+**Step 3 was missing from this list.** It read as four steps, and the fourth pushed a tag that nothing
+in the list had created: `git push origin vX.Y.Z` then stops with *src refspec vX.Y.Z does not match
+any*, which costs somebody the time it takes to work out that the procedure is incomplete rather than
+their checkout. Nothing is published wrongly by the omission — it fails before the irreversible step —
+but the one document a person follows while cutting a release is the wrong place to leave a gap.
+
+The `v` prefix is what `release.yml` fires on, and the tag is annotated so the release carries an
+author, a date and a message of its own rather than borrowing the commit's. The gate at step 2 takes
+the tag as a string and does not need it to exist yet, which is why it comes first: a disagreement is
+cheaper to find before there is a ref to delete.
 
 ## Why the bump comes first
 
