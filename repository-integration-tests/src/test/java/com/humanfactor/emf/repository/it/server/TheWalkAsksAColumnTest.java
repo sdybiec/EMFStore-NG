@@ -249,8 +249,31 @@ class TheWalkAsksAColumnTest {
          * measuring separately because the lazy path is not free of it: building the span index decodes every
          * element with the real readers and drops it (phase 1 chose that deliberately, so that there is one
          * reader of the format rather than two), so <em>asking</em> allocates about a project's worth too —
-         * transiently, retaining 16 bytes an element. Hence the ratio here is about 2 and not about 100. If a
-         * later slice wants the rate as well as the peak, the index pass is where it is.
+         * transiently, retaining 16 bytes an element. Hence the ratio here is about 2 and not about 100.
+         *
+         * <h2>Why the magnitude is printed and only the direction is asserted</h2>
+         *
+         * <p>This asserted {@code withDecode > withColumn + 100 bytes per element}, and <b>a Windows
+         * {@code mvn clean install} failed on it</b> — not because the lazy walk had stopped working, but
+         * because the baseline moved under it. The same test, same commit, two machines:
+         *
+         * <pre>
+         *   Linux, JDK 21     asking   668,312 (167/el)   decoding 1,209,632 (302/el)   diff 541,320
+         *   Windows           asking 1,593,392 (398/el)   decoding 1,767,888 (441/el)   diff 174,496
+         * </pre>
+         *
+         * <p>The <em>asking</em> arm allocated <b>2.4× more</b> there. That arm is the one made of short-lived
+         * index objects — exactly what escape analysis removes when the JIT gets to it and keeps when it does
+         * not — so its figure is a property of the JVM and the moment, not of this repository. The difference
+         * between two such figures is a worse number still, and a threshold on it was the javadoc's own
+         * "machine-specific number pretending to be a claim" written into an assertion two paragraphs below
+         * the sentence warning against it.
+         *
+         * <p>So the assertion is now the direction, which held on both machines: decoding to ask allocates
+         * strictly more than asking. The magnitude is printed for the next person who asks whether this is
+         * still worth it. <b>If a later slice wants the magnitude back, the thing to count is decodes, not
+         * bytes</b> — how many times each arm asks the codec for a whole project is a property of the code
+         * and the same on every machine, which is what this assertion was reaching for and could not hold.
          */
         @Test
         void the_decode_of_a_whole_project_per_resolve() {
@@ -275,10 +298,12 @@ class TheWalkAsksAColumnTest {
                     withDecode - withColumn,
                     (double) withDecode / Math.max(1, withColumn));
 
-            assertTrue(withDecode > withColumn + wholeProjectBytes(),
-                    "decoding to ask should cost at least one whole project more than asking: "
-                            + withDecode + " vs " + withColumn + ", and a project of " + ELEMENTS
-                            + " elements is at least " + wholeProjectBytes() + " bytes");
+            assertTrue(withDecode > withColumn,
+                    "decoding to ask should allocate strictly more than asking a column: "
+                            + withDecode + " vs " + withColumn + ". The magnitude is not asserted and the "
+                            + "javadoc says why -- the asking arm's own figure moved 2.4x between two "
+                            + "machines on the same commit -- so this is the part of the claim that is "
+                            + "about the code rather than about the JVM");
         }
 
         private long allocatedBy(Runnable work) {
@@ -452,10 +477,6 @@ class TheWalkAsksAColumnTest {
      * project rather than a tuned constant: one {@code ModelElement} with one attribute whose value is a string
      * of about fifty characters cannot be built in under a hundred bytes.
      */
-    private static long wholeProjectBytes() {
-        return 100L * ELEMENTS;
-    }
-
     private static DataSource freshDatabase() {
         JdbcDataSource ds = new JdbcDataSource();
         ds.setURL("jdbc:h2:mem:walk-" + (++dbSeq) + ";DB_CLOSE_DELAY=-1");
