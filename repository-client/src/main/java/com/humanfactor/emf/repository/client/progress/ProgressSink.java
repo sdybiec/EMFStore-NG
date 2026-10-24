@@ -68,6 +68,59 @@ public interface ProgressSink {
     }
 
     /**
+     * A {@link com.humanfactor.emf.repository.progress.WorkCounter} that drives this sink (S-09, T-14.45).
+     *
+     * <p>The one adapter between the two halves of progress, and it is on this side because this is the side
+     * that may see both: {@code WorkCounter} is in {@code repository-core} because the work it counts is the
+     * server's decode and {@code repository-server} cannot see this package (ADR 0001), while the words belong
+     * here. So the server counts and this names.
+     *
+     * <p><b>{@code begin} is deferred to the first {@code expecting}</b>, with {@link #UNKNOWN} if none ever
+     * comes. That ordering is the whole reason this is an adapter and not two casts: a producer learns its
+     * denominator part-way in — the element count is read out of the blob after the task has started — and this
+     * class's own note says to begin with {@code UNKNOWN} rather than invent a percentage. Beginning twice
+     * would be worse: a binding that renders two tasks for one wait is a bar that restarts.
+     *
+     * <p>The returned counter is {@link #guarded} over {@code this}, so a sink that throws cannot turn a
+     * completed checkout into a failed one — the rule stated above, applied at the seam where the counter is
+     * handed out rather than left to each producer to remember.
+     *
+     * @param task what to call the work, since a core-tier producer must not invent a user-facing phrase
+     */
+    static com.humanfactor.emf.repository.progress.WorkCounter counting(String task, ProgressSink sink) {
+        ProgressSink safe = guarded(sink);
+        return new com.humanfactor.emf.repository.progress.WorkCounter() {
+
+            private boolean begun;
+
+            @Override
+            public void expecting(int units) {
+                if (!begun) {
+                    begun = true;
+                    safe.begin(task, units);
+                }
+            }
+
+            @Override
+            public void worked(int units) {
+                if (!begun) {
+                    // A producer that counts without ever stating a total: honest indeterminate, which is what
+                    // UNKNOWN is for. Beginning here rather than dropping the units, because a bar that never
+                    // begins is a wait with nothing on screen at all.
+                    begun = true;
+                    safe.begin(task, UNKNOWN);
+                }
+                safe.worked(units);
+            }
+
+            @Override
+            public String toString() {
+                return "WorkCounter(" + task + " -> " + safe + ")";
+            }
+        };
+    }
+
+    /**
      * A sink whose exceptions cannot escape into the operation it is describing.
      *
      * <p>Applied where a sink is <em>accepted</em>, so a producer never has to wrap its own reporting calls and

@@ -5,6 +5,8 @@ import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.progress.CurrentWork;
+import com.humanfactor.emf.repository.progress.WorkCounter;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.version.VersionId;
 
@@ -30,6 +32,21 @@ public final class InProcessServerConnection {
 
             @Override public CheckoutResult checkout(String projectId) {
                 return service.checkout(projectId);
+            }
+
+            /**
+             * {@inheritDoc}
+             *
+             * <p>The binding that can report, and the only one: the decode runs on this thread, inside this
+             * call, so {@code CurrentWork} carries the counter to {@code BinaryVersionCodec.readProject}
+             * without {@code RepositoryService}, {@code VersioningEngine} or the provider interfaces taking a
+             * progress argument. The HTTP binding leaves the default in place and reports nothing, which is
+             * correct rather than unfinished — see {@code ServerConnection.checkout(String, WorkCounter)}.
+             */
+            @Override public CheckoutResult checkout(String projectId, WorkCounter counter) {
+                try (CurrentWork.Scope scope = CurrentWork.enter(counter)) {
+                    return service.checkout(projectId);
+                }
             }
 
             @Override public CheckoutResult checkoutVersion(String projectId, VersionId version) {

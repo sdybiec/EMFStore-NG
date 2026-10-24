@@ -55,6 +55,27 @@ public interface VersionCodec {
     Version decode(String projectId, byte[] data);
 
     /**
+     * {@link #decode}, counting the elements it reads into {@code counter} as it goes (S-09, T-14.45).
+     *
+     * <p>A denominator and a running total for whoever is waiting on a large checkout. The measurement that
+     * asked for this found the decode to be 53–72% of a 25-second open on a 503,497-element project, linear at
+     * 28–33 µs an element — and found the cheap alternative refuted: counting rows or bytes at the
+     * {@code DataSource} would have measured the 1.4–2.0% that is H2 and produced a bar finishing in half a
+     * second.
+     *
+     * <p>The default ignores the counter and calls {@link #decode}, which is right for a codec that cannot do
+     * better: a blob format with no element count up front has no honest denominator to give, and
+     * {@code WorkCounter.NONE}'s own note argues why a guess is worse than silence. So reporting is a capability
+     * a codec opts into, not one every codec has to fake — the same arrangement {@link #decodeMaterialised} and
+     * {@link #metadataOf} already use, and for the same reason: it is on the interface rather than something a
+     * caller discovers with {@code instanceof}.
+     */
+    default Version decode(String projectId, byte[] data,
+                           com.humanfactor.emf.repository.progress.WorkCounter counter) {
+        return decode(projectId, data);
+    }
+
+    /**
      * The same version, with its snapshot <b>materialised as a resident graph</b> rather than read through the
      * stored bytes.
      *

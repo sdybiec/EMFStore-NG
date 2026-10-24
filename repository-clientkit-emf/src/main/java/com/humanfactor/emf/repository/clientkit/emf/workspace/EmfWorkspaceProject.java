@@ -11,6 +11,8 @@ import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.client.workspace.SyncNotConvergedException;
 import com.humanfactor.emf.repository.client.workspace.SyncRetry;
 import com.humanfactor.emf.repository.client.workspace.WorkspaceProject;
+import com.humanfactor.emf.repository.client.progress.ProgressSink;
+import com.humanfactor.emf.repository.progress.WorkCounter;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.clientkit.emf.EmfMetamodelBinding;
@@ -92,9 +94,50 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                                         String resourceName, String clientId, Clock clock,
                                         Function<XMIResource, ChangeRecorder> recording,
                                         String declaredMetamodelId) {
-        CheckoutResult co = conn.checkout(projectId);
+        return checkout(conn, projectId, metamodel, resourceName, clientId, clock, recording,
+                declaredMetamodelId, ProgressSink.NONE);
+    }
+
+    /**
+     * {@link #checkout}, reporting both phases of the wait to {@code progress} (S-09, T-14.45).
+     *
+     * <p>Two tasks, because the wait is two costs with a handover between them and one bar across both would
+     * stall where the first ends. S-09's split on a 40,000-track project: the decode inside Vellum is 53–72% of
+     * the samples and the EMF materialisation 26–45%.
+     *
+     * <p>{@code done()} from a {@code finally} on each, as {@code ProgressSink} requires — a checkout that
+     * throws half-way must not leave a bar running.
+     */
+    static EmfWorkspaceProject checkout(ServerConnection conn, String projectId, EPackage metamodel,
+                                        String resourceName, String clientId, Clock clock,
+                                        Function<XMIResource, ChangeRecorder> recording,
+                                        String declaredMetamodelId, ProgressSink progress) {
+        ProgressSink sink = ProgressSink.guarded(progress);
+        // The element count the decode reads out of the blob, kept for the second phase. Project exposes
+        // elementIds() and no size(), so the alternative was walking a quarter of a million ids to produce a
+        // number phase one had already been told -- a pre-walk whose only output is a denominator. UNKNOWN
+        // stands until the decode states it, which over HTTP it never does.
+        int[] elements = {ProgressSink.UNKNOWN};
+        WorkCounter decoding = ProgressSink.counting("Reading the project", sink);
+        CheckoutResult co;
+        try {
+            co = conn.checkout(projectId, new WorkCounter() {
+                @Override
+                public void expecting(int units) {
+                    elements[0] = units;
+                    decoding.expecting(units);
+                }
+
+                @Override
+                public void worked(int units) {
+                    decoding.worked(units);
+                }
+            });
+        } finally {
+            sink.done();
+        }
         return build(conn, projectId, co.project(), co.version(), metamodel, resourceName, clientId, clock,
-                recording, declaredMetamodelId);
+                recording, declaredMetamodelId, sink, elements[0]);
     }
 
     /** Publish a seed project, then wire the EMF spine over it at the shared root version. */
@@ -104,18 +147,30 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                                      String declaredMetamodelId) {
         VersionId root = conn.share(projectId, seed, new LogMessage(clientId, clock.instant(), message));
         return build(conn, projectId, seed, root, metamodel, resourceName, clientId, clock, recording,
-                declaredMetamodelId);
+                declaredMetamodelId, ProgressSink.NONE, ProgressSink.UNKNOWN);
     }
 
     private static EmfWorkspaceProject build(ServerConnection conn, String projectId, Project base, VersionId version,
                                              EPackage metamodel, String resourceName, String clientId, Clock clock,
                                              Function<XMIResource, ChangeRecorder> recording,
-                                             String declaredMetamodelId) {
+                                             String declaredMetamodelId, ProgressSink progress,
+                                             int elementTotal) {
         EmfModelMapper mapper = new EmfModelMapper();
         ResourceSet resourceSet = mapper.newResourceSet(metamodel);
         // Populate the write-through resource from the checkout BEFORE the recorder is installed, so the initial
         // load is not mistaken for local edits.
-        XMIResource resource = mapper.toResource(base, metamodel, resourceSet, URI.createURI(resourceName));
+        //
+        // The second of the two phases a checkout waits on, and the one that is EMF's rather than Vellum's:
+        // S-09 attributed 26-45% of the samples here (EMF core lists, resolve, this metamodel's factory, XMI).
+        // The denominator is the project's own element count, which is in hand -- `base` is decoded by now --
+        // so this bar has a real total rather than UNKNOWN. Its own task, because the decode's is finished.
+        progress.begin("Building the model", elementTotal);
+        XMIResource resource;
+        try {
+            resource = mapper.toResource(base, metamodel, resourceSet, URI.createURI(resourceName));
+        } finally {
+            progress.done();
+        }
         EmfProject project = new EmfProject(resource, metamodel);
         ProjectSpace space = new ProjectSpace(projectId, project, version);
         // Built here, where the resource is populated and the recorder is not yet installed — the ordering the

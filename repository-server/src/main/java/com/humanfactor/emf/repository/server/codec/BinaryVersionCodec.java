@@ -10,6 +10,8 @@ import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.progress.CurrentWork;
+import com.humanfactor.emf.repository.progress.WorkCounter;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
@@ -214,6 +216,27 @@ public final class BinaryVersionCodec implements VersionCodec {
      */
     @Override
     public Version decode(String projectId, byte[] data) {
+        // CurrentWork and not NONE: this overload is what the five layers between a checkout and here call, and
+        // CurrentWork is how a counter established at that edge reaches this one without any of them carrying
+        // it. See CurrentWork for why the ambient route is the right trade in this chain and the explicit
+        // parameter below is still what a direct caller uses.
+        return decode(projectId, data, CurrentWork.current());
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>This codec can report, because its format states the element count before the elements — so the
+     * denominator is read rather than guessed, which is the condition {@code WorkCounter.expecting} sets. The
+     * count reaches {@link #readProject}, which is the one loop that knows it.
+     *
+     * <p><b>A legacy blob reports nothing</b>, and silently: it is read by {@code JavaSerializationVersionCodec},
+     * whose format has no element count to state, and the interface default is to count nothing rather than to
+     * invent a total. A checkout of an old blob therefore shows an indeterminate bar instead of a wrong one,
+     * which is {@code ProgressSink.UNKNOWN}'s own argument.
+     */
+    @Override
+    public Version decode(String projectId, byte[] data, WorkCounter counter) {
         if (!(data.length >= 2 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1)) {
             return legacy.decode(projectId, data); // an older Java-serialized blob (0xAC 0xED)
         }
@@ -226,7 +249,9 @@ public final class BinaryVersionCodec implements VersionCodec {
         Collector collector = new Collector(counting);
         Version walked;
         try (DataInputStream in = new DataInputStream(counting)) {
-            walked = readVersion(in, format, collector, true); // operations kept, project walked and dropped
+            // operations kept, project walked and dropped -- and counted, because the walk IS the wait S-09
+            // measured: 53-72% of a large checkout is this loop reading elements it then drops.
+            walked = readVersion(in, format, collector, true, counter);
         } catch (IOException e) {
             throw new PersistenceException("decode version (binary)", e);
         }
@@ -512,6 +537,13 @@ public final class BinaryVersionCodec implements VersionCodec {
      * <p><b>It retains {@code data}.</b> That is what a lazy snapshot is, and {@code Snapshot}'s javadoc says
      * so. A caller that held many of these would hold each one's bytes — about a quarter of what holding each
      * one's graph costs, but not nothing.
+     *
+     * <p><b>It counts, because this is the path a checkout actually takes.</b> {@link #decode} counts too, and
+     * counting only there is the mistake the end-to-end test caught: {@code lazySnapshotReads} is a
+     * {@code JdbcPersistenceProvider} default, so a real resolve reaches the blob through here and the bar never
+     * moved. The counter arrives the same way it arrives in {@code decode} — ambiently, through
+     * {@link CurrentWork} — so nothing between the client and this line carries a progress argument. The
+     * elements walked here are the ones the index is built over, which is the work the wait is made of.
      */
     public java.util.Optional<Snapshot> lazySnapshot(String projectId, byte[] data) {
         if (!(data.length >= 3 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1)) {
@@ -522,7 +554,7 @@ public final class BinaryVersionCodec implements VersionCodec {
         Counting counting = new Counting(new ByteArrayInputStream(data, 3, end - 3));
         Collector collector = new Collector(counting);
         try (DataInputStream in = new DataInputStream(counting)) {
-            readVersion(in, format, collector);
+            readVersion(in, format, collector, false, CurrentWork.current());
         } catch (IOException e) {
             throw new PersistenceException("read snapshot lazily (binary)", e);
         }
@@ -790,6 +822,13 @@ public final class BinaryVersionCodec implements VersionCodec {
     private static Version readVersion(
             DataInputStream in, int format, ElementSpans spans, boolean collectOperations)
             throws IOException {
+        return readVersion(in, format, spans, collectOperations, WorkCounter.NONE);
+    }
+
+    /** {@link #readVersion(DataInputStream, int, ElementSpans, boolean)}, counting the project's elements. */
+    private static Version readVersion(
+            DataInputStream in, int format, ElementSpans spans, boolean collectOperations, WorkCounter counter)
+            throws IOException {
         VersionId id = versionId(readStr(in));
         String branch = readStr(in);
         int sequence = in.readInt();
@@ -801,7 +840,7 @@ public final class BinaryVersionCodec implements VersionCodec {
             if (spans != null) {
                 spans.snapshot();
             }
-            Project state = readProject(in, spans);
+            Project state = readProject(in, spans, counter);
             // FORMAT_3 stores the digest; older blobs have none, and `restored` keeps that distinction rather
             // than recomputing — see Snapshot.restored for why this path must not pay for a hash.
             String digest = format >= FORMAT_3 ? readStr(in) : null;
@@ -1187,16 +1226,45 @@ public final class BinaryVersionCodec implements VersionCodec {
         return readProject(in, null);
     }
 
+    /** {@link #readProject(DataInputStream, ElementSpans, WorkCounter)} with nothing counting. */
+    private static Project readProject(DataInputStream in, ElementSpans spans) throws IOException {
+        return readProject(in, spans, WorkCounter.NONE);
+    }
+
+    /**
+     * How many elements are reported per {@link WorkCounter#worked} call (S-09, T-14.45).
+     *
+     * <p>A stride rather than a call per element, which the ask that commissioned this specified. The arithmetic
+     * it comes from: S-09 measured 27.9 µs an element, so a thousand elements is about 28 ms of decoding and a
+     * quarter-million-element project reports roughly 250 times over seven seconds — about 36 a second, which is
+     * more often than anybody reads a number and seldom enough that the sink is never what the decode is waiting
+     * for. One call per element would be a quarter of a million virtual calls to deliver the same information at
+     * a rate no display can draw.
+     *
+     * <p>The remainder is reported too, from the end of the loop: a project of 1,500 elements must not report
+     * 1,000 and stop, because the last thing a bar does is the thing a reader is watching for.
+     */
+    private static final int ELEMENTS_PER_REPORT = 1_000;
+
     /**
      * Reads a snapshot's project, or — when {@code spans} is given — walks it without building one.
      *
      * <p>The second mode is the index build, and the thing it must not do is exactly what the first does: adding
      * every element to a project is the 743 MB this work exists to remove, so an index built that way would have
      * measured its own problem.
+     *
+     * <p><b>{@code counter} is told the element count before the first element and the running total as the loop
+     * goes</b> (S-09, T-14.45). The count is read from the blob here, which is why this is the only place the
+     * denominator can honestly come from: it is a fact the format states, not an estimate anybody formed. Both
+     * modes report, because both are the wait — the walk is what a lazy checkout pays and the build is what a
+     * materialised one pays, and a caller that supplied a counter wants to know about whichever it asked for.
      */
-    private static Project readProject(DataInputStream in, ElementSpans spans) throws IOException {
+    private static Project readProject(DataInputStream in, ElementSpans spans, WorkCounter counter)
+            throws IOException {
         int n = in.readInt();
+        counter.expecting(n);
         InMemoryProject project = spans == null ? new InMemoryProject() : null;
+        int sinceReport = 0;
         for (int i = 0; i < n; i++) {
             if (project != null) {
                 project.addElement(readElement(in, true));
@@ -1208,6 +1276,13 @@ public final class BinaryVersionCodec implements VersionCodec {
                 readElement(in, false);
                 spans.element(start, spans.position() - start);
             }
+            if (++sinceReport == ELEMENTS_PER_REPORT) {
+                counter.worked(sinceReport);
+                sinceReport = 0;
+            }
+        }
+        if (sinceReport > 0) {
+            counter.worked(sinceReport);
         }
         return project;
     }
