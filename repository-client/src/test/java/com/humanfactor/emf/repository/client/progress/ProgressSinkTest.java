@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.client.progress;
 
+import com.humanfactor.emf.repository.progress.WorkCounter;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -117,5 +119,63 @@ class ProgressSinkTest {
         // A producer that does not yet know its total must be able to say so, and "0" is a different claim — it
         // says there is nothing to do, which renders as an instantly complete bar over work that has not started.
         assertTrue(ProgressSink.UNKNOWN < 0, "UNKNOWN cannot be confused with a real count");
+    }
+
+    @Test void countingBeginsOnceTheDenominatorArrivesRatherThanAtTheStart() {
+        // The ordering the adapter exists for (S-09, T-14.45). A decode learns its element count part-way in —
+        // it is read out of the blob after the task has begun — so beginning eagerly would mean beginning with
+        // UNKNOWN and then beginning again with the real number, which renders as a bar that restarts.
+        Recording recording = new Recording();
+        WorkCounter counter = ProgressSink.counting("Reading the project", recording);
+
+        assertEquals(List.of(), recording.calls, "nothing is announced before the work says anything");
+
+        counter.expecting(500);
+        counter.worked(100);
+
+        assertEquals(List.of("begin:Reading the project:500", "worked:100"), recording.calls);
+    }
+
+    @Test void andCountingWithoutATotalIsHonestlyIndeterminate() {
+        // A producer that counts and never states a total: the units still have to reach the sink, and the task
+        // still has to begin, or a wait shows nothing at all. UNKNOWN is what this class's own note calls the
+        // right answer until a denominator exists.
+        Recording recording = new Recording();
+        WorkCounter counter = ProgressSink.counting("Reading the project", recording);
+
+        counter.worked(7);
+
+        assertEquals(List.of("begin:Reading the project:" + ProgressSink.UNKNOWN, "worked:7"), recording.calls);
+    }
+
+    @Test void andBeginsOnlyOnceHoweverOftenTheTotalIsRestated() {
+        Recording recording = new Recording();
+        WorkCounter counter = ProgressSink.counting("Reading the project", recording);
+
+        counter.expecting(500);
+        counter.expecting(900);
+        counter.worked(1);
+
+        assertEquals(List.of("begin:Reading the project:500", "worked:1"), recording.calls,
+                "a second denominator is a second task to a binding, and one wait is one task");
+    }
+
+    @Test void andACounterCannotBreakTheWorkItIsCounting() {
+        // The guard applied where the counter is handed out, so a producer never wraps its own reporting calls.
+        // A decode that threw because a progress bar did is the failure ProgressSink.guarded exists to prevent.
+        WorkCounter counter = ProgressSink.counting("Reading the project", new ProgressSink() {
+            @Override
+            public void begin(String task, int total) {
+                throw new IllegalStateException("the widget was disposed");
+            }
+
+            @Override
+            public void worked(int units) {
+                throw new IllegalStateException("the widget was disposed");
+            }
+        });
+
+        counter.expecting(10);
+        counter.worked(1);
     }
 }

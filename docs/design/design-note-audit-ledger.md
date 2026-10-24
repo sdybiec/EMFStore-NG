@@ -18767,3 +18767,37 @@ legitimate. A multi-package metamodel has no single nsURI to take either.
 While there: the controller had been counting **every** non-locked rejection as a stale base, so a wrong-vintage
 refusal would have moved the one ratio an operator tunes optimistic concurrency against. It now counts neither
 contention signal for a skew, and says why — the server counts that refusal itself.
+
+### A checkout reports its two phases, and counting at one of the codec's two doors was green everywhere (2026-10-24)
+
+Step 4 of [the progress note](client-progress-and-cancellation.md) reported an `update`; this is the checkout,
+asked for by a consumer that profiled 25 seconds of a 35-second launch into one of them and had nowhere to put a
+bar. The seam is recorded in that note's new §6h, including why `WorkCounter` is in `repository-core` (ADR 0001:
+the producer is the codec and the codec cannot name a `repository-client` type) and why only the in-process
+binding reports.
+
+**The finding worth keeping is where the counting was put first.** `BinaryVersionCodec.decode` counts, and three
+tiers of test agreed it did: the codec counted, `ProgressSink.counting` named, the in-process binding carried the
+counter across. The end-to-end test then recorded one task where the design says two — and the first diagnosis of
+that was itself wrong. The fixture was `InMemoryPersistenceProvider`, which gives a checkout back the object it
+was handed; no blob, no decode, nothing to count. That is a measurement with no subject, which this ledger has
+recorded before under a different subject and recognised late again here. On H2 the test still recorded one task,
+and that was real: `lazySnapshotReads` is a `JdbcPersistenceProvider` default, so a resolve reaches the blob
+through `lazySnapshot` and never through `decode`. One loop, two entry points, and the counted one was not the
+one production uses.
+
+> **A seam at one door of a two-door method is green at every tier that can see one door.** Nothing below the
+> provider choice can tell which path a real checkout takes, so no module test could have failed. What failed was
+> a test with the whole chain on its classpath over a store that actually encodes — and it failed legibly only
+> because it asserted both task names in order rather than that *something* was reported.
+
+**What the run cannot say.** Nothing here has been seen on a bar: the three tiers and the end-to-end test assert
+against recording sinks, and no RCP or browser binding was exercised. The 53–72% / 26–45% split and the 28–33 µs
+an element are the consumer's measurements on its own project; nothing in this repository re-measured them, and
+the tests make no claim about what share of a launch a checkout is. Nothing has been published, so the consumer
+that asked for this still cannot depend on it.
+
+**No falsification-manifest row.** The five counting sites were each exercised by a test that fails without them,
+and the decay this seam is exposed to is the one that just happened — a second route into the same loop. A row
+replaying an injection at one route would not have caught it either, which is an argument for the end-to-end test
+existing and not for a manifest row. The row to add is on the day a provider gains a third path to the blob.

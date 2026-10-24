@@ -24,6 +24,25 @@ public interface ServerConnection {
     CheckoutResult checkout(String projectId);
 
     /**
+     * {@link #checkout}, counting the elements decoded on the way (S-09, T-14.45).
+     *
+     * <p>A large checkout is a wait with nothing on screen: S-09 measured 25 seconds on a 503,497-element
+     * project, 53–72% of it inside the server's decode. This is how that wait reaches a bar.
+     *
+     * <p><b>The default ignores the counter</b>, which is the honest answer for a binding that cannot report
+     * rather than a gap to be filled later. The in-process binding overrides it — the decode is on this side of
+     * the call, so the counter reaches {@code BinaryVersionCodec} directly. <b>The HTTP binding does not</b>:
+     * the decode happens on the server, the result arrives as one response, and there is no progress to observe
+     * without a protocol that streams it. Reporting nothing is then correct and a caller sees an indeterminate
+     * bar; inventing units from the bytes received would measure the 1.4–2.0% that S-09 identified as H2 and
+     * produce a bar that finishes in half a second — the alternative that measurement exists to refute.
+     */
+    default CheckoutResult checkout(String projectId,
+                                    com.humanfactor.emf.repository.progress.WorkCounter counter) {
+        return checkout(projectId);
+    }
+
+    /**
      * Fetch a specific historical version into a local base state (spec §8.1). Optional: a binding that
      * cannot address versions directly throws {@link UnsupportedOperationException}. The HTTP and in-process
      * bindings both support it.

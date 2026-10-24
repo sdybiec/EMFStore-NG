@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.emf.workspace;
 
 import com.humanfactor.emf.repository.client.ChangeRecorder;
+import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.model.Project;
@@ -46,13 +47,43 @@ public final class EmfWorkspace {
     private final Function<XMIResource, ChangeRecorder> recording;
     private final String declaredMetamodelId; // null = handles from this workspace declare nothing
 
+    /** Where a checkout says how far it has got, or {@code ProgressSink.NONE}. See {@link #reportingTo}. */
+    private final ProgressSink progress;
+
     private EmfWorkspace(ServerConnection connection, String clientId, Clock clock,
                          Function<XMIResource, ChangeRecorder> recording, String declaredMetamodelId) {
+        this(connection, clientId, clock, recording, declaredMetamodelId, ProgressSink.NONE);
+    }
+
+    private EmfWorkspace(ServerConnection connection, String clientId, Clock clock,
+                         Function<XMIResource, ChangeRecorder> recording, String declaredMetamodelId,
+                         ProgressSink progress) {
         this.connection = connection;
         this.clientId = clientId;
         this.clock = clock;
         this.recording = recording;
         this.declaredMetamodelId = declaredMetamodelId;
+        this.progress = progress == null ? ProgressSink.NONE : progress;
+    }
+
+    /**
+     * This workspace, reporting a checkout's progress to {@code sink} (S-09, T-14.45).
+     *
+     * <p>Additive on the fluent builder, like {@link #declaring}: a new instance rather than a setter, because
+     * this class is a value several handles may be taken from and a caller that reports one checkout must not
+     * silently start reporting somebody else's.
+     *
+     * <p><b>Two tasks, not one</b>, because S-09 measured two different costs and a single bar over both would
+     * stall at the handover. The decode is the server's — 53–72% of a large checkout — and the materialisation
+     * is EMF's, 26–45%; each gets its own {@code begin}, so a binding renders a bar that reaches the end of one
+     * phase and starts the next rather than one that appears to freeze at three quarters.
+     *
+     * <p>What the decode can report depends on the binding underneath: the in-process one carries the counter to
+     * the codec, and the HTTP one reports nothing because the decode is in another process. Both are honest, and
+     * {@code ServerConnection.checkout(String, WorkCounter)} says why the second is not a gap.
+     */
+    public EmfWorkspace reportingTo(ProgressSink sink) {
+        return new EmfWorkspace(connection, clientId, clock, recording, declaredMetamodelId, sink);
     }
 
     /** Bind a connection with default identity ({@link #DEFAULT_CLIENT_ID}) and the system clock. */
@@ -118,7 +149,7 @@ public final class EmfWorkspace {
      * does not.
      */
     public EmfWorkspace declaring(String metamodelId) {
-        return new EmfWorkspace(connection, clientId, clock, recording, metamodelId);
+        return new EmfWorkspace(connection, clientId, clock, recording, metamodelId, progress);
     }
 
     /**
@@ -132,7 +163,7 @@ public final class EmfWorkspace {
     /** {@link #checkout(String, EPackage)} with an explicit resource URI name. */
     public EmfWorkspaceProject checkout(String projectId, EPackage metamodel, String resourceName) {
         return EmfWorkspaceProject.checkout(connection, projectId, metamodel, resourceName, clientId, clock,
-                recording, declaredMetamodelId);
+                recording, declaredMetamodelId, progress);
     }
 
     /** Publish {@code seed} as a new project and return an EMF-backed handle over it. */

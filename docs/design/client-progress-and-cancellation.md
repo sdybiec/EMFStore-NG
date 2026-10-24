@@ -59,7 +59,8 @@ options are a label and a spinner.
 |---|---|---|
 | `commit` | ~~pending operation count~~ **none** | the count is known; the work is one round trip — see §6d |
 | `update` | operations in the fetched span | after the fetch — indeterminate, then determinate |
-| `checkout` / `share` | element count | after materialize, before the snapshot write |
+| `checkout` | element count, read out of the blob | before the first element — see §6h |
+| `share` | element count | after materialize, before the snapshot write |
 | `syncWhenFree` | `SyncRetry` attempts and deadline | up front — and it is the interesting one |
 | blob put / get | none | `BlobTransport` is `byte[]` in, `byte[]` out |
 | `exportHistory` / `importHistory` | none | the gateway exchanges an opaque `byte[]` |
@@ -492,6 +493,79 @@ a check living only inside it sees nothing, and a caller who aborted while that 
 commit sent anyway — believing it had not. Each check was falsified by hand against the other in place, because
 each one alone leaves a different test red.
 
+## 6h. A checkout, which needed the count to come from the other side of the wire
+
+Step 4 reported an `update`, where the denominator arrives with the span. A checkout is the other shape: the
+number exists before any of the work, and it exists **in the server tier** — which is why this step is the one
+that needed a type in `repository-core`.
+
+The ask came from a consumer. Sonoteca profiled a 35-second launch and found 25 of it in one checkout of a
+40,000-track library — 250,935 elements, linear at 28–33 µs an element — with its splash sitting on a phase
+label and no bar. Its spike attributed 53–72% of the samples to `BinaryVersionCodec$Counting.read`,
+`JdbcPersistenceProvider` and `EmfWorkspace.checkout`, and 26–45% to EMF's own materialisation, with H2 at
+1.4–2.0%.
+
+**Two tasks, because that split is a handover.** One bar across both stalls where the first ends and then
+restarts at a number nothing explains. So the checkout opens *Reading the project* and then *Building the
+model*, each with `done()` from a `finally`, and §6c's rule about an empty task holds for both.
+
+**The denominator for the second is carried, not recounted.** `Project` exposes `elementIds()` and no size, so
+counting it again would mean walking a quarter of a million ids to produce a number the first phase was already
+told. The decode states it, the checkout keeps it, and the materialisation begins with it.
+
+**`WorkCounter` is in `repository-core`, and ADR 0001 is the reason.** The producer is the codec, in
+`repository-server`, which must not depend on `repository-client` — so `ProgressSink` is not a type it can name.
+`WorkCounter` is therefore a two-method numbers-only counter in core (`expecting`, `worked`, a `NONE`), and
+`ProgressSink.counting(task, sink)` adapts it on the client side. The split is not only a dependency dodge: a
+server tier has no business inventing a user-facing phrase, and this way it does not have one to invent.
+
+**It arrives ambiently, through `CurrentWork`.** Between the checkout and the counting loop sit
+`RepositoryService`, `VersioningEngine`, `baseStateOf`, `LazySnapshotReads` and the provider — five layers with
+no interest in progress, and a progress argument on each is five signatures widened to carry something four of
+them only pass along. `CurrentWork` mirrors `TraceContext`: a thread-local, entered in a scope that restores
+whatever it displaced, and `current()` answers `WorkCounter.NONE` rather than null.
+
+**Only the in-process binding reports, and that is an answer rather than a gap.** `CurrentWork` is a
+thread-local and the decode runs on the caller's thread *inside* `InProcessServerConnection.checkout`, so the
+counter reaches it with nothing in between knowing. Over HTTP the decode happens on a server, and the response
+is one body that is either complete or not; the overload's default therefore delegates and reports nothing.
+`ServerConnection.checkout(String, WorkCounter)` says so in its own javadoc, so a reader of the HTTP binding
+finds a decision there rather than an omission.
+
+**Batched at `ELEMENTS_PER_REPORT = 1_000`,** because a quarter of a million calls to move something a display
+redraws a few times a second is a cost the bar would be adding to the wait it describes. The remainder after the
+last whole stride is reported too — a bar that stops at 250,000 of 250,935 never finishes.
+
+### The wrong turn, which only the end-to-end test could find
+
+Counting was first added in `decode` alone, and every module-level test passed: the codec counted, the adapter
+named, the in-process binding carried. The end-to-end test then recorded **one** task instead of two, and the
+first reading of that was wrong twice over.
+
+The fixture was `InMemoryPersistenceProvider`, which hands a checkout back the very `Version` object it was
+given. There is no blob, so there is no decode, so there was nothing to count — a measurement with no subject
+rather than a finding, and exactly the shape the ledger warns about. Rebuilt on H2, the test still recorded one
+task, and *that* was the real defect: `lazySnapshotReads` is a `JdbcPersistenceProvider` default, so a resolve
+reaches the blob through `lazySnapshot` and never through `decode`. Two entry points to one loop, and the one
+production uses was the uncounted one.
+
+> **Progress belongs to the loop, not to the door.** A seam added at one entry point of a method with two is
+> green at every tier that can see only one of them. What found it was a test with the whole chain on its
+> classpath and a real store underneath — and what made the first failure legible was that the assertion named
+> both tasks in order rather than asserting that *something* was reported.
+
+`lazySnapshot` now picks the counter up the same ambient way, and `TheDecodeSaysHowFarItHasGotTest` asserts both
+doors reach the same denominator.
+
+### What this step cannot say
+
+- **Nothing here has been seen on a bar.** The counting is asserted at three tiers and end to end against a
+  recording sink; no RCP or browser binding was run against it in this work.
+- **The consumer is in another repository** and its own wiring is not covered by any check here. Nothing has
+  been published either, so a consumer cannot yet depend on this.
+- **The numbers above are the consumer's measurements**, taken on its own project at its own scale. Nothing in
+  this repository re-measured them, and the checkout's share of a launch is not a claim these tests make.
+
 ## 7. What this note does not settle
 
 - **Whether attachments need byte-level progress.** They cannot have it while `BlobTransport` exchanges whole
@@ -502,6 +576,9 @@ each one alone leaves a different test red.
   still stands: whatever it binds will look nothing like an `IProgressMonitor`.
 - **What a "background operations" view would be.** Option D is the right foundation for one and this note does
   not argue for building either.
+- **Whether a checkout can report over HTTP.** It cannot while the response is one body, and making it report
+  would mean a streamed or polled read — a transport decision, like byte-level attachment progress above, rather
+  than a progress one. §6h records the default that stands in the meantime.
 - **Whether `traced` and a progress sink should be the same bracket.** They wrap the same three calls and have
   different lifetimes — the recorder is installed only while the Sync Trace view is open. Merging them would make
   progress depend on a diagnostics view being open, which is why this note does not, but the duplication between
