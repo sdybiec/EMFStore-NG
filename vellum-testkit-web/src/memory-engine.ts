@@ -86,6 +86,27 @@ export class MemoryMergeCoreBundle implements MergeCoreBundle {
         + "a stand-in would be a second canonicaliser to keep in step with the Java one -- see digestJson.",
     );
   }
+
+  /**
+   * Refused on the same grounds, and the grounds are stated most plainly by the thing it would stand in for:
+   * `validateJson` exists so the browser runs *the server's own* `SchemaModelValidator` over the same projection
+   * the server enforces, because "a validator written separately in TypeScript would be a second implementation
+   * of one set of schema rules". A double that answered would be precisely that second implementation, and the
+   * failure mode is the worst available — returning `{"violations":[]}` would report every project conformant
+   * and pass tests that exist to catch a non-conformant one.
+   *
+   * <p>Safe to refuse because nothing reaches it by accident: a `ConformanceValidator` is constructed with a
+   * schema, so a testkit workspace that configures none never calls this. Drive conformance against the
+   * transpiled engine (pass `bundle` to `openTestWorkspace`, or the `run-parity-conformance` tier).
+   */
+  validateJson(_projectJson: string, _schemaJson: string): string {
+    throw new Error(
+      "MemoryMergeCoreBundle cannot judge conformance. The point of validateJson is that it is the server's own "
+        + "SchemaModelValidator rather than a second implementation of the schema rules, and a stand-in that "
+        + "answered 'no violations' would pass every test written to catch a violation. Drive conformance "
+        + "against the transpiled engine (pass `bundle` to openTestWorkspace) or a live server.",
+    );
+  }
 }
 
 /** The outcome of one reconcile, in the shape both the session verbs and {@link MergeCoreBundle.mergeJson} report. */

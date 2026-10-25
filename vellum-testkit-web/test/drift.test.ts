@@ -79,10 +79,11 @@ function faulty(wrap: (session: WorkspaceSession) => WorkspaceSession): MergeCor
     maxSeverity: (a, b) => real.maxSeverity(a, b),
     openSession: (baseJson, projectId, baseVersion) => wrap(real.openSession(baseJson, projectId, baseVersion)),
     // Delegated like the rest, which here means they throw. A fault bundle is "correct about everything except the
-    // one thing", and correct for these two is refusing — writing a plausible digest in to satisfy the compiler
+    // one thing", and correct for these three is refusing — writing a plausible digest in to satisfy the compiler
     // would make the fault bundle better behaved than the double it is impersonating.
     digestJson: (projectJson) => real.digestJson(projectJson),
     canonicalFormJson: (projectJson) => real.canonicalFormJson(projectJson),
+    validateJson: (projectJson, schemaJson) => real.validateJson(projectJson, schemaJson),
   };
 }
 
