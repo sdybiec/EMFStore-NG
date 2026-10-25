@@ -19788,3 +19788,110 @@ correctness gap rather than the next feature.
 and V15. Nothing in any of them touches a gated class, which is an argument and not a result.
 
 **Windows is unchanged** — last green `10a013e`, for the eighteenth entry running.
+
+## 2026-10-25 — the torture tiers at `162d75f`, where the FORMAT_5 question finally gets a number instead of a disclaimer
+
+**1,390 tests / 0 failures / 41 skipped with the flag, in 15:17. 1,390 / 0 / 59 without, in 06:35.** Both
+`BUILD SUCCESS`. This closes the open statement the entry before last left: *"the gated torture tiers have not
+run since `0a2a02a`, which predates the write flip, the commit-path wiring and V15 — nothing in any of them
+touches a gated class, which is an argument and not a result."* It is a result now, and the argument was
+right but for a reason narrower than it claimed.
+
+### The arithmetic, with both arms from one container and one head
+
+18 gated methods across 7 classes, counted before the run. The flag turned **59 skips into 41 — exactly 18.**
+
+The new thing here is procedural: **both arms were run back to back on the same head**, rather than taking the
+without-flag half from a neighbouring commit's sweep. Every previous entry in this series either stated a
+precision about a baseline measured elsewhere or, for the last three, leaned on the sweep's own `mvn verify`
+total to make that half a measurement. This one needs neither — `1,390 / 59` and `1,390 / 41` are the same
+reactor, the same container, twenty minutes apart.
+
+**And the delta localises.** The global 18 is the weaker form of the check: 18 skips becoming runs anywhere in
+a 1,390-test module would satisfy it. Per class, the without-flag skips of the seven gated classes are
+2 + 4 + 4 + 3 + 3 + 1 + 1 = **18**, and all seven are at 0 skipped with the flag. So every one of the 18 is
+where the annotation count says it should be, and none of the delta came from somewhere else.
+
+| gated class | tests | skipped (on / off) | time |
+|---|---|---|---|
+| `TierATortureTest` | 10 | 0 / 3 | 53.3 s |
+| `JdbcTortureTest` | 9 | 0 / 4 | 22.5 s |
+| `TortureContentionTest` | 6 | 0 / 2 | **210.7 s** |
+| `HessianTortureTest` | 5 | 0 / 4 | 4.0 s |
+| `PowerCutTortureTest` | 5 | 0 / 1 | 30.2 s |
+| `LostAnswerTortureTest` | 5 | 0 / 1 | 16.9 s |
+| `HttpTortureTest` | 4 | 0 / 3 | **175.1 s** |
+
+### The per-class series, now three runs long
+
+| class | `0618199` | `0a2a02a` | `162d75f` |
+|---|---|---|---|
+| `TortureContentionTest` | 210.4 s | 211.4 s | **210.7 s** |
+| `HttpTortureTest` | 176.8 s | 176.6 s | **175.1 s** |
+| `JdbcTortureTest` | 21.9 s | 21.9 s | 22.5 s |
+| `PowerCutTortureTest` | 26.6 s | 29.2 s | 30.2 s |
+| `TierATortureTest` | 46.0 s | 55.8 s | **53.3 s** |
+| whole run | 14:42 | 15:38 | 15:17 |
+
+**The two dominant classes have now held within 0.8% across three runs and two containers.** They are 44% of
+the run and the ones a concurrency or durability regression would surface in, so this is the half that makes a
+green here mean anything at all.
+
+**`TierATortureTest` was the one number the previous entry flagged rather than waved through**, at 1.21 over
+`0618199` with its neighbours flat — the timing rule's first reading, which makes it a signal and not a
+datacentre. The next sample moved the other way: 46.0 → 55.8 → 53.3. Three samples of a ~52-second tier with
+no monotone shape, so this does not confirm a regression and does not retire one either. What it does settle
+is that the previous entry was right to record it and wrong to have been able to do more: a single sample was
+not enough to act on, and the second sample's only contribution is to say the first was not the start of a
+trend. It stays on the list.
+
+### What a gated green now covers, which is one class of the seven and not zero
+
+The previous entry's two disclaimers were **"nothing about FORMAT_5"** and **"nothing about partitioning at
+all — `partition(..)` still has no production caller."** Both premises are now false and the conclusion is only
+partly so, which is worth more than repeating either sentence.
+
+`insertVersion` opens a `CurrentPartitioning` scope on every commit and `encodeTo` stamps FORMAT_5
+unconditionally, so any gated class that stores a snapshot through the real store now exercises both. Checking
+which do, rather than assuming the suite is uniform:
+
+| runner the gated classes drive | provider it builds | encodes? |
+|---|---|---|
+| `TortureHarness` (`TierA`, `PowerCut`, `LostAnswer`) | `InMemoryPersistenceProvider` | no |
+| `BarrierRunner` (`TortureContention`) | `InMemoryPersistenceProvider` | no |
+| `HttpTortureRunner`, `HessianTortureRunner` | `InMemoryPersistenceProvider` | no |
+| `JdbcTortureRunner` (`JdbcTortureTest`) | `JdbcPersistenceProvider` | **yes** |
+
+**Six of the seven never encode anything**, so they write no FORMAT_5 blob and enter no scope; their green is
+a statement about the concurrency, lost-answer and power-cut paths and nothing else, exactly as before. The
+seventh — `JdbcTortureTest`, 9 tests, 22.5 s — is the one whose commits go through `encodeTo` and the scope.
+That is the number this entry adds: the FORMAT_5 write path has gated coverage in **one of seven** gated
+classes, which is neither the "nothing" the last entry claimed nor the whole suite.
+
+**And only the scope's null arm.** No file under `it/torture/` calls `setContainment` or `setFragmenting` — the
+only caller anywhere in the tree is `PartitionsAreAssignedAtCommitTest` — so what `JdbcTortureTest` exercises
+is `assignmentFor` returning null and the blob recording *no declaration*. The branch that computes a real
+assignment has exactly the five tests written for it and gains nothing here.
+
+### What this run cannot say
+
+**Nothing about a real assignment under stress.** The positive arm has no gated coverage at all: an assignment
+computed while a commit races another, or while a node dies mid-write, is untested, and testing it needs a
+gated class that publishes a declaration — which none does. A green torture run is not evidence about it, and
+the table above exists so that this entry cannot be read as though it were.
+
+**The five FORMAT_5 and partition tests that ran inside this pass are a re-run, not new information.**
+`Format5PartitionMembershipTest` 10, `PartitionsAreAssignedAtCommitTest` 5, `WhatPartitioningAtEncodeTimeCosts`
+1, `WhatAPartitionScopedReadWouldSave` 2, `WhatCarryingAPartitionWouldCostTheIndex` 1 — all ungated, all
+already covered by the ordinary module pass and by the sweep recorded one entry up.
+
+**Nothing about the fingerprint being honoured.** It is written and no reader compares it to the project's
+current declaration, so a stale assignment is still representable; no test here or anywhere else refuses one.
+
+**Windows is unchanged** — last green `10a013e`. Deliberately without the running ordinal, because that
+ordinal is wrong: it reads ...12, 13, 14 and then **restarts at 11**, so four entries re-use 11–14 and
+everything after is four low. The previous entry's "eighteenth" is the twenty-second; this would be the
+twenty-third. It is the third hand-maintained count in this project to drift — after the 51 checks and the
+`it/torture/` file count, both corrected in CLAUDE.md this week — and the same lesson applies: cite the commit,
+which is checkable, rather than a tally, which is not. The 28 existing occurrences stand as written; this
+document is append-only and a wrong number that has been explained is worth more than a silently corrected one.
