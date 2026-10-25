@@ -19479,3 +19479,75 @@ up.
 no assignment is computed anywhere — so no torture test exercises a partition, and none could.
 
 **Windows is unchanged** — last green `10a013e`, for the thirteenth entry running.
+
+## 2026-10-25 — FORMAT_5 is the write format, and the design's weakest sentence was about the code, not the bytes
+
+Phase 2 of [`addressable-partition-membership.md`](addressable-partition-membership.md): `encodeTo` stamps
+FORMAT_5, `shouldReencode` means "older than FORMAT_5" so FORMAT_4 blobs upgrade on read, and the golden family
+moved as it has at every previous bump — FORMAT_4's lock kept its decode half and lost its write assertion.
+Verified at `cab9b71`: `repository-server` 1,067 / 0 / 6 and `repository-integration-tests` 1,389 / 0 / 59.
+
+### The finding: "computed at encode time" is not a moment, it is six call sites
+
+The design said the assignment is *"computed at encode time, on the snapshot being written, by the encoder that
+is already walking it."* Building the flip showed that wrong. `encode` has **six call sites** in
+`repository-server`, and two of them — `JdbcPersistenceProvider`'s eager migration and its stale-blob rewrite —
+re-encode a **decoded historical version**. An encoder that computed an assignment would compute one there too,
+under *today's* declaration, for a snapshot written under another: the stale-declaration hazard the design
+names, arriving from the other side, where the fingerprint would record today's answer and leave the blob
+looking freshly correct.
+
+So the default write carries both fields saying *no declaration* — a null fingerprint and a count of `-1` — and
+`encodeFormat5` remains the assignment-carrying entry point for a caller that knows it is storing a new
+snapshot. The format is now universal, which is what makes a later assignment safe to add; what phase 2 settled
+is that the assignment is **not the encoder's to compute**.
+
+**And the shape of the mistake is the same one that produced the `shouldReencode` defect a phase earlier**,
+which is why it is worth stating as a pattern rather than twice as an incident: that document reasoned carefully
+about the bytes and barely at all about the code around them. Its readers, writers, fields and migration
+semantics are all argued for; who *calls* the encoder, how many of them there are, and which are re-encoding
+something historical appear nowhere — and both defects live exactly there. **A format design that stops at the
+format reads as complete and is not.**
+
+### Four guards, three modules, and the useful one was written for something else
+
+| guard | what it was for |
+|---|---|
+| `BinaryVersionCodecTest.theFormatIsSelfDescribing` | the written format byte |
+| `Format5PartitionMembershipTest` (phase 1's own) | that nothing wrote FORMAT_5 *yet* |
+| `JdbcPersistenceProviderTest` ×2 | re-encode-on-read upgrades a row |
+| `TunableSettingsWiringTest` | that a **setting** reaches the store |
+
+The last is the interesting one. Its message reads *"the blob is still in the old format after a read:
+`vellum.store.reencode-on-read` does not reach the store, so a format rollout converges on nothing"* — written
+to catch a configuration key that fails to wire through, and it caught a write-format flip correctly without
+modification, needing only its literal updated. For a change that alters the bytes of every blob this server
+will ever store, four is the right number of guards; one would have been the worrying answer.
+
+### Two mistakes of mine, which cost three commits on a correct change
+
+Worth recording because neither was in the code.
+
+**I reported a per-class result as a module result.** `984ad88` went out with "33 of 33 on the two codec
+classes" while the module run was still in flight — after a message in which I had myself named the migration
+paths as the thing only a full pass could speak to. The full pass then failed on exactly those paths. Saying
+what a run will be able to tell you and then not waiting for it to tell you is worse than not saying it.
+
+**I claimed a sweep I had done by grep shape rather than by concept.** After fixing the first two, I said I had
+swept for every assertion pinning a write format; I had grepped `assertEquals(4, …[2])`. A fourth assertion
+expressed the same belief through a helper — `formatByte(ds, "aged")` — and was invisible to that pattern while
+being the same defect. The claim is what stopped anyone looking. The sweep is now by concept and is clean: seven
+assertions say 5 (the write format) and eight say 1–4, every one a read lock on a golden or a planted fixture.
+
+### What this still cannot say
+
+**No assignment is computed anywhere**, so partition membership is addressable in the format and absent in every
+blob the server writes. `partition(..)` still has no production caller.
+
+**The second whole-project walk has never been priced.** Computing an assignment means partitioning the snapshot
+at encode time — a second walk over a project the encode already walks once. The design asserted the cost was
+acceptable; nobody has measured it, and it should be measured *before* a caller is wired, not after.
+
+**No sweep at this head.** Both affected modules are green; the 51-check gate has not run since `2ae49be`.
+
+**Windows is unchanged** — last green `10a013e`, for the fourteenth entry running.

@@ -1,9 +1,11 @@
 # Addressable partition membership in the snapshot index
 
-**Status:** phase 1 built (`fbe1900`); phase 2, the write flip, is not. Step 1 of
+**Status:** phases 1 and 2 built (`fbe1900`, `984ad88`) — FORMAT_5 is readable and is now the write format.
+What remains of step 1 is supplying an assignment, and §"Where the assignment comes from" is the part that
+changed most on contact with the tree. Step 1 of
 [partition-scoped-reads.md](partition-scoped-reads.md), which that note said "is not designed". Written against
-the tree at `03d08fb`, and **amended on building it** — two of its decisions were wrong, and §"What the building
-changed" records them rather than quietly restating the design as though it had always said this.
+the tree at `03d08fb`, and **amended twice on building it** — three of its decisions were wrong, and §"What the
+building changed" records them rather than quietly restating the design as though it had always said this.
 
 Whether any of it should be built turns on a number that is not in this repository — see that note's decision
 rule. This document answers *how*, so the answer is ready if the number says yes, and so that the cost of saying
@@ -102,9 +104,25 @@ containment, so the publish is one more field on the share call, beside the cont
 
 ## When it is computed, and the two ways it goes silently wrong
 
-Computed at **encode time**, on the snapshot being written, by the encoder that is already walking it. The
-partitioner now reads through `elementForReading`, so it does not materialise a lazy project (that is the step
-`partition-scoped-reads.md` records as taken, and this is the caller it was waiting for).
+This section said: *computed at encode time, on the snapshot being written, by the encoder that is already
+walking it.* **That is wrong, and building phase 2 is what showed it.** The sentence treats "encode time" as a
+single moment. It is six call sites in `repository-server`, and two of them — `JdbcPersistenceProvider`'s eager
+migration and its stale-blob rewrite — re-encode a **decoded historical version**. An encoder that computed an
+assignment would compute it there too, under *today's* declaration, for a snapshot written under a different
+one: the stale-declaration hazard below, arriving from the other direction, where the fingerprint would record
+today's answer and make the blob look freshly correct.
+
+So the assignment is **not** the encoder's to compute. It is supplied by a caller that knows it is storing a
+*new* snapshot and can say what the partitions are — `BinaryVersionCodec.encodeFormat5` is that entry point, and
+the default write deliberately carries the two fields saying *no declaration* rather than inventing an
+assignment at six sites where only some could be right. Which caller, and where the declaration reaches it, is
+the next phase's question; what this phase settled is that the answer is not "the encoder".
+
+The partitioner's own half still holds: it reads through `elementForReading`, so computing an assignment does
+not materialise a lazy project (the step `partition-scoped-reads.md` records as taken, and the caller it was
+waiting for). **What has never been priced is that it is a second whole-project walk**, added to a snapshot
+encode that already walks the project once. The design asserted that cost was acceptable and nobody has measured
+it; it should be measured before a caller is wired, not after.
 
 Two failure modes, both silent, both needing a guard rather than a comment:
 
@@ -131,7 +149,15 @@ explicit. Corrected rather than followed.) The established order from [version-f
 unchanged:
 
 1. **Teach every reader FORMAT_5 first**, still writing FORMAT_4. No node can produce a blob another cannot read.
-2. **Then flip the default write.** Two commits, so the fleet is readable in between.
+   — done, `fbe1900`.
+2. **Then flip the default write.** Two commits, so the fleet is readable in between. — done, `984ad88`.
+
+Both steps landed in that order, and the golden family moved as it has at every previous bump: FORMAT_4's lock
+kept its decode half and lost its write assertion, and `version-format-5.b64` now locks what `encode` produces.
+There are **two** FORMAT_5 goldens on purpose — that one, which is what a store will be full of and which locks
+five bytes that say *nothing*, and `version-format-5-partitioned.b64`, which locks the layout the feature is
+for. Writing the fields only when an assignment exists would have produced two incompatible FORMAT_5 layouts,
+and nothing short of a byte-exact lock on the empty case would have noticed.
 
 FORMAT_4 and earlier stay decodable indefinitely and read as `ABSENT` — a project shared before this keeps
 working and is never rewritten before it can be read, which is the PROD-01 guarantee. A golden fixture per
@@ -164,6 +190,26 @@ It is worth naming why this document did not catch it. The design reasoned about
 and what a writer must emit, and said nothing about the third thing that touches a format byte — the migration
 path that decides a blob is behind. Both of this codec's earlier bumps had the newest readable format and the
 newest written format as the same number, so the distinction had never had to exist.
+
+### And what phase 2 changed (`984ad88`)
+
+**The write flip itself was the easy half**; what it taught is in §"Where the assignment comes from" above. The
+design's "computed at encode time by the encoder that is already walking it" is not merely incomplete — it is
+*wrong for two of the six call sites*, and in the direction that produces a plausible wrong answer rather than a
+missing one.
+
+The shape of the mistake is the same one that produced the `shouldReencode` defect a phase earlier, which is why
+it is worth naming twice: **this document reasoned carefully about the bytes and barely at all about the code
+around them.** The format's readers, its writers, its fields and its migration semantics are all argued for. Who
+*calls* the encoder, how many of them there are, and which of them are re-encoding something historical — none
+of that appears, and both defects live exactly there. A format design that stops at the format is incomplete in
+a way that reads as complete.
+
+**Four guards caught the flip**, across three modules: the codec's self-describing test, phase 1's own
+assertion that nothing wrote FORMAT_5 yet, the store's two re-encode-on-read tests, and a launcher wiring test
+whose message is about a *setting* failing to reach the store. The last of those is the interesting one — it was
+written for a different purpose and caught this correctly without modification, needing only its literal
+updated. For a change that alters the bytes of every blob the server will ever store, four is the right number.
 
 ## What this does not do
 
