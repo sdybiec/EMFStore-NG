@@ -107,7 +107,7 @@ class BinaryVersionCodecTest {
      * The format lock: the checked-in golden blob decodes to the canonical version, AND re-encoding the
      * canonical version reproduces the golden bytes exactly. An accidental change to the wire format (a
      * reordered field, a dropped tag) breaks this and forces a conscious decision — this is the PROD-01
-     * guarantee that history stays readable across releases. FORMAT_2 is now the default write format, so the
+     * guarantee that history stays readable across releases. FORMAT_5 is now the default write format, so the
      * lock is on the FORMAT_3 bytes.
      */
     @Test

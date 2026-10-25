@@ -103,7 +103,7 @@ class JdbcPersistenceProviderTest {
         // With opt-in, the read upgrades the row in place — and still returns the same version.
         Version v = new JdbcPersistenceProvider(ds).withReencodeOnRead().version(P, VersionId.of("v0"));
         assertEquals("v0", v.id().value());
-        assertEquals(4, dataOf(ds, "v0")[2]); // upgraded to the current write format
+        assertEquals(5, dataOf(ds, "v0")[2]); // upgraded to the current write format
     }
 
     @Test
@@ -118,8 +118,8 @@ class JdbcPersistenceProviderTest {
         List<Version> all = new JdbcPersistenceProvider(ds).withReencodeOnRead().versions(P);
 
         assertEquals(2, all.size());
-        assertEquals(4, dataOf(ds, "v0")[2]);
-        assertEquals(4, dataOf(ds, "v1")[2]);
+        assertEquals(5, dataOf(ds, "v0")[2]);
+        assertEquals(5, dataOf(ds, "v1")[2]);
     }
 
     private static JdbcDataSource freshDb(String tag) {
