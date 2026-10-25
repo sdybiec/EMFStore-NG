@@ -601,7 +601,13 @@ same six-point structural contract (identity, type, features, containment, order
   · [rendered one-page version](rendered/reserved-structure-metamodel.html) · [live ↗](https://claude.ai/code/artifact/67819873-a151-4531-9d52-d6c2b611ee83)
 - **[partition-scoped-reads.md](partition-scoped-reads.md)** — §14.4 against the build: every type partitioning
   names exists and no read reaches one, so this is the ask written down — what is built, what is not, and the
-  order the four remaining steps have to arrive in. Includes the consumer's measurement that asks for it.
+  order the four remaining steps have to arrive in. Includes the consumer's measurement that asks for it, the
+  skew and index-cost measurements it said step 1 was waiting on, and the decision rule that settles the whole
+  feature from one number nobody here has: a dominant partition of share `s` caps the saving at `1/s²`.
+- **[addressable-partition-membership.md](addressable-partition-membership.md)** — the design for step 1 of that
+  note: a fifth `int[]` in the snapshot index holding each element's partition-root slot, FORMAT_5, and the two
+  ways it would go silently wrong (a stale declaration, and ADR 0017's copy-forward reusing bytes for an element
+  whose partition moved because an edge elsewhere did).
 
 ## Keeping these notes honest
 

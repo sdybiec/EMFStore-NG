@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 104 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 101 design notes that leaves, **all 101 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
+what is still owed · **Coverage:** `docs/design/` holds 105 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 102 design notes that leaves, **all 102 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
 OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
@@ -18986,3 +18986,72 @@ not starting until one number arrives from outside.
 the whole mechanism remains correct, configured and inert.
 
 **Windows is unchanged** — last green `10a013e`, for the seventh entry running.
+
+## 2026-10-25 — the sweep at `54ea41d`: 5 of 51 red, one cause, and it was not a flake
+
+**51 checks across 6 gate workflows now, not 50** — `8d9fe69` added `run-parity-conformance.mjs` to the
+transpiled-engine workflow. CLAUDE.md's "Running the checks" paragraph still said 50, two clauses before its own
+warning not to maintain the list by hand; corrected in `54ea41d`, with 51 framed as a dated observation and
+`--list` named as the authority, because the count is the same trap one level down from the list.
+
+### The five failures were one defect wearing five faces
+
+`run-endpoint-contract`, `run-gateway-contract`, `run-blob-contract`, `run-realtime-contract` and the
+`@vellum/testkit` typecheck. Read as a verdict that would be badly wrong: four independent *conformance* tiers
+failing looks like the conformance work itself.
+
+It was a missing interface member. `8d9fe69` added `validateJson` to `MergeCoreBundle` — the browser running the
+server's own `SchemaModelValidator` rather than a second implementation of the schema rules — and
+`MemoryMergeCoreBundle` in `vellum-testkit-web` did not gain it, so the testkit stopped typechecking. The four
+contract tiers run `tsc` over `vellum-client-web/e2e`, which pulls the testkit in, so each failed with the same
+three TypeScript errors. **One cause, four misleading symptoms, and the symptom that named the cause was the
+fifth and least dramatic.** Worth remembering the next time a cluster of tiers in one workflow goes red together:
+the shared dependency is the first place to look, not the thing they are each named after.
+
+Fixed in `03d08fb` by having the double **refuse** rather than answer, which is not a shortcut but the rule
+already written in that file: `digestJson` and `canonicalFormJson` already throw, and `drift.test`'s fault bundle
+delegates to them with the reason recorded — "writing a plausible digest in to satisfy the compiler would make
+the fault bundle better behaved than the double it is impersonating."
+
+For `validateJson` the argument is stronger than for either, and the member's own javadoc makes it: the point of
+it is that it is the server's validator rather than a second implementation, so **a double that answered would be
+exactly that second implementation.** And the plausible stand-in is the worst one available — `{"violations":[]}`
+reports every project conformant and passes every test written to catch a violation.
+
+### What else the sweep says
+
+The other 46 passed, including both Tycho tiers, `mvn -B -e verify` at 531 s, the Postgres tier (checked both
+ways again, the sixth run: `Skipped: 0` in the tier and `Skipped: 5` under plain `verify`) and the release gate
+with its self-test. The engine bundle was rebuilt before the run — 30 commits of `repository-core` /
+`repository-client` had landed in this container since it was last built, which is squarely inside the freshness
+guard's scan, and CLAUDE.md prices the over-refusal at one rebuild against 21 tiers reporting on code that is not
+in the tree.
+
+Postgres was down on arrival for the fifth consecutive container; stale pid file removed, `vellum` role and
+database intact again.
+
+### The design that came out of the measurements
+
+[`addressable-partition-membership.md`](addressable-partition-membership.md) is new: step 1 of
+[`partition-scoped-reads.md`](partition-scoped-reads.md), which that note said was undesigned. It is **a design
+for unbuilt work**, so "audited" in this ledger's arithmetic means accounted for rather than verified against
+code — there is no code to verify it against, which is the point of writing it before building.
+
+Two things in it are worth surfacing here because they came from the measurements rather than from the note.
+The index-size figure **did not discriminate** between the note's two candidate designs, so the question became
+"must membership be readable without the index?" — it must not, and that settles it for the index. And the
+architectural objection I expected to be fatal dissolved on reading the tree: `PersistenceProvider.setContainment`
+*already* has the client publish its containment feature names at share, opaquely, with precisely the "the server
+cannot ask, so the client publishes" rationale in its javadoc. The missing half is a symmetric `setFragmenting`,
+not a new principle.
+
+### What this cannot say
+
+**The design is not a decision to build.** The cap measurement puts the whole feature at `1/s²`, and 1.33× on the
+shape the asking consumer describes. Writing the design down costs a document; the four steps cost a storage
+format, a server read, a wire verb and EMF proxies.
+
+**The re-run after the fix was the browser-e2e workflow and the testkit, not the full 51.** Those are the tiers
+that failed, and they pass; a full sweep at the fixed head has not been run as this entry is written.
+
+**Windows is unchanged** — last green `10a013e`, for the eighth entry running.
