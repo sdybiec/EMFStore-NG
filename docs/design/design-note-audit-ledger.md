@@ -19414,3 +19414,68 @@ produces one; `partition(..)` still has no production caller.
 Nothing in FORMAT_5 touches a gated class, which is an argument and not a result.
 
 **Windows is unchanged** — last green `10a013e`, for the twelfth entry running.
+
+## 2026-10-25 — the torture tiers at `0a2a02a`, and the first per-class comparison this suite has had
+
+**1,389 tests / 0 failures / 41 skipped, in 15:38.** All seven gated classes ran. Its own entry rather than
+folded into the sweep's, which the practice note one entry up would otherwise ask for: the sweep was already
+recorded before this run was asked for, so there was nothing left to fold into.
+
+### The arithmetic, with nothing inferred on either side
+
+18 gated methods across 7 classes, counted before the run. The flag turned **59 skips into 41 — exactly 18.**
+
+Both halves are now within-head and that has stopped being worth remarking on separately: `0a2a02a` is
+ledger-only over `2ae49be`, where the sweep's own `mvn -B -e verify` measured 1,389 / 59, so the two numbers
+describe byte-identical code. Earlier entries in this series each had to state a precision about a baseline
+taken from a neighbouring commit; the last three have not needed one, because recording the sweep's
+`verify` total made the without-flag half a measurement instead of an inference.
+
+| gated class | tests | skipped | time |
+|---|---|---|---|
+| `TierATortureTest` | 10 | 0 | 55.8 s |
+| `JdbcTortureTest` | 9 | 0 | 21.9 s |
+| `TortureContentionTest` | 6 | 0 | **211.4 s** |
+| `HessianTortureTest` | 5 | 0 | 4.2 s |
+| `PowerCutTortureTest` | 5 | 0 | 29.2 s |
+| `LostAnswerTortureTest` | 5 | 0 | 15.9 s |
+| `HttpTortureTest` | 4 | 0 | **176.6 s** |
+
+44 tests across the seven, 26 of them ungated. The ungated neighbours in the same package ran as they do in the
+ordinary pass: `EmfDrivenConvergenceTest` 3, `OrderedListConvergenceTest` 1, `SameValueAddConvergenceTest` 1,
+`TortureShrinkerTest` 4.
+
+### The comparison the previous entry made possible
+
+That entry recorded per-class times for the first time, noting there was nothing to compare its 210.4 s against.
+There is now:
+
+| class | `0618199` | `0a2a02a` | ratio |
+|---|---|---|---|
+| `TortureContentionTest` | 210.4 s | 211.4 s | **1.00** |
+| `HttpTortureTest` | 176.8 s | 176.6 s | **1.00** |
+| `JdbcTortureTest` | 21.9 s | 21.9 s | 1.00 |
+| `PowerCutTortureTest` | 26.6 s | 29.2 s | 1.10 |
+| `TierATortureTest` | 46.0 s | 55.8 s | **1.21** |
+| whole run | 14:42 | 15:38 | 1.06 |
+
+**The two dominant classes are flat to within a fifth of a percent**, which is the useful half: they are 44% of
+the run and the ones a concurrency or durability regression would show in. A total that moved 6% over classes
+that did not is the machine.
+
+**`TierATortureTest` at 1.21 is the one number not to wave through.** Its neighbours held, which by the timing
+rule's first reading makes it a signal rather than a datacentre — and it is a single sample of a 56-second tier,
+which is not enough to act on. Recorded as the thing to look at on the next run, which is exactly what per-class
+times were started for, and deliberately not as a finding.
+
+### What this run cannot say
+
+**Nothing about FORMAT_5.** No gated class goes near the codec's format dispatch, so a green here is a
+regression check on the concurrency, durability, lost-answer and power-cut paths — not coverage of the new
+format. That was the sweep's five parity harnesses and the codec's own five golden locks, recorded two entries
+up.
+
+**Nothing about partitioning at all.** `partition(..)` still has no production caller, phase 1 is read-only, and
+no assignment is computed anywhere — so no torture test exercises a partition, and none could.
+
+**Windows is unchanged** — last green `10a013e`, for the thirteenth entry running.
