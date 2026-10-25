@@ -19551,3 +19551,59 @@ acceptable; nobody has measured it, and it should be measured *before* a caller 
 **No sweep at this head.** Both affected modules are green; the 51-check gate has not run since `2ae49be`.
 
 **Windows is unchanged** — last green `10a013e`, for the fourteenth entry running.
+
+## 2026-10-25 — the sweep at `0c17486`: 51 of 51, and the parity harnesses are what verify a write format
+
+**All 51 checks across all 6 gate workflows pass, 0 skipped.** First attempt. This closes the previous entry's
+"No sweep at this head" — the fourth such closing today, which the practice note four entries up already
+diagnosed and which this entry does not re-argue.
+
+### Why this sweep, and not the module runs, is what settles phase 2
+
+`984ad88` changed the write format for **every blob this server will ever store**, and the module runs reach
+`repository-server` and `repository-integration-tests` — code that agrees with itself about what the bytes mean.
+Three tiers in the gate do not:
+
+* **The five parity harnesses: 32/32 fixtures each.** They drive the **transpiled** engine against the Java
+  goldens — a different implementation reading the same bytes. For a format change this is the strongest
+  evidence available anywhere in this repository, because every other check is the writer and the reader built
+  from one source. Nothing else in the gate can fail in the way a format bump fails.
+* **Both Tycho tiers**, so the RCP resolves and runs against a store whose write format moved underneath it.
+* **`scripts/verify.mjs` 12/12** and the release gate with its self-test, which read version-stamped surfaces
+  across the tree rather than through the codec.
+
+`mvn -B -e verify` reports **1,389 / 59**, identical to the direct module run at this code, so the arithmetic is
+a within-head measurement.
+
+### The Postgres tier, both halves, for the eighth run
+
+Tier at `Tests run: 5, … Skipped: 0`; plain `mvn -B -e verify` correctly not activating it at `Skipped: 5`.
+Postgres was down on arrival for the seventh consecutive container — stale pid removed, `vellum` role and
+database intact. The failure mode has not varied once.
+
+### Timing: nothing, and the first-of-kind tier was faster
+
+| tier | previous sweep | this sweep | ratio |
+|---|---|---|---|
+| `mvn -B -e verify` | 461.4 s | 452.8 s | 0.98 |
+| xvfb Tycho verify | 133.8 s | 131.9 s | 0.99 |
+| Tycho `-DskipTests` (first Maven/p2) | 76.0 s | 61.8 s | 0.81 |
+
+Everything inside a few percent, and the tier that has been this entry series' recurring cold-start riser came
+in **faster** — a container that is now warm, which is the same reading from the other side.
+
+### What the sweep does not say, and it is the same sentence as last time
+
+**No assignment is computed anywhere.** Partition membership is addressable in the format and absent in every
+blob the server writes; `partition(..)` still has no production caller. A green gate over FORMAT_5 means the
+format is right, not that the feature exists.
+
+**The second whole-project walk is still unpriced.** Computing an assignment partitions the snapshot at encode
+time, a second walk over a project the encode already walks once. The design asserted that cost acceptable and
+nobody has measured it. **It should be measured before a caller is wired**, and this is the third entry to say
+so, which is a reason to treat it as the next piece of work rather than a caveat.
+
+**The gated torture tiers are not in `--all`** and last ran at `0a2a02a`, before the write flip. Nothing in
+FORMAT_5 touches a gated class, which is an argument and not a result.
+
+**Windows is unchanged** — last green `10a013e`, for the fifteenth entry running.
