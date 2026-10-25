@@ -1,7 +1,9 @@
 # Addressable partition membership in the snapshot index
 
-**Status:** design, not built. Step 1 of [partition-scoped-reads.md](partition-scoped-reads.md), which that note
-says "is not designed". Written against the tree at `03d08fb`.
+**Status:** phase 1 built (`fbe1900`); phase 2, the write flip, is not. Step 1 of
+[partition-scoped-reads.md](partition-scoped-reads.md), which that note said "is not designed". Written against
+the tree at `03d08fb`, and **amended on building it** — two of its decisions were wrong, and §"What the building
+changed" records them rather than quietly restating the design as though it had always said this.
 
 Whether any of it should be built turns on a number that is not in this repository — see that note's decision
 rule. This document answers *how*, so the answer is ready if the number says yes, and so that the cost of saying
@@ -57,11 +59,19 @@ rule is therefore: the root's slot when the root is stored, the smallest member 
 
 A quarter more index, and the index stays smaller than the blob it describes even with it.
 
-**Why one array and not two.** "Give me partition P's members" over a slot-keyed array is a scan of `n` ints —
-1 MB sequentially at the consumer's scale, microseconds — against today's cost of decoding 250,935 elements. A
-second, partition-ordered array plus boundaries would turn that scan into a seek for another 4 B/element, and
-would be optimising a term that is already three orders of magnitude below the one it sits next to. Not built,
-and the reason recorded so it is a decision rather than an omission.
+**Why one array in the format, and a second one derived.** "Give me partition P's members" over a slot-keyed
+array is a scan of `n` ints. This document argued that was enough, because the scan is three orders of magnitude
+below the decode it saves — and that ratio was computed against a partition-scoped read loading a *large*
+partition. **The consumer's measured skew closes the gap:** their largest partition is 0.029% of the project, so
+a scoped read decodes about 57 elements where the scan walks 627,941 ints — 2.5 MB — and the scan becomes
+comparable to the work it exists to avoid. On the shape this note originally assumed, one array was right; on
+their real metamodel it is not.
+
+The correction is not a second stored array. The partition-ordered view (`byPartition` + run starts) is
+**derived in memory on first use**, so it costs the format nothing, needs no migration, and can be dropped
+without a format decision — and `SnapshotIndex.partitionViewFootprint()` reports it separately from
+`footprint()`, because a stored-size figure that moved depending on whether anyone had asked a partition
+question yet would be the wrong kind of number.
 
 ## Where the assignment comes from
 
@@ -114,8 +124,10 @@ case partitioning exists for, and is the one place a wrong answer would be both 
 ## Format
 
 `BinaryVersionCodec` is at FORMAT_4 (FORMAT_3 added the state digest, FORMAT_4 the history chain), so this is
-**FORMAT_5**: the FORMAT_4 body plus, under `hasSnapshot`, the declaration fingerprint and one varint per element
-in blob order. The established order from [version-format-migration.md](version-format-migration.md) applies
+**FORMAT_5**: the FORMAT_4 body plus, under `hasSnapshot`, the declaration fingerprint and one `int` per element
+in blob order. (This note said *varint*. A varint saves about a byte an element against a body that runs 372
+bytes an element — a fraction of a percent of the blob, for a new primitive in a format whose every field is
+explicit. Corrected rather than followed.) The established order from [version-format-migration.md](version-format-migration.md) applies
 unchanged:
 
 1. **Teach every reader FORMAT_5 first**, still writing FORMAT_4. No node can produce a blob another cannot read.
@@ -128,6 +140,30 @@ format locks it, as the three existing ones do.
 **Why in the body rather than beside the blob.** A separate row is a second thing to keep in step with the
 snapshot it describes, across the copy-forward path and the two migration paths; a field in the blob cannot
 drift from the blob. That is the same argument that put the state digest in FORMAT_3.
+
+## What the building changed in this document
+
+Phase 1 is `fbe1900`. Three things moved, and the first two are the corrections above rather than new material.
+
+**The varint became an `int`**, for the arithmetic in the Format section: a saving of a fraction of a percent of
+the blob does not buy a new primitive in this format.
+
+**"One array is enough" was right about the wrong project.** The ratio it rested on was computed before the
+consumer's skew was known, and their skew inverts it. The second structure now exists and is derived rather than
+encoded, which is the shape that costs the format nothing — and that shape only became obvious once the reason
+for wanting it was a scan rather than a seek.
+
+**A defect this design would have shipped, found while building it.** `BinaryVersionCodec.shouldReencode` sniffed
+`data[2] == FORMAT_4` — "not the format we write". With FORMAT_5 readable but not yet written, that calls a
+FORMAT_5 blob *old*, and a read-triggered migration would have re-encoded it as FORMAT_4: **a partitioned blob
+rewritten without its partitioning, counted as an upgrade forward.** Nothing would have complained. The blob
+still decodes, and a missing array reads as `ABSENT`, which is exactly what a project that never had one reads
+as. The test is now `>= FORMAT_4`.
+
+It is worth naming why this document did not catch it. The design reasoned about what a reader must understand
+and what a writer must emit, and said nothing about the third thing that touches a format byte — the migration
+path that decides a blob is behind. Both of this codec's earlier bumps had the newest readable format and the
+newest written format as the same number, so the distinction had never had to exist.
 
 ## What this does not do
 
