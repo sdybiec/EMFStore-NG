@@ -38,8 +38,15 @@ npm --prefix vellum-svelte-web run build             # and vellum-vue-web
 
 ## Running the checks
 
-CI is 50 checks across 6 gate workflows (`release.yml` is a seventh file and is not a gate). Do not maintain a list of them by hand; it was wrong in both
-directions when it was hand-maintained. The runner derives the list from the workflow YAML:
+CI is **6 gate workflows** (`release.yml` is a seventh file and is not a gate), and the number of checks in them
+is whatever `--list` says — **51 at `21a6338`**, from 50 for most of this branch's life. Do not maintain a list of
+them by hand; it was wrong in both directions when it was hand-maintained. Treat the 51 as a dated observation
+and `--list` as the authority, for the same reason the torture totals below are dated: this paragraph said 50
+while the tree held 51, because a tier was added (`run-parity-conformance.mjs`, in `8d9fe69`) and the sentence
+warning against hand-maintained lists was itself a hand-maintained count. The workflow count is the stable half
+— a new *workflow* is a change to what the gate is, a new check inside one is Tuesday.
+
+The runner derives the list from the workflow YAML:
 
 ```
 node vellum-client-web/run-ci-tiers.mjs --list
