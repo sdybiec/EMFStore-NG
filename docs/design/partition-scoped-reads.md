@@ -192,14 +192,27 @@ through the root).
 **And the first hop turns out to be nearly free, which they corrected after counting the crossings by feature
 rather than by partition.** Exactly one feature enters the root's partition from anywhere else: a file
 binding's reference to its media root, one per file, 100,000 of them. That target is one of four containments
-their own design leaves unfragmented on purpose, so it has no partition and sits in the root's — and they
-measured the root partition **resident cold**, before anything is opened, because a session starts there. So
-the two-hop reachability is not the alarm it reads like: the only way to pay for it is to iterate one of the
-root's four lists.
+their own design leaves unfragmented on purpose, so it has no partition and sits in the root's. And what a
+cold open loads *is* the root, which they had already established the hard way: their own retracted spike
+once read a bounded working set off a counter that could not move, and the finding that replaced it is
+mechanical — **bounded residency needs a root that does not enumerate its children**, because an href per
+child in the parent's list is how EMF writes cross-document containment, so the root alone is O(the project).
+Their later re-run puts a cold open of the largest store at 15.5 MB against a 349 MB model. So the two-hop
+reachability is not the alarm it reads like: the only way to pay for it is to iterate one of the root's
+fragmenting lists.
+
+**That last point is this note's problem as much as theirs, and it belongs in step 4.** An href per child is
+exactly what step 4's proxies would write into the root's resource, so a design that stops at "inter-partition
+references become EMF proxies" inherits an O(project) root by construction — the one partition that cannot be
+evicted, because everything hangs off it. Their measurement is the warning with a number attached, from a tree
+that has already been down this path with EMF's own fragmentation.
 
 **What that asks of step 4's design, concretely.** It is not an argument against proxies; it is a constraint
 on the root's lists:
 
+* **The root's own resource must not enumerate its children.** See above: this is the constraint their heap
+  measurements arrived at independently, and it is stronger than laziness. A root holding one href per
+  partition is O(project) resident whatever the proxies do.
 * **Resolving one member must not resolve the list.** An `EList` of 21,829 proxies is harmless if `get(i)`
   fetches one partition and `size()` answers from the index; it is a whole-project load if the list
   materialises on first touch. EMF's resolving lists already behave the first way, so this is a requirement to

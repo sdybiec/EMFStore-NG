@@ -19201,3 +19201,36 @@ every file in the library. That is their decision and their metamodel.
 committed earlier today, recorded as a new entry because this ledger is append-only.
 
 **Windows is unchanged** — last green `10a013e`, for the twelfth entry running.
+
+## 2026-10-25 — the correction above rested on a retracted number, and the replacement is a better argument
+
+The entry above says the consumer "measured the root partition resident cold". They came back to say that
+figure is one of their own **retracted** ones — their spike's bounded-working-set verdict was computed from a
+partition manager's counter that was 1 at every size by construction, so the check could only ever pass, and
+the retraction sits a few entries later in their own log. The claim it supported survives, on stronger
+ground, and the stronger ground is a finding this note should have had from the start.
+
+**What replaced it in their tree is mechanical rather than measured**: bounded residency needs a root that
+does not enumerate its children, because an href per child in the parent's list is how EMF writes
+cross-document containment — so a root with one href per partition is O(project) resident whatever the
+proxies do. Their re-run after a metamodel change puts a cold open of the largest store at 15.5 MB against a
+349 MB model: far better, still proportional.
+
+* **Step 4 inherits that by construction, and now says so.** "Inter-partition references become EMF proxies"
+  writes exactly those hrefs into the root's resource. The ordered list of steps gained a line above the
+  resolving-list one: the root's resource must not enumerate its children, which is a constraint on the
+  storage shape and not on proxy laziness.
+* **Their four unfragmented containments are why the first hop is cheap.** A binding's media root has no
+  partition of its own and sits in the root's, and the root is what a cold open loads — so resolving it
+  fetches what is already in hand. The reasoning is unchanged; only its support is.
+
+### What this still cannot say
+
+**Whether a root that does not enumerate its children is reachable in this design at all.** Their spike
+concluded no granularity of EMF cross-document containment satisfies it, which is a finding about EMF and a
+warning for step 1's storage format, not a result about this repository's own index. Nobody here has tried it.
+
+**Nothing is built, nothing re-measured.** One section amended, one line added to the step list, and this
+entry. Docs-only.
+
+**Windows is unchanged** — last green `10a013e`, for the thirteenth entry running.
