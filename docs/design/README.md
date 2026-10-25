@@ -604,7 +604,8 @@ same six-point structural contract (identity, type, features, containment, order
   order the four remaining steps have to arrive in. Includes the consumer's measurement that asks for it, the
   skew and index-cost measurements it said step 1 was waiting on, the decision rule that settles the whole
   feature from one number (a dominant partition of share `s` caps the saving at `1/s²`), and the consumer's
-  answer to it — 0.029% and 11,090 effective partitions, which overturns this note's own worst row.
+  answers to it — 0.029% and 11,090 effective partitions, which overturns this note's own worst row, and a
+  fan-out of 3 everywhere but the model root, whose partition points at all 21,828 of the others.
 - **[addressable-partition-membership.md](addressable-partition-membership.md)** — the design for step 1 of that
   note: a fifth `int[]` in the snapshot index holding each element's partition-root slot, FORMAT_5, and the two
   ways it would go silently wrong (a stale declaration, and ADR 0017's copy-forward reusing bytes for an element

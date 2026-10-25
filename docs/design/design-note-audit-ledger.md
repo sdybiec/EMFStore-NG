@@ -19129,3 +19129,42 @@ still unbuilt, and no test in this tree ran against their model. Docs-only, so t
 gate rather than a full sweep.
 
 **Windows is unchanged** — last green `10a013e`, for the tenth entry running.
+
+## 2026-10-25 — the second consumer number: a median of 3, and one partition that points at all of them
+
+The entry above recorded the skew figure and said the question had moved to step 4. The consumer measured
+that too, the same day and the same way — every partition's members' references, counted by distinct target
+partitions — and `partition-scoped-reads.md` now carries both their table and what it asks of step 4's
+design.
+
+**Reported figures** (theirs; at 100,000 tracks, 21,829 partitions): 537,800 crossing references; fan-out
+mean 4.82, **median 3**, p95 14, **max 22**, flat across a 93× growth in partition count. Excluding one
+partition: the model root's, which reaches **21,828 of 21,829**.
+
+* **The good half is the one step 4 needed.** A reference costs a fetch or two, so a scoped read of ~57
+  elements stays a read of tens rather than becoming a transitive load. On the `Σ pi²` reading two entries up,
+  that is the case for building steps 1–4 holding together.
+* **The hub is structural, not a defect.** The root's containment features *are* the fragmenting edges, so
+  under step 4 the root partition holds one proxy per partition in the project. This note's step 4 is one
+  sentence; it now carries the sentence it was missing — resolving one member must not resolve the list, which
+  EMF's resolving lists already do, so it is a property to keep rather than build.
+* **And iteration defeats it, from the client side, and nothing here can stop that.** The consumer reports 58
+  production call sites that iterate their root's fragmenting containments, under a build rule that counts
+  them. Their earlier `getAllContents` figure — one walk loading all 6,339 partitions — is the same event
+  before the cut existed. Both halves now stand in the same paragraph: worth building, easy to defeat.
+
+### What this still cannot say
+
+**Nothing about their real library, again.** Same generator, same 6.3-objects-a-track caveat as the entry
+above. A corpus of boxed sets with thirty credited performers each would raise the per-release fan-out; it
+would not touch the hub, which follows from the cut rather than from the data.
+
+**And it measures a reference graph, not a view.** The consumer says so explicitly: the graph permits three
+partitions from a release where their earlier residency measurement found two resident. The graph bounds the
+worst case and does not predict the typical one, which is the same distinction this note's own table had to be
+corrected for.
+
+**Nothing is built, and nothing here was re-measured.** One document and this entry. Docs-only, so the
+docs-tagged tests are the gate.
+
+**Windows is unchanged** — last green `10a013e`, for the eleventh entry running.

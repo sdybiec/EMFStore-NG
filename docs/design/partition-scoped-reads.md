@@ -1,7 +1,8 @@
 # Partition-scoped reads
 
 **Status:** the ask, written down, plus the one step taken, the two measurements this note said step 1
-needed, and the consumer's answer to the one number those measurements could not supply. Audited against the
+needed, and the consumer's answers to the two numbers those measurements could not supply — their partition
+skew, and their inter-partition fan-out. Audited against the
 tree on 2026-10-25; the step is `ContainmentFragmentingStrategy` reading through `elementForReading`.
 
 Spec [§14.4](../EMFStore-NG-Specification.md#144-large-model-handling-via-partitioning-tessera) says a
@@ -161,8 +162,46 @@ against the 11.5 their real library reports, so density is understated by 1.8× 
 unmeasured; for skew to bind after that, eight in ten elements would have to fall in one partition. And it
 moves the question rather than closing it: at 28.7 elements a partition this metamodel sits nearer the
 `writers` row above than the near-uniform one, so **step 4's inter-partition proxies are the cost that
-decides**, not the size of any one partition. The number they say is owed next — and it is theirs again — is
-how many distinct partitions one of their views touches, out of 21,829.
+decides**, not the size of any one partition.
+
+### The fan-out, which is step 4's number: a handful everywhere, and one hub
+
+Reported by the same consumer, measured the same way — every partition's members' references, counted by the
+distinct partitions they land in. Their figures:
+
+| tracks | partitions | crossing refs | mean | median | p95 | max |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 234 | 5,412 | 3.67 | 3 | 11 | 20 |
+| 5,000 | 1,108 | 27,020 | 4.53 | 3 | 13 | 22 |
+| 25,000 | 5,479 | 134,552 | 4.77 | 3 | 14 | 22 |
+| 100,000 | 21,829 | 537,800 | 4.82 | 3 | 14 | 22 |
+
+**Flat: median 3 and max 22 across a 93× growth in partitions.** One of their releases reaches exactly three
+partitions — its artist, its genre, its container. On the `Σ pi²` reading above that is the good case for step
+4: following a reference costs a fetch or two, and a partition-scoped read of 57 elements stays a read of
+tens.
+
+**Those columns exclude one partition, and the exclusion is the finding.** Their model root's partition
+points at **every other partition in the project** — 21,828 of 21,829 — and structurally must: the root's
+containment features *are* the fragmenting edges, so every fragment root is a reference out of it. Under step
+4 that one partition holds **one proxy per partition in the project**, and because every release points back
+at the root, two hops from a release reach everything (seven partitions when the traversal is forbidden to
+pass through the root).
+
+**What that asks of step 4's design, concretely.** It is not an argument against proxies; it is a constraint
+on the root's lists:
+
+* **Resolving one member must not resolve the list.** An `EList` of 21,829 proxies is harmless if `get(i)`
+  fetches one partition and `size()` answers from the index; it is a whole-project load if the list
+  materialises on first touch. EMF's resolving lists already behave the first way, so this is a requirement to
+  *keep* rather than build — worth stating because the note's step 4 is one sentence and this is the sentence
+  it needs.
+* **Iteration is the hazard, and it is the client's.** Nothing in a proxy design can stop a client iterating a
+  fragmenting containment; the consumer reports 58 production call sites that name theirs (38 iterate the
+  release list, 20 the file fan-out) and has them under a build rule. Their earlier measurement — one
+  `getAllContents` walk loading all 6,339 partitions — is the same event seen before the cut existed.
+* **So a partition-scoped read is worth building and will be easy to defeat.** Both halves belong in the same
+  sentence, and neither is a reason to skip a step.
 
 ### Index size: it does not choose between step 1's two designs
 
@@ -199,5 +238,6 @@ prose rather than their measurement — which is exactly the distinction the rul
 collapsing.
 
 What it now waits on is a decision about step 1's two designs (migration and readability-without-the-index,
-not size) and about step 4, which their figures make the expensive half: a cut at 28.7 elements a partition
-means navigating between partitions is the work. Nothing above is built.
+not size) and about step 4 — where the consumer's second measurement narrows the question to one thing: the
+root partition's fragmenting lists, which hold a proxy per partition in the project and must resolve one
+member without resolving the list. Everything else fans out to a median of 3. Nothing above is built.
