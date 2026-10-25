@@ -18838,3 +18838,83 @@ promoted where one was resident — and the file was restored byte-identically a
 note says so: the consumer's 25-seconds-of-35 figure is theirs, this repository has re-measured none
 of it, and a project whose partitions are mostly one large partition would save nothing. Step 1 of the
 four is not designed, only stated.
+
+## 2026-10-25 — the two measurements `partition-scoped-reads.md` was waiting on, and what they moved
+
+That note ends with a list of what it does not claim: step 1 is not designed because choosing between its two
+candidate storage shapes "wants a measurement of the index's size", and nothing says a partition-scoped read would
+be fast enough to matter because the asking consumer's shape "has not been measured for skew". Both figures are now
+taken, by `WhatAPartitionScopedReadWouldSaveTest` and `WhatCarryingAPartitionWouldCostTheIndexTest`. Neither
+justifies the feature, and each one changed the question it was asked.
+
+### The skew measurement found the right statistic, which is not the partition count
+
+A partition-scoped read loads the partition holding the element asked for, so the saving is a property of the
+*spread*: with shares `p1 … pn`, an element drawn uniformly sits in partition `i` with probability `pi` and loading
+it costs `pi`, making the expected fraction loaded `Σ pi²` — the Herfindahl index, whose reciprocal is the
+**effective number of partitions** and the ceiling on the speed-up.
+
+Choosing it mattered more than measuring it. A partition **count** was the obvious instrument and it cannot
+distinguish the two rows that decide this feature: the shape Sonoteca describes has 12 partitions and an effective
+1.33, while 21 near-equal ones have an effective 20.0. One of those is worth building for and the other is not, and
+counting partitions calls them 12 and 21.
+
+The headline is a split verdict, which is why the note now carries both halves:
+
+* **the real corpus says build it** — `gutenberg.library`, which the fixture's own note describes as carrying
+  real author→book skew, lands at 5.7% loaded on its natural cut: **17.7× effective**, with its largest partition
+  at 23.8%;
+* **the shape the asking consumer describes says do not** — one dominant release holding 86.4% of the library gives
+  **75% loaded, 1.33× effective**. A quarter saved, not an order of magnitude. That is the note's own warning with
+  a number on it, and it is now the most likely reason the four steps are not worth building.
+
+A third row is worth keeping for the opposite failure: fragmenting on `writers` yields 29,770 partitions of 1.7%
+and an effective 3,025 — a cut so fine that step 4's inter-partition proxies would become the entire cost of
+navigating the model. "More partitions is better" is false at both ends.
+
+**What it cannot say** is the thing that settles it: Sonoteca's metamodel is not in this repository (ADR 0018 §10's
+limit again), so their row is *the shape they described* at sizes this test chose. The one number owed is their
+largest partition as a fraction of their project, and the table is the rule for turning it into a saving.
+
+### The index measurement does not answer the question it was asked
+
+| | bytes/element | at 250,935 | at 503,497 |
+|---|---|---|---|
+| the index as it stands (four `int[]`, no objects) | 16.0 | 3.8 MB | 7.7 MB |
+| + a fifth `int[]` carrying the partition | +4.0 | +1.0 MB | +1.9 MB |
+| a slot-keyed catalog beside the snapshot | 4.0 | 1.0 MB | 1.9 MB |
+| an id-keyed catalog beside the snapshot (36-byte ids) | 40.0 | 9.6 MB | 19.2 MB |
+
+The note expected the index's size to choose between "the index carries it" and "a catalog beside the snapshot".
+**It cannot**: a fifth array and a slot-keyed catalog hold the same four bytes an element. What actually separates
+them is that a catalog needs its own row and migration and that a slot-keyed one is meaningless without the index
+it parallels — so the question is whether the partition must be readable *without* the index. A measurement that
+returns "this does not discriminate" is a result, and it is the kind this ledger exists to keep.
+
+Only the id-keyed form costs materially more — 10× the slot-keyed one and 2.5× the whole index — by the ids and
+exactly the ids, which is `SnapshotIndex`'s own ~56 MB → 8 MB finding reappearing one layer out.
+
+### The wrong turn, which was mine and was caught by the measurement failing
+
+The id-keyed arm first ran against a fixture whose ids were `e0`, `e1`, `e2` — averaging 5.8 bytes. It reported an
+id-keyed catalog at 2.2× the slot-keyed one, and my assertion that it would exceed 4× failed. The assertion was
+arbitrary, but it was the thing that exposed a measurement describing its own fixture: the consumer's ids are
+UUID-shaped, where the same design costs 40.0 B/element rather than 9.8. The test now measures both id shapes, and
+the arithmetic assertion is the exact one — an id-keyed catalog is a slot-keyed one plus the ids — with the
+magnitude left to the table, where it belongs, because it is a property of the id shape and not of the design.
+
+The same failure in the skew test was less interesting and worth one line: the "uniform" arm has 21 partitions, not
+20, because the catalogue is a root of its own. Its effective count is 20.00, so a partition holding one element in
+ten thousand contributes nothing — which is the count-versus-spread point again, arriving uninvited.
+
+### What these runs cannot say
+
+**No step of the note has been built**, and neither measurement is an argument for building one. The skew figure is
+a bound on *how much is loaded*, which the consumer's own profile says dominates (53–72% of samples in the decode);
+it is not a wall-clock prediction, and the partitioning walk is still O(project) until step 1 exists.
+
+**Nothing was re-measured of the consumer's 25-seconds-in-one-checkout figure**, which remains the only timing
+anywhere in this story and is still theirs.
+
+**Windows is unchanged** — last green `10a013e`. Neither test is platform-specific, which is an argument and not a
+result, for the sixth entry running.

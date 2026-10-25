@@ -1,7 +1,8 @@
 # Partition-scoped reads
 
-**Status:** the ask, written down, plus the one step taken. Audited against the tree on 2026-10-25;
-the step is `ContainmentFragmentingStrategy` reading through `elementForReading`.
+**Status:** the ask, written down, plus the one step taken and the two measurements this note said step 1
+needed. Audited against the tree on 2026-10-25; the step is `ContainmentFragmentingStrategy` reading through
+`elementForReading`.
 
 Spec [§14.4](../EMFStore-NG-Specification.md#144-large-model-handling-via-partitioning-tessera) says a
 project is split into disjoint, containment-based partitions, that snapshots are stored
@@ -77,11 +78,74 @@ checkout**, of which 53–72% of samples were in the decode and 26–45% in EMF 
 project of 250,935 elements. Nothing in this repository has re-measured that, and the steps above are
 not justified by anything measured here.
 
+## The two measurements this note asked for
+
+Both of the figures the last section called missing have now been taken, by
+`WhatAPartitionScopedReadWouldSaveTest` and `WhatCarryingAPartitionWouldCostTheIndexTest`. Neither
+justifies the feature; between them they change what the first question is.
+
+### Skew: the saving is the spread, not the partition count
+
+A partition-scoped read loads the partition holding the element asked for, so with shares `p1 … pn` the
+expected fraction of the project loaded is **`Σ pi²`**, and `1 / Σ pi²` is the **effective number of
+partitions** — the ceiling on the speed-up. `P` equal partitions give `1/P`; one partition holding nearly
+everything gives nearly 1 however many tiny ones sit beside it. A count cannot tell those apart.
+
+| corpus | cut | elements | partitions | largest | E[loaded] | effective |
+|---|---|---|---|---|---|---|
+| `gutenberg.library` (real) | fragment on `patrons` | 30,292 | 23,088 | 23.8% | 5.7% | **17.7** |
+| `gutenberg.library` (real) | fragment on `borrowedBooks` | 30,292 | 22,566 | 25.5% | 6.5% | **15.4** |
+| `gutenberg.library` (real) | fragment on `writers` | 30,292 | 29,770 | 1.7% | 0.03% | 3,025 |
+| declared: near-uniform | 20 × 500, + the catalogue | 10,001 | 21 | 5.0% | 5.0% | 20.0 |
+| declared: **the shape Sonoteca describes** | 1 dominant release + 9 + catalogue + files | 10,412 | 12 | 86.4% | **75.0%** | **1.33** |
+| declared: one partition | nothing fragments | 5,000 | 1 | 100% | 100% | 1.00 |
+
+Two things follow, and they point opposite ways.
+
+**On a real library, a useful cut is worth about 16×.** The Gutenberg corpus carries real author→book skew and
+still lands at 5.7–6.5% loaded on its natural cuts. That is the case for the feature.
+
+**On the shape Sonoteca describes, it is worth 1.33×.** One release holding 86% of the library means a
+partition-scoped read loads three quarters of the project — a 25% saving, not an order of magnitude. This is
+the note's own warning, with a number on it, and it is the single thing most likely to make the four steps
+not worth building.
+
+The `writers` row is the opposite failure and worth keeping in view: a cut so fine that nearly every element
+is its own partition. It saves everything and would make the inter-partition proxies of step 4 the whole cost
+of navigating the model.
+
+**What this cannot say.** It is not Sonoteca's library — their metamodel is not in this repository (the limit
+ADR 0018 §10 records), so their row is *the shape they described* with sizes this test chose. The one number
+that settles it is theirs: **their largest partition as a fraction of their project.** The table is the rule
+for turning that number into a saving, and the rule is unforgiving — above about 50% in one partition there
+is little left to win.
+
+### Index size: it does not choose between step 1's two designs
+
+`SnapshotIndex` is four parallel `int` arrays and no objects, so its footprint is exact.
+
+| | bytes/element | at 250,935 | at 503,497 |
+|---|---|---|---|
+| the index as it stands | 16.0 | 3.8 MB | 7.7 MB |
+| **+ a fifth `int[]` carrying the partition** | +4.0 | +1.0 MB | +1.9 MB |
+| a **slot-keyed** catalog beside the snapshot | 4.0 | 1.0 MB | 1.9 MB |
+| an **id-keyed** catalog beside the snapshot (36-byte ids) | 40.0 | 9.6 MB | 19.2 MB |
+
+**The measurement this note asked for does not decide the question it was asked for.** A fifth array in the
+index and a slot-keyed catalog hold the same four bytes an element; there is nothing to choose between them on
+size. What separates them is that a catalog needs its own row and its own migration, and that a slot-keyed one
+is meaningless without the index it parallels — so the real question is whether the partition must be readable
+*without* the index, not what it costs.
+
+Only the id-keyed form costs materially more: 10× the slot-keyed one, and 2.5× the whole current index, by the
+ids and exactly the ids. That is the same finding `SnapshotIndex` reached when it dropped ids to get from
+~56 MB to 8, and it is measured here at both a short id shape and a UUID one because the first run of the test
+used `e0`-style ids, found 2.2×, and was describing its own fixture.
+
 ## What this note does not claim
 
-No step above has been built. Step 1 is not designed — "the index carries it" and "a catalog beside
-the snapshot" are two different changes with different migration costs, and choosing between them
-wants a measurement of the index's size. Nothing here says a partition-scoped read would be fast
-enough to matter: a project whose partitions are mostly one large one would save nothing, and
-Sonoteca's own shape (one partition per release, plus a catalogue and a files partition) has not been
-measured for skew.
+No step above has been built. Step 1 is still not designed, but the reason has moved: the index-size
+measurement it was waiting on turned out not to separate the candidates, so the choice is about migration and
+about readability-without-the-index. And nothing here says a partition-scoped read would be fast enough to
+matter — the skew table says it is worth 16× on one real corpus and 1.33× on the shape the asking consumer
+describes, and only their own largest-partition figure can say which they have.
