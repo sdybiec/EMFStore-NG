@@ -19234,3 +19234,32 @@ warning for step 1's storage format, not a result about this repository's own in
 entry. Docs-only.
 
 **Windows is unchanged** — last green `10a013e`, for the thirteenth entry running.
+
+## 2026-10-25 — one more of their numbers withdrawn, and this one was load-bearing in this note
+
+Two entries up, the step-4 paragraph cited a figure of the consumer's for the client-side hazard: one tree
+walk loading every partition. They have withdrawn it, and the reason is worth recording because it is the
+same shape as the retraction in the entry before: **the walk was measured with a resolving traversal flag
+their production code does not use**, and with the flag it does use the walk loads no partitions at all. The
+spike that produced it also measured a cold state that was not cold.
+
+**The point it supported stands on better evidence**, which arrived in the same exchange: the fan-out table
+in the amended section. That is this cut, measured directly, rather than a traversal measured under a flag
+nobody runs — and the hazard it names is sharper, because it names the trigger (iterating one of the root's
+fragmenting containments) rather than "a walk".
+
+* **What this note had done wrong is quote a consumer's number without its date.** Both withdrawn figures
+  came from one spike, and both retractions were already in their log when this note cited them. A number in
+  someone else's decision log is a fact as of its entry; citing it means reading it in place, with whatever
+  came after it.
+* **Three of their figures have now moved under this note in one day** — the 86% shape (ours, not theirs),
+  the resident-cold claim, and this walk. Every correction has made the case for steps 1–4 *stronger*, not
+  weaker, which is worth stating plainly: the feature was never in doubt on the evidence, only on the
+  evidence we each had wrong.
+
+### What this still cannot say
+
+**Nothing new.** No measurement here changed; one bullet's support was replaced with a better one from the
+same source. The four steps remain unbuilt.
+
+**Windows is unchanged** — last green `10a013e`, for the fourteenth entry running.

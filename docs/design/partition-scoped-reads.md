@@ -225,8 +225,11 @@ on the root's lists:
   partition cache is worth more than a cleverer proxy.
 * **Iteration is the hazard, and it is the client's.** Nothing in a proxy design can stop a client iterating a
   fragmenting containment; the consumer reports 58 production call sites that name theirs (38 iterate the
-  release list, 20 the file fan-out) and has them under a build rule. Their earlier measurement — one
-  `getAllContents` walk loading all 6,339 partitions — is the same event seen before the cut existed.
+  release list, 20 the file fan-out) and has them under a build rule. An earlier figure of theirs was cited
+  here for the same point — one tree walk loading every partition — and they have since withdrawn it: it was
+  measured with a resolving traversal flag their production code does not use, and with the flag it does use
+  the walk loads no partitions at all. The fan-out table above is what replaced it, which is the better
+  support anyway: it is this cut, measured, rather than a walk measured under someone else's flag.
 * **So a partition-scoped read is worth building and will be easy to defeat.** Both halves belong in the same
   sentence, and neither is a reason to skip a step.
 
