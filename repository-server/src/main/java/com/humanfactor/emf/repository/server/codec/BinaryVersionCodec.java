@@ -114,9 +114,17 @@ public final class BinaryVersionCodec implements VersionCodec {
      * ({@code docs/design/addressable-partition-membership.md}), which turns "compute the partitions by walking
      * the project" into a lookup.
      *
-     * <p><b>Read-only in this build, deliberately.</b> {@link #encode} still emits {@code FORMAT_4}. That is
-     * step 1 of the two the format-migration note prescribes — teach every reader first, so no node can write a
-     * blob another cannot read — and the write flips in a separate commit once it has.
+     * <p><b>The current write format.</b> It arrived read-only one commit earlier — the format-migration note's
+     * order, teach every reader first so no node can write a blob another cannot read — and this is the flip.
+     *
+     * <p><b>What the flip does and does not turn on.</b> Every blob written from here carries the two fields,
+     * and by default they say <em>no declaration</em>: a {@code null} fingerprint and a count of {@code -1}.
+     * That is five bytes an element short of a partitioning, and it is deliberate. Computing an assignment
+     * needs a declaration the codec cannot see, and {@code encode} has six call sites in this module — two of
+     * which re-encode a <em>decoded historical version</em> during a format migration, where computing a fresh
+     * assignment would apply today's declaration to a snapshot written under another one. So the assignment is
+     * supplied by {@link #encodeFormat5} at a call site that knows it is storing a new snapshot, and the
+     * default write carries the field without filling it.
      *
      * <p>An {@code int} per element rather than the varint the design sketched. A varint would save about a
      * byte an element on a body that runs 372 bytes an element, so the whole saving is a fraction of a percent
@@ -194,8 +202,8 @@ public final class BinaryVersionCodec implements VersionCodec {
         DataOutputStream out = new DataOutputStream(checked);
         out.writeByte(MAGIC_0);
         out.writeByte(MAGIC_1);
-        out.writeByte(FORMAT_4);
-        writeVersion(out, version);
+        out.writeByte(FORMAT_5);
+        writeVersion(out, version, FORMAT_5, null, null);
         out.flush();
         long crc = checked.getChecksum().getValue();
         sink.write((int) (crc >>> 24) & 0xFF);
@@ -207,17 +215,18 @@ public final class BinaryVersionCodec implements VersionCodec {
     /**
      * Writes {@code version} as {@code FORMAT_5}, with {@code partitionOf} naming each element's partition root.
      *
-     * <h2>Why a second writer exists, and why it is not the default</h2>
+     * <h2>Why a second writer still exists, now that FORMAT_5 is the default</h2>
      *
-     * The format-migration note's order is "teach every reader the new format first, still writing the old one"
-     * — two commits, so a fleet is readable in between. That order needs a FORMAT_5 blob to exist before
-     * anything writes FORMAT_5 by default: the readers have to be tested against real bytes, and the golden
-     * fixture that locks the format has to be produced by something. This is that something, and
-     * {@link #encodeTo} still stamps {@code FORMAT_4}.
+     * It existed first because the readers had to be tested against real FORMAT_5 bytes before anything wrote
+     * them. That reason is spent: {@link #encodeTo} stamps {@code FORMAT_5} now. What it is for from here is the
+     * <b>assignment</b>, which the default write cannot supply — the codec has no view of a project's
+     * containment/fragmenting declaration, and two of {@code encode}'s call sites re-encode decoded historical
+     * versions where a freshly computed assignment would be wrong rather than missing.
      *
-     * <p>Package-private for the same reason. When step 2 flips the default write this method's body moves into
-     * {@code encodeTo} and this method goes; a production caller acquired in between would be a second encoder
-     * to keep in step, which is the drift this codec's whole shape exists to prevent.
+     * <p>So this stays as the encoder a caller reaches for when it knows it is storing a <em>new</em> snapshot
+     * and can say what the partitions are. Still package-private: a production caller needs a declaration
+     * source that does not exist yet, and acquiring one is the next phase rather than something to leave a door
+     * open for.
      *
      * @param partitionOf each element's partition-root id, by element id; an element the map does not name is
      *                    its own partition's root. {@code null} writes the field as "no declaration" (count
@@ -786,7 +795,7 @@ public final class BinaryVersionCodec implements VersionCodec {
         // would have complained; the blob still decodes, and the partition array it no longer carries reads as
         // ABSENT, which is indistinguishable from a project that never had one.
         return !(data.length >= 3 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1
-                && data[2] >= FORMAT_4);
+                && data[2] >= FORMAT_5);
     }
 
     /** The exclusive end of the version body within {@code data}, per format. */
@@ -828,7 +837,7 @@ public final class BinaryVersionCodec implements VersionCodec {
     // ---- Version -------------------------------------------------------------
 
     private static void writeVersion(DataOutputStream out, Version v) throws IOException {
-        writeVersion(out, v, FORMAT_4, null, null);
+        writeVersion(out, v, FORMAT_5, null, null);
     }
 
     /**

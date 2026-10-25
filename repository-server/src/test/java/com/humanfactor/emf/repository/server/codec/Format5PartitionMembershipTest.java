@@ -267,7 +267,7 @@ class Format5PartitionMembershipTest {
      */
     @Test
     void the_format5_golden_blob_is_stable() {
-        byte[] golden = goldenBytes("/golden/version-format-5.b64");
+        byte[] golden = goldenBytes("/golden/version-format-5-partitioned.b64");
         assertEquals(5, golden[2], "the golden must be the format it claims to lock");
         assertArrayEquals(golden, goldenFixtureBytes(),
                 "the FORMAT_5 writer no longer reproduces the checked-in golden. An accidental wire change "
@@ -295,25 +295,52 @@ class Format5PartitionMembershipTest {
         }
     }
 
-    // ---- and the writer is still on FORMAT_4 ----------------------------------------------------------------
+    // ---- and the default write, which phase 2 flipped -------------------------------------------------------
 
+    /**
+     * <b>The default write is FORMAT_5, and it carries the field without filling it.</b> This method is phase 1's
+     * inverted: it asserted that {@code encode} still stamped FORMAT_4, because flipping the write in that
+     * commit would have let a node write a blob a lagging node could not read. Phase 2 is that flip, so the
+     * assertion is now the other one — and it failed when the flip landed, which is what a guard on a write
+     * format is for.
+     *
+     * <p>What it pins is the half that is easy to get casually wrong: an ordinary {@code encode} produces a
+     * FORMAT_5 blob whose partitioning says <em>no declaration</em>, and a reader sees that as "no
+     * partitioning" rather than as an error or an empty partition. The codec cannot compute an assignment —
+     * it has no view of a project's declaration — so every blob written by the default path is in this state
+     * until a caller that knows it is storing a new snapshot supplies one.
+     */
     @Test
-    void nothing_writes_format5_by_default_which_is_the_whole_point_of_this_phase() {
-        byte[] ordinary = CODEC.encode("p", versionOf(twoPartitions()));
-        assertEquals('V', ordinary[0]);
-        assertEquals('C', ordinary[1]);
-        assertEquals(4, ordinary[2],
-                "encode must still emit FORMAT_4. Flipping the default write is step 2, and doing it in this "
-                        + "commit would let a node write a blob a lagging node cannot read -- the one ordering "
-                        + "the format-migration note says must not be reversed");
+    void the_default_write_is_format5_and_carries_no_declaration() {
+        byte[] blob = CODEC.encode("p", versionOf(twoPartitions()));
+        assertEquals('V', blob[0]);
+        assertEquals('C', blob[1]);
+        assertEquals(5, blob[2], "phase 2 flipped the default write; FORMAT_4 is decode-only from here");
 
-        // The readers understand both, which is what makes step 2 safe to take later.
-        assertSame(Version.class, CODEC.decode("p", ordinary).getClass());
-        byte[] five = CODEC.encodeFormat5("p", versionOf(twoPartitions()), FINGERPRINT, assignment());
-        int decoded = 0;
-        for (ModelElementId ignored : CODEC.decode("p", five).snapshot().stateOwned().elementIds()) {
-            decoded++;
-        }
-        assertEquals(5, decoded, "a FORMAT_5 blob decodes to the same snapshot through the ordinary decode path");
+        SnapshotIndex index = CODEC.indexSnapshot("p", blob);
+        assertFalse(index.hasPartitions(),
+                "the default write carries the field and says nothing in it -- a blob that claimed a "
+                        + "partitioning the codec never computed would be worse than one that claims none");
+        assertTrue(index.partitioningFingerprint().isEmpty());
+        assertEquals(SnapshotIndex.ABSENT, index.partitionRootOf(id("e1")));
+        assertEquals(5, index.size(), "and the snapshot itself is written exactly as it was");
+    }
+
+    /** The contrast that makes the previous test meaningful: the same version, encoded with an assignment. */
+    @Test
+    void the_assignment_carrying_writer_is_the_one_that_fills_it() {
+        SnapshotIndex plain = CODEC.indexSnapshot("p", CODEC.encode("p", versionOf(twoPartitions())));
+        SnapshotIndex partitioned = CODEC.indexSnapshot("p",
+                CODEC.encodeFormat5("p", versionOf(twoPartitions()), FINGERPRINT, assignment()));
+
+        assertEquals(5, CODEC.encode("p", versionOf(twoPartitions()))[2]);
+        assertFalse(plain.hasPartitions());
+        assertTrue(partitioned.hasPartitions());
+        assertEquals(2, partitioned.partitionCount());
+        assertEquals(0, plain.partitionCount());
+
+        // Same format, same snapshot, different answer to one question -- which is the whole shape of phase 2:
+        // the format is in place everywhere and the assignment is supplied where someone can supply it.
+        assertEquals(plain.size(), partitioned.size());
     }
 }
