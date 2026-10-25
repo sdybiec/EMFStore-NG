@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 103 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 100 design notes that leaves, **all 100 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
+what is still owed · **Coverage:** `docs/design/` holds 104 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 101 design notes that leaves, **all 101 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
 OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
@@ -18801,3 +18801,40 @@ that asked for this still cannot depend on it.
 and the decay this seam is exposed to is the one that just happened — a second route into the same loop. A row
 replaying an injection at one route would not have caught it either, which is an argument for the end-to-end test
 existing and not for a manifest row. The row to add is on the day a provider gains a third path to the blob.
+
+## 2026-10-25 — §14.4 read against the build, and one walker that defeated its own feature
+
+**Audited:** spec §14.4 and everything it names — `PartitioningStrategy`, `Partition`,
+`ContainmentFragmentingStrategy`, `TesseraPartitioningStrategy`, `PersistenceProvider`,
+`BlobBackedProject`, `ServerConnection`, `EmfModelMapper`. Written up as
+[partition-scoped-reads.md](partition-scoped-reads.md).
+
+**What the read found.** Every noun in §14.4 is present as a type, tested, and reached by no read:
+`partition(..)` has no production caller, a snapshot is one blob rather than a file per partition, the
+snapshot index carries no partition for an element, there is no wire verb for one partition, and the
+inter-partition EMF proxies the section specifies do not exist. That combination is the hazard this
+ledger exists for — **a feature can be fully present as types and absent as behaviour**, and nothing
+in a note or a javadoc distinguishes the two.
+
+**The one thing fixed rather than recorded.** `ContainmentFragmentingStrategy` walked every element
+through the promoting accessor, twice over, so computing partitions over a lazily-resolved project
+materialised it. `WhoLeavesALazyProjectLazyTest` had already pinned that, deliberately, as "a loaded
+gun with no proven caller" — and the caller it was waiting for is the feature the class exists to
+serve. A partitioner that materialises the project defeats partition-scoped reading exactly, so this
+is the one case of the two that stops being a cost and becomes a contradiction. The case moved to the
+reading group, as that test's own instruction said to, and a second case was added: the lazy answer
+and the eager answer are compared partition by partition, because a reader that stops promoting is
+only an improvement if it still says the same thing.
+
+> **The pin earned its keep by naming its own successor condition.** It did not say "this is wrong";
+> it said what would make it wrong, and that is what arrived. A recorded wart with the condition
+> written next to it is re-readable; one recorded as a TODO is not.
+
+**Falsified by hand**, since this repository has no mutation runner: reverting the first loop's
+accessor to `element(id)` fails the new case with `expected: <1> but was: <3>` — three elements
+promoted where one was resident — and the file was restored byte-identically afterwards.
+
+**What the audit cannot say.** Nothing here measures what a partition-scoped read would save, and the
+note says so: the consumer's 25-seconds-of-35 figure is theirs, this repository has re-measured none
+of it, and a project whose partitions are mostly one large partition would save nothing. Step 1 of the
+four is not designed, only stated.

@@ -599,6 +599,9 @@ same six-point structural contract (identity, type, features, containment, order
 - **[reserved-structure-metamodel.md](reserved-structure-metamodel.md)** — naming & hierarchy for models within
   a project (the reserved directory-like structure over the neutral graph).
   · [rendered one-page version](rendered/reserved-structure-metamodel.html) · [live ↗](https://claude.ai/code/artifact/67819873-a151-4531-9d52-d6c2b611ee83)
+- **[partition-scoped-reads.md](partition-scoped-reads.md)** — §14.4 against the build: every type partitioning
+  names exists and no read reaches one, so this is the ask written down — what is built, what is not, and the
+  order the four remaining steps have to arrive in. Includes the consumer's measurement that asks for it.
 
 ## Keeping these notes honest
 

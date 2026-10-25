@@ -13,6 +13,7 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.partition.ContainmentFragmentingStrategy;
+import com.humanfactor.emf.repository.partition.Partition;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.server.persistence.JdbcPersistenceProvider;
@@ -122,6 +123,49 @@ class WhoLeavesALazyProjectLazyTest {
         }
 
         @Test
+        void the_containment_fragmenting_strategy_partitions_without_materialising() {
+            // It was in the group below, pinned as a walker that promotes, with the instruction to
+            // move the case here rather than delete it so the change is visible. This is that move.
+            // It matters more than the other one: partition-scoped reading is the feature the
+            // strategy exists for, and computing partitions by materialising the project costs
+            // exactly what asking for one partition was meant to save.
+            BlobBackedProject lazy = lazyHead();
+            int before = lazy.residentElements();
+
+            List<Partition> partitions = new ContainmentFragmentingStrategy(
+                    ContainmentPolicy.of(Set.of("chapters")), Set.of()).partition(lazy);
+
+            assertTrue(!partitions.isEmpty(), "the fixture should partition into something");
+            assertEquals(before, lazy.residentElements(),
+                    "partitioning promoted elements into the overlay — it reads through "
+                            + "elementForReading precisely so it does not");
+        }
+
+        @Test
+        void and_still_says_the_same_thing_about_the_shape_it_found() {
+            // The other half of the move: a reader that stops promoting is only an improvement if
+            // it still answers what it used to. Asserted against the eager project, which is the
+            // one whose partitioning was never in doubt, and compared with the lazy answer.
+            BlobBackedProject lazy = lazyHead();
+            ContainmentFragmentingStrategy strategy =
+                    new ContainmentFragmentingStrategy(ContainmentPolicy.of(Set.of("chapters")), Set.of());
+
+            List<Partition> fromLazy = strategy.partition(lazy);
+            // libraryProject() is what lazyHead() shared, before the three title commits -- and a
+            // title is an attribute, so the containment the partitioner reads is the same model.
+            List<Partition> fromEager = strategy.partition(libraryProject());
+
+            assertEquals(fromEager.size(), fromLazy.size(),
+                    "the same project read two ways has to partition the same way");
+            for (int each = 0; each < fromEager.size(); each++) {
+                assertEquals(fromEager.get(each).root(), fromLazy.get(each).root(),
+                        "partition " + each + " has a different root");
+                assertEquals(fromEager.get(each).members(), fromLazy.get(each).members(),
+                        "partition " + each + " holds different members");
+            }
+        }
+
+        @Test
         void walking_the_ids_alone_leaves_it_lazy() {
             BlobBackedProject lazy = lazyHead();
             int before = lazy.residentElements();
@@ -139,36 +183,26 @@ class WhoLeavesALazyProjectLazyTest {
     }
 
     /**
-     * <b>The two that do materialise it, pinned as they are.</b>
+     * <b>The one that still materialises it, pinned as it is.</b>
      *
-     * <p>Both iterate every id and call the promoting accessor, so against a lazily-resolved project each leaves
-     * it holding its blob and a full overlay. Recorded rather than fixed here for two reasons: the fix is theirs
-     * to make (each would need {@code elementForReading}, and for that its contract — do not retain, do not
-     * mutate — has to actually hold of what they do with the element), and <b>it is not established that a lazy
-     * project reaches either one in production</b>. Searching their callers found constructions and javadoc
-     * mentions, not a call site taking a resolve's result.
+     * <p>It iterates every id and calls the promoting accessor, so against a lazily-resolved project it leaves
+     * the project holding its blob and a full overlay. Recorded rather than fixed here for two reasons: the fix
+     * is its own to make (it would need {@code elementForReading}, and for that the contract — do not retain, do
+     * not mutate — has to actually hold of what it does with the element), and <b>it is not established that a
+     * lazy project reaches it in production</b>. Searching its callers found constructions and javadoc mentions,
+     * not a call site taking a resolve's result.
      *
      * <p>So this is a loaded gun with no proven caller, which is a different thing from a live defect and worth
      * recording as the former. What it is <em>not</em> is hypothetical: the class of mistake is one method name,
-     * and these are the two places it has already been made.
+     * and it has been made twice in this tree.
+     *
+     * <p><b>There were two.</b> {@code ContainmentFragmentingStrategy} was the other, and it moved to the group
+     * above when partition-scoped reading gave it the production caller this comment says it lacked — which is
+     * the difference between the two cases rather than a change of heart: a constraint check that materialises
+     * is a cost, and a partitioner that materialises defeats the feature it exists for.
      */
     @Nested
     class A_walker_that_promotes {
-
-        @Test
-        void the_containment_fragmenting_strategy_materialises_what_it_walks() {
-            BlobBackedProject lazy = lazyHead();
-            int before = lazy.residentElements();
-
-            new ContainmentFragmentingStrategy(ContainmentPolicy.of(Set.of("chapters")), Set.of())
-                    .partition(lazy);
-
-            assertTrue(lazy.residentElements() > before,
-                    "the strategy no longer promotes, which is an improvement — move this case to the group "
-                            + "above rather than deleting it, so the change is visible");
-            assertEquals(countIds(lazy), lazy.residentElements(),
-                    "it promoted some but not all elements, so this case no longer describes what it does");
-        }
 
         @Test
         void the_keyed_uniqueness_constraint_materialises_what_it_walks() {
