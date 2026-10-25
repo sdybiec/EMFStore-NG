@@ -19055,3 +19055,36 @@ format, a server read, a wire verb and EMF proxies.
 that failed, and they pass; a full sweep at the fixed head has not been run as this entry is written.
 
 **Windows is unchanged** — last green `10a013e`, for the eighth entry running.
+
+## 2026-10-25 — the re-run at `a9375e8`: 51 of 51, which closes the entry above
+
+The entry above ends by saying a full sweep at the fixed head had not been run. It has now: **all 51 checks
+across all 6 gate workflows pass, 0 skipped.** Recorded as its own entry rather than by editing that sentence,
+because this ledger is append-only and a "what this cannot say" that quietly became false is worse than one
+answered a few hours later.
+
+What the re-run adds beyond confirming the fix:
+
+* **The one-cause reading holds.** `03d08fb` touched only `vellum-testkit-web`, and all five previously-red
+  checks pass with nothing else moving — so the four contract tiers really were failing on the testkit's
+  typecheck and not on four things of their own.
+* **The Postgres tier, both halves, for the sixth run.** The tier itself at `Tests run: 5, … Skipped: 0`, and
+  the plain `mvn -B -e verify` correctly not activating it at `Skipped: 5`. Checked rather than read off the
+  verdict line, as every entry in this series has.
+* **`mvn -B -e verify` reports 1,389 / 59** at this head. The number has moved three times today for reasons
+  that are all accounted for — the 30 commits pulled into this container, the two measurement tests, and the
+  guard added for stale ADR index rows — and the skip count has not moved with it, which is what it should do:
+  nothing added today is gated.
+* **`mvn -B -e verify` ran 562.5 s against 531.0 s in the red sweep** (1.06), with the Tycho tiers at 122.2 s
+  against 144.4 s (0.85). Moving in opposite directions by small amounts, over a diff of one TypeScript method
+  and three documents, is a datacentre and not a signal — and neither is the first-of-its-kind cold-start
+  pattern the previous entry recorded, because this container is now warm.
+
+### What this still cannot say
+
+**Nothing about the design committed alongside it.** `addressable-partition-membership.md` describes unbuilt
+work; a green sweep says the tree is healthy, not that a design is right. The feature it designs is still capped
+at `1/s²` by the measurement two entries up, and still waiting on a number from outside this repository.
+
+**Windows is unchanged** — last green `10a013e`, for the ninth entry running. Neither today's fix nor today's
+documents are platform-specific, which is an argument and not a result.
