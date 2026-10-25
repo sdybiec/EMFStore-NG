@@ -118,11 +118,39 @@ the default write deliberately carries the two fields saying *no declaration* ra
 assignment at six sites where only some could be right. Which caller, and where the declaration reaches it, is
 the next phase's question; what this phase settled is that the answer is not "the encoder".
 
-The partitioner's own half still holds: it reads through `elementForReading`, so computing an assignment does
-not materialise a lazy project (the step `partition-scoped-reads.md` records as taken, and the caller it was
-waiting for). **What has never been priced is that it is a second whole-project walk**, added to a snapshot
-encode that already walks the project once. The design asserted that cost was acceptable and nobody has measured
-it; it should be measured before a caller is wired, not after.
+The partitioner's own half still holds, and is now measured rather than asserted.
+
+### The second walk, priced
+
+`WhatPartitioningAtEncodeTimeCostsTest`, over a 20,301-element catalogue in Sonoteca's shape (701 partitions,
+~29 elements each), a 1.69 MB blob, encode at 26.2 ms:
+
+| the second walk runs over | partition | × the encode | µs/element | resident after |
+|---|---|---|---|---|
+| **eager** `InMemoryProject` — the commit path | 10.7 ms | **0.41×** | 0.53 | n/a |
+| **lazy** `BlobBackedProject` — a re-encode of a stored version | 55.9 ms | **2.13×** | 2.75 | **0** |
+
+Two results, and they point the same way as phase 2's call-site finding.
+
+**On the commit path the walk is cheap: 41% of an encode that is already happening.** That is the arm where an
+assignment would be computed, and the cost is a third of the write it rides along with. Acceptable, and now a
+figure rather than an assertion.
+
+**On a re-encode it is 2.13× the encode** — computing an assignment there would roughly *triple* the cost of a
+migration pass, at 5.2× the per-element cost of the eager arm, because every `elementForReading` decodes out of
+the blob. **Not materialising a project is not the same as not decoding it**, which is the gap this document's
+residency argument left open.
+
+So the two findings agree: the re-encode call sites are the ones where an assignment would be *wrong* (phase 2 —
+today's declaration over a historical snapshot) **and** the ones where it would be expensive. Computing on the
+commit path only is not a compromise between the two; it is what both say.
+
+**The residency claim is confirmed exactly: 0 elements promoted.** Partitioning a lazily-resolved project leaves
+it lazy, which is what `ContainmentFragmentingStrategy` reading through `elementForReading` is for, and the test
+asserts it rather than reporting it. It also asserts the two arms produce the *same* partitioning — without
+that, an assignment would depend on which arm an encode happened to take.
+
+Read the ratios and not the milliseconds: one machine, one shape, one blob's element sizes.
 
 Two failure modes, both silent, both needing a guard rather than a comment:
 

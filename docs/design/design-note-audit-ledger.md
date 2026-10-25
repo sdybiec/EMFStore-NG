@@ -19607,3 +19607,52 @@ so, which is a reason to treat it as the next piece of work rather than a caveat
 FORMAT_5 touches a gated class, which is an argument and not a result.
 
 **Windows is unchanged** — last green `10a013e`, for the fifteenth entry running.
+
+## 2026-10-25 — the second walk, priced: cheap where an assignment belongs, 2.13× where it does not
+
+Three entries recorded this figure as unpriced and the last one said that was a reason to treat it as the next
+piece of work rather than a caveat to restate. Taken, by
+`WhatPartitioningAtEncodeTimeCostsTest`. Over a 20,301-element catalogue in Sonoteca's shape (701 partitions,
+~29 elements each), a 1.69 MB blob, encode at 26.2 ms:
+
+| the second walk runs over | partition | × the encode | µs/element | resident after |
+|---|---|---|---|---|
+| **eager** `InMemoryProject` — the commit path | 10.7 ms | **0.41×** | 0.53 | n/a |
+| **lazy** `BlobBackedProject` — a re-encode of a stored version | 55.9 ms | **2.13×** | 2.75 | **0** |
+
+### The measurement agrees with phase 2's call-site finding, from a different direction
+
+Phase 2 found that two of `encode`'s six call sites re-encode a *decoded historical version*, where computing a
+fresh assignment would apply today's declaration to a snapshot written under another — wrong rather than
+missing. This says those same two call sites are also **the expensive ones**: 2.13× the encode, which would
+roughly triple a migration pass, at 5.2× the eager arm's per-element cost.
+
+So *compute on the commit path only* is not a compromise between a correctness argument and a cost argument. It
+is what both arguments independently say, and the design now records them side by side. On that path the walk is
+**41% of an encode that is already happening** — a third of the write it rides along with, which is a figure
+rather than the assertion the design shipped with.
+
+### What the gap in the original argument was
+
+The design said the walk was acceptable because the partitioner reads through `elementForReading` and so does
+not materialise a lazy project. That is true and is confirmed here exactly — **0 elements promoted**, asserted
+rather than reported. But it answers the *residency* question and the cost question is a different one:
+**not materialising a project is not the same as not decoding it.** Every `elementForReading` against a
+blob-backed project decodes an element out of the blob, and 20,301 of those are 55.9 ms where the same walk over
+a resident map is 10.7. A residency argument standing in for a cost argument is the shape of the mistake, and it
+is the third time this design has been wrong in the space between the bytes and the code that moves them.
+
+### What this measurement cannot say
+
+**It is one machine, one shape, one blob's element sizes**, and the ratios are what travel — not the
+milliseconds. The eager/lazy ratio in particular is a property of how much work a decode is relative to a map
+lookup for *these* elements; wider elements would widen it.
+
+**It is not Sonoteca's library.** 20,301 elements in their described shape, which is 31× smaller than the
+627,941 their 100,000-track measurement reports. The walk is linear in elements on both arms (0.53 and 2.75
+µs/element), so the extrapolation is arithmetic rather than a guess — but it is still arithmetic.
+
+**Nothing is wired.** The measurement says where an assignment should be computed; no caller computes one, and
+`setFragmenting` still does not exist. What it removes is the reason to wait before building that.
+
+**Windows is unchanged** — last green `10a013e`, for the sixteenth entry running.
