@@ -18918,3 +18918,71 @@ anywhere in this story and is still theirs.
 
 **Windows is unchanged** — last green `10a013e`. Neither test is platform-specific, which is an argument and not a
 result, for the sixth entry running.
+
+## 2026-10-25 — the partitioning feature, settled as a rule rather than a verdict
+
+The ask was to settle partition-scoped reads using Sonoteca's largest partition as a fraction of their project.
+**That number is not in this repository and cannot be derived from anything that is.** Their metamodel, their
+library and their requirement records are all outside this tree; what is quoted here are figures they reported —
+250,935 elements, a 44,400-file library, 25 s of a 35 s launch inside one checkout, 53–72% of samples in the
+decode, 26–45% in EMF materialisation — and the partition shares are not among them. Searched for rather than
+assumed: nothing matching `*sonoteca*` exists on disk, and no document here states a partition size.
+
+So the feature is settled the only way it can be from here: **as a rule that is complete for every value of the
+missing number**, which removes the wait rather than guessing the number.
+
+### The cap, which is why one number is enough
+
+A dominant partition of share `s` contributes `s²` to `Σ pi²` by itself, so no cut of the remainder — however fine
+— can take the expected fraction loaded below `s²`. **The speed-up is capped at `1/s²` whatever else is done.**
+Measured rather than derived: each row builds a project at that share, runs the real
+`ContainmentFragmentingStrategy` over it, and the 4-vs-64 pairs show the cap approached and never crossed.
+
+| largest | others | E[loaded] | effective | cap `1/s²` | implied launch saving |
+|---|---|---|---|---|---|
+| 86.4% | 4 | 75.1% | 1.33× | 1.34× | 6.2 s of 35 |
+| 86.4% | 64 | 74.7% | 1.34× | 1.34× | 6.3 s of 35 |
+| 75.0% | 64 | 56.3% | 1.78× | 1.78× | 10.9 s of 35 |
+| 50.0% | 64 | 25.4% | 3.94× | 4.00× | 18.7 s of 35 |
+| 25.0% | 64 | 7.1% | 14.0× | 16.0× | 23.2 s of 35 |
+| 10.0% | 64 | 2.3% | 44.2× | 100× | 24.4 s of 35 |
+
+The verdict as a function of `s`: **above ~70%, do not build it** (under 2×, under 7 s off a 35 s launch, against
+addressable membership plus a server read plus a wire verb plus EMF proxies); **around 50%**, about 4× and worth
+it only if that launch is the deciding product problem; **at 25% or below, build it** — which is where the real
+Gutenberg corpus sits, at 23.8% and 17.7×.
+
+**What settles it in practice is that the instrument is already theirs.** The share is computable on their side
+with what ships today — `TesseraPartitioningStrategy` over their metamodel and library, largest partition's member
+count over the project's element count, the same four lines the test runs. What is missing here is their data, not
+a capability, so nothing in this repository is blocking and no further measurement here would help.
+
+### What this entry must not be read as saying
+
+**The 1.33× row is this test's construction, not their measurement.** It is the shape they *described* — one
+partition per release plus a catalogue and a files partition — at sizes chosen here. It is the strongest available
+hint that the answer is "do not build it", and it is not evidence. Collapsing those two is precisely what the rule
+above exists to prevent, which is why the note now states the distinction twice.
+
+**The launch-saving column is arithmetic, not a timing.** It scales their reported 25 s by the fraction of elements
+not loaded, an assumption their profile supports and nothing here tests. It is also a saving *in the checkout*: it
+says nothing about whether the remaining 10 s of their launch would then dominate.
+
+### A sweep row that was labelled by intent and measured by fact
+
+The first run swept a 10% dominant share against only 4 other partitions. Each "other" then held 22.5%, so the
+row's dominant partition was not its largest, and a table about a cap set by the largest partition carried a row
+where that was false. The assertion survived — it computes the cap from the *measured* largest share — so nothing
+failed, which is the part worth recording: the row was wrong and green. Now any `(share, others)` pair with
+`share ≤ 1/(others+1)` is skipped rather than renamed, because a row whose dominant partition is not the largest
+says nothing about this cap.
+
+### What these runs cannot say
+
+**Still no step of the note is built**, and this entry is not an argument for building one — it is the argument for
+not starting until one number arrives from outside.
+
+**Nothing of their 25-seconds figure has been re-measured**, and `partition(..)` still has no production caller, so
+the whole mechanism remains correct, configured and inert.
+
+**Windows is unchanged** — last green `10a013e`, for the seventh entry running.

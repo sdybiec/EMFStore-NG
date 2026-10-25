@@ -146,6 +146,10 @@ used `e0`-style ids, found 2.2×, and was describing its own fixture.
 
 No step above has been built. Step 1 is still not designed, but the reason has moved: the index-size
 measurement it was waiting on turned out not to separate the candidates, so the choice is about migration and
-about readability-without-the-index. And nothing here says a partition-scoped read would be fast enough to
-matter — the skew table says it is worth 16× on one real corpus and 1.33× on the shape the asking consumer
-describes, and only their own largest-partition figure can say which they have.
+about readability-without-the-index.
+
+**The feature is not settled, and it is no longer waiting on this repository.** The decision rule above is
+complete for every value of the one owed number; what it cannot do is supply that number, because their
+metamodel, their library and their requirement records are all outside this tree. On the shape they *described*
+the answer is "do not build it", and that shape is this test's construction and not their measurement — which is
+exactly the distinction the rule exists to stop anyone collapsing.
