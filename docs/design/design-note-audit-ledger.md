@@ -19263,3 +19263,80 @@ fragmenting containments) rather than "a walk".
 same source. The four steps remain unbuilt.
 
 **Windows is unchanged** — last green `10a013e`, for the fourteenth entry running.
+
+## 2026-10-25 — FORMAT_5 is readable, which closes "nothing is built" two entries up
+
+The skew entry above ends with *"Nothing is built, and nothing here was re-measured."* The second half still
+holds. The first does not: phase 1 of
+[`addressable-partition-membership.md`](addressable-partition-membership.md) is built (`fbe1900`), so step 1 of
+[`partition-scoped-reads.md`](partition-scoped-reads.md)'s four is no longer a design. Appended rather than
+edited into that entry, for the reason this ledger keeps repeating: a "what this cannot say" that has quietly
+become false is worse than one answered an hour later.
+
+**What phase 1 is** — every reader understands FORMAT_5; nothing writes it. That is the format-migration note's
+order and it is not a preference: teach the readers first, flip the default write in a separate commit, so no
+node can write a blob another cannot read. `encode` still stamps FORMAT_4, and a test asserts that rather than
+the comment claiming it.
+
+`SnapshotIndex` carries a fifth parallel `int[]` in blob order holding the **slot of the partition root** — the
+root's slot and not a dense ordinal, so `idAt` recovers the partition's name and no side table exists to keep in
+step with the blob or to migrate. Co-residency is equality of two entries, which is the only predicate a scoped
+read needs. `footprint()` reports 20 bytes an element against 16, which is the +4 the cost measurement predicted
+and is now measured rather than projected.
+
+### The design was wrong twice, and the second one is the interesting one
+
+Both corrections are in the note's own "What the building changed" section; recorded here because the *reasons*
+are reusable and the note's are specific to it.
+
+**The varint became an `int`.** A byte an element against a body that runs 372 bytes an element is a fraction of
+a percent of the blob, for a new primitive in a format whose every field is explicit. A design choice made on an
+unexamined instinct that smaller is better, corrected by doing the arithmetic once.
+
+**"One array is enough" was right about the wrong project.** The argument was that collecting a partition is a
+scan of `n` ints, three orders of magnitude below the decode it saves — and that ratio was computed *before* the
+consumer's skew was known. Their largest partition is 0.029% of the project, so a scoped read decodes ~57
+elements while the scan walks 627,941 ints (2.5 MB), and the scan becomes comparable to the work it exists to
+avoid. **The measurement that justified the feature invalidated an argument inside its own design**, four days
+after the design cited it — which is the cost of designing against a number that has not arrived yet, and the
+reason the design said so where it used it.
+
+The correction is not a second stored array: the partition-ordered view is derived in memory on first use, so it
+costs the format nothing and needs no migration. That shape only became obvious once the reason for wanting it
+was a scan rather than a seek — the right answer was available the whole time and the wrong framing hid it.
+
+### The defect the design would have shipped
+
+`shouldReencode` sniffed `data[2] == FORMAT_4` — "not the format we write". With FORMAT_5 readable but not
+written, that calls a FORMAT_5 blob *old*, and a read-triggered migration would have re-encoded it as FORMAT_4:
+**a partitioned blob rewritten without its partitioning, counted as an upgrade forward.** Nothing would have
+complained. The blob still decodes, and a missing array reads as `ABSENT`, which is exactly what a project that
+never had one reads as.
+
+Why the design missed it is the part worth keeping. It reasoned carefully about what a reader must understand
+and what a writer must emit, and said nothing about the third thing that touches a format byte — the migration
+path that decides a blob is behind. **Both earlier bumps in this codec had the newest readable format and the
+newest written format as the same number**, so the distinction had never had to exist, and a document written
+from the shape of those two bumps could not see it. The first phase that separates the two numbers is the first
+one that could expose it, which is an argument for the two-commit order beyond the one the migration note gives.
+
+### What this cannot say
+
+**Nothing about an assignment being correct.** No production path computes one, so the fixtures declare
+partitions rather than deriving them. `partition(..)` still has no production caller; the strategy remains
+correct, configured and inert, and proving a derived assignment is phase 2's.
+
+**The fingerprint is carried, not enforced.** `SnapshotIndex` exposes what the blob recorded and cannot compare
+it to the project's current declaration, because it has no idea what that is. Until a caller holds both and
+refuses a mismatch, a stale assignment is *representable* — the guard the design names exists in the format and
+not yet in a flow.
+
+**Steps 2, 3 and 4 are untouched**, and step 4 is where the consumer's own figures say the cost now sits: at 28.7
+elements a partition their metamodel is nearer this repository's `writers` row than its near-uniform one, and a
+root holding one href per partition is O(project) resident whatever the proxies do.
+
+**Verified at `fbe1900`/`977b885`, and no further**: both affected modules green (1,389 / 0 / 59), the four
+existing golden locks still passing with a fifth format in the dispatch (`BinaryVersionCodecTest` 22/22), and the
+docs guards green. **No 51-check sweep has been run at this head.**
+
+**Windows is unchanged** — last green `10a013e`, for the eleventh entry running.
