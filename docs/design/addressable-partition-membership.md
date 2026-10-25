@@ -1,8 +1,10 @@
 # Addressable partition membership in the snapshot index
 
-**Status:** phases 1 and 2 built (`fbe1900`, `984ad88`) — FORMAT_5 is readable and is now the write format.
-What remains of step 1 is supplying an assignment, and §"Where the assignment comes from" is the part that
-changed most on contact with the tree. Step 1 of
+**Status:** built, and with it step 1 of `partition-scoped-reads.md` — FORMAT_5 readable (`fbe1900`), the write
+format (`984ad88`), and an assignment computed and stored on the commit path (`9687685`). Partition membership
+is now addressable: stored per element, keyed by its partition's root slot, readable without decoding the
+element. Steps 2 to 4 of that note — a server read that answers one partition, a wire verb, EMF proxies — are
+untouched. Step 1 of
 [partition-scoped-reads.md](partition-scoped-reads.md), which that note said "is not designed". Written against
 the tree at `03d08fb`, and **amended twice on building it** — three of its decisions were wrong, and §"What the
 building changed" records them rather than quietly restating the design as though it had always said this.
@@ -82,13 +84,42 @@ containment and which of them fragment. That looks like a blocker and is not, be
 shipped: `PersistenceProvider.setContainment(projectId, containmentFeatures)` has the client publish its
 containment feature names at share, comma-separated, stored opaquely — with that exact rationale in its javadoc.
 
-The missing half is the symmetric declaration:
+The missing half was the symmetric declaration, and it is built (`9687685`):
 
 ```java
 /** Which of the containment features FRAGMENT, comma-separated. Same syntax, same opacity, null clears. */
 default void setFragmenting(String projectId, String fragmentingFeatures) { }
 default Optional<String> fragmenting(String projectId) { return Optional.empty(); }
 ```
+
+### How it reaches the encoder: ambient, and the scope is the guard
+
+`sizeOf` and `encodeTo` are the two methods a store calls, `EncryptingVersionCodec` **decorates** both, and the
+insert sizes a buffer from the first and refuses one that is not exactly full after the second. Threading an
+assignment through would widen the interface every codec implements and every decorator forwards, to carry
+something one format has and one caller can supply. So it arrives the way this codec already reaches its
+progress counter — ambiently, through `CurrentPartitioning`, with **one scope around both calls**, because an
+assignment visible to only one of them would store a blob the size computation never saw.
+
+**And that scope is where the correctness rule lives.** `JdbcPersistenceProvider.insertVersion` — the single
+commit-path write, reached from both `createProject` and `store` — computes the assignment and opens the scope.
+A re-encode writes no partitioning *because it never enters one*, not because the encoder tests a flag. The
+mistake that remains possible (opening a scope around a migration) is visible at a call site rather than buried
+in a condition, and the two findings that put it there agree: phase 2's call-site analysis and the cost
+measurement both single out the same two re-encode sites.
+
+### The root version never carries one, and that is the share flow's shape
+
+`RepositoryService.share` calls `engine.share(…)` — which creates the project and writes **v0** — and publishes
+the declaration only afterwards, because publishing is an `UPDATE` against a project row that has to exist
+first. So v0's snapshot is always written before any declaration exists, and carries no partitioning. Every
+later snapshot carries one.
+
+This is harmless — a partition-scoped read reads a head, not a root — and it is asserted in its own test rather
+than left to be discovered, because "the commit path assigns partitions" otherwise reads as though the first
+one would. **It must not be back-filled:** a declaration published after v0 is not what v0 would have been
+partitioned under, and writing today's cut onto it with a fingerprint claiming currency is the stale-declaration
+failure with extra steps.
 
 With both, the server builds the strategy it already has without knowing what a metamodel is:
 

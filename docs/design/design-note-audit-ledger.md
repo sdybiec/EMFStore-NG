@@ -19656,3 +19656,59 @@ lookup for *these* elements; wider elements would widen it.
 `setFragmenting` still does not exist. What it removes is the reason to wait before building that.
 
 **Windows is unchanged** — last green `10a013e`, for the sixteenth entry running.
+
+## 2026-10-25 — step 1 is complete, and a guard I did not know about caught the half I got wrong
+
+`9687685` wires the commit-path caller: `setFragmenting` joins `setContainment`,
+`JdbcPersistenceProvider.insertVersion` partitions the snapshot it is about to write, and
+`CurrentPartitioning` carries the assignment to the encoder. With it, **step 1 of
+[`partition-scoped-reads.md`](partition-scoped-reads.md) is complete** — membership is computed, stored and
+readable without decoding an element. Steps 2 to 4 are untouched.
+
+### Ambient, and the scope is the guard rather than a condition
+
+`sizeOf` and `encodeTo` are the two methods a store calls, `EncryptingVersionCodec` decorates both, and the
+insert sizes a buffer from the first and refuses one that is not exactly full after the second. Threading an
+assignment through would widen the interface every codec implements and every decorator forwards, to carry
+something one format has and one caller can supply — so it arrives the way the progress counter does, with one
+scope around both calls.
+
+A re-encode writes no partitioning **because it never enters a scope**, not because the encoder tests a flag.
+The remaining mistake is visible at a call site rather than buried in a condition, and the two findings that put
+it there arrived independently: phase 2's call-site analysis and the cost measurement single out the same two
+re-encode sites.
+
+### Two things the building found that no amount of reading would have
+
+**The root version never carries a partitioning.** `RepositoryService.share` calls `engine.share(…)` — which
+creates the project and writes v0 — and publishes the declaration afterwards, because publishing is an `UPDATE`
+against a row that must exist first. My first positive test failed on exactly that. Harmless, since a scoped
+read reads a head rather than a root, and now asserted in its own test with the rule that matters more than the
+fact: **it must not be back-filled**, because a declaration published after v0 is not what v0 would have been
+partitioned under.
+
+**I added the column to one of the two places a schema comes from.** `SchemaSourceOfTruthTest` failed with
+*"these columns exist in a schema the stores built and not in one the migrations built, so a deployment on the
+`vellum.db.migrate=verify` path would not have them: [projects.fragmenting]"*. I had put the `ALTER` in the list
+stores build from and not in `MIGRATIONS`, so a fresh store would have the column and a migrated deployment
+would not — and nothing in the feature's own tests could see it, because they all build fresh stores. Fixed as
+**V15**, a new numbered migration, never an applied one, which is what the failure message told me to do.
+
+That guard is the most valuable thing in this entry. It exists because this schema has had the same split
+before — its own javadoc records `MIGRATIONS` once describing "eight fewer tables" than the stores built — and
+it caught a stranger making the identical mistake eleven migrations later.
+
+### What this still cannot say
+
+**No partition-scoped read exists.** Membership is addressable; nothing reads one partition. Steps 2 (a server
+read), 3 (a wire verb) and 4 (EMF proxies) are the remaining work, and step 4 is where the consumer's own
+figures put the cost.
+
+**The fingerprint is carried and still not enforced.** `SnapshotIndex` exposes it; no reader compares it to the
+project's current declaration yet, so a stale assignment is representable. The guard is in the format and not
+yet in a flow.
+
+**Verified at the module level and not at the gate.** `repository-server` and `repository-integration-tests`
+green after the V15 fix; the 51-check sweep has not run since `0c17486`, before any of this.
+
+**Windows is unchanged** — last green `10a013e`, for the seventeenth entry running.
