@@ -22,6 +22,7 @@ read exactly like a defect:
 ```
 mvn -B -ntp install -DskipTests                      # ~/.m2 + every module's target/classes
 mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package -DskipTests
+mvn -pl repository-dist -am package -DskipTests       # the SERVER dist — a second freshness guard
 npm --prefix vellum-client-web/e2e ci                # NOT vellum-client-web — see below
 npm --prefix vellum-svelte-web run build             # and vellum-vue-web
 ```
@@ -35,6 +36,13 @@ npm --prefix vellum-svelte-web run build             # and vellum-vue-web
 - **`vellum-svelte-web/dist` / `vellum-vue-web/dist` unbuilt** → the two example SPAs and the starter-template
   verify fail on `Cannot find module '@vellum/svelte'`. The adapters' own typecheck and test pass regardless,
   because only their *consumers* need the built output. Built, not only installed.
+- **A stale `repository-dist`** → **fourteen** browser tiers refuse in under a second with `STALE: the server
+  dist is older than its sources`, naming the file that aged it. This is a **second** freshness guard, separate
+  from the engine bundle's, and it bites a different change: the bundle guard watches
+  `repository-core`/`repository-client`, this one watches whatever the server dist is built from — so editing
+  `repository-server` leaves the bundle fresh and the dist stale. Fourteen red tiers over one edited Java file
+  read exactly like a defect in that file. `mvn -pl repository-dist -am package -DskipTests`, and **never**
+  `VELLUM_SKIP_FRESHNESS=1`, for the reason the engine-bundle section gives.
 
 ## Running the checks
 
