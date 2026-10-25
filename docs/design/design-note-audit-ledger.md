@@ -19712,3 +19712,79 @@ yet in a flow.
 green after the V15 fix; the 51-check sweep has not run since `0c17486`, before any of this.
 
 **Windows is unchanged** — last green `10a013e`, for the seventeenth entry running.
+
+## 2026-10-25 — two sweeps at `e6f15c4`: 14 red, then 51 of 51, and the red one is the useful entry
+
+Recorded together because they are one event. The first sweep after the commit-path wiring came back **14 of 51
+red**; the second, after one rebuild and no code change, **51 of 51, 0 skipped**. Nothing about the change moved
+between them.
+
+### The red sweep is this ledger's best illustration of its own first rule
+
+Every one of the fourteen failures carried the same line:
+
+> `STALE: the server dist is older than its sources` — newer:
+> `repository-server/.../persistence/VellumSchema.java` — rebuild: `mvn -pl repository-dist -am package -DskipTests`
+
+Fourteen red browser tiers over one edited Java file. The change was correct; the container was stale. CLAUDE.md
+opens with *"Then provision, or the sweep reports the container and not the code"*, and a green sweep can never
+demonstrate that sentence — this is what it looks like when it is true.
+
+**What made it hard to read is the part worth keeping: there are two freshness guards, and they watch different
+source roots.** The engine-bundle guard watches `repository-core` / `repository-client`. The dist guard watches
+what the server dist is built from. Twice today this session checked that the first pair was untouched,
+concluded "no rebuild needed", and was right about the bundle and wrong about the tree — because editing
+`repository-server` leaves one fresh and the other stale, and nothing said a second guard existed.
+`VELLUM_SKIP_FRESHNESS=1` was not set, for the reason the engine-bundle section gives. CLAUDE.md's provisioning
+block now carries the command and, more usefully, which root each guard watches (`6496369`).
+
+### The green sweep, and what it verified that the modules could not
+
+**51 of 51, 0 skipped.** The tiers that matter for this change:
+
+* **The five parity harnesses, 32/32 fixtures each** — the transpiled engine against the Java goldens. An
+  independent implementation reading blobs that now carry a partitioning, which is the only check in this
+  repository that is not a writer and reader built from one source.
+* **`PartitionsAreAssignedAtCommitTest` 5/5 inside the gate**, so the commit-path assignment is exercised by the
+  gate and not only by a targeted run.
+* **Both Tycho tiers**, the release gate and its self-test, and `scripts/verify.mjs` 12/12 — all against a
+  schema with a new column and a store that partitions what it writes.
+* **`mvn -B -e verify` at 1,390 / 59**, matching the module run at this code.
+* **Postgres both halves for the ninth run** — `Skipped: 0` in the tier, `Skipped: 5` under plain `verify`.
+
+### Step 1 is complete and verified
+
+`partition-scoped-reads.md` step 1 — addressable partition membership — is built across `fbe1900` (readable),
+`984ad88` (written), `9687685` (assigned on the commit path) and `e6f15c4` (V15, the migration the column also
+had to reach), and now green at the gate. Membership is computed where a new snapshot is stored, carried in the
+blob, and readable without decoding an element.
+
+### Every defect in this design has been in the code around the format
+
+Worth stating once, because it is now four for four and the pattern is the finding:
+
+| what broke | where it was |
+|---|---|
+| `shouldReencode` read "not FORMAT_4" as "old" | who decides a blob is behind |
+| "computed at encode time" | who calls the encoder — six sites, two historical |
+| v0 carries no partitioning | when the declaration arrives relative to the root write |
+| the column reached stores but not `MIGRATIONS` | which of two places a schema comes from |
+
+The bytes were right every time. The design argued carefully about readers, writers, fields and migration
+semantics, and each defect lived in the code that moves those bytes rather than in the bytes — which is why
+`addressable-partition-membership.md` now says so in its own voice rather than leaving it to four separate
+incident notes.
+
+### What these runs still cannot say
+
+**No partition-scoped read exists.** Steps 2, 3 and 4 of that note are untouched: a server read that answers one
+partition, a wire verb, and the EMF proxies the consumer's own figures say are the real cost.
+
+**The fingerprint is carried and not enforced.** No reader compares it to the project's current declaration, so
+a stale assignment is representable. The guard is in the format and not yet in a flow, and that is the next
+correctness gap rather than the next feature.
+
+**The gated torture tiers have not run since `0a2a02a`**, which predates the write flip, the commit-path wiring
+and V15. Nothing in any of them touches a gated class, which is an argument and not a result.
+
+**Windows is unchanged** — last green `10a013e`, for the eighteenth entry running.
