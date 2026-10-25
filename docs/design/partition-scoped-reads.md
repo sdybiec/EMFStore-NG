@@ -1,8 +1,8 @@
 # Partition-scoped reads
 
-**Status:** the ask, written down, plus the one step taken and the two measurements this note said step 1
-needed. Audited against the tree on 2026-10-25; the step is `ContainmentFragmentingStrategy` reading through
-`elementForReading`.
+**Status:** the ask, written down, plus the one step taken, the two measurements this note said step 1
+needed, and the consumer's answer to the one number those measurements could not supply. Audited against the
+tree on 2026-10-25; the step is `ContainmentFragmentingStrategy` reading through `elementForReading`.
 
 Spec [§14.4](../EMFStore-NG-Specification.md#144-large-model-handling-via-partitioning-tessera) says a
 project is split into disjoint, containment-based partitions, that snapshots are stored
@@ -81,8 +81,10 @@ not justified by anything measured here.
 ## The two measurements this note asked for
 
 Both of the figures the last section called missing have now been taken, by
-`WhatAPartitionScopedReadWouldSaveTest` and `WhatCarryingAPartitionWouldCostTheIndexTest`. Neither
-justifies the feature; between them they change what the first question is.
+`WhatAPartitionScopedReadWouldSaveTest` and `WhatCarryingAPartitionWouldCostTheIndexTest`. Neither justified
+the feature by itself, and between them they changed what the first question is. The skew one then got the
+consumer number it was explicitly waiting on — see **the consumer's measurement** below, which overturns the
+worst row in its table.
 
 ### Skew: the saving is the spread, not the partition count
 
@@ -99,6 +101,7 @@ everything gives nearly 1 however many tiny ones sit beside it. A count cannot t
 | declared: near-uniform | 20 × 500, + the catalogue | 10,001 | 21 | 5.0% | 5.0% | 20.0 |
 | declared: **the shape Sonoteca describes** | 1 dominant release + 9 + catalogue + files | 10,412 | 12 | 86.4% | **75.0%** | **1.33** |
 | declared: one partition | nothing fragments | 5,000 | 1 | 100% | 100% | 1.00 |
+| **Sonoteca, measured** (added below) | their declared cuts, 100,000 tracks | 627,941 | 21,829 | 0.029% | 0.0090% | **11,090** |
 
 Two things follow, and they point opposite ways.
 
@@ -107,18 +110,59 @@ still lands at 5.7–6.5% loaded on its natural cuts. That is the case for the f
 
 **On the shape Sonoteca describes, it is worth 1.33×.** One release holding 86% of the library means a
 partition-scoped read loads three quarters of the project — a 25% saving, not an order of magnitude. This is
-the note's own warning, with a number on it, and it is the single thing most likely to make the four steps
-not worth building.
+the note's own warning, with a number on it, and it was the single thing most likely to make the four steps
+not worth building — until the shape was measured rather than described. **It does not hold: their largest
+partition is 0.029% and the effective count is 11,090.** The row stays because the rule it demonstrates is
+sound and because a description standing in for a measurement is worth keeping visible; it is not a finding
+about their library, and the section below is.
 
 The `writers` row is the opposite failure and worth keeping in view: a cut so fine that nearly every element
 is its own partition. It saves everything and would make the inter-partition proxies of step 4 the whole cost
 of navigating the model.
 
-**What this cannot say.** It is not Sonoteca's library — their metamodel is not in this repository (the limit
-ADR 0018 §10 records), so their row is *the shape they described* with sizes this test chose. The one number
-that settles it is theirs: **their largest partition as a fraction of their project.** The table is the rule
-for turning that number into a saving, and the rule is unforgiving — above about 50% in one partition there
-is little left to win.
+**What this could not say, and the answer that arrived.** It is not Sonoteca's library — their metamodel is
+not in this repository (the limit ADR 0018 §10 records), so their `1.33` row is *the shape they described*
+with sizes this test chose. The one number that settles it was theirs: **their largest partition as a
+fraction of their project.** They have now measured it, and the next section records what came back.
+
+### The consumer's measurement: there is no dominant partition, and there cannot be one
+
+Reported by Sonoteca on 2026-10-25, measured over their own synthetic library through their own declared
+cuts, at four sizes. Their figures, not this repository's:
+
+| tracks | elements | partitions | largest | share | E[loaded] | effective |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 6,319 | 234 | 133 | 2.1% | 0.82% | 121.7 |
+| 5,000 | 31,590 | 1,108 | 161 | 0.51% | 0.18% | 565.8 |
+| 25,000 | 157,064 | 5,479 | 163 | 0.10% | 0.036% | 2,793.5 |
+| 100,000 | 627,941 | 21,829 | 181 | **0.029%** | **0.0090%** | **11,090** |
+
+**The `1.33` row was wrong about their metamodel by three orders of magnitude**, and the reason is structural
+rather than a matter of sizes: their cuts are per artist, per release and per unclaimed content, so the
+largest partition is the largest *release* or the largest *artist* — a boxed set, a composer with many works
+— and **neither grows with the collection**. It went 133 → 181 elements while the project grew 100×. The
+"one dominant release holding 86%" shape this test constructed cannot occur there at any library size.
+
+So on the number that settles it, **the answer is build it**: 11,090 effective partitions at 100,000 tracks
+against the 15–18 the Gutenberg corpus measures, and a scoped read loading ~57 elements where their checkout
+loads 627,941 — which is the 25 seconds this note's previous section quotes. They also report that the
+partitions cover the project exactly (Σ members equals the element count at every size), so those are shares
+of the whole.
+
+**The rule did its job in the direction nobody expects a rule to.** It was written to stop the feature being
+justified by a partition count, and the thing it actually caught was a *description* standing in for a
+measurement — this note's own worst row, constructed here from their prose and then nearly used as a reason
+not to build. Two predictions were falsified by one cheap measurement: this table's 86%-in-one-release shape,
+and (they report) their own guess that an unfragmented root partition would hold roughly one element per
+track.
+
+**What their number does not settle.** It is their synthetic generator, which they put at 6.3 objects a track
+against the 11.5 their real library reports, so density is understated by 1.8× and where the extra lands is
+unmeasured; for skew to bind after that, eight in ten elements would have to fall in one partition. And it
+moves the question rather than closing it: at 28.7 elements a partition this metamodel sits nearer the
+`writers` row above than the near-uniform one, so **step 4's inter-partition proxies are the cost that
+decides**, not the size of any one partition. The number they say is owed next — and it is theirs again — is
+how many distinct partitions one of their views touches, out of 21,829.
 
 ### Index size: it does not choose between step 1's two designs
 
@@ -148,8 +192,12 @@ No step above has been built. Step 1 is still not designed, but the reason has m
 measurement it was waiting on turned out not to separate the candidates, so the choice is about migration and
 about readability-without-the-index.
 
-**The feature is not settled, and it is no longer waiting on this repository.** The decision rule above is
-complete for every value of the one owed number; what it cannot do is supply that number, because their
-metamodel, their library and their requirement records are all outside this tree. On the shape they *described*
-the answer is "do not build it", and that shape is this test's construction and not their measurement — which is
-exactly the distinction the rule exists to stop anyone collapsing.
+**The feature is not settled, but it is no longer waiting on a number.** The decision rule was complete for
+every value of the one owed figure, and the figure arrived: on the consumer's own measurement the skew cap is
+not the binding constraint, and the shape that said "do not build it" was this test's construction from their
+prose rather than their measurement — which is exactly the distinction the rule exists to stop anyone
+collapsing.
+
+What it now waits on is a decision about step 1's two designs (migration and readability-without-the-index,
+not size) and about step 4, which their figures make the expensive half: a cut at 28.7 elements a partition
+means navigating between partitions is the work. Nothing above is built.

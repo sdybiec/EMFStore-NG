@@ -19088,3 +19088,44 @@ at `1/s²` by the measurement two entries up, and still waiting on a number from
 
 **Windows is unchanged** — last green `10a013e`, for the ninth entry running. Neither today's fix nor today's
 documents are platform-specific, which is an argument and not a result.
+
+## 2026-10-25 — the consumer's number arrived, and it overturns this repository's worst row
+
+Two entries up, `partition-scoped-reads.md` recorded a decision rule for partition-scoped reading and said
+plainly what it could not supply: **the consumer's largest partition as a fraction of their project.** The
+entry above it closed with "still waiting on a number from outside this repository". That number is in, and
+this entry records it as a correction rather than as a confirmation.
+
+**Reported figures** (Sonoteca's, measured over their metamodel's declared cuts at four library sizes; at
+100,000 tracks): 627,941 elements, 21,829 partitions, largest partition **181 elements = 0.029%**,
+`E[loaded] = Σpᵢ² = 0.0090%`, **effective partitions 11,090**. The largest partition went 133 → 181 elements
+while the project grew 100×.
+
+* **The row this repository built was wrong by three orders of magnitude.** The table's worst case — "the
+  shape Sonoteca describes", one release holding 86%, worth `1.33×` — was this test's construction from their
+  prose, and the note said so. It was still the row most likely to kill the feature. The measurement says the
+  shape cannot occur in that metamodel at any size, because the cuts are per release and per artist and the
+  largest release does not grow with the library.
+* **The rule caught the right thing in the unexpected direction.** It was written to stop a partition *count*
+  being read as a saving. What it actually caught was a *description* being read as a measurement — its own
+  description, in its own table. Both documents now carry the distinction with the number beside it.
+* **`1/s²` was the wrong statistic to lead with.** The cap at 0.029% is millions-fold and says nothing; the
+  figure that decides is `1/Σpᵢ²`, which the table already carried as "effective". The amended section leads
+  with 11,090 against Gutenberg's 15–18 rather than with the cap.
+* **The question moved to step 4.** At 28.7 elements a partition this metamodel is nearer the `writers` row
+  (a cut so fine that navigation is the whole cost) than the near-uniform one, so inter-partition proxies are
+  the expensive half. The next owed number is theirs again: how many distinct partitions one of their views
+  touches, out of 21,829.
+
+### What this still cannot say
+
+**It is their synthetic generator, not a user's library.** They put it at 6.3 objects a track against the 11.5
+their real library reports, so density is understated by ~1.8× and where the extra elements land is unmeasured.
+Their own stated bar for skew mattering after that — eight in ten elements in one partition — is three orders
+from what they measured, which is an argument and not a measurement of the real corpus.
+
+**Nothing is built, and nothing here was re-measured.** This entry changes two documents; the four steps are
+still unbuilt, and no test in this tree ran against their model. Docs-only, so the docs-tagged tests are the
+gate rather than a full sweep.
+
+**Windows is unchanged** — last green `10a013e`, for the tenth entry running.
