@@ -19168,3 +19168,36 @@ corrected for.
 docs-tagged tests are the gate.
 
 **Windows is unchanged** — last green `10a013e`, for the eleventh entry running.
+
+## 2026-10-25 — a correction to the entry above, from counting the edges by feature
+
+The entry above says every release partition reaches the model root's, and left the mechanism to the reader's
+assumption — which the consumer then checked. Their first explanation, that a release reaches its container,
+was wrong, and the measured one changes how alarming the two-hop reachability is.
+
+**Counting the crossings by feature rather than by partition**, exactly one feature enters the root's
+partition from anywhere else: a file binding's reference to its media root, one per file, 100,000 at their
+largest size. The target is one of four containments their design leaves unfragmented on purpose, so it has no
+partition and sits in the root's. And they had already measured the root partition **resident cold** —
+nothing is opened yet and it is loaded, because a session starts there. So resolving that reference fetches a
+partition that is already in hand.
+
+* **The hazard is the second hop and only the second hop.** Not "two hops reach the project", which is true
+  and reads like an alarm; "iterating one of the root's four fragmenting lists reaches the project", which is
+  the same fact with the trigger named. Step 4's requirement is unchanged; what changes is that the thing to
+  be careful about is a list iteration in client code, not proxy resolution in general.
+* **Nine crossing features, and three of the four largest are one relationship.** A track's recording, a
+  content's recording, and the inverse between them, at 100,000 each. Proxy traffic under a partitioned read
+  would be dominated by one modelled relationship rather than by breadth — added to step 4's notes, because
+  it argues for a per-target partition cache over a cleverer proxy.
+
+### What this still cannot say
+
+**Whether their four unfragmented containments should stay that way.** Their note records a three-part rule
+for that choice and this measurement does not test it; it only shows that one of the four is referenced from
+every file in the library. That is their decision and their metamodel.
+
+**Nothing is built, nothing re-measured here.** One document and this entry; the amendment is to a section
+committed earlier today, recorded as a new entry because this ledger is append-only.
+
+**Windows is unchanged** — last green `10a013e`, for the twelfth entry running.

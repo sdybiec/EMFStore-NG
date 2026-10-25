@@ -183,10 +183,19 @@ tens.
 
 **Those columns exclude one partition, and the exclusion is the finding.** Their model root's partition
 points at **every other partition in the project** — 21,828 of 21,829 — and structurally must: the root's
-containment features *are* the fragmenting edges, so every fragment root is a reference out of it. Under step
-4 that one partition holds **one proxy per partition in the project**, and because every release points back
-at the root, two hops from a release reach everything (seven partitions when the traversal is forbidden to
-pass through the root).
+containment features *are* the fragmenting edges, so every fragment root is a reference out of it. They report
+its outbound edges are *exactly* those four lists with no remainder, so "one proxy per partition" is an exact
+description of what step 4 would put there rather than a lower bound. Every release partition reaches the
+root, so two hops from a release reach everything (seven partitions when the traversal is forbidden to pass
+through the root).
+
+**And the first hop turns out to be nearly free, which they corrected after counting the crossings by feature
+rather than by partition.** Exactly one feature enters the root's partition from anywhere else: a file
+binding's reference to its media root, one per file, 100,000 of them. That target is one of four containments
+their own design leaves unfragmented on purpose, so it has no partition and sits in the root's — and they
+measured the root partition **resident cold**, before anything is opened, because a session starts there. So
+the two-hop reachability is not the alarm it reads like: the only way to pay for it is to iterate one of the
+root's four lists.
 
 **What that asks of step 4's design, concretely.** It is not an argument against proxies; it is a constraint
 on the root's lists:
@@ -196,6 +205,11 @@ on the root's lists:
   materialises on first touch. EMF's resolving lists already behave the first way, so this is a requirement to
   *keep* rather than build — worth stating because the note's step 4 is one sentence and this is the sentence
   it needs.
+* **Nine features, and three of them are one relationship.** Their crossing inventory at 100,000 tracks is
+  nine references; the four largest are 100,000 each, and three of those four are a track's recording, a
+  content's recording and the inverse between them. So the proxy traffic a partitioned read would generate is
+  dominated by one modelled relationship, not by breadth — which is the shape under which a per-target
+  partition cache is worth more than a cleverer proxy.
 * **Iteration is the hazard, and it is the client's.** Nothing in a proxy design can stop a client iterating a
   fragmenting containment; the consumer reports 58 production call sites that name theirs (38 iterate the
   release list, 20 the file fan-out) and has them under a build rule. Their earlier measurement — one
