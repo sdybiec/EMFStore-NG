@@ -50,14 +50,61 @@ public final class SnapshotIndex {
     private final boolean hasSnapshot;
     private final byte[] blob;
 
+    /**
+     * Blob order, parallel to {@link #offsets}: the <b>slot of the partition root</b> the element at this slot
+     * belongs to, or {@code null} when this blob records no partitioning (every format before FORMAT_5, and a
+     * FORMAT_5 snapshot encoded with no declaration).
+     *
+     * <p>Design: {@code docs/design/addressable-partition-membership.md}. The root's slot rather than a dense
+     * ordinal, so the array is self-describing — {@link #idAt}{@code (partitionRoot[slot])} is the partition's
+     * root id, and no side table exists to keep in step or migrate. Two elements are co-resident exactly when
+     * their entries are equal, which is the only predicate a partition-scoped read needs.
+     */
+    private final int[] partitionRoot;
+
+    /**
+     * A fingerprint of the containment/fragmenting declaration {@link #partitionRoot} was computed under, or
+     * {@code null} with it.
+     *
+     * <p>Carried rather than trusted: partitions mean nothing except under the declaration that produced them,
+     * so a caller that holds the project's current declaration compares it to this and treats a mismatch as
+     * "no partitioning recorded". This class cannot make that comparison — it has no idea what the project's
+     * current declaration is — which is why it exposes the fingerprint instead of checking it.
+     */
+    private final String partitioningFingerprint;
+
+    /**
+     * The partition-ordered view of {@link #partitionRoot}, derived on first use and never stored.
+     *
+     * <p><b>Derived rather than encoded, which is the one correction the consumer's measurement forced.</b> The
+     * design argued one array was enough because collecting a partition is a scan of {@code n} ints against the
+     * cost of decoding the elements it finds — three orders of magnitude apart. On the consumer's real skew
+     * that gap closes: a partition of ~57 elements out of 627,941 means the scan (2.5 MB) is comparable to the
+     * decode it saves, so the scan would become the cost of the feature. It is derived in memory rather than
+     * added to the format, so it costs a format nothing and can be built or dropped without a migration.
+     */
+    private volatile int[] byPartition; // slots, grouped by partition root; parallel to partitionStart's runs
+    private volatile int[] partitionStart; // ascending run starts into byPartition, terminated by its length
+
     SnapshotIndex(byte[] blob, int[] offsets, int[] lengths, int[] sortedHashes, int[] sortedSlots,
             boolean hasSnapshot) {
+        this(blob, offsets, lengths, sortedHashes, sortedSlots, hasSnapshot, null, null);
+    }
+
+    SnapshotIndex(byte[] blob, int[] offsets, int[] lengths, int[] sortedHashes, int[] sortedSlots,
+            boolean hasSnapshot, int[] partitionRoot, String partitioningFingerprint) {
         this.blob = blob;
         this.offsets = offsets;
         this.lengths = lengths;
         this.sortedHashes = sortedHashes;
         this.sortedSlots = sortedSlots;
         this.hasSnapshot = hasSnapshot;
+        if (partitionRoot != null && partitionRoot.length != offsets.length) {
+            throw new IllegalArgumentException("a partition entry per element or none: " + partitionRoot.length
+                    + " entries for " + offsets.length + " elements");
+        }
+        this.partitionRoot = partitionRoot;
+        this.partitioningFingerprint = partitionRoot == null ? null : partitioningFingerprint;
     }
 
     /** How many elements the snapshot holds. */
@@ -132,9 +179,130 @@ public final class SnapshotIndex {
         return lengths[slot];
     }
 
-    /** What this index costs in bytes of its own, which is the number ADR 0017 §6 reports. */
+    /**
+     * What this index costs in bytes of its own, which is the number ADR 0017 §6 reports — four {@code int}
+     * arrays, five when the blob records a partitioning, and the ids are never held.
+     *
+     * <p>The derived partition-ordered view is <b>not</b> counted, and that is a reporting decision rather than
+     * an oversight: it is built on demand and can be dropped, so a figure that included it would depend on
+     * whether anyone had asked a question yet. {@link #partitionViewFootprint()} reports it separately.
+     */
     public long footprint() {
-        return 4L * 4 * offsets.length; // four int arrays; the ids are not held
+        return 4L * (partitionRoot == null ? 4 : 5) * offsets.length;
+    }
+
+    /** What the derived partition-ordered view costs once built, or 0 before anything has asked for it. */
+    public long partitionViewFootprint() {
+        int[] view = byPartition;
+        int[] starts = partitionStart;
+        return view == null ? 0 : 4L * view.length + 4L * (starts == null ? 0 : starts.length);
+    }
+
+    /** Whether this blob recorded a partitioning at all (FORMAT_5 with a declaration; nothing older). */
+    public boolean hasPartitions() {
+        return partitionRoot != null;
+    }
+
+    /**
+     * The declaration {@link #partitionOf} answers under, or empty when this blob records no partitioning.
+     *
+     * <p>Exposed rather than checked here; see the field's note. A caller holding the project's current
+     * containment/fragmenting declaration compares the two and treats a mismatch as no partitioning, because a
+     * stale assignment puts an element in another partition's answer and nothing downstream would catch it.
+     */
+    public java.util.Optional<String> partitioningFingerprint() {
+        return java.util.Optional.ofNullable(partitioningFingerprint);
+    }
+
+    /**
+     * The slot whose id names the partition holding {@code id}, or {@link #ABSENT} when this blob records no
+     * partitioning or does not hold {@code id}.
+     */
+    public int partitionRootOf(ModelElementId id) {
+        if (partitionRoot == null) {
+            return ABSENT;
+        }
+        int slot = slotOf(id);
+        return slot < 0 ? ABSENT : partitionRoot[slot];
+    }
+
+    /** The id naming the partition holding {@code id}, or empty when no partitioning is recorded. */
+    public java.util.Optional<ModelElementId> partitionOf(ModelElementId id) {
+        int root = partitionRootOf(id);
+        return root == ABSENT ? java.util.Optional.empty() : java.util.Optional.of(idAt(root));
+    }
+
+    /**
+     * Every element of the partition named by {@code rootSlot}, in blob order — the read this whole design is
+     * for. Empty when no partitioning is recorded or no element names that slot as its root.
+     *
+     * <p>Answered from the derived partition-ordered view, so the cost is the partition's own size and not the
+     * project's. The first call pays one sort of {@code n} slots; see {@link #byPartition}'s note for why that
+     * view is derived here rather than encoded in the blob.
+     */
+    public int[] membersOfPartition(int rootSlot) {
+        if (partitionRoot == null || rootSlot < 0 || rootSlot >= partitionRoot.length) {
+            return new int[0];
+        }
+        int[] view = partitionView();
+        int[] starts = partitionStart;
+        // Binary-search the runs by their root, which is partitionRoot[view[start]] for each run.
+        int lo = 0;
+        int hi = starts.length - 2; // the last entry is the terminator
+        while (lo <= hi) {
+            int mid = (lo + hi) >>> 1;
+            int root = partitionRoot[view[starts[mid]]];
+            if (root == rootSlot) {
+                return java.util.Arrays.copyOfRange(view, starts[mid], starts[mid + 1]);
+            }
+            if (root < rootSlot) {
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return new int[0];
+    }
+
+    /** How many distinct partitions this snapshot records; 0 when it records no partitioning. */
+    public int partitionCount() {
+        if (partitionRoot == null) {
+            return 0;
+        }
+        partitionView();
+        return partitionStart.length - 1;
+    }
+
+    private int[] partitionView() {
+        int[] view = byPartition;
+        if (view != null) {
+            return view;
+        }
+        synchronized (this) {
+            if (byPartition != null) {
+                return byPartition;
+            }
+            int n = partitionRoot.length;
+            // (root, slot) packed so one sort groups by partition and keeps blob order inside each group.
+            long[] order = new long[n];
+            for (int slot = 0; slot < n; slot++) {
+                order[slot] = ((long) partitionRoot[slot] << 32) | (slot & 0xFFFFFFFFL);
+            }
+            java.util.Arrays.sort(order);
+            int[] slots = new int[n];
+            int[] starts = new int[n + 1];
+            int runs = 0;
+            for (int i = 0; i < n; i++) {
+                slots[i] = (int) order[i];
+                if (i == 0 || (order[i] >> 32) != (order[i - 1] >> 32)) {
+                    starts[runs++] = i;
+                }
+            }
+            starts[runs] = n; // the terminator, so a run's end is the next start
+            partitionStart = java.util.Arrays.copyOf(starts, runs + 1);
+            byPartition = slots;
+            return slots;
+        }
     }
 
     /**
