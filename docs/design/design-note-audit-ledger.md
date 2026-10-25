@@ -19340,3 +19340,77 @@ existing golden locks still passing with a fifth format in the dispatch (`Binary
 docs guards green. **No 51-check sweep has been run at this head.**
 
 **Windows is unchanged** — last green `10a013e`, for the eleventh entry running.
+
+## 2026-10-25 — the sweep at `2ae49be`: 51 of 51, and the first full gate over a fifth format
+
+**All 51 checks across all 6 gate workflows pass, 0 skipped.** First attempt. This closes the previous entry's
+"No 51-check sweep has been run at this head", which is the third closing entry of this kind today — see the
+note at the end, because three is a pattern rather than a coincidence.
+
+### What it newly says
+
+The module runs behind `fbe1900` already covered the codec's own tests. What they could not cover is everything
+that reads a stored blob without going through those tests, and this is the first run of it since FORMAT_5
+entered the decode dispatch:
+
+* **The five parity harnesses pass.** They drive the *transpiled* engine against the Java goldens, which is the
+  one place a persistence change could surface somewhere nobody was looking — a different implementation of the
+  same reads, compared byte for byte.
+* **Both Tycho tiers pass**, so a fifth format in the dispatch has not disturbed the RCP's resolve or its
+  workbench tests.
+* **The format locks ran inside the sweep**, not only in the targeted run: `BinaryVersionCodecTest` 22/22 (the
+  four older goldens plus legacy) and `Format5PartitionMembershipTest` 9/9. A format bump that broke an older
+  golden is the failure those fixtures exist for, and now the whole gate has said so rather than one module.
+* **`mvn -B -e verify` reports 1,389 / 59**, identical to the direct module run at this same code — so the
+  arithmetic is a within-head measurement and not a cross-head inference.
+
+### The Postgres tier, both halves, for the seventh run
+
+The tier itself at `Tests run: 5, … Skipped: 0`, and plain `mvn -B -e verify` correctly not activating it at
+`Skipped: 5`. Checked rather than read off the verdict line, as every entry in this series has. Postgres was
+down on arrival again — stale pid removed, `vellum` role and database intact — which is six consecutive
+containers with the identical failure mode: the cluster never survives, the data always does.
+
+### Timing: the cold-start reading again, and nothing to bisect
+
+| tier | position | previous green sweep | this sweep | ratio |
+|---|---|---|---|---|
+| Tycho `-DskipTests` | **first Maven/p2 tier** | 47.4 s | 76.0 s | **1.60** |
+| xvfb Tycho verify | later Maven | 122.2 s | 133.8 s | 1.09 |
+| `mvn -B -e verify` | later Maven | 562.5 s | 461.4 s | **0.82** |
+| `ReleaseGate --self-test` | later Java | 23.4 s | 27.0 s | 1.15 |
+
+The one tier that moved sharply is again the first of its kind in run order, and the later Maven tiers moved in
+*opposite* directions — one up 9%, one down 18%. By the first reading that 1.60 is a signal; by the third
+reading it is a cold p2 cache, and the 0.82 next to it settles it, because no regression makes the longest
+Maven tier 18% faster. Recorded as the third reading being used rather than as a finding.
+
+### The bundle was not rebuilt, and that was checked rather than assumed
+
+The freshness guard scans the whole `repository-core` / `repository-client` source roots, and
+`git diff 21a6338..HEAD` over those roots is empty: everything since the last rebuild has been
+`repository-server`, `vellum-testkit-web` and documents. That is the one case where skipping the ~30-second
+rebuild is a measurement rather than optimism, and the guard agreed — all eight transpiled-engine tiers ran.
+
+### A practice note: three closing entries in one day
+
+Today has three entries whose job was to close a previous entry's "no sweep at this head": at `54ea41d`, at
+`a9375e8`, and this one. Each was honest and each cost a commit to retire an hour later. The cause is that the
+entries were written when the work landed and the sweep was run afterwards, so the claim was true at writing
+and stale by the next command.
+
+The fix is ordering, not wording. When a sweep is going to be run anyway, the entry recording the work should
+wait for it and say 51 of 51 in the first place; the "cannot say" belongs in an entry only when the sweep
+genuinely is not going to be run. Nothing in this ledger's rules asks for it — *record what a run cannot say*
+is about the run, not about the schedule — so this is a note to the next writer and not a change to the method.
+
+### What this still cannot say
+
+**Phase 1 of the partition design is still read-only, and no assignment is computed.** A green gate says the
+tree is healthy with a fifth format in it. It says nothing about an assignment being correct, because nothing
+produces one; `partition(..)` still has no production caller.
+
+**The gated torture tiers are not part of `--all`** and have not run since `0618199`, which is now well behind.
+Nothing in FORMAT_5 touches a gated class, which is an argument and not a result.
+
+**Windows is unchanged** — last green `10a013e`, for the twelfth entry running.
