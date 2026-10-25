@@ -43,6 +43,7 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
             Collections.synchronizedMap(new LinkedHashMap<>()); // projectId → metamodel id (ADR 0008)
     private final Map<String, String> contentTypes =
             Collections.synchronizedMap(new LinkedHashMap<>()); // projectId → content-type (ADR 0014)
+    private final Map<String, String> fragmenting = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String, String> containment =
             Collections.synchronizedMap(new LinkedHashMap<>()); // projectId → published policy (§8.5)
     private final Map<String, byte[]> metamodelContents =
@@ -102,6 +103,7 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
         metamodels.remove(projectId);
         contentTypes.remove(projectId);
         containment.remove(projectId);
+        fragmenting.remove(projectId);
         metamodelContents.remove(projectId);
         conformanceWatermarks.remove(projectId);
     }
@@ -138,9 +140,24 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     public void setContainment(String projectId, String containmentFeatures) {
         if (containmentFeatures == null) {
             containment.remove(projectId);
+        fragmenting.remove(projectId);
         } else {
             containment.put(projectId, containmentFeatures);
         }
+    }
+
+    @Override
+    public void setFragmenting(String projectId, String fragmentingFeatures) {
+        if (fragmentingFeatures == null) {
+            fragmenting.remove(projectId);
+        } else {
+            fragmenting.put(projectId, fragmentingFeatures);
+        }
+    }
+
+    @Override
+    public java.util.Optional<String> fragmenting(String projectId) {
+        return java.util.Optional.ofNullable(fragmenting.get(projectId));
     }
 
     @Override

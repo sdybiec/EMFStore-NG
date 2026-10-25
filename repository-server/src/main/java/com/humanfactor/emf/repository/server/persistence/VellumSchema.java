@@ -116,6 +116,9 @@ public final class VellumSchema {
                 "ALTER TABLE projects ADD COLUMN IF NOT EXISTS metamodel VARCHAR",   // ADR 0008
                 "ALTER TABLE projects ADD COLUMN IF NOT EXISTS content_type VARCHAR",  // ADR 0014
                 "ALTER TABLE projects ADD COLUMN IF NOT EXISTS containment VARCHAR",  // published policy, §8.5
+                // The other half of that declaration: which containment features FRAGMENT. Additive and
+                // nullable, so a project shared before this has no partitioning rather than a wrong one.
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS fragmenting VARCHAR",
                 // The conformance watermark (ADR 0019 slice 4): the version proven conformant, and an opaque
                 // token saying what proved it. Two columns rather than one so neither half can be read without
                 // the other; both null means "no watermark", which falls to full validation.

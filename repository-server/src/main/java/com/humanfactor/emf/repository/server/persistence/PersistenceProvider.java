@@ -180,6 +180,31 @@ public interface PersistenceProvider {
         return java.util.Optional.empty();
     }
 
+    /**
+     * Records which of this project's containment features <b>fragment</b> — start a new partition rather than
+     * continuing their owner's — comma-separated, in the same syntax as {@link #setContainment}.
+     *
+     * <h2>The other half of a declaration the server already half-had</h2>
+     * {@link #setContainment} exists because the server cannot ask a metamodel which references are containment:
+     * the metamodel is opaque bytes by design, so the client derives the set and publishes it. Partitioning needs
+     * one more fact from the same place — which of those features cut — and it needs it for the same reason and
+     * on the same terms. `TesseraPartitioningStrategy` already derives it client-side from Ecore annotations.
+     *
+     * <p>With both, the server can build a {@code ContainmentFragmentingStrategy} without knowing what a
+     * metamodel is, which is what lets an assignment be computed where a snapshot is stored.
+     *
+     * <p>Stored opaquely, split on commas where the policy is built and never interpreted otherwise. {@code null}
+     * clears it. Default: a no-op, so a provider that does not store declarations simply never offers one and the
+     * snapshot is written with no partitioning rather than a wrong one.
+     */
+    default void setFragmenting(String projectId, String fragmentingFeatures) {
+    }
+
+    /** The project's published fragmenting features, or empty when none were published. */
+    default java.util.Optional<String> fragmenting(String projectId) {
+        return java.util.Optional.empty();
+    }
+
     /** The project's recorded content-type (ADR 0014), or empty when none was recorded (legacy / EMF-only projects). */
     default java.util.Optional<String> contentType(String projectId) {
         return java.util.Optional.empty();

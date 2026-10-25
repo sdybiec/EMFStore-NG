@@ -850,6 +850,16 @@ public final class BinaryVersionCodec implements VersionCodec {
      */
     private static void writeVersion(DataOutputStream out, Version v, byte format, String fingerprint,
             java.util.Map<ModelElementId, ModelElementId> partitionOf) throws IOException {
+        if (partitionOf == null) {
+            // Ambient, when a caller storing a new snapshot has opened a scope. An explicit argument wins, so
+            // encodeFormat5 stays the direct route and this is the default source -- the same arrangement the
+            // work counter has, and the reason neither sizeOf nor encodeTo grew a parameter.
+            CurrentPartitioning.Assignment assignment = CurrentPartitioning.current();
+            if (assignment != null) {
+                fingerprint = assignment.fingerprint();
+                partitionOf = assignment.roots();
+            }
+        }
         writeStr(out, v.id() == null ? null : v.id().value());
         writeStr(out, v.branch());
         out.writeInt(v.sequence());

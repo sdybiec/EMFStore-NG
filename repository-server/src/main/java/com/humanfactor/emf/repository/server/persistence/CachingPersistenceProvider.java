@@ -352,6 +352,16 @@ public final class CachingPersistenceProvider implements PersistenceProvider, La
     }
 
     @Override
+    public void setFragmenting(String projectId, String fragmentingFeatures) {
+        delegate.setFragmenting(projectId, fragmentingFeatures);
+    }
+
+    @Override
+    public java.util.Optional<String> fragmenting(String projectId) {
+        return delegate.fragmenting(projectId);
+    }
+
+    @Override
     public void append(String projectId, Version version) {
         delegate.append(projectId, version);
     }

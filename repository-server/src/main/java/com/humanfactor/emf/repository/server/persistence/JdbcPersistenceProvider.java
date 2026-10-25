@@ -4,7 +4,12 @@ import com.humanfactor.emf.repository.api.AlreadyExistsException;
 import com.humanfactor.emf.repository.server.VersioningEngine;
 import java.io.IOException;
 import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
+import com.humanfactor.emf.repository.model.ContainmentPolicy;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.partition.ContainmentFragmentingStrategy;
+import com.humanfactor.emf.repository.partition.Partition;
 import com.humanfactor.emf.repository.server.codec.BlobBuffer;
+import com.humanfactor.emf.repository.server.codec.CurrentPartitioning;
 import com.humanfactor.emf.repository.server.codec.EncryptingVersionCodec;
 import com.humanfactor.emf.repository.server.codec.VersionCodec;
 import com.humanfactor.emf.repository.version.Branch;
@@ -18,7 +23,10 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Database-backed {@link PersistenceProvider} (spec §12 extension point). Uses only
@@ -211,6 +219,31 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
             ps.executeUpdate();
         } catch (SQLException e) {
             throw fail("setContainment", e);
+        }
+    }
+
+    @Override
+    public void setFragmenting(String projectId, String fragmentingFeatures) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("UPDATE projects SET fragmenting = ? WHERE id = ?")) {
+            ps.setString(1, fragmentingFeatures);
+            ps.setString(2, projectId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw fail("setFragmenting", e);
+        }
+    }
+
+    @Override
+    public java.util.Optional<String> fragmenting(String projectId) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("SELECT fragmenting FROM projects WHERE id = ?")) {
+            ps.setString(1, projectId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? java.util.Optional.ofNullable(rs.getString(1)) : java.util.Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw fail("fragmenting", e);
         }
     }
 
@@ -780,6 +813,69 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
 
     // ---- helpers ---------------------------------------------------------------
 
+    /**
+     * The assignment to write with {@code version}'s snapshot, or {@code null} when there is none to write.
+     *
+     * <h2>This is the commit-path caller, and the only one</h2>
+     *
+     * Phase 2 of {@code docs/design/addressable-partition-membership.md} established that an assignment must be
+     * computed only where a <b>new</b> snapshot is stored: {@code encode}'s other call sites in this class
+     * re-encode a <em>decoded historical version</em> during a format migration, where a freshly computed
+     * assignment would apply today's declaration to a snapshot written under another one. The measurement then
+     * found those same call sites are also the expensive ones — the partitioning walk costs 2.13× the encode
+     * over a blob-backed project against 0.41× over a resident one.
+     *
+     * <p>So this is called from {@link #insertVersion} and nowhere else, and the other paths write no
+     * partitioning because they never open a scope rather than because they test a flag.
+     *
+     * <p>Returns {@code null} unless all three hold: the version carries a snapshot (there is nothing else to
+     * partition), the project published a containment declaration, and it published a fragmenting one. A project
+     * shared before those existed therefore stores a FORMAT_5 blob with no partitioning, which is exactly the
+     * state it should be in — not a wrong assignment, and not a refused write.
+     */
+    private CurrentPartitioning.Assignment assignmentFor(String projectId, Version version) {
+        if (version.snapshot() == null) {
+            return null;
+        }
+        String containmentFeatures = containment(projectId).filter(v -> !v.isBlank()).orElse(null);
+        String fragmentingFeatures = fragmenting(projectId).filter(v -> !v.isBlank()).orElse(null);
+        if (containmentFeatures == null || fragmentingFeatures == null) {
+            return null;
+        }
+        Set<String> fragmentingSet = splitFeatures(fragmentingFeatures);
+        List<Partition> partitions = new ContainmentFragmentingStrategy(
+                ContainmentPolicy.of(splitFeatures(containmentFeatures)), fragmentingSet)
+                .partition(version.snapshot().stateOwned());
+
+        Map<ModelElementId, ModelElementId> roots = new HashMap<>();
+        for (Partition partition : partitions) {
+            for (ModelElementId member : partition.members()) {
+                roots.put(member, partition.root());
+            }
+        }
+        // The fingerprint is of the declaration and nothing else: it is what a reader compares against the
+        // project's current declaration to decide whether this assignment still means anything.
+        return new CurrentPartitioning.Assignment(
+                fingerprintOf(containmentFeatures, fragmentingFeatures), roots);
+    }
+
+    /** The declaration's fingerprint — order-insensitive, so a reordered publish is not a new declaration. */
+    private static String fingerprintOf(String containmentFeatures, String fragmentingFeatures) {
+        return "c=" + String.join(",", new java.util.TreeSet<>(splitFeatures(containmentFeatures)))
+                + ";f=" + String.join(",", new java.util.TreeSet<>(splitFeatures(fragmentingFeatures)));
+    }
+
+    private static Set<String> splitFeatures(String commaSeparated) {
+        Set<String> features = new java.util.LinkedHashSet<>();
+        for (String part : commaSeparated.split(",")) {
+            String name = part.strip();
+            if (!name.isEmpty()) {
+                features.add(name);
+            }
+        }
+        return features;
+    }
+
     private void insertVersion(Connection c, String projectId, Version version) throws SQLException {
         // The header columns are written beside the blob, not instead of it (D-207). `data` stays
         // authoritative and these are a denormalised copy, so that the commit path can read a branch name and a
@@ -807,6 +903,12 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
             // than the one the hint came from and every one paid a growth that holds the old array and the new
             // one at once. `sizeOf` encodes to a counting sink that keeps nothing: 0.4-1.0x the cost of the
             // real encode, about a second on a 490,000-element project, for a buffer that never grows.
+            // One scope around sizeOf AND encodeTo. The buffer below is sized from the first and refuses to
+            // yield an array that is not exactly full after the second, so an assignment visible to only one of
+            // them would store a blob the size computation never saw -- which array() would catch, loudly, but
+            // only after the partitioning walk had been paid for twice.
+            try (CurrentPartitioning.Scope partitioning =
+                         CurrentPartitioning.enter(assignmentFor(projectId, version))) {
             long exact;
             try {
                 exact = codec.sizeOf(projectId, version);
@@ -854,6 +956,7 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
             // that down", while null says "ask the blob".
             ps.setBoolean(9, version.hasSnapshot());
             ps.executeUpdate();
+            } // the partitioning scope: closed after the write, so nothing outside this insert inherits it
         }
     }
 
