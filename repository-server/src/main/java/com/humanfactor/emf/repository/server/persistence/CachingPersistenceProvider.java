@@ -374,6 +374,22 @@ public final class CachingPersistenceProvider
         delegate.setContainment(projectId, containmentFeatures);
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p><b>Delegated although it is derived.</b> The interface's default computes this from {@link #containment}
+     * and {@link #fragmenting}, both of which this class already delegates, so inheriting it would in fact be
+     * correct today — and {@code CachingProviderDelegationTest} refuses it anyway, which is the right call. Its
+     * rule is categorical because the failure it guards is silent: a {@code default} that this class does not
+     * override compiles, and answers the interface's neutral value instead of the store's. That is how this
+     * class once lost the metamodel catalog. A derived method that happens to reach delegating accessors today
+     * is one refactor away from not doing so, and nothing would say.
+     */
+    @Override
+    public java.util.Optional<String> declarationFingerprint(String projectId) {
+        return delegate.declarationFingerprint(projectId);
+    }
+
     @Override
     public java.util.Optional<String> containment(String projectId) {
         return delegate.containment(projectId);
