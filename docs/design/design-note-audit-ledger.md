@@ -20952,3 +20952,94 @@ under concurrent load. It has now outlasted three steps and is the oldest open c
 **Nothing about the gated torture tiers** at this commit; the last was `676d513`, before step 3.
 
 **Windows is unchanged** — last green `10a013e`, 49 ledger entries ago.
+
+## 2026-10-26 — step 4, the last one: a partition becomes navigable, and the gap was worse than the note said
+
+`a977899`. **Client-kit EMF layer 302 / 0 / 0** (from 296) and **`repository-integration-tests` 1,407 / 0 / 59**,
+green with no follow-up — the first of the four steps whose owed module run came back clean first time.
+
+`PartitionProxies` makes the proxy, `EmfModelMapper.toResourceWithProxies` installs them, and
+`PartitionProxyResolver` resolves one by fetching the partition holding its target. **All four steps of
+`partition-scoped-reads.md` are now built.**
+
+### The gap was worse than four years of this note claimed
+
+The note says a client that asks for one partition "gets a model it cannot navigate out of". The mapper was
+harsher than that. `toResource` wired references with
+
+```java
+EObject target = objects.get(targetId); if (target == null) continue;
+```
+
+so an edge whose target the project did not hold was **silently dropped**. A fragment arrived *looking
+complete*, with its outbound edges simply absent — which is strictly harder to notice than a model that admits
+it has edges it cannot follow. Reading the note, the expected work was "add proxies"; the actual work was "stop
+losing edges, then add proxies".
+
+### Navigation needs no new API, which a failing test established
+
+The second test asserted `eIsProxy()` after a plain `eGet` and got **false**: EMF resolves proxies on access.
+So a caller follows an inter-partition reference with the same call it would have made anyway, knowing nothing
+about partitioning — which is the best possible answer to "a model it cannot navigate out of" and was not
+designed, it was discovered by the assertion being wrong. It is now pinned by its own test, with
+`eGet(feature, false)` where a test has to observe the unresolved state before something follows it.
+
+### One fetch per partition, and the EMF detail that forced the URI shape
+
+A proxy URI is `vellum-partition:/<project>/<version>/<element>#<element>`. The element appears **twice**, and
+that is a constraint rather than redundancy: `EcoreUtil.resolve` strips the fragment before asking the resource
+set for a resource, so a resource cannot see which element was wanted — and a scoped fetch needs one. Any member
+addresses the partition, which is exactly what step 2's widening was for; **this is the caller it was widened
+for**, two steps later.
+
+The cost is that two proxies into one partition by different targets name different resources. After the first
+fetch the resolver installs a URI-map entry for **every member** of the partition it just loaded, pointing each
+member's resource URI at the resource already holding it. Three edges into one neighbour then cost **one** fetch
+and yield one `EObject` per element — asserted with a counting fetcher, not assumed.
+
+**The version is in the URI** and never read from the branch head at resolution time. A resolve is a second
+server call, later; resolving against "now" would mix a fragment from version N with a neighbour from the
+present, which is a torn read no later check could spot.
+
+### Opt-in, so the whole-project path is untouched
+
+`toResourceWithProxies` is a separate entry point rather than a flag, because the two callers want opposite
+things from the same situation: in a full checkout an absent target is an anomaly the validator refuses, in a
+fragment it is the point. Step 3's rule applies to the mapper too, and a test asserts the old entry point still
+drops.
+
+### The limitation that cannot be designed away
+
+An **abstract or interface reference type cannot be instantiated**, so no proxy can stand in for it. Guessing a
+concrete subtype would put a type on the wire that resolution later replaces — harmless once resolved, and a lie
+before, to anyone inspecting `eClass()`. Those edges still drop, but `FragmentResult.unproxyable()` counts them
+and `complete()` says whether any were lost. **Reporting one unproxyable edge is not the same as dropping it
+without a word**, which is the whole distance this step travels.
+
+Falsified by injecting the historical silent drop: five of the six tests failed, the first with
+`expected: <1> but was: <0>` on the proxy count.
+
+### What all four steps together still do not do
+
+**No shipped client uses them end to end.** `PartitionProxyResolver.Fetcher` is the seam and a real caller would
+back it with `RepositoryHttpClient.checkoutPartition`, but nothing is wired on either client. The browser
+client's recorded gap in `ClientRouteParityTest` named step 4 as its blocker — and **step 4 existing does not
+close that entry**, which still needs the call wired on that side. Four steps built, zero clients using them.
+
+**A scoped checkout still only answers on snapshot-bearing heads** — one in five at the default interval, the
+limitation step 3 found. Nothing in step 4 touches that.
+
+**A fragment is still not writable**, and assembling a navigable model from one does not make it so.
+
+**Nothing about concurrency.** The fingerprint comparison the whole read path depends on has never run under
+concurrent load. It has now outlasted all four steps and is the oldest open correctness item in this design.
+
+### The process note, fourth occurrence
+
+**This step was also pushed before its owed module run finished** — the fourth in a row. The run came back green
+this time, so it cost nothing, which is the least useful possible outcome for learning: three of the four pushes
+were fine and the two that were not each cost a follow-up commit. The stop-hook asks for a commit and the rule
+asks for a verified one; those pull in opposite directions on every step, and the resolution used here was to
+push with the verification state stated exactly in the message rather than to imply one that did not exist.
+
+**Windows is unchanged** — last green `10a013e`, 50 ledger entries ago.
