@@ -20511,3 +20511,76 @@ is deliberately mismatched in a unit test. Closing it needs a gated class that p
 changes what the torture suite asserts and is therefore a decision to raise rather than a fix to apply.
 
 **Windows is unchanged** — last green `10a013e`, 43 ledger entries ago.
+
+## 2026-10-26 — the torture tiers at `dbd3e6c`: green, covering nothing new, and finally measuring the noise
+
+**1,401 / 0 / 41 with the flag in 17:38; 1,401 / 0 / 59 without in 07:56.** Both `BUILD SUCCESS`, 26 reactor
+modules installed first. The flag turned **59 skips into 41 — exactly 18**, localised per class
+(3 + 4 + 2 + 4 + 1 + 1 + 3), all seven at 0 on-arm.
+
+### First, a correction to the entry two above
+
+That entry said the torture gap "is not covered by an argument", on the grounds that `JdbcTortureTest` drives
+`JdbcPersistenceProvider` and `encodeTo` — "precisely the encode path the three new tests surround".
+
+**`git diff --stat 1361d81..HEAD -- '*/src/main/*'` is empty.** There are **no main-source changes at all**
+since the last torture run. The encode path last moved in `66498fb`, and the `1361d81` torture run came *after*
+it, so that run already covered it; everything since is test-only and documents. I conflated *"the new tests
+surround that path"* with *"that path changed"* — the tests surround it, the code did not move. The excuse I
+declared expired was in fact the correct reading, and this run's value is a re-run rather than new coverage.
+
+### And the measurement that should have come four entries ago
+
+`PowerCutTortureTest` was flagged twice here as "the one number not to wave through", on a monotone four-run
+rise: 26.6 → 29.2 → 30.2 → 35.6, and 36.4 this run. So it was finally run **three times back to back in one
+container, with nothing changing**:
+
+**37.42 s → 39.04 s → 39.91 s**
+
+A **6.6% spread between consecutive identical runs, and the noise is itself monotone.** Two conclusions, and
+the second is the uncomfortable one:
+
+* **Every step ratio this series has been used to discuss is at or below the noise floor.** 1.02, 1.05, 1.09,
+  1.13, 1.18 — all of them inside what three repeats produce from nothing.
+* **A monotone rise is not evidence of a trend.** The shape that made PowerCut look like a signal across four
+  runs and a day reproduced inside three minutes with no commit. The flag is withdrawn — not by changing my
+  mind, but by the only measurement that could have settled it.
+
+The series is worth keeping for its **span** and not its steps: PowerCut's five-point 1.37× does exceed the
+floor, as do `TierATortureTest`'s 1.33× and `LostAnswerTortureTest`'s 1.31×, while the two wait-bound classes
+are flat across all five. That pattern — CPU-bound up a third, wait-bound flat — is real; which run contributed
+which part of it is not recoverable from one sample each.
+
+| class | `0618199` | `0a2a02a` | `162d75f` | `1361d81` | `dbd3e6c` | span |
+|---|---|---|---|---|---|---|
+| `TortureContentionTest` | 210.4 s | 211.4 s | 210.7 s | 212.4 s | 213.5 s | 1.01 |
+| `HttpTortureTest` | 176.8 s | 176.6 s | 175.1 s | 177.8 s | 180.3 s | 1.02 |
+| `JdbcTortureTest` | 21.9 s | 21.9 s | 22.5 s | 23.2 s | 24.3 s | 1.11 |
+| `LostAnswerTortureTest` | — | 15.9 s | 16.9 s | 19.6 s | 20.9 s | 1.31 |
+| `TierATortureTest` | 46.0 s | 55.8 s | 53.3 s | 58.3 s | 61.4 s | 1.33 |
+| `PowerCutTortureTest` | 26.6 s | 29.2 s | 30.2 s | 35.6 s | 36.4 s | 1.37 |
+
+**And the previous entry's container explanation does not fit this run.** It attributed the rises to a container
+that had lost ~12% across four identical reactor builds (7:19 → 7:23 → 7:59 → 8:11). This run's baseline arm,
+the same command again, came in at **7:56 — slightly faster** — while every CPU-bound class rose again. So that
+explanation was adequate for its own run and is not a general one, which is what a noise floor of this size
+predicts: with one sample per class per run, the story fits whichever way the sample fell.
+
+CLAUDE.md's timing section now carries the floor, the "monotone is not a trend" case, and the instruction to run
+a suspicious tier three times before calling it anything — two minutes, and the only thing that separates the
+two readings.
+
+### What this run cannot say
+
+**Nothing new about production code**, as above: no main source has changed since the last torture run, so a
+green here re-confirms rather than extends. `JdbcTortureTest` 9/9 still covers the encode path the fingerprint
+work changed, which is worth having on a re-run, and is not new information.
+
+**Nothing about the fingerprint comparison under concurrency**, still the oldest open correctness item. Nothing
+under `it/torture/` publishes a declaration, so the gated classes exercise the path only where there is nothing
+to compare. Closing it needs a gated class that publishes one, which changes what the torture suite asserts and
+is a decision to raise rather than a fix to apply.
+
+**Nothing about a partition-scoped read**, because none exists.
+
+**Windows is unchanged** — last green `10a013e`, 44 ledger entries ago.

@@ -225,6 +225,18 @@ slower from its three slowest tiers; across the 50 tiers it shared with its pred
 faster later sibling. Two commands — a per-tier ratio table and a run-order lookup — separate the third
 reading from a real regression, and eyeballing the top of the list does not.
 
+**The noise floor here is about 7%, and it is monotone — which is why none of the above can be settled from
+one sample per run.** Measured, finally, instead of assumed: `PowerCutTortureTest` three times back to back
+in one container, nothing changing, gave **37.4 s → 39.0 s → 39.9 s**. Two things follow and both matter.
+A **step-to-step ratio below ~1.15 in a per-run series is uninformative**, which covers nearly every ratio
+this file and the ledger have discussed. And a **monotone rise is not evidence of a trend**: that series
+climbed every step inside three minutes with no commit, which is the exact shape that got
+`PowerCutTortureTest` flagged across four runs (26.6 → 29.2 → 30.2 → 35.6) as "the one number not to wave
+through" before three repeats retired it. A per-class series is worth keeping for its *span* — PowerCut's
+five-point 1.37× does exceed the floor — and is under-powered for the step comparisons it kept inviting. If
+a single tier's ratio looks like a finding, **run it three times before saying so**; it costs two minutes
+and it is the only thing that distinguishes the two.
+
 ## Don't disturb a running build
 
 No edits and no `mvn install` while a reactor build or a measurement is in flight. Both read the tree as
