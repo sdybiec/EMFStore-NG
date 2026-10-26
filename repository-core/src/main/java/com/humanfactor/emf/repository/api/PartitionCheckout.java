@@ -24,13 +24,18 @@ import java.util.Objects;
  *
  * @param partition the members and the declaration they were partitioned under
  * @param version   the version checked out — the branch head at the time of the call
- * @param branch    the branch whose head was read
+ * @param branch    the branch whose head was read, or {@code null} for a checkout addressed by version —
+ *                  {@link CheckoutResult} uses the same convention, and a proxy resolve is addressed by version
+ *                  precisely so it cannot drift to a head that has moved
  */
 public record PartitionCheckout(PartitionRead partition, VersionId version, String branch) {
 
     public PartitionCheckout {
         Objects.requireNonNull(partition, "partition");
         Objects.requireNonNull(version, "version");
-        Objects.requireNonNull(branch, "branch");
+        // branch may be null: a version-addressed checkout has no branch, as CheckoutResult has always had it.
+        // Requiring one here was wrong and only end-to-end wiring showed it -- a proxy resolves AT A VERSION,
+        // so the fetch behind it cannot be branch-addressed without reintroducing the torn read the pinned
+        // version exists to prevent.
     }
 }

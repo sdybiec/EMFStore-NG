@@ -1068,9 +1068,18 @@ public final class RepositoryHttpServer {
                     break;
                 case "checkout-partition":
                     if (method.equals("GET")) {
-                        return encodePartitionCheckout(server.checkoutPartition(sid, projectId,
-                                q.getOrDefault("branch", Branch.DEFAULT),
-                                com.humanfactor.emf.repository.model.ModelElementId.fromString(q.get("member"))));
+                        // `version` and `branch` are alternatives on ONE route rather than two routes, which is
+                        // where this differs from checkout/checkoutVersion. A proxy resolve is version-addressed
+                        // (see PartitionProxies) and needed the version form; a second route would owe the
+                        // OpenAPI contract, the client-parity table and the Hessian parity map a second time
+                        // over for a verb that differs only in how its subject is named.
+                        com.humanfactor.emf.repository.model.ModelElementId member =
+                                com.humanfactor.emf.repository.model.ModelElementId.fromString(q.get("member"));
+                        return encodePartitionCheckout(q.containsKey("version")
+                                ? server.checkoutPartitionAt(sid, projectId,
+                                        VersionId.of(q.get("version")), member)
+                                : server.checkoutPartition(sid, projectId,
+                                        q.getOrDefault("branch", Branch.DEFAULT), member));
                     }
                     break;
                 case "checkoutVersion":
@@ -1803,6 +1812,8 @@ public final class RepositoryHttpServer {
                 "snapshotElementCount", c.partition().snapshotElementCount(),
                 "project", WireCodec.encodeProject(c.partition().members()),
                 "version", c.version().value(),
+                // null for a version-addressed checkout, exactly as encodeCheckout carries it for
+                // checkoutVersion. A client reading it back must not assume a branch.
                 "branch", c.branch());
     }
 

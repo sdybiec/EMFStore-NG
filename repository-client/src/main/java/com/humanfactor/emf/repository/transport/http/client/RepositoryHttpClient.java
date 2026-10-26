@@ -377,8 +377,12 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
      */
     public java.util.Optional<PartitionCheckout> checkoutPartition(
             String projectId, String branch, ModelElementId member) {
-        Map<String, Object> resp = get("/projects/" + seg(projectId) + "/checkout-partition?branch=" + q(branch)
-                + "&member=" + q(member.toString()));
+        return decodePartitionCheckout(get("/projects/" + seg(projectId) + "/checkout-partition?branch="
+                + q(branch) + "&member=" + q(member.toString())));
+    }
+
+    /** Shared by both addressing forms; a negative counts as a fallback either way. */
+    private java.util.Optional<PartitionCheckout> decodePartitionCheckout(Map<String, Object> resp) {
         if (!Boolean.TRUE.equals(resp.get("scoped"))) {
             scopedFallbacks.incrementAndGet();
             return java.util.Optional.empty();
@@ -390,6 +394,20 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                 ((Number) resp.get("snapshotElementCount")).intValue());
         return java.util.Optional.of(new PartitionCheckout(
                 read, VersionId.of((String) resp.get("version")), (String) resp.get("branch")));
+    }
+
+    /**
+     * Checks out one partition at a <b>specific version</b> — the form a partition proxy's resolve needs.
+     *
+     * <p>A proxy carries the version it was created at so that following a reference cannot mix a fragment from
+     * that version with a neighbour from the present. Only the branch-addressed form existed until a client was
+     * wired through all four steps, and it could not honour that pinning. Counted in the same tally as the
+     * branch form, because a fallback is a fallback whichever way the subject was named.
+     */
+    public java.util.Optional<PartitionCheckout> checkoutPartitionAt(
+            String projectId, VersionId version, ModelElementId member) {
+        return decodePartitionCheckout(get("/projects/" + seg(projectId) + "/checkout-partition?version="
+                + q(version.value()) + "&member=" + q(member.toString())));
     }
 
     /**

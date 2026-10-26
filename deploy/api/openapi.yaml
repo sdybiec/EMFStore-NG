@@ -228,6 +228,7 @@ paths:
       parameters:
         - { name: projectId, in: path, required: true, schema: { type: string } }
         - { $ref: '#/components/parameters/Branch' }
+        - { name: version, in: query, required: false, schema: { type: string } }
         - { name: member, in: query, required: true, schema: { type: string } }
       responses:
         "200": { description: "Either the partition (scoped: true) or the negative (scoped: false)." }

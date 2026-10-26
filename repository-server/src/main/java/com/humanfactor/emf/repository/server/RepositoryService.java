@@ -462,6 +462,29 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         }
     }
 
+    /**
+     * Checks out one partition at a <b>specific version</b> — the form a proxy resolve needs, and the one the
+     * branch-addressed method above cannot stand in for.
+     *
+     * <h2>Why this exists, found by wiring a client through all four steps</h2>
+     *
+     * A partition proxy carries the version it was created at, so that following a reference cannot mix a
+     * fragment from version N with a neighbour from the present. The fetch behind that resolve therefore has to
+     * be addressed by version. Only {@link #checkoutPartition} existed, which resolves a branch head — so the
+     * one caller the proxy layer was built for could not honour the pinning the proxy URI promises.
+     *
+     * <p>Mirrors {@link #checkoutVersion} against {@link #checkout(String, String)}, including the convention
+     * that the result's branch is {@code null} when the checkout was addressed by version.
+     */
+    public java.util.Optional<PartitionCheckout> checkoutPartitionAt(
+            String projectId, VersionId version, ModelElementId member) {
+        try (Span span = tracer.start("checkoutPartition")) {
+            span.attribute("project", projectId).attribute("version", version.value());
+            return engine.readPartition(projectId, version, member)
+                    .map(read -> new PartitionCheckout(read, version, null));
+        }
+    }
+
     /** Checks out a specific version. */
     public CheckoutResult checkoutVersion(String projectId, VersionId version) {
         try (Span span = tracer.start("checkout")) {

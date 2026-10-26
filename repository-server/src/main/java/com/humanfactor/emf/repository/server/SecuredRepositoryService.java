@@ -603,6 +603,17 @@ public final class SecuredRepositoryService {
     }
 
     /**
+     * One partition at a specific version, gated on READ — the same gate as {@link #checkoutPartition} and for
+     * the same reason: a subset of what a checkout of that version returns.
+     */
+    public java.util.Optional<com.humanfactor.emf.repository.api.PartitionCheckout> checkoutPartitionAt(
+            SessionId sid, String projectId, VersionId version,
+            com.humanfactor.emf.repository.model.ModelElementId member) {
+        guard(sid, projectId, Action.READ);
+        return delegate.checkoutPartitionAt(projectId, version, member);
+    }
+
+    /**
      * A version's state digest, gated on READ — the same permission as checking that version out.
      *
      * <p>The same gate rather than a weaker one, because a digest is a (very lossy) function of state: anyone who
