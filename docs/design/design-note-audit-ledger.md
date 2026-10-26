@@ -20045,3 +20045,60 @@ absence of one; nothing proves a future transport that merely *claims* to join s
 the count — which is the whole of what it was written for, arriving one entry after it was written.
 
 **Windows is unchanged** — last green `10a013e`, 37 ledger entries ago.
+
+## 2026-10-26 — the sweep at `5befe6a`: 51 of 51, and the skip count was the thing worth reading
+
+**All 51 checks pass, 0 skipped, exit 0.** Provisioned first per the rule two entries up — `install`, then
+`repository-dist` because this branch had changed source under `repository-clientkit-testkit` and the dist guard
+over-refuses by design. The engine bundle was left alone: nothing newer in `repository-core`/`repository-client`.
+
+### `--list` said **1 skipped** before it said 51, and that is the entry
+
+The runner's first answer was *"51 check(s) across 6 workflow(s); 1 skipped — probed for, not found"*, where
+every sweep earlier today ran all 51. The missing one was the Postgres tier, and the probe was right: the cluster
+had **died leaving a stale pid file**, the container having been recycled between this morning's runs and this
+one. `pg_ctlcluster 16 main start`, re-probe, `0 skipped`.
+
+**This is the probe rule paying off in the direction it is usually not tested in.** Its standing justification is
+that three checks were once skipped by *reasoning* about the machine and two of the three were wrong — a probe
+stops a check being skipped for no reason. Here the probe stopped a check being *run* for a good one, and the
+remedy was to provision the machine rather than to argue with it.
+
+**The cost of not reading that line would have been a 50-of-51 run reported as a sweep**, with the only tier that
+touches a real database silently absent and nothing in the verdict saying so. The runner's own design note says
+the rule is that "a skipped check and an absent check must not look alike"; it held up its end, and the figure
+was there to be read.
+
+### Verified by half rather than by the verdict line
+
+| what | result |
+|---|---|
+| `run-parity`, `-worker`, `-session`, `-store` | **32/32 fixtures** each, against the Java goldens |
+| `run-parity-conflicts` | 18/18 pass |
+| `mvn -B -e verify` | **1,400 / 0 / 59** — the same figure as the module run two entries up |
+| Postgres tier (`-Ppostgres-it`) | `PostgresStoreIntegrationTest` 5 run, **0 skipped** — a real database |
+| Postgres in plain `verify` | 5 run, **5 skipped** — correctly gated off, so the tier is the only thing that ran it |
+| `WindowsGapIsDerivedTest` / its drift replay | 2/2 and 8/8, **inside the gate** |
+| `WebSocketSpeculationTransportConformanceTest` | 11/11, inside the gate |
+
+Both Postgres halves are recorded because one without the other proves nothing: the tier's green says a real
+store works, and the plain run's five skips say the tier is what exercised it rather than some ambient profile.
+
+### What this sweep cannot say
+
+**It is not evidence about the join race.** The speculation suite's eleventh consecutive green is one more green,
+and greens were never the argument — that suite passed 5 of 5 *before* the fix and failed once in four module
+runs. A load-dependent race is not retired by a sweep; the `0 of 1` observation one entry up is what carries it,
+and a future recurrence will now fail with the count it saw rather than an empty list.
+
+**Nothing about the gated torture tiers**, which last ran at `162d75f`. The three commits since are a docs guard,
+a ledger entry and a test-only contract precondition, and no gated class reaches any of them — which is an
+argument for why the gap is small and not a result.
+
+**Nothing about a partition-scoped read**, because none exists: FORMAT_5 carries membership and the commit path
+fills it in, and no reader uses it for its purpose yet. **And the fingerprint is still carried without being
+enforced** — no reader compares it to the project's current declaration, so a stale assignment remains
+representable. That is the standing next correctness gap, ahead of the next feature, for the fourth entry in
+which it has been named.
+
+**Windows is unchanged** — last green `10a013e`, 38 ledger entries ago.
