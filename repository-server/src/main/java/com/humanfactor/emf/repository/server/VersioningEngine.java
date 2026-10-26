@@ -1,6 +1,8 @@
 package com.humanfactor.emf.repository.server;
 
 import com.humanfactor.emf.repository.api.AlreadyExistsException;
+import com.humanfactor.emf.repository.partition.PartitionRead;
+import com.humanfactor.emf.repository.partition.PartitionScopedReads;
 import com.humanfactor.emf.repository.server.persistence.LazySnapshotReads;
 import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
 import com.humanfactor.emf.repository.drift.HistoryChain;
@@ -465,6 +467,39 @@ public final class VersioningEngine {
         }
         idIndex.put(projectId, new IdIndex(version, ids));
         return ids;
+    }
+
+    /**
+     * One partition's members at {@code version}, read without decoding the rest — step 2 of
+     * {@code docs/design/partition-scoped-reads.md}.
+     *
+     * <h2>Empty means "ask for the whole project", and this method will not do that for you</h2>
+     *
+     * A probe, like {@link #baseStateOf}'s: empty when the store cannot serve a scoped read, which covers a
+     * provider without the capability, a project that declared no cut, a pre-FORMAT_5 blob, a partitioning
+     * computed under a declaration that has since moved, and a member the snapshot does not hold. All five get
+     * one answer because a caller's response to all five is the same.
+     *
+     * <p>{@code member} is <b>any</b> element of the wanted partition; the returned {@link PartitionRead#root()}
+     * names the partition and is often not what was asked for.
+     *
+     * <p><b>It deliberately does not fall back.</b> Returning the whole project here would make the feature
+     * unobservable — every call would succeed and nothing would say whether the read had been scoped, which is
+     * how a performance feature comes to be believed without ever having worked. The fallback belongs at the
+     * caller, which is step 3's wire verb, where it can also be counted.
+     *
+     * <h2>What a caller gets is a fragment, not a project</h2>
+     *
+     * {@link PartitionRead} is not a {@code Project} and its javadoc says why at length: a fragment used as a
+     * commit base states that everything outside the partition was deleted, which would commit cleanly and
+     * destroy the project. Until step 4's proxies land, a client holding one partition also cannot navigate out
+     * of it.
+     */
+    public java.util.Optional<PartitionRead> readPartition(
+            String projectId, VersionId version, ModelElementId member) {
+        return provider instanceof PartitionScopedReads scoped
+                ? scoped.readPartition(projectId, version, member)
+                : java.util.Optional.empty();
     }
 
     /**

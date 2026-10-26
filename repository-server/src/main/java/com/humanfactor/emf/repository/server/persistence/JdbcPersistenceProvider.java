@@ -8,6 +8,9 @@ import com.humanfactor.emf.repository.model.ContainmentPolicy;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.partition.ContainmentFragmentingStrategy;
 import com.humanfactor.emf.repository.partition.Partition;
+import com.humanfactor.emf.repository.partition.PartitionRead;
+import com.humanfactor.emf.repository.partition.PartitionReads;
+import com.humanfactor.emf.repository.partition.PartitionScopedReads;
 import com.humanfactor.emf.repository.server.codec.BlobBuffer;
 import com.humanfactor.emf.repository.server.codec.CurrentPartitioning;
 import com.humanfactor.emf.repository.server.codec.EncryptingVersionCodec;
@@ -38,7 +41,8 @@ import java.util.Set;
  * <p>Validates that persistence is a genuine extension point: the same
  * {@link VersioningEngine} runs unchanged over this provider or the in-memory one.
  */
-public final class JdbcPersistenceProvider implements PersistenceProvider, LazySnapshotReads {
+public final class JdbcPersistenceProvider
+        implements PersistenceProvider, LazySnapshotReads, PartitionScopedReads {
 
     private final DataSource dataSource;
     private VersionCodec codec = new BinaryVersionCodec();
@@ -860,18 +864,26 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
     }
 
     /**
-     * This project's current declaration as a fingerprint, or empty when it has not published both halves —
-     * the value a reader passes to {@code SnapshotIndex.partitioningUnder} to decide whether a stored assignment
-     * still means anything. Derived through {@link CurrentPartitioning#fingerprintOf} and not spelled here, for
-     * the reason that method gives.
+     * {@inheritDoc}
+     *
+     * <p>Two lines, because the algorithm is {@link PartitionReads} and shared — this store's only contribution
+     * is the two things only it has: the project's current declaration, and a lazy snapshot over the stored
+     * bytes. {@code declarationFingerprint} is inherited from the interface, where it sits beside the accessors
+     * for the two columns it derives from.
+     *
+     * <p>Note the ordering. The declaration is fetched <b>before</b> the snapshot, so a project that declared no
+     * cut costs one small query rather than a blob load and an index build. Every other refusal needs the blob
+     * to discover, and this is the only one that does not.
      */
-    public java.util.Optional<String> declarationFingerprint(String projectId) {
-        String containmentFeatures = containment(projectId).filter(v -> !v.isBlank()).orElse(null);
-        String fragmentingFeatures = fragmenting(projectId).filter(v -> !v.isBlank()).orElse(null);
-        return containmentFeatures == null || fragmentingFeatures == null
-                ? java.util.Optional.empty()
-                : java.util.Optional.of(
-                        CurrentPartitioning.fingerprintOf(containmentFeatures, fragmentingFeatures));
+    @Override
+    public java.util.Optional<PartitionRead> readPartition(
+            String projectId, com.humanfactor.emf.repository.version.VersionId version, ModelElementId member) {
+        String fingerprint = declarationFingerprint(projectId).orElse(null);
+        if (fingerprint == null) {
+            return java.util.Optional.empty();
+        }
+        return lazySnapshotAt(projectId, version)
+                .flatMap(snapshot -> PartitionReads.of(snapshot, fingerprint, member));
     }
 
     private void insertVersion(Connection c, String projectId, Version version) throws SQLException {

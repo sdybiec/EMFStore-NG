@@ -57,7 +57,8 @@ question by writing client code.
    the element — the snapshot index carrying it, or a catalog stored beside the snapshot. This is the
    step that turns "compute by walking" into "look up", and it is a persistence change, so it needs a
    migration story for snapshots already stored.
-2. **A server read that answers one partition.** `PersistenceProvider` and `VersioningEngine` gain a
+2. **A server read that answers one partition.** *(Built — see §"Step 2, as built".)*
+   `PersistenceProvider` and `VersioningEngine` gain a
    read that returns a project holding one partition's members, built from (1) without the walk.
 3. **A transport verb and a client API.** `checkout(projectId, partition)` through the wire codec,
    with the existing whole-project verbs unchanged — small projects must not pay for this.
@@ -254,6 +255,58 @@ Only the id-keyed form costs materially more: 10× the slot-keyed one, and 2.5×
 ids and exactly the ids. That is the same finding `SnapshotIndex` reached when it dropped ids to get from
 ~56 MB to 8, and it is measured here at both a short id shape and a UUID one because the first run of the test
 used `e0`-style ids, found 2.2×, and was describing its own fixture.
+
+## Step 2, as built
+
+`PartitionScopedReads.readPartition(projectId, version, member)` → `Optional<PartitionRead>`, with
+`VersioningEngine.readPartition` probing for it. Three departures from the wording above, each because building
+it answered a question the note had left open.
+
+**It is a probe interface, not a method on `PersistenceProvider`.** This repository had already decided the
+identical question: `LazySnapshotReads` is a separate interface and records why — a capability some providers and
+some blobs cannot serve belongs behind a probe, because "a provider that returned a lazy version it could not
+actually serve would hand back a project that answers absent for every element". A scoped read needs strictly
+more than that one does: a declaration, a FORMAT_5 blob, and a partitioning that is still current. The same
+reasoning, more sharply.
+
+**It is addressed by any member, not by the root.** The first implementation took a root, and
+`SnapshotIndex.Partitioning.rootOf` answers for *any* element — so asking for a track returned its release's
+partition while `PartitionRead.root()` echoed back the track, a result that misdescribed itself. The fix is to
+widen rather than refuse, because **step 4 needs exactly this**: it resolves an inter-partition reference "by
+fetching the partition that holds the target", and a proxy holds a target id without knowing whether it is a
+root. Requiring one would make step 4 look it up first, from an index it does not have. The read reports the
+real root.
+
+**It never falls back.** Empty is returned for all five reasons a scoped read cannot be served — no declaration,
+no snapshot, a pre-FORMAT_5 blob, a stale partitioning, an unknown element — and the caller reads the whole
+project instead. Falling back inside the read would make the feature *unobservable*: every call would succeed
+and nothing would say whether it had been scoped, which is how a performance feature comes to be believed
+without ever having worked. The fallback belongs in step 3's wire verb, where it can also be counted.
+
+### `PartitionRead` is deliberately not a `Project`
+
+A partition's members are a **fragment**. The failure that makes this a type rather than a comment: a fragment
+used as a commit base states that every element outside the partition was deleted — a clean commit, a valid
+blob, and a silently destroyed project, the most expensive failure available anywhere in this design. So the
+members only leave through `members()`, and no signature in this repository takes a `PartitionRead` where a
+project is expected. A test pins that `PartitionRead` must never become one.
+
+### What is measured, and a vacuous assertion caught on the way
+
+The content assertions are the easy half; a read that resolved the project and filtered it would satisfy every
+one. The half that matters is that the read decodes the partition and not the project, asserted through the
+blob-backed base's `residentElements()` staying at **0**.
+
+**That assertion was vacuous when first written, and an injection caught it.** It took its own
+`lazySnapshotAt` and inspected that project's residency after calling the read through the engine — but the read
+builds its own lazy project, so the instance under observation was never the instance touched. It passed, and it
+went on passing when `elementForReading` was swapped for `element` (which promotes every member into the
+overlay) — the exact mistake it existed to catch. Moved to the seam, where `PartitionReads.of` takes a snapshot
+the test holds, it fails that injection with `expected: <0> but was: <26>`.
+
+No timings are asserted. The container's measured noise floor is ~7% and monotone, which is larger than any
+saving a fixture of this size could demonstrate; the element counts are exact and `PartitionRead` reports the
+snapshot's size beside the partition's, so the ratio is available from the read itself.
 
 ## What this note does not claim
 

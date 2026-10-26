@@ -6,6 +6,10 @@ import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
 import com.humanfactor.emf.repository.server.codec.ByteBackedProject;
 import com.humanfactor.emf.repository.server.codec.VersionCodec;
 import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.partition.PartitionRead;
+import com.humanfactor.emf.repository.partition.PartitionReads;
+import com.humanfactor.emf.repository.partition.PartitionScopedReads;
 import com.humanfactor.emf.repository.version.Snapshot;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionHeader;
@@ -54,7 +58,8 @@ import java.util.function.Predicate;
  * budget is honored; weighing runs on the miss path, which already pays a datastore read, so its cost is
  * amortized against the I/O it will save on the next hit.
  */
-public final class CachingPersistenceProvider implements PersistenceProvider, LazySnapshotReads {
+public final class CachingPersistenceProvider
+        implements PersistenceProvider, LazySnapshotReads, PartitionScopedReads {
 
     private final PersistenceProvider delegate;
     private final SnapshotCache cache;
@@ -339,6 +344,29 @@ public final class CachingPersistenceProvider implements PersistenceProvider, La
     @Override
     public java.util.Optional<String> contentType(String projectId) {
         return delegate.contentType(projectId);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p><b>Implemented here and not only on the store, because this is the production path.</b> A node runs the
+     * cache in front of the JDBC provider, so a scoped read that existed only on the store would return empty in
+     * every real deployment and be exercised only by tests — a feature that works everywhere except where it is
+     * used.
+     *
+     * <p>It also gets the cache for free: {@link #lazySnapshotAt} may answer from a held blob, and the partition
+     * is then read out of bytes already resident. The two lines are the same two the store has, because the
+     * algorithm is {@link PartitionReads} and neither class restates it.
+     */
+    @Override
+    public java.util.Optional<PartitionRead> readPartition(
+            String projectId, VersionId version, ModelElementId member) {
+        String fingerprint = declarationFingerprint(projectId).orElse(null);
+        if (fingerprint == null) {
+            return java.util.Optional.empty();
+        }
+        return lazySnapshotAt(projectId, version)
+                .flatMap(snapshot -> PartitionReads.of(snapshot, fingerprint, member));
     }
 
     @Override

@@ -205,6 +205,28 @@ public interface PersistenceProvider {
         return java.util.Optional.empty();
     }
 
+    /**
+     * This project's current declaration as a fingerprint, or empty unless it has published <b>both</b> halves —
+     * the value a reader passes to {@code SnapshotIndex.partitioningUnder} to decide whether a stored
+     * partitioning still means anything.
+     *
+     * <p>Derived here rather than by each caller, and through {@code CurrentPartitioning.fingerprintOf} rather
+     * than spelled, for the reason that method gives: a second spelling would match no stored fingerprint, so
+     * every snapshot would read as stale and every partition-scoped read would silently fall back to a
+     * whole-project one with nothing failing.
+     *
+     * <p>Both halves or none, because one half cannot name a cut: containment alone says what holds a partition
+     * together and nothing about where one ends.
+     */
+    default java.util.Optional<String> declarationFingerprint(String projectId) {
+        String containmentFeatures = containment(projectId).filter(v -> !v.isBlank()).orElse(null);
+        String fragmentingFeatures = fragmenting(projectId).filter(v -> !v.isBlank()).orElse(null);
+        return containmentFeatures == null || fragmentingFeatures == null
+                ? java.util.Optional.empty()
+                : java.util.Optional.of(com.humanfactor.emf.repository.server.codec.CurrentPartitioning
+                        .fingerprintOf(containmentFeatures, fragmentingFeatures));
+    }
+
     /** The project's recorded content-type (ADR 0014), or empty when none was recorded (legacy / EMF-only projects). */
     default java.util.Optional<String> contentType(String projectId) {
         return java.util.Optional.empty();

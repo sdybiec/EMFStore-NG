@@ -1,0 +1,264 @@
+package com.humanfactor.emf.repository.server.persistence;
+
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.partition.PartitionRead;
+import com.humanfactor.emf.repository.server.VersioningEngine;
+import com.humanfactor.emf.repository.server.codec.BlobBackedProject;
+import com.humanfactor.emf.repository.partition.PartitionReads;
+import com.humanfactor.emf.repository.version.Snapshot;
+import com.humanfactor.emf.repository.version.VersionId;
+
+import org.h2.jdbcx.JdbcDataSource;
+import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * <b>Step 2 of {@code docs/design/partition-scoped-reads.md}: a server read that answers one partition.</b>
+ *
+ * <h2>What has to be true for this to be the feature rather than a convenience</h2>
+ *
+ * A method that returned one partition's members by resolving the project and filtering it would satisfy every
+ * assertion about <em>content</em> and none of the point. So the content assertions are the easy half here, and
+ * the half that matters is the <b>scope</b>: that the read decodes the partition and not the project.
+ *
+ * <p>That is measured two ways, neither of them a timing:
+ *
+ * <ul>
+ *   <li>{@link PartitionRead#snapshotElementCount()} against {@link PartitionRead#size()} — the read reports
+ *       what it did not read, so a caller and a test can both see the ratio;</li>
+ *   <li>and the blob-backed base's {@code residentElements()}, which must be <b>0</b> after the read. This is
+ *       the one that would catch a filtering implementation: materialising the project to filter it leaves every
+ *       element resident, and no assertion about the returned members would notice.</li>
+ * </ul>
+ *
+ * <p>Timings are deliberately absent. This container's measured noise floor is about 7% and monotone, which is
+ * larger than any saving a fixture of this size could show; the element counts are exact and the wall clock here
+ * would only invite the reading the ledger has twice had to withdraw.
+ */
+class AServerReadAnswersOnePartitionTest {
+
+    private static final LogMessage LOG = new LogMessage("scott", Instant.ofEpochSecond(1), "a commit");
+    private static final String P = "lib";
+
+    /** 1 catalogue + 40 releases × 25 tracks = 1,041 elements in 41 partitions. */
+    private static final int RELEASES = 40;
+    private static final int PER_RELEASE = 25;
+
+    @Test
+    void the_read_answers_one_partitions_members_and_reports_what_it_skipped() {
+        Fixture f = declared();
+
+        PartitionRead read = f.engine.readPartition(P, VersionId.of("v1"), id("release-7")).orElseThrow(
+                () -> new AssertionError("a declared project with a FORMAT_5 snapshot must serve a scoped read"));
+
+        assertEquals(id("release-7"), read.root());
+        assertEquals(PER_RELEASE + 1, read.size(), "the release and its tracks, and nothing else");
+        assertEquals(1 + RELEASES * (PER_RELEASE + 1), read.snapshotElementCount(),
+                "and it reports the whole snapshot's size, which is what makes the saving visible");
+
+        // Exactly the right members, by id -- not merely the right number of them.
+        Set<ModelElementId> expected = new HashSet<>();
+        expected.add(id("release-7"));
+        for (int t = 0; t < PER_RELEASE; t++) {
+            expected.add(id("r7-t" + t));
+        }
+        assertEquals(expected, idsOf(read.members()));
+
+        // And the elements came through whole, not as husks: an attribute set at commit time is still there.
+        assertEquals("track 3 of release 7",
+                read.members().elementForReading(id("r7-t3")).getAttribute("title"));
+
+        assertTrue(read.fractionNotRead() > 0.97,
+                "a 26-element read of a 1,041-element snapshot; " + read.fractionNotRead() + " is what the "
+                        + "feature is for and the number a consumer would quote");
+    }
+
+    /**
+     * <b>The assertion that separates this from a filter</b> — and a lesson about where it has to be made.
+     *
+     * <p>The first version of this test took its own {@code lazySnapshotAt} and inspected <em>that</em>
+     * project's residency after calling the read through the engine. It passed. It also passed when
+     * {@code elementForReading} was deliberately swapped for {@code element}, which promotes every member into
+     * the overlay — the exact mistake the assertion exists to catch. The read builds its own lazy project
+     * internally, so the instance the test was watching was never the instance the read touched: a vacuous
+     * assertion that looked like the strongest one here.
+     *
+     * <p>So it is made at the seam instead. {@link PartitionReads#of} takes the snapshot, so handing it one the
+     * test holds makes the project under observation the project the read uses. Verified by the same injection,
+     * which now fails.
+     */
+    @Test
+    void the_read_leaves_the_rest_of_the_snapshot_undecoded() {
+        Fixture f = declared();
+
+        Snapshot snapshot = f.provider.lazySnapshotAt(P, VersionId.of("v1")).orElseThrow();
+        BlobBackedProject lazy = (BlobBackedProject) snapshot.stateOwned();
+        assertEquals(0, lazy.residentElements(), "a freshly indexed blob holds nothing yet");
+
+        PartitionRead read = PartitionReads
+                .of(snapshot, f.provider.declarationFingerprint(P).orElseThrow(), id("release-7"))
+                .orElseThrow();
+        assertEquals(PER_RELEASE + 1, read.size());
+
+        assertEquals(0, lazy.residentElements(),
+                "the scoped read promoted elements into the overlay, which means it went through element() "
+                        + "rather than elementForReading() -- or materialised the project to filter it. Either "
+                        + "way the saving is gone and no assertion about the returned members would show it");
+    }
+
+    // ---- the five ways it declines, which are one answer -----------------------------------------------------
+
+    @Test
+    void a_project_that_declared_no_cut_is_declined_rather_than_walked() {
+        Fixture f = undeclared();
+        assertTrue(f.engine.readPartition(P, VersionId.of("v1"), id("release-7")).isEmpty(),
+                "without a declaration there is no partitioning to read, and answering by walking the project "
+                        + "would make the feature unobservable -- every call would succeed and none would say "
+                        + "whether it had been scoped");
+    }
+
+    @Test
+    void a_declaration_that_has_moved_since_the_snapshot_is_declined() {
+        Fixture f = declared();
+        // The metamodel evolves: `contains` starts to cut as well. v1's partitions are now the wrong shape.
+        f.provider.setFragmenting(P, "releases,contains");
+
+        assertTrue(f.engine.readPartition(P, VersionId.of("v1"), id("release-7")).isEmpty(),
+                "the stored partitioning was computed under the old cut, so serving it would hand back a "
+                        + "subset that looks exactly like a correct one");
+    }
+
+    @Test
+    void an_element_the_snapshot_does_not_hold_is_declined() {
+        Fixture f = declared();
+        assertTrue(f.engine.readPartition(P, VersionId.of("v1"), id("release-999")).isEmpty());
+    }
+
+    /**
+     * <b>Any member addresses the partition, and the read reports the real root.</b> Found by this test failing
+     * against a first implementation that echoed the caller's id into {@link PartitionRead#root()}: asking for a
+     * track returned release-7's members under a {@code root()} of {@code r7-t3}, a result that misdescribed
+     * itself. Widening rather than refusing is what step 4 needs — a proxy holds a target id and does not know
+     * whether it is a root.
+     */
+    @Test
+    void any_member_addresses_its_partition_and_the_read_names_the_true_root() {
+        Fixture f = declared();
+
+        PartitionRead viaTrack = f.engine.readPartition(P, VersionId.of("v1"), id("r7-t3")).orElseThrow();
+        PartitionRead viaRoot = f.engine.readPartition(P, VersionId.of("v1"), id("release-7")).orElseThrow();
+
+        assertEquals(id("release-7"), viaTrack.root(),
+                "asked by a member, it must name the partition's root and not echo back what it was given");
+        assertEquals(idsOf(viaRoot.members()), idsOf(viaTrack.members()), "the same partition either way");
+    }
+
+    @Test
+    void a_version_with_no_snapshot_is_declined() {
+        // Its own fixture at an interval of 5: the shared one snapshots every version, so under it this case
+        // does not exist. The first draft asserted it there and failed -- correctly, against a v2 that did
+        // carry a snapshot.
+        Fixture f = fixture(5);
+        f.provider.setContainment(P, "releases,contains");
+        f.provider.setFragmenting(P, "releases");
+        f.engine.commit(P, new ChangePackage(List.of(
+                new AttributeOperation(id("r7-t3"), "title", null, "edited")), LOG), LOG);
+
+        assertTrue(f.engine.readPartition(P, VersionId.of("v1"), id("release-7")).isEmpty(),
+                "v1 is a delta under an interval of 5, so it carries no snapshot -- and an index is the only "
+                        + "thing this read is built on");
+    }
+
+    /** A provider without the capability answers empty rather than throwing, so the engine stays usable. */
+    @Test
+    void a_provider_that_cannot_serve_scoped_reads_answers_empty() {
+        VersioningEngine engine = new VersioningEngine(new InMemoryPersistenceProvider(), 5);
+        engine.share(P, catalogue(), LOG);
+        assertTrue(engine.readPartition(P, VersionId.of("v0"), id("release-7")).isEmpty(),
+                "the in-memory provider holds decoded versions and has no index to read a partition out of");
+    }
+
+    /** A fragment is not a project, and the type says so — pinned against a future convenience. */
+    @Test
+    void a_partition_read_is_not_a_project() {
+        assertFalse(Project.class.isAssignableFrom(PartitionRead.class),
+                "PartitionRead must never become a Project. A fragment used as a commit base states that every "
+                        + "element outside the partition was deleted -- a clean commit, a valid blob, and a "
+                        + "destroyed project. Reaching through members() is the point, not an inconvenience");
+    }
+
+    // ---- fixture ---------------------------------------------------------------------------------------------
+
+    private record Fixture(JdbcPersistenceProvider provider, VersioningEngine engine) {
+    }
+
+    private static Fixture declared() {
+        Fixture f = undeclared();
+        f.provider.setContainment(P, "releases,contains");
+        f.provider.setFragmenting(P, "releases");
+        // v1 carries the first snapshot written under the declaration -- v0 predates it, by the share flow's
+        // shape, which PartitionsAreAssignedAtCommitTest pins separately.
+        f.engine.commit(P, new ChangePackage(List.of(
+                new AttributeOperation(id("r0-t0"), "title", null, "touched")), LOG), LOG);
+        return f;
+    }
+
+    private static Fixture undeclared() {
+        return fixture(1); // snapshot every version, so v1 carries one
+    }
+
+    private static Fixture fixture(int snapshotInterval) {
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL("jdbc:h2:mem:scoped-" + System.nanoTime() + ";DB_CLOSE_DELAY=-1");
+        JdbcPersistenceProvider provider = new JdbcPersistenceProvider(ds);
+        VersioningEngine engine = new VersioningEngine(provider, snapshotInterval);
+        engine.share(P, catalogue(), LOG);
+        return new Fixture(provider, engine);
+    }
+
+    private static Project catalogue() {
+        InMemoryProject project = new InMemoryProject();
+        ModelElement catalogue = ModelElement.create(id("catalogue"), "Catalogue");
+        project.addElement(catalogue);
+        for (int r = 0; r < RELEASES; r++) {
+            ModelElementId releaseId = id("release-" + r);
+            ModelElement release = ModelElement.create(releaseId, "Release");
+            project.addElement(release);
+            catalogue.references("releases").add(releaseId);
+            for (int t = 0; t < PER_RELEASE; t++) {
+                ModelElementId trackId = id("r" + r + "-t" + t);
+                ModelElement track = ModelElement.create(trackId, "Track");
+                track.setAttribute("title", "track " + t + " of release " + r);
+                project.addElement(track);
+                release.references("contains").add(trackId);
+            }
+        }
+        return project;
+    }
+
+    private static Set<ModelElementId> idsOf(Project project) {
+        Set<ModelElementId> ids = new HashSet<>();
+        for (ModelElementId id : project.elementIds()) {
+            ids.add(id);
+        }
+        return ids;
+    }
+
+    private static ModelElementId id(String v) {
+        return ModelElementId.fromString(v);
+    }
+}
