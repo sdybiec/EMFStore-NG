@@ -20796,3 +20796,95 @@ perform partition-scoped reads, and `PartitionScopedReads` has no caller outside
 **Nothing about steps 3 and 4** — a wire verb and EMF proxies, neither of which exists.
 
 **Windows is unchanged** — last green `10a013e`, 47 ledger entries ago.
+
+## 2026-10-26 — step 3 of partition-scoped reads, a limitation found by a failing test, and four guards that refused the commit
+
+`07815ec` and `aa9b231`. **Core 376 / 0 / 0, client 252 / 0 / 0, `repository-server` 1,091 / 0 / 6,
+`repository-integration-tests` 1,407 / 0 / 59**, fourteen reactor modules green.
+
+`GET /projects/{id}/checkout-partition?branch=…&member=…` → `RepositoryService.checkoutPartition` →
+`VersioningEngine.readPartition`, with `RepositoryHttpClient.checkoutPartition` returning
+`Optional<PartitionCheckout>`. Gated on **READ, the same permission as `checkout`**, because this returns a
+subset of what `checkout` returns and anything weaker would be a hole in that gate reachable by asking for every
+partition in turn. The unscoped verbs are untouched, asserted **on the same fixture** as the scoped one — a route
+that narrowed the old one would pass every test of itself.
+
+### The negative is a 200, and that is a decision
+
+"This project cannot serve a scoped read" is a normal answer. Every tempting status says something false: a
+**404** claims absence and is indistinguishable from a mistyped project id; a **409** or **412** claims a
+conflict the caller could fix, when the correct next action is simply a different call. So `200` with
+`scoped: false`, and the client switches on the flag — which also makes the fallback *countable* rather than
+inferred from a status it would share with real failures. `scopedCheckoutFallbacks()` is the counter step 2
+deferred to this layer, paying that debt.
+
+### The limitation this step discovered, which no amount of design review had surfaced
+
+**`VersioningEngine`'s default snapshot interval is 5. A partition-scoped read is index-based and only snapshots
+carry an index. So four branch heads in five answer the negative.**
+
+Found by the HTTP test failing on its first run: one commit against a service built the ordinary way returned
+`scoped: false`. The fixture now pins interval 1 so the tests are about the verb, and a *separate* test walks
+v1–v4 answering empty and v5 answering present, so the limitation is pinned rather than papered over.
+
+Three things follow. It is a property of the feature as built, not of a fixture. It **retroactively justifies
+step 2's refusal to fall back silently** — a deployment at the default interval would otherwise be
+indistinguishable from one where partitioning works. And closing it is not a transport problem: answering a delta
+head means applying the operations since the last snapshot to a scoped base, which requires knowing which deltas
+touch the partition. That is a design question this note has never posed.
+
+### Four guards refused this commit, and none of them was step 3's own tests
+
+Step 3's suites were green throughout — 10/10 on the server read, 6/6 end to end over HTTP. What the module pass
+caught:
+
+| guard | what it wanted |
+|---|---|
+| `HessianSurfaceParityTest` | a decision about the Hessian port, not silence |
+| `OpenApiCoverageTest` | the route in `deploy/api/openapi.yaml`, the published contract |
+| `ClientRouteParityTest` | the **browser** client wired, or a recorded decision |
+| `CachingProviderDelegationTest` | *(step 2's, same pattern — the decorator's missing override)* |
+
+Each is the same shape: **a new surface owes several registries, and the one you remember is the one you were
+thinking about.** Wiring the Java client felt like finishing the client API; there are two clients. Adding a
+route felt like finishing the transport; the contract is a separate artefact someone outside this repository
+generates code from.
+
+**Two of the three were recorded as debt rather than non-applicability**, and the reasoning is the same both
+times: `checkout` is served over Hessian, and a memory-constrained browser wants a scoped read *more* than a
+rich client does, so "not applicable" would be a rationalisation in both cases. The Hessian reason is that
+`checkout` reaches that port through the snapshot-stream servlet, so a partition variant extends
+`SnapshotStreamProtocol`'s wire format and carries its own compatibility question. The browser reason is better:
+**the gap is not transport at all.** A client holding one partition holds dangling references out of it, and the
+fault-in layer that resolves them is step 4, which exists on neither client. Wiring the call first would ship a
+checkout whose result cannot be navigated — so that entry names its blocker rather than its excuse.
+
+### A structural correction step 3 forced
+
+`PartitionRead` moved from `repository-server`'s `partition` package to `repository-core`'s `api` package, beside
+`CheckoutResult`, and `PartitionCheckout` was created there. Step 2 had placed the first **by its only consumer
+rather than by what it is**: `repository-client` depends on core alone, so a client API was impossible until it
+moved. `PartitionReads` and `PartitionScopedReads`, which touch `SnapshotIndex`, stayed.
+
+The scripted rewrite also broke `PartitionReads`'s own import, because `PartitionRead` is a prefix of it. The
+compiler caught that immediately, which is the cheapest possible failure and worth contrasting with everything
+above: the defects that cost time here were all in registries no compiler reads.
+
+### The process note, third occurrence
+
+**This is the third step in a row pushed before its owed module run finished, and the second where that run came
+back red.** Step 2 cost one follow-up commit, step 3 cost two. The rule in CLAUDE.md is that a commit touching
+source owes the module; the run takes about seven minutes, and nothing in this session has needed the commit
+sooner. Recorded as a pattern rather than as three incidents, because that is what it is.
+
+### What this does not do
+
+**No proxies** — step 4, now the only remaining step, and the named blocker for the browser client.
+
+**A caller holding one partition cannot navigate out of it.** `PartitionCheckout`'s contract says so rather than
+leaving it to be discovered.
+
+**Nothing about concurrency.** The fingerprint comparison the whole read path depends on has still never run
+under concurrent load — the oldest open correctness item in this design, now outlasting three steps.
+
+**Windows is unchanged** — last green `10a013e`, 48 ledger entries ago.
