@@ -201,6 +201,19 @@ shape exactly (neighbours held) and it is not a signal. One sweep had `run-parit
 tiers at 0.80, 0.99 and 1.12. The cheap discriminator is the *later sibling of the same kind*, not the
 neighbour in the list.
 
+**And a fourth, which is about the control rather than the suspect: "neighbours held" means nothing unless
+the neighbours are sensitive to what you are controlling for.** A tier dominated by *fixed waits* holds
+through a CPU slowdown — the first reading above says so in passing — so a wait-bound tier is not evidence
+the machine is steady, and using one as the control makes the first reading fire on every slow container.
+The two biggest torture classes are exactly this trap: `TortureContentionTest` (~211 s) and
+`HttpTortureTest` (~176 s) are 44% of that run and barely move whatever happens, and two ledger entries
+reasoned from their flatness that a moving total "is the machine" — the right conclusion by an argument
+that could not have reached a different one. On the run that caught it, those two sat at 1.01 and 1.02
+while every CPU-bound class rose 1.09–1.18 together, and four identical reactor builds across the same day
+went 7:19 → 7:23 → 7:59 → 8:11. **The control has to be a tier that would have moved.** Better still,
+when the question is whether a *commit* caused it: check whether the rise is largest in the tiers the
+change cannot reach. On that run the one class touching the changed code rose least of all the movers.
+
 ## Don't disturb a running build
 
 No edits and no `mvn install` while a reactor build or a measurement is in flight. Both read the tree as

@@ -20200,3 +20200,77 @@ holds: `JdbcTortureTest` is the one gated class that drives `JdbcPersistenceProv
 and this commit changes both. The sweep has not run here either.
 
 **Windows is unchanged** — last green `10a013e`, 39 ledger entries ago.
+
+## 2026-10-26 — the torture tiers at `1361d81`, the first run with a stake in the commit before it, and a control that was never a control
+
+**1,401 / 0 / 41 with the flag in 16:55; 1,401 / 0 / 59 without in 08:11.** Both `BUILD SUCCESS`, 26 reactor
+modules installed first. The flag turned **59 skips into 41 — exactly 18**, and per class the off-arm skips of
+the seven gated classes are 3 + 4 + 2 + 4 + 1 + 1 + 3 = **18**, all seven at 0 with the flag. Both arms from one
+head in one container, twenty minutes apart.
+
+### This is the first of these runs that could have found something
+
+The three previous torture gaps were excused by an argument: no gated class reached the changed code. **That
+argument expired with `66498fb`.** `JdbcTortureTest` is the one gated class that drives
+`JdbcPersistenceProvider` and therefore `encodeTo`, and that commit changed both — `assignmentFor` now routes
+through `CurrentPartitioning.featuresOf` and the provider's own `splitFeatures` is deleted. Its **9/9 green** is
+the first torture coverage the fingerprint work has, and it covers the path's "no declaration" arm, since
+nothing under `it/torture/` publishes one.
+
+### The timings, and the correction they force
+
+| class | `162d75f` | `1361d81` | ratio | touches the changed code |
+|---|---|---|---|---|
+| `TortureContentionTest` | 210.7 s | 212.4 s | 1.01 | no — `InMemory` only |
+| `HttpTortureTest` | 175.1 s | 177.8 s | 1.02 | no — `InMemory` only |
+| `JdbcTortureTest` | 22.5 s | 23.2 s | **1.03** | **yes** |
+| `TierATortureTest` | 53.3 s | 58.3 s | 1.09 | no — `InMemory` only |
+| `HessianTortureTest` | 4.0 s | 4.5 s | 1.13 | no — `InMemory` only |
+| `LostAnswerTortureTest` | 16.9 s | 19.6 s | 1.16 | no — `InMemory` only |
+| `PowerCutTortureTest` | 30.2 s | 35.6 s | 1.18 | no — `InMemory` only |
+| whole run | 15:17 | 16:55 | 1.11 | |
+
+Five classes up 9–18% with the two biggest flat is, by the timing rule's **first** reading, the shape of a
+signal: a tier that moves while its neighbours hold. It is not one, and the reason matters more than the verdict.
+
+**The two "flat" classes are wait-bound, so they were never a control.** `TortureContentionTest` and
+`HttpTortureTest` are 44% of the run and dominated by fixed waits; CLAUDE.md's own timing note says in passing
+that "every tier dominated by fixed waits had not moved" when a container turned slower. A tier that holds
+through a CPU slowdown cannot report one. **Two entries in this series reasoned from their flatness anyway** —
+the `0a2a02a` entry concluded "a total that moved 6% over classes that did not is the machine", which was the
+right answer reached by an argument that could not have produced a different one.
+
+Two things settle it properly here:
+
+* **Four identical reactor builds across today went 7:19 → 7:23 → 7:59 → 8:11.** Same command, same tree depth,
+  chronological: the container lost about 12%, which is the band the CPU-bound classes moved in.
+* **The rise is largest where the change cannot reach and smallest in the one class that touches it.**
+  `JdbcTortureTest` at 1.03 is the *least* of the five movers, and the 1.18 and 1.16 are classes running
+  entirely over `InMemoryPersistenceProvider`, which `66498fb` does not touch. A commit-caused slowdown would
+  have the opposite shape.
+
+That second discriminator is the useful one and is now in CLAUDE.md as a fourth reading: a control has to be a
+tier that *would* have moved, and when the question is whether a commit caused it, check whether the rise is
+largest in the tiers the change cannot reach.
+
+**`PowerCutTortureTest` is the one number not to wave through**, at 1.18 and on a four-run trend —
+26.6 → 29.2 → 30.2 → 35.6. Every step is small and every step is upward, which is a different shape from
+`TierATortureTest`'s 46.0 → 55.8 → 53.3 → 58.3 wobble. Recorded as the thing to look at next, deliberately not
+as a finding: it is wholly inside `InMemoryPersistenceProvider`, where nothing this branch has done recently
+lands, and a monotone four-point rise over a container that demonstrably slowed is exactly what that looks like.
+
+### What this run cannot say
+
+**Nothing about the enforcement's positive arm.** No file under `it/torture/` calls `setContainment` or
+`setFragmenting`, so no gated class ever holds a declaration — the fingerprint comparison is exercised only
+where there is nothing to compare. A stale assignment under concurrency or a power cut has no torture coverage
+and would need a gated class that publishes a declaration.
+
+**Nothing about the copy-forward failure mode**, which is still the open half of the two the design note named.
+It remains an argument — the assignment is computed over the whole snapshot rather than per element — with no
+test asserting it.
+
+**Nothing about a partition-scoped read**, because there is still none. And the 51-check sweep has not run at
+this commit; the last was `5befe6a`, before the enforcement.
+
+**Windows is unchanged** — last green `10a013e`, 40 ledger entries ago.
