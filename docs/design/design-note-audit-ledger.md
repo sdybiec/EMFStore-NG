@@ -20888,3 +20888,67 @@ leaving it to be discovered.
 under concurrent load — the oldest open correctness item in this design, now outlasting three steps.
 
 **Windows is unchanged** — last green `10a013e`, 48 ledger entries ago.
+
+## 2026-10-26 — the sweep at `efe9464`: 51 of 51 over step 3, and the first run where both freshness guards were owed
+
+**All 51 checks pass, 0 skipped, exit 0**, zero `STALE` anywhere in the run.
+
+| what | result |
+|---|---|
+| `run-parity`, `-worker`, `-session`, `-store` | **32/32 fixtures** each, against a freshly rebuilt bundle |
+| `run-parity-conflicts` | 18/18 |
+| `mvn -B -e verify` — core / client | 376 / 252 |
+| `mvn -B -e verify` — server | **1,091 / 0 / 6** |
+| `mvn -B -e verify` — integration tests | **1,407 / 0 / 59** |
+| Postgres tier (`-Ppostgres-it`) | 5 run, **0 skipped** — a real database |
+| Postgres in plain `verify` | 5 run, **5 skipped** — so the tier is what exercised it |
+| `AServerReadAnswersOnePartitionTest` / `OnePartitionOverHttpTest` | 10/10 and 6/6, inside the gate |
+| `OpenApiCoverageTest` / `ClientRouteParityTest` | 3/3 and 5/5 — the two guards that refused step 3 |
+
+Every module figure matches the standalone four-module run exactly: the same tests under a different invocation,
+not one number reported twice.
+
+### The parity harnesses carry more weight here than in any previous sweep
+
+Step 3 moved `PartitionRead` and `PartitionCheckout` into **`repository-core`**, which is inside the transpile
+closure the engine bundle is built from. These five harnesses are the only thing in the gate that would notice
+if that move had disturbed the transpiled engine, and they ran against a bundle rebuilt from today's core.
+32/32 on each of the four fixture harnesses.
+
+### Both freshness guards were owed, for the first time this session
+
+CLAUDE.md insists they are two guards watching different roots, and until now every change on this branch has
+been server-only and tripped exactly one. Step 3 trips both:
+
+* the **engine bundle** guard, because `repository-core` and `repository-client` changed — the pair it watches;
+* the **dist** guard, because `RepositoryHttpServer` (+40 lines) and both providers changed.
+
+**Checking which rather than rebuilding on reflex is what showed it.** A change tripping one guard and a change
+tripping both look identical from outside, and the earlier entries' finding — that the question is *what the
+diff touched* — is what made that check a habit. Three sweeps have now exercised three different answers: a
+test-only diff owing neither, a server-only diff owing the dist, and this one owing both.
+
+**Postgres was down a fifth time**, same stale pid file, caught by `--list`'s skip count before the sweep began,
+as on every previous occasion.
+
+### Deliberately absent
+
+**No timing comparison.** The entry two above established that at one sample per run nothing about a CPU-bound
+tier is informative across runs — not a step, not a span — and nothing in this run's pass structure suggests
+looking.
+
+### What this run cannot say
+
+**Step 4 does not exist**, and it is now the last step as well as the named blocker for the browser client's
+recorded gap. A caller holding one partition still holds dangling references out of it.
+
+**A scoped checkout only answers on snapshot-bearing heads** — one in five at the default interval. The gate
+covers the verb, not its availability: every test that exercises it pins the interval at 1 precisely because
+the default would answer the negative.
+
+**Nothing about concurrency.** The fingerprint comparison the whole read path depends on has still never run
+under concurrent load. It has now outlasted three steps and is the oldest open correctness item in this design.
+
+**Nothing about the gated torture tiers** at this commit; the last was `676d513`, before step 3.
+
+**Windows is unchanged** — last green `10a013e`, 49 ledger entries ago.
