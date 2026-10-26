@@ -20355,3 +20355,89 @@ and in unit tests where one is deliberately mismatched. No gated or concurrent p
 now the oldest open item in this design.
 
 **Windows is unchanged** — last green `10a013e`, 41 ledger entries ago.
+
+## 2026-10-26 — the copy-forward mode closed, and a guard for a defect that does not exist is a different problem
+
+`e8e0c1e`. The second of the two silent failure modes `addressable-partition-membership.md` named — *"both
+silent, both needing a guard rather than a comment"* — and the one that outlasted the first by four entries.
+**Both are now guards.** Verified: `repository-server` **1,081 / 0 / 6** (from 1,078 — the three new tests) and
+`repository-integration-tests` **1,401 / 0 / 59**, fourteen reactor modules green.
+
+### What was being carried as reasoning
+
+Four entries said some version of: the assignment is computed over the whole snapshot by
+`ContainmentFragmentingStrategy` rather than per element, so byte-level reuse cannot reach it. That is true and
+it was never a guard. Nothing stopped a later optimisation from carrying entries forward for exactly the
+elements whose bytes were reused — the change the design note itself calls "wrong for exactly the case
+partitioning exists for, and the one place a wrong answer would be both silent and plausible".
+
+### The case, made concrete
+
+**A track moved between releases.** The two releases' reference lists change; the track's own bytes do not,
+because containment is recorded on the parent. So the track is simultaneously the element copy-forward reuses
+verbatim and the element whose partition root has moved. One fixture holds both halves of the hazard.
+
+`APartitionIsNotCarriedForwardWithReusedBytesTest` builds it over a real `BlobBackedProject` and asserts the
+outcome — stored root is `release-1`, `release-1`'s membership holds the track, `release-0`'s does not. Before
+that it asserts the two things that stop a green from being vacuous:
+
+* the moved track **is** `unchangedFromBase` while both releases are not, so the copy-forward branch applies to
+  the element in question rather than to some bystander;
+* the track's bytes come out of the new blob **byte-identical** to the base's, which *observes* the reuse
+  instead of inferring it from the flag.
+
+### The part worth generalising: this guard had no defect to inject
+
+**Falsified by injecting the tempting optimisation** — re-encoding with the base's assignment instead of a fresh
+one, which is precisely what carrying entries forward produces. It failed with `expected: <release-1> but was:
+<release-0>`.
+
+That step mattered more here than in the usual case, and the reason is a category this ledger has not recorded
+before. **The production code contains no defect to inject.** Every other falsification in this repository
+breaks a named guard by editing the production line it watches; here there is no such line — the guard exists to
+stop a change nobody has made yet. So the only way to tell this test from one that passes unconditionally is to
+simulate the hazard *in the test's own input*, and until that is done a green says nothing at all.
+
+**Which is also why it gets no falsification-manifest row**, and this is a cleaner reason than the last one.
+The manifest's replay injects into production source and expects a named test to break. There is no production
+source to injure. An injection into the test's own fixture, replayed against that same test, is circular — it
+would record that the test is sensitive to its own input, which is true of every test. Recorded here instead,
+which is what CLAUDE.md's manifest section prescribes for a falsification a row cannot express.
+
+### Found in passing
+
+A second leak, not named anywhere before: a copy-forward encode supplying **no** assignment must not inherit the
+base blob's. The base carries one, the default write does not, and the reused bytes travel from a blob whose
+index has a partitioning — so an implementation that reused the base's index alongside its bytes would emit a
+blob claiming a partitioning nobody computed. Tested; a partitioning nobody computed is worse than none.
+
+### The production half, and what it cannot say
+
+`PartitionsAreAssignedAtCommitTest` gained a real change package — two `MultiReferenceOperation`s moving the
+track — read back from the stored blob under the project's own declaration. **Whether the copy-forward branch
+fired on that path is not observable from outside**, since it depends on the engine handing `insertVersion` a
+byte-backed snapshot. So the codec-level test pins the interaction and the commit-path test pins the outcome the
+production path owes either way. Written into that test's javadoc rather than left to be assumed from its name.
+
+### The wrong turn
+
+My first member counts were 3 for `release-1` and 1 for `release-0`, and the run said 4 and 2. **A release is a
+member of its own partition** — the class's existing test says so in as many words, "a release and its two
+tracks" asserting 3. The code was right and the arithmetic was mine. Recorded because a count asserted from a
+mental model rather than read off the structure is the same failure as the four hand-maintained counts earlier
+in this file, at a smaller scale.
+
+### What is still open
+
+**No partition-scoped read exists**, so steps 2 to 4 of `partition-scoped-reads.md` remain the whole of the
+remaining feature: a server read answering one partition, a wire verb, EMF proxies.
+
+**The fingerprint comparison has never run under concurrency.** Nothing gated or concurrent publishes a
+declaration, so the enforcement is exercised where a declaration is absent and in unit tests where one is
+deliberately mismatched. That is now the oldest open *correctness* item in this design, the copy-forward mode
+having been the previous holder.
+
+**Neither the sweep nor the torture tiers have run at this commit** — last at `d226293` and `1361d81`
+respectively, both before these three tests existed.
+
+**Windows is unchanged** — last green `10a013e`, 42 ledger entries ago.
