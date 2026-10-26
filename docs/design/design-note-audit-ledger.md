@@ -20274,3 +20274,84 @@ test asserting it.
 this commit; the last was `5befe6a`, before the enforcement.
 
 **Windows is unchanged** — last green `10a013e`, 40 ledger entries ago.
+
+## 2026-10-26 — the sweep at `d226293`: 51 of 51 over the enforcement, and a timing read I got wrong one entry after writing the rule
+
+**All 51 checks pass, 0 skipped, exit 0.** The first gate pass over the fingerprint enforcement (`66498fb`) and
+over the torture entry's CLAUDE.md addition.
+
+### Provisioning, where two of three mattered
+
+* **Postgres was down again, with another stale pid file** — the second recycle today. `--list` said 1 skipped
+  before it said 51, exactly as it did at `5befe6a`, so this is a standing condition of this container and not
+  the one-off that entry took it for. Restarted; 0 skipped.
+* **The dist genuinely needed rebuilding.** `66498fb` changed `repository-server`, which *is* in
+  `repository-dist`'s closure, so without it fourteen browser tiers would have refused with `STALE` and read
+  like a defect in the enforcement work. This is the second time that guard's lesson has applied and the first
+  time it was anticipated rather than discovered.
+* **The engine bundle was verified, not assumed** — nothing newer under `repository-core`/`repository-client`,
+  the only pair it watches.
+
+### Verified by half
+
+| what | result |
+|---|---|
+| `run-parity`, `-worker`, `-session`, `-store` | **32/32 fixtures** each |
+| `run-parity-conflicts` | 18/18 |
+| `mvn -B -e verify` | **1,401 / 0 / 59** |
+| Postgres tier (`-Ppostgres-it`) | 5 run, **0 skipped** — a real database |
+| Postgres in plain `verify` | 5 run, **5 skipped** — so the tier is what exercised it |
+| `AStaleAssignmentIsRefusedTest` | 6/6, inside the gate |
+| `TheDeclarationFingerprintHasOneSpellingTest` | 1/1, inside the gate |
+| `Format5PartitionMembershipTest`, commit path | 10/10 and 5/5, inside the gate |
+
+The parity harnesses are the part that counts for this commit: an independently transpiled engine reading
+FORMAT_5 blobs, unaffected by the gate placed in front of the Java accessors.
+
+### The timing read, which I got wrong in the first telling
+
+Reporting this run, I said it was slower "across the board" and that "everything moved, which is the unambiguous
+case" — citing the three slowest tiers at 453→594 s, 131→146 s, 79→98 s. **That is not what the data says.**
+Across the 50 tiers both sweeps share: **median ratio 1.07, with 28 slower, 16 flat and 6 faster.** Sixteen flat
+and six faster is not everything moving.
+
+What it actually is, is the **third** reading — cold start per *kind* of work — in almost pure form:
+
+| tier | `5befe6a` | `d226293` | ratio | position |
+|---|---|---|---|---|
+| `run-parity.mjs` | 1.1 s | 2.5 s | **2.27** | **1st tier of the run** |
+| `run-parity-worker.mjs` | 0.5 s | 0.4 s | 0.80 | 2nd — its own later sibling |
+| `run-browser-storage --soak` | 13.2 s | 24.9 s | 1.89 | 9th, first Chromium |
+| first Tycho tier | 68.7 s | 97.7 s | 1.42 | 45th, first p2 resolve |
+| second Tycho tier | 130.6 s | 146.4 s | 1.12 | 46th |
+
+Every large ratio is the first tier of its kind and every one has a later sibling that is flat or faster — which
+is precisely the shape that section says "looks the most like a finding of the three" and is not one. The real
+container slowdown is the median 1.07 and the 28-to-6 split, corroborated independently by four identical
+reactor builds across the day at 7:19 → 7:23 → 7:59 → 8:11.
+
+**And one ratio is simply not a measurement.** `check-split-packages.py` at **6.00×** is 0.4 s → 2.4 s: two
+seconds absolute on a sub-second tier, where whatever else the container was doing dominates. The denominator
+makes it the most dramatic number in the sweep and the least informative. Worth a rule: **a ratio on a
+sub-second tier is noise wearing a decimal point.**
+
+The entry before this one added a fourth timing reading to CLAUDE.md about choosing a control that would
+actually have moved. Mis-reading the very next run is the useful part of recording this: the rules are in that
+file because they are easy to get wrong, including by whoever just wrote them down, and the figures that
+corrected me here were two commands — a per-tier ratio table and a position lookup — neither of which I ran
+before speaking.
+
+### What this run cannot say
+
+**Nothing about a partition-scoped read**, because there still is none; the enforcement protects a membership
+nothing reads for its purpose yet.
+
+**Nothing about the enforcement under concurrency.** The comparison is exercised where a declaration is absent,
+and in unit tests where one is deliberately mismatched. No gated or concurrent path holds a declaration —
+`it/torture/` publishes none, as the entry before this one recorded.
+
+**Nothing about the copy-forward failure mode**, the second of the two the design note named. Still an argument
+— the assignment is computed over the whole snapshot rather than per element — with no test asserting it. It is
+now the oldest open item in this design.
+
+**Windows is unchanged** — last green `10a013e`, 41 ledger entries ago.

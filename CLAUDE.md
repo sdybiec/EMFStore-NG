@@ -214,6 +214,17 @@ went 7:19 → 7:23 → 7:59 → 8:11. **The control has to be a tier that would 
 when the question is whether a *commit* caused it: check whether the rise is largest in the tiers the
 change cannot reach. On that run the one class touching the changed code rose least of all the movers.
 
+**A ratio on a sub-second tier is noise wearing a decimal point.** One sweep's most dramatic number was
+`check-split-packages.py` at **6.00×** — 0.4 s to 2.4 s, two seconds absolute, on a tier short enough that
+whatever else the container was doing dominates it. Read the absolute before the ratio, and ignore both
+below a second or so.
+
+**And compute the spread before saying "everything moved".** The same sweep was reported as uniformly
+slower from its three slowest tiers; across the 50 tiers it shared with its predecessor the median ratio was
+1.07 with **28 slower, 16 flat and 6 faster**, and every large ratio was a first-of-kind tier with a flat or
+faster later sibling. Two commands — a per-tier ratio table and a run-order lookup — separate the third
+reading from a real regression, and eyeballing the top of the list does not.
+
 ## Don't disturb a running build
 
 No edits and no `mvn install` while a reactor build or a measurement is in flight. Both read the tree as
