@@ -19895,3 +19895,79 @@ twenty-third. It is the third hand-maintained count in this project to drift —
 `it/torture/` file count, both corrected in CLAUDE.md this week — and the same lesson applies: cite the commit,
 which is checkable, rather than a tally, which is not. The 28 existing occurrences stand as written; this
 document is append-only and a wrong number that has been explained is worth more than a silently corrected one.
+
+## 2026-10-26 — the Windows tally is derived now, and the number it becomes is a different number
+
+The entry above closed by explaining why its Windows line carried no ordinal: the running tally reads ...twelfth,
+thirteenth, fourteenth and then **restarts at eleventh**, so four entries re-use 11–14 and every line after is
+four low. Fixing it forward turned out to be less obvious than resuming the sequence, and the reason is the
+interesting part.
+
+### The seed is not recoverable, so resuming the count was not available
+
+The obvious repair is to write the right ordinal and carry on. That needs to know what the count counts, and the
+document does not say. The first tally reads **"seventh"** against the **sixth** Windows status line, in the
+**nineteenth** entry after the green was recorded. So:
+
+| candidate derivation | value at the first tally | matches "seventh"? |
+|---|---|---|
+| Windows status lines, counted | 6 | no |
+| Windows status lines, plus one | 7 | yes |
+| ledger entries since the green was recorded | 19 | no |
+| ledger entries since some unwritten start | 7 by construction | yes, vacuously |
+
+Two of the four fit, and nothing distinguishes them, because they diverge only across a three-entry stretch with
+no Windows line — and that stretch is *before* the first tally. **A number whose derivation cannot be checked is
+the `it/torture/` failure exactly**, the one CLAUDE.md calls the worse half: that file's count of files in
+`it/torture/` was right and its stated derivation was wrong, in a paragraph whose entire job was to say which
+count answers which question. Resuming the ordinal would have meant picking one of the two fits and asserting it
+as though it were derived.
+
+### So the quantity changed to one with both ends in the document
+
+The ledger records the last green in its own entry — `## 2026-10-02 — Windows green at 10a013e, the first to
+reach the leak fix, V10 and two releases` — and the honest reading of *"unchanged for N entries running"* is the
+number of entries since that one. Both ends are in this file, so it is derivable, and it is what the sentence
+already claimed to mean.
+
+**The number therefore jumps from 18 to 36, and that is a change of definition, not a correction of the drift.**
+The drift was four. The remaining 14 is the distance between "entries since someone started counting" and
+"entries since the green was recorded", which was always there and was never visible, because the old form had
+nothing to compare itself to. Recorded here in full because a line that silently went from 18 to 36 invites
+exactly the inference that the gap had been under-reported by seventeen.
+
+### The guard
+
+`WindowsGapIsDerivedTest` (`@Tag("docs")`) recomputes it: it finds the entry whose heading contains
+`Windows green at 10a013e`, counts headings from there to the entry holding the newest status line, and asserts
+the line says that. Two deliberate choices:
+
+* **Only the newest line.** This document is append-only, so the sixteen drifted lines stand with their
+  explanation one entry up. Checking the newest is enough to make the count *checked* rather than merely
+  checkable — it is the line whoever is writing an entry has just typed, and every line was once the newest.
+* **The retired form is pinned by population, not position.** Sixteen lines carry a word ordinal and a
+  seventeenth fails. The habit arrived one entry at a time and that is the only way it can come back.
+
+A missing anchor throws rather than deriving zero, which is this package's standing rule after the Windows
+path-separator bug: a scan that finds nothing must fail, not pass.
+
+`WindowsGapGuardDriftTest` replays it — the four-low reset in its arithmetic form, a count copied forward into a
+longer ledger, a dropped count not reading as compliance, a revived word ordinal failing both assertions, and a
+reworded anchor throwing. Untagged and file-free, like `AdrIndexGuardDriftTest`, because the derivation is a pure
+function over lines; a guard over an append-only document cannot be falsified by injecting into it, which is also
+why this takes a self-test rather than a falsification-manifest row.
+
+**And the case it cannot catch, pinned as a test rather than left to be discovered:** a wrong count in an older
+entry stays wrong forever. Only the newest number in this document has ever been checked, which is the price of
+append-only and worth stating next to a guard whose green could otherwise be read as a statement about the
+history.
+
+### What this does not do
+
+**It does not make Windows any less red**, and no count of entries is a substitute for a run. The gap is still
+`10a013e`, still unverified on the platform, and the only thing that changes today is that the sentence saying so
+can no longer be wrong without a test failing. **It also does not fix the two counts that drifted before it** —
+the 51 CI checks and the `it/torture/` file count are corrected in CLAUDE.md as dated observations with `--list`
+and a directory listing as their authorities, which is the same remedy by hand rather than by guard.
+
+**Windows is unchanged** — last green `10a013e`, 36 ledger entries ago.

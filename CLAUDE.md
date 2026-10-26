@@ -220,6 +220,15 @@ guarded in its own test and recorded in the ledger rather than added as a row.
 turns. Record what a run **cannot** say as well as what it can — a table of passes under a commit message
 about something those checks never reach invites exactly the wrong inference.
 
+**Each entry closes with the Windows status line, and its count is derived — don't type one.**
+`WindowsGapIsDerivedTest` computes it from this document (entries since the one headed *"Windows green at
+`10a013e`"*) and fails until the newest line agrees, so write the line and let the guard tell you the number.
+The form it replaced — *"for the Nth entry running"* — was typed, restarted at eleventh after fourteenth, and
+ran four low for eight entries while forty-eight other docs guards stayed green. That is the **third**
+hand-maintained count on this branch to drift, after the 51 checks and the `it/torture/` file count, and the
+one that took longest to notice precisely because no check was looking. The sixteen wrong lines stay as
+written: this file is append-only and a wrong number that has been explained beats a silently corrected one.
+
 ## Infrastructure defects found in passing
 
 Fix them rather than filing them. Anything that changes what a check *asserts* is a decision to raise
