@@ -20584,3 +20584,93 @@ is a decision to raise rather than a fix to apply.
 **Nothing about a partition-scoped read**, because none exists.
 
 **Windows is unchanged** — last green `10a013e`, 44 ledger entries ago.
+
+## 2026-10-26 — step 2 of partition-scoped reads, three departures from the note, and two assertions that were not assertions
+
+`87fa91a`, with `d9e0ecc` fixing what the module pass found. **`repository-server` 1,090 / 0 / 6** (from 1,081)
+and **`repository-integration-tests` 1,401 / 0 / 59**, fourteen reactor modules green.
+
+A server read that answers one partition: `PartitionScopedReads.readPartition(projectId, version, member)` →
+`Optional<PartitionRead>`, `VersioningEngine.readPartition` probing for it, one algorithm in `PartitionReads`,
+implemented on the JDBC store **and** the caching decorator — the second because a node runs the cache in front
+of the store, so a capability living only on the store would answer empty in every real deployment and be
+exercised only by tests.
+
+### Three departures from what the note specified
+
+**A probe interface, not a method on `PersistenceProvider`.** The note says both gain a read. This repository
+had already settled the identical question: `LazySnapshotReads` is a separate interface and writes down why — a
+capability some providers and some blobs cannot serve belongs behind a probe, because a provider answering a
+read it cannot serve "would hand back a project that answers absent for every element". A scoped read needs
+strictly more than a lazy one: a declaration, a FORMAT_5 blob, *and* a partitioning that is still current.
+
+**Addressed by any member, not by the root — and that was a defect, not a preference.** The first
+implementation took a root; `Partitioning.rootOf` answers for *any* element, so asking for a track returned its
+release's partition while `PartitionRead.root()` echoed back the track. The result misdescribed itself. The fix
+is to widen rather than refuse, because **step 4 requires exactly this**: it resolves an inter-partition
+reference "by fetching the partition that holds the target", and a proxy holds a target id without knowing
+whether it is a root. Requiring one would make step 4 look it up first, from an index it does not have.
+
+**It never falls back.** All five refusal reasons return empty and the caller reads the whole project. Falling
+back inside the read would make the feature **unobservable** — every call would succeed and nothing would say
+whether it had been scoped, which is how a performance feature comes to be believed without having worked. The
+fallback belongs in step 3's verb, where it can be counted.
+
+### `PartitionRead` is not a `Project`, by construction
+
+A partition's members are a fragment. A fragment used as a commit base states that every element outside the
+partition was deleted: a clean commit, a valid blob, a silently destroyed project — the most expensive failure
+in this design. The members leave only through `members()`, no signature here accepts a `PartitionRead` where a
+project is expected, and a test pins that it must never become one.
+
+### Two assertions that were not assertions
+
+**The residency check — the one that separates this from a filter — was vacuous, and only an injection showed
+it.** It took its own `lazySnapshotAt` and inspected that project after calling the read through the engine. It
+passed. It *also* passed with `elementForReading` deliberately swapped for `element`, which promotes every
+member into the overlay — precisely the mistake it existed to catch. The read builds its own lazy project
+internally, so the instance under observation was never the instance touched.
+
+Moved to the seam, where `PartitionReads.of` takes a snapshot the test holds, the same injection fails with
+`expected: <0> but was: <26>`. **The lesson is about where to observe, not whether to assert**: a test that
+watches state reached through the same public entry point the code under test calls separately is watching a
+different object, and nothing about the green distinguishes that from success.
+
+**And one test asserted a case its own fixture could not produce.** `a_version_with_no_snapshot_is_declined`
+was written against a fixture that snapshots every version, so the v2 it queried carried one. It failed
+correctly; the premise was wrong, not the code. It now builds its own interval-5 fixture.
+
+### What the module pass caught that the targeted runs could not
+
+`d9e0ecc`. `declarationFingerprint` moved onto `PersistenceProvider` as a default and
+`CachingPersistenceProvider` did not override it. `CachingProviderDelegationTest` refused that:
+
+> *If a method is `default`, the omission compiles and the decorator silently answers the interface's empty
+> default instead of the store's real value — which is how this class lost the metamodel catalog.*
+
+**The omission would have worked.** The default computes from `containment` and `fragmenting`, both of which the
+decorator delegates, so the inherited version reaches the store today. The guard refuses it anyway and is right
+to: its rule is categorical because the failure is silent, and a derived method that happens to reach delegating
+accessors is one refactor away from not doing so with nothing to say when it stops. Delegated explicitly, with
+the reasoning in the override so it is not simplified back out.
+
+**It was pushed before the check that found it.** `87fa91a` went out verified against the five partition suites,
+33 of 33 — none of which is this guard. CLAUDE.md's rule is that a commit touching source owes the module, and
+this is the second time today the owed run arrived after the push rather than before it. The cost was one
+follow-up commit on a correct change; the pattern is worth more attention than the cost.
+
+### What this does not do
+
+**No wire verb and no client API** — step 3. Nothing outside this process can ask for a partition.
+
+**No proxies** — step 4. A caller holding one partition cannot navigate out of it, and `PartitionRead`'s
+contract says so rather than letting it be discovered.
+
+**Nothing is measured in time.** The container's noise floor is ~7% and monotone, larger than any saving this
+fixture could show, so the read reports the snapshot's element count beside the partition's — 26 of 1,041 here,
+97.5% not read — and the ratio comes from the read itself rather than from a clock.
+
+**Nothing about concurrency.** The fingerprint comparison this read depends on has still never run under
+concurrent load, which remains the oldest open correctness item in the design.
+
+**Windows is unchanged** — last green `10a013e`, 45 ledger entries ago.
