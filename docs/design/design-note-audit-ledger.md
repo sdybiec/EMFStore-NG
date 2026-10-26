@@ -20102,3 +20102,101 @@ representable. That is the standing next correctness gap, ahead of the next feat
 which it has been named.
 
 **Windows is unchanged** — last green `10a013e`, 38 ledger entries ago.
+
+## 2026-10-26 — the fingerprint is enforced, and the design note's prescription was the weaker of the two options
+
+The gap named as the next correctness item in the four entries before this one: FORMAT_5 has carried a
+declaration fingerprint since `fbe1900` and nothing compared it to anything, so a stale assignment was
+representable. Closed in `66498fb`.
+
+### What it was, which was worse than "unenforced"
+
+`addressable-partition-membership.md` prescribed the fix: *"`partitionRootOf` must answer `ABSENT` when the
+stored fingerprint differs from the project's current one."* The code was weaker than even that — the accessors
+answered unconditionally, and `partitioningFingerprint()` sat beside them carrying the rule **in its javadoc**:
+
+> *"Exposed rather than checked here. A caller holding the project's current containment/fragmenting declaration
+> compares the two and treats a mismatch as no partitioning."*
+
+A correctness rule written where a reader of the *call site* cannot see it. And the note's own prescription is
+only a little better: a condition inside an accessor is still a thing someone has to be correct about, which is
+the shape the **write** side had already rejected — `CurrentPartitioning`'s scope exists precisely because "the
+rule is enforced by where a scope is opened rather than by a condition the encoder evaluates."
+
+### So membership moved behind a door
+
+```java
+Optional<Partitioning> partitioningUnder(String declarationFingerprint)
+```
+
+The comparison is the only way in, and the returned handle's **existence** is the proof the declaration agreed.
+`rootOf`, `of`, `membersOf` and `count` moved onto it; the ungated accessors are gone. The read side now has the
+same shape as the write side, which is the symmetry the design should have had from the start and did not.
+
+**Done before the first reader, and that was the whole opportunity.** Every caller of these accessors was a test
+— there was no production victim yet — and a stale assignment is the *internally consistent* kind of wrong: ids
+resolve, partitions are disjoint and covering, the blob is not corrupt, and only the cut it records is out of
+date. A partition-scoped read over it returns a confidently wrong subset, and a subset is exactly what a scoped
+read is supposed to return, so nothing downstream could have caught it. The cheap moment to make that
+unreachable is before anything depends on the loose version; after would have meant migrating callers that had
+already got it wrong.
+
+### Stale is not absent
+
+Both reach a caller as an empty optional and they are different conditions: *absent* means the project never
+declared a cut, *stale* means its declaration moved and its snapshots still carry the old one — a project owed a
+re-partition. `partitioningIsStaleUnder` separates them, because a fallback that cannot tell them apart is how a
+feature turns itself off while continuing to return correct answers slowly.
+
+### Enforcement by string equality creates a worse hazard than the one it closes
+
+A reader that normalised the two feature lists even slightly differently — another separator, unsorted, a kept
+blank — would compute a fingerprint equal to no stored one. **Every** snapshot would read as stale, **every**
+scoped read would fall back to a whole-project read, and nothing would fail: no red test, no log line, a feature
+silently off while still correct. That is strictly worse than the stale read it replaces, which at least
+produces a wrong answer someone might notice.
+
+So `CurrentPartitioning.fingerprintOf` is the only builder — the provider's private copy and its `splitFeatures`
+are deleted, and `declarationFingerprint(projectId)` is how a reader asks — and
+`TheDeclarationFingerprintHasOneSpellingTest` scans every main source for the fingerprint's syntax and fails on
+a second occurrence. **Falsified by reintroducing exactly that regression** in
+`JdbcPersistenceProvider`: it failed naming both files and saying to call the shared method. Order-insensitivity
+and blank-tolerance are asserted from the *reader's* side as well, since a false mismatch is the direction that
+costs the feature everything and reports nothing.
+
+**No falsification-manifest row, as a decision rather than an omission.** That file's own criterion is that a row
+earns its seconds when the test could stop catching its defect *silently*, and it names a population floor as
+what reduces a row to reassurance. This guard asserts the offending filenames directly and carries a
+>500-source floor, so a row would spend budget to re-prove what the assertion already states.
+
+**And it removes public methods**, which would ordinarily be a decision to raise rather than a fix to apply. The
+assertions are unchanged — the same memberships, through the gate — and enforcement that leaves a bypass is not
+enforcement. Recorded because it is an API change and not only an internal one.
+
+### Verified
+
+`repository-server` **1,078 / 0 / 6** and `repository-integration-tests` **1,401 / 0 / 59**, all fourteen
+reactor modules green. `AStaleAssignmentIsRefusedTest` 6/6; the migrated suites 10/10 and 5/5, with the
+commit-path test now reaching membership through `provider.declarationFingerprint(P)` so that the write side and
+the read side are asserted to agree on one string end to end rather than on two spellings that happen to match.
+
+### What this does not close
+
+**The other silent failure mode is still a comment.** The design note named *two*, "both silent, both needing a
+guard rather than a comment", and this closes one. The second is ADR 0017's copy-forward reusing an unchanged
+element's bytes without carrying its `partitionRoot`, because an element whose bytes did not change can still
+have moved partition. It appears correct by construction — `assignmentFor` computes over the whole snapshot, not
+per element, so byte-level reuse cannot carry a stale entry forward — but **that is an argument and no test
+asserts it**, which is the thing the note explicitly asked not to settle with an argument.
+
+**No partition-scoped read exists.** This hardens step 1 rather than advancing it; steps 2 to 4 of
+`partition-scoped-reads.md` — a server read answering one partition, the wire verb, EMF proxies — are untouched.
+The format carries membership, the commit path fills it, nothing can now read it under the wrong declaration,
+and nothing reads it for its purpose.
+
+**The gated torture tiers have not run since `162d75f`, and this is the first commit since where that matters.**
+The earlier gap was covered by an argument — no gated class reached the changed code. That argument no longer
+holds: `JdbcTortureTest` is the one gated class that drives `JdbcPersistenceProvider` and therefore `encodeTo`,
+and this commit changes both. The sweep has not run here either.
+
+**Windows is unchanged** — last green `10a013e`, 39 ledger entries ago.
