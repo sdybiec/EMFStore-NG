@@ -21043,3 +21043,66 @@ asks for a verified one; those pull in opposite directions on every step, and th
 push with the verification state stated exactly in the message rather than to imply one that did not exist.
 
 **Windows is unchanged** — last green `10a013e`, 50 ledger entries ago.
+
+## 2026-10-26 — the sweep at `7d5370e`: 51 of 51 over all four steps, and a fourth answer to the provisioning question
+
+**All 51 checks pass, 0 skipped, exit 0**, zero `STALE` anywhere. The first gate pass with every step of
+`partition-scoped-reads.md` in the tree.
+
+| what | result |
+|---|---|
+| `run-parity`, `-worker`, `-session`, `-store` | **32/32 fixtures** each |
+| `run-parity-conflicts` | 18/18 |
+| `mvn -B -e verify` — core / client | 376 / 252 |
+| `mvn -B -e verify` — server | **1,091 / 0 / 6** |
+| `mvn -B -e verify` — client-kit EMF layer | **302 / 0 / 0** |
+| `mvn -B -e verify` — integration tests | **1,407 / 0 / 59** |
+| Postgres tier (`-Ppostgres-it`) | 5 run, **0 skipped** — a real database |
+| Postgres in plain `verify` | 5 run, **5 skipped** — so the tier is what exercised it |
+| `APartitionIsNavigableThroughProxiesTest` | 6/6, inside the gate |
+
+Every figure matches its standalone module run.
+
+### A fourth answer to "which freshness guard does this diff owe?"
+
+Step 4's main-source changes are confined to `repository-clientkit-emf`. The bundle guard is fresh —
+`repository-core`/`repository-client` untouched, checked by mtime rather than inferred — and whether a
+**clientkit** change ages the *server dist* was a question this branch had not answered. One browser tier run
+**before** provisioning, against the un-rebuilt dist: 4/4, no refusal. It does not.
+
+Four sweeps have now produced four distinct answers to the same question:
+
+| diff touched | bundle | dist |
+|---|---|---|
+| tests and documents only | no | no |
+| `repository-server` | no | **yes** |
+| `repository-core` + `repository-client` + `repository-server` | **yes** | **yes** |
+| `repository-clientkit-emf` | no | no |
+
+**Each answer was only obtainable before provisioning**, which is why the probe goes first or not at all — and
+the confirming half is in the table above: zero `STALE` across all 51 tiers. The habit this came from is worth
+naming: *ask what the diff touched*, not whether anything changed.
+
+**Postgres was down a sixth time**, same stale pid file, caught by `--list`'s skip count before the run began.
+Six for six.
+
+### What this run cannot say, and it is the important half now
+
+**All four steps are built and no shipped client uses them.** The gate covers the server read, the wire verb,
+the Java client call and the EMF proxy layer — each in isolation. Nothing in these 51 checks exercises a client
+performing a partition-scoped checkout and navigating out of the result, because no client does it:
+`PartitionProxyResolver.Fetcher` has no production implementation, and the browser client's recorded gap still
+names step 4 as its blocker even though step 4 now exists. **A green gate over four steps is not evidence that
+the feature works end to end.**
+
+**A scoped checkout still answers only on snapshot-bearing heads** — one in five at the default interval. Every
+test that exercises it pins the interval at 1, so the gate says the verb is correct and says nothing about how
+often it is available.
+
+**Nothing about concurrency.** The fingerprint comparison the whole read path depends on has never run under
+concurrent load. It has outlasted all four steps and is now the oldest open correctness item in this design by a
+wide margin.
+
+**Nothing about the gated torture tiers** at this commit; the last was `676d513`, three steps ago.
+
+**Windows is unchanged** — last green `10a013e`, 51 ledger entries ago.
