@@ -20674,3 +20674,65 @@ fixture could show, so the read reports the snapshot's element count beside the 
 concurrent load, which remains the oldest open correctness item in the design.
 
 **Windows is unchanged** — last green `10a013e`, 45 ledger entries ago.
+
+## 2026-10-26 — the sweep at `0db8b1e`: 51 of 51 over step 2, and the dist rule used in anger
+
+**All 51 checks pass, 0 skipped, exit 0**, with **zero `STALE` mentions** anywhere in the run. The first gate
+pass over step 2 of `partition-scoped-reads.md`.
+
+| what | result |
+|---|---|
+| `run-parity`, `-worker`, `-session`, `-store` | **32/32 fixtures** each |
+| `run-parity-conflicts` | 18/18 |
+| `mvn -B -e verify` — server | **1,090 / 0 / 6** — the standalone module run's figure exactly |
+| `mvn -B -e verify` — integration tests | **1,401 / 0 / 59** |
+| Postgres tier (`-Ppostgres-it`) | 5 run, **0 skipped** — a real database |
+| Postgres in plain `verify` | 5 run, **5 skipped** — so the tier is what exercised it |
+| `AServerReadAnswersOnePartitionTest` | 9/9, inside the gate |
+| `CachingProviderDelegationTest` | 2/2, inside the gate |
+
+The parity harnesses carry the most weight for this commit: an independently transpiled engine reading FORMAT_5
+blobs, untouched by the Java-side probe and membership gate step 2 added. The server module's 1,090 matching the
+standalone run is the other cross-check — the same tests under a different invocation rather than one number
+reported twice.
+
+### The dist rule, applied before it bit rather than after
+
+Two sweeps ago the diff since the previous one was test-only, a probe established that such a change **does not**
+age the server dist, and the rebuild was skipped. This time `git diff --stat -- '*/src/main/*'` names
+`JdbcPersistenceProvider`, `PersistenceProvider` and three new `partition/` classes — main sources inside
+`repository-dist`'s closure — so the rebuild was owed and was done first.
+
+**That contrast is what makes the earlier finding usable.** The guard tracks main sources, so the question to
+ask is *what the diff touched*, not whether anything changed; and both answers have now been seen, one with a
+probe and one with a diff. Zero `STALE` in a run whose predecessor would have produced fourteen is the
+confirmation.
+
+**Postgres was down a fourth time**, same stale pid file. Four occurrences in one day, and `--list`'s skip count
+has caught every one before the sweep started. It is a property of the container, and the only reason it has
+never cost a run is that the count is read every time.
+
+### Deliberately absent
+
+**No timing comparison.** The floor is ~7% and monotone — measured one entry ago — and nothing in this run's
+structure suggests looking. Two of the last three sweeps' largest ratios turned out to be first-of-kind cold
+starts, and a third was two seconds on a sub-second tier.
+
+### What this run cannot say
+
+**Nothing outside this process can ask for a partition.** Step 2 is a server-side read; step 3's wire verb and
+client API do not exist, so the only callers are the engine and its tests. A green gate over a capability with
+no external caller is a statement about the capability, not about anyone using it.
+
+**Nothing about navigating out of a partition** — step 4. `PartitionRead`'s contract says so rather than letting
+it be discovered.
+
+**Nothing about the gated torture tiers**, and this time the gap is real rather than argued. Everything since
+`dbd3e6c` is step 2's main-source change, and `JdbcTortureTest` is the one gated class that drives
+`JdbcPersistenceProvider` — which step 2 edited. Unlike the last two torture entries, the "no gated class
+reaches the change" excuse does not apply.
+
+**Nothing about concurrency.** The fingerprint comparison that step 2's read depends on has still never run
+under concurrent load, which remains the oldest open correctness item in this design.
+
+**Windows is unchanged** — last green `10a013e`, 46 ledger entries ago.
