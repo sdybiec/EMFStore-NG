@@ -232,10 +232,22 @@ A **step-to-step ratio below ~1.15 in a per-run series is uninformative**, which
 this file and the ledger have discussed. And a **monotone rise is not evidence of a trend**: that series
 climbed every step inside three minutes with no commit, which is the exact shape that got
 `PowerCutTortureTest` flagged across four runs (26.6 → 29.2 → 30.2 → 35.6) as "the one number not to wave
-through" before three repeats retired it. A per-class series is worth keeping for its *span* — PowerCut's
-five-point 1.37× does exceed the floor — and is under-powered for the step comparisons it kept inviting. If
-a single tier's ratio looks like a finding, **run it three times before saying so**; it costs two minutes
-and it is the only thing that distinguishes the two.
+through" before three repeats retired it. If a single tier's ratio looks like a finding, **run it three
+times before saying so**; it costs two minutes and it is the only thing that distinguishes the two.
+
+**The *span* of a per-class series is no better than its steps, which took a sixth sample to establish.**
+This paragraph used to end by salvaging the series — "worth keeping for its span, PowerCut's five-point
+1.37× does exceed the floor" — and that was the same error one level up. The sixth run came back down:
+`PowerCutTortureTest` 26.6 → 29.2 → 30.2 → 35.6 → 36.4 → **28.5**, a six-point range of ±20% with the
+latest value within 7% of the lowest. `TierATortureTest`, `JdbcTortureTest` and `LostAnswerTortureTest` all
+fell with it, in the same run whose ungated baseline went 7:56 → 7:18 and whose total went 17:38 → 15:30.
+
+**So the model that fits all six runs is: container speed wanders about ±20% across a day, CPU-bound tiers
+track it, wait-bound tiers do not.** `TortureContentionTest` and `HttpTortureTest` have been flat to ~1% for
+six runs, which is the only durable observation the series has produced. **No cross-run comparison of a
+CPU-bound tier is informative at one sample per run — not a step, not a span, not a trend.** Three timing
+claims in this project have been withdrawn on this point; the cheap habit that would have prevented all
+three is repeats before words.
 
 ## Don't disturb a running build
 

@@ -20736,3 +20736,63 @@ reaches the change" excuse does not apply.
 under concurrent load, which remains the oldest open correctness item in this design.
 
 **Windows is unchanged** — last green `10a013e`, 46 ledger entries ago.
+
+## 2026-10-26 — the torture tiers at `676d513`: the coverage step 2 owed, and the span claim retired by one more sample
+
+**1,401 / 0 / 41 with the flag in 15:30; 1,401 / 0 / 59 without in 07:18.** Both `BUILD SUCCESS`, 26 reactor
+modules installed first. The flag turned **59 skips into 41 — exactly 18**, localised per class
+(3 + 4 + 2 + 4 + 1 + 1 + 3), all seven at 0 on-arm.
+
+### The gap this closes was real, unlike the previous two
+
+Three earlier torture entries excused staleness because no gated class reached the changed code, and the entry
+before last had to withdraw a claim that the excuse had expired when it had not. **Here it genuinely does not
+apply.** Everything since `dbd3e6c` is step 2's main-source change: `PersistenceProvider` gained the
+`declarationFingerprint` default that `assignmentFor` now routes through, and the caching decorator gained a
+delegation on the same path — so every snapshot write on the commit path touches new code.
+`JdbcTortureTest` is the one gated class driving `JdbcPersistenceProvider`, and its **9/9** exercises
+`insertVersion` under dying-datasource and power-cut conditions, which is where the `CurrentPartitioning` scope
+wraps both `sizeOf` and `encodeTo`.
+
+### And the sixth sample retires the claim the fifth one was used to make
+
+| class | `0618199` | `0a2a02a` | `162d75f` | `1361d81` | `dbd3e6c` | `676d513` |
+|---|---|---|---|---|---|---|
+| `TortureContentionTest` | 210.4 s | 211.4 s | 210.7 s | 212.4 s | 213.5 s | **211.6 s** |
+| `HttpTortureTest` | 176.8 s | 176.6 s | 175.1 s | 177.8 s | 180.3 s | **177.3 s** |
+| `JdbcTortureTest` | 21.9 s | 21.9 s | 22.5 s | 23.2 s | 24.3 s | **21.6 s** |
+| `TierATortureTest` | 46.0 s | 55.8 s | 53.3 s | 58.3 s | 61.4 s | **52.2 s** |
+| `PowerCutTortureTest` | 26.6 s | 29.2 s | 30.2 s | 35.6 s | 36.4 s | **28.5 s** |
+| `LostAnswerTortureTest` | — | 15.9 s | 16.9 s | 19.6 s | 20.9 s | **17.6 s** |
+
+The entry before this one retired the *step* reading by measuring the floor at ~7%, and then salvaged the series
+with: *"worth keeping for its span — PowerCut's five-point 1.37× does exceed the floor... That pattern —
+CPU-bound up a third, wait-bound flat — is real."*
+
+**It is not.** PowerCut came back to 28.5 — a six-point range of ±20% with the newest value within 7% of the
+lowest — and `TierATortureTest` (0.85×), `LostAnswerTortureTest` (0.84×) and `JdbcTortureTest` (0.89×) fell with
+it. The span was the same noise over a longer window, and retiring the step reading only to make the identical
+claim one level up is the more instructive half of this.
+
+**The model that fits all six runs:** container speed wanders ±20% across a day, CPU-bound tiers track it,
+wait-bound tiers do not. Corroborated inside this run — the ungated baseline went 7:56 → **7:18** and the total
+17:38 → **15:30**, so the machine is simply faster and everything CPU-bound fell together. The only durable
+observation six runs have produced is that `TortureContentionTest` and `HttpTortureTest` are flat to ~1%.
+
+**Three timing claims have now been withdrawn in this ledger** — "uniformly slower" from three slowest tiers,
+PowerCut's monotone rise, and now the span. Each was withdrawn by a measurement that cost two minutes and could
+have been taken before the claim instead of after. CLAUDE.md's timing section now says so in those terms, and
+the sentence it used to end on has been replaced rather than left standing.
+
+### What this run cannot say
+
+**Nothing about the fingerprint comparison under concurrency**, which remains the oldest open correctness item.
+`JdbcTortureTest` now covers the commit path's *write* under failure, but no gated class publishes a
+declaration, so the comparison still runs only where there is nothing to compare.
+
+**Nothing about step 2's read**, which has no gated coverage at all: the torture classes commit, they do not
+perform partition-scoped reads, and `PartitionScopedReads` has no caller outside the engine and its tests.
+
+**Nothing about steps 3 and 4** — a wire verb and EMF proxies, neither of which exists.
+
+**Windows is unchanged** — last green `10a013e`, 47 ledger entries ago.
