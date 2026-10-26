@@ -7,7 +7,7 @@ import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
-import com.humanfactor.emf.repository.partition.PartitionRead;
+import com.humanfactor.emf.repository.api.PartitionRead;
 import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.server.codec.BlobBackedProject;
 import com.humanfactor.emf.repository.partition.PartitionReads;
@@ -181,6 +181,40 @@ class AServerReadAnswersOnePartitionTest {
         assertTrue(f.engine.readPartition(P, VersionId.of("v1"), id("release-7")).isEmpty(),
                 "v1 is a delta under an interval of 5, so it carries no snapshot -- and an index is the only "
                         + "thing this read is built on");
+    }
+
+    /**
+     * <b>At the default snapshot interval the head is usually a delta, and so usually cannot be scoped.</b>
+     *
+     * <p>Found by step 3's HTTP test failing: it committed once against a service built the ordinary way, and
+     * the scoped call answered the negative. `VersioningEngine`'s default interval is 5, so v0 carries a
+     * snapshot and v1–v4 do not — and a partition-scoped read is index-based, with only snapshots having an
+     * index. **Four branch heads in five cannot serve one.**
+     *
+     * <p>That is a property of the feature as built, not of the fixture, and it is pinned here so it cannot be
+     * mistaken for a bug later or quietly forgotten. The caller's fallback is correct in those cases and the
+     * client counts them, which is exactly why step 2 refused to fall back silently: a deployment at interval 5
+     * would otherwise look identical to one where partitioning works.
+     */
+    @Test
+    void at_the_default_interval_most_heads_are_deltas_and_cannot_be_scoped() {
+        Fixture f = fixture(5);
+        f.provider.setContainment(P, "releases,contains");
+        f.provider.setFragmenting(P, "releases");
+
+        // v1..v4 are deltas under an interval of 5; none of them can be scoped.
+        for (int i = 1; i <= 4; i++) {
+            f.engine.commit(P, new ChangePackage(List.of(
+                    new AttributeOperation(id("r0-t0"), "title", null, "edit " + i)), LOG), LOG);
+            assertTrue(f.engine.readPartition(P, VersionId.of("v" + i), id("release-7")).isEmpty(),
+                    "v" + i + " is a delta and carries no index to read a partition out of");
+        }
+
+        // v5 snapshots, and the same question is answerable there.
+        f.engine.commit(P, new ChangePackage(List.of(
+                new AttributeOperation(id("r0-t0"), "title", null, "edit 5")), LOG), LOG);
+        assertTrue(f.engine.readPartition(P, VersionId.of("v5"), id("release-7")).isPresent(),
+                "the fifth commit snapshots, so the scoped read works there -- one head in five");
     }
 
     /** A provider without the capability answers empty rather than throwing, so the engine stays usable. */

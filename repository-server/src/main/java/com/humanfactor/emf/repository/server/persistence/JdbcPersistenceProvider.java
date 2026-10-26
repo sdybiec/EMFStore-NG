@@ -8,7 +8,7 @@ import com.humanfactor.emf.repository.model.ContainmentPolicy;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.partition.ContainmentFragmentingStrategy;
 import com.humanfactor.emf.repository.partition.Partition;
-import com.humanfactor.emf.repository.partition.PartitionRead;
+import com.humanfactor.emf.repository.api.PartitionRead;
 import com.humanfactor.emf.repository.partition.PartitionReads;
 import com.humanfactor.emf.repository.partition.PartitionScopedReads;
 import com.humanfactor.emf.repository.server.codec.BlobBuffer;

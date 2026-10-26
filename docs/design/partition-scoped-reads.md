@@ -60,7 +60,8 @@ question by writing client code.
 2. **A server read that answers one partition.** *(Built — see §"Step 2, as built".)*
    `PersistenceProvider` and `VersioningEngine` gain a
    read that returns a project holding one partition's members, built from (1) without the walk.
-3. **A transport verb and a client API.** `checkout(projectId, partition)` through the wire codec,
+3. **A transport verb and a client API.** *(Built — see §"Step 3, as built".)*
+   `checkout(projectId, partition)` through the wire codec,
    with the existing whole-project verbs unchanged — small projects must not pay for this.
 4. **Proxies in the EMF mapper.** Inter-partition references become EMF proxies keyed by
    `ModelElementId`, resolved by fetching the partition that holds the target. Until this lands, a
@@ -307,6 +308,64 @@ the test holds, it fails that injection with `expected: <0> but was: <26>`.
 No timings are asserted. The container's measured noise floor is ~7% and monotone, which is larger than any
 saving a fixture of this size could demonstrate; the element counts are exact and `PartitionRead` reports the
 snapshot's size beside the partition's, so the ratio is available from the read itself.
+
+## Step 3, as built
+
+`GET /projects/{id}/checkout-partition?branch=…&member=…` → `RepositoryService.checkoutPartition` →
+`VersioningEngine.readPartition`, with `RepositoryHttpClient.checkoutPartition` returning
+`Optional<PartitionCheckout>`. The existing `checkout`, `checkoutVersion` and both streaming variants are
+untouched, and a test asserts the unscoped verb still returns every element **on the same fixture** as the scoped
+one — a new route that narrowed the old one would pass every test of itself.
+
+**Gated on READ, the same permission as `checkout`**, because this returns a subset of what `checkout` returns.
+Anything weaker would be a hole in that gate reachable by asking for every partition in turn.
+
+### The negative is a 200, not a 404
+
+"This project cannot serve a scoped read" is a normal answer. Every tempting status says something false: a
+**404** claims absence and is indistinguishable from a mistyped project id, a **409**/**412** claims a conflict
+the caller could fix when the correct next action is simply a different call. So the route answers `200` with
+`scoped: false` and the client switches on the flag — which also makes the fallback *countable* rather than
+inferred from a status it would share with real failures. `snapshotElementCount` rides along beside the members,
+so the response reports the size of what it did not send.
+
+### The fallback is counted, which is what step 2 deferred here
+
+`RepositoryHttpClient.scopedCheckoutFallbacks()`. Step 2 refused to fall back on the grounds that a silent
+fallback makes the feature unobservable; this is where that debt is paid. The fallback itself is the caller's and
+is deliberately two calls rather than one convenience method, so the code says which of the two answers it got.
+
+### The limitation step 3 discovered: most heads cannot be scoped
+
+**`VersioningEngine`'s default snapshot interval is 5, and a partition-scoped read is index-based — only
+snapshots carry an index. So four branch heads in five answer the negative.**
+
+This was found by step 3's HTTP test failing: it committed once against a service built the ordinary way and got
+`scoped: false`. It is a property of the feature as built, not of the fixture, and it is now pinned by a test
+that walks v1–v4 answering empty and v5 answering present. It also retroactively justifies step 2's refusal to
+fall back silently: a deployment at the default interval would otherwise be indistinguishable from one where
+partitioning works.
+
+Closing it is not a transport problem. Answering a *delta* head would mean applying the operations since the last
+snapshot to a scoped base, which needs to know which deltas touch the partition — a design question in its own
+right, and not one this note has asked yet.
+
+### Hessian: recorded as debt, not as not-applicable
+
+`checkout` **is** served over the Hessian port, so a partition variant missing there is an asymmetry rather than
+a boundary. It is in `HessianSurfaceParityTest`'s `KNOWN_GAPS` with the real reason: `checkout` reaches that port
+through the snapshot-stream servlet rather than as an RPC method, so a partition variant is an extension to
+`SnapshotStreamProtocol`'s wire format — its own piece of work with its own compatibility question (an old client
+meeting a new header). Calling it not-applicable would have been a rationalisation, which is precisely what that
+map's docstring warns against.
+
+### A structural correction step 3 forced
+
+`PartitionRead` and `PartitionCheckout` live in `repository-core`'s `api` package, beside `CheckoutResult`. Step 2
+put `PartitionRead` in `repository-server`'s `partition` package because that was where its only consumer was —
+and `repository-client` depends on core alone, so a client API was impossible until it moved. They are API value
+types over core types; `PartitionReads` and `PartitionScopedReads`, which touch `SnapshotIndex`, stayed where they
+were.
 
 ## What this note does not claim
 

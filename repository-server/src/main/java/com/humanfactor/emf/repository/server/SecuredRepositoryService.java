@@ -585,6 +585,24 @@ public final class SecuredRepositoryService {
     }
 
     /**
+     * One partition of a branch head, gated on <b>READ — the same permission as checking the project out</b>.
+     *
+     * <p>The same gate and not a weaker one, for the reason that makes it obvious once stated: this returns a
+     * <em>subset</em> of what {@link #checkout(SessionId, String, String)} returns. A caller who may read the
+     * whole project may read part of it, and a caller who may not must not be handed a part — anything less than
+     * READ here would be a hole in the gate above it, reachable by asking for every partition in turn.
+     *
+     * <p>Empty is a normal answer meaning "the scoped read could not be served" and carries no authorization
+     * meaning; a caller without READ is refused by {@code guard} before this can return anything at all.
+     */
+    public java.util.Optional<com.humanfactor.emf.repository.api.PartitionCheckout> checkoutPartition(
+            SessionId sid, String projectId, String branch,
+            com.humanfactor.emf.repository.model.ModelElementId member) {
+        guard(sid, projectId, Action.READ);
+        return delegate.checkoutPartition(projectId, branch, member);
+    }
+
+    /**
      * A version's state digest, gated on READ — the same permission as checking that version out.
      *
      * <p>The same gate rather than a weaker one, because a digest is a (very lossy) function of state: anyone who

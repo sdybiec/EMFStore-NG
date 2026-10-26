@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.server;
 
 import com.humanfactor.emf.repository.api.AlreadyExistsException;
-import com.humanfactor.emf.repository.partition.PartitionRead;
+import com.humanfactor.emf.repository.api.PartitionRead;
 import com.humanfactor.emf.repository.partition.PartitionScopedReads;
 import com.humanfactor.emf.repository.server.persistence.LazySnapshotReads;
 import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;

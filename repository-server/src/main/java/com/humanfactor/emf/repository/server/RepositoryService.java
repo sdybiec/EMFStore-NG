@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.server;
 
 import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.api.PartitionCheckout;
 import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.codec.ProjectHistoryBundle;
@@ -425,6 +426,39 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
             span.attribute("project", projectId).attribute("branch", branchName);
             Branch branch = engine.requireBranch(projectId, branchName);
             return new CheckoutResult(engine.resolve(projectId, branch.head()), branch.head(), branchName);
+        }
+    }
+
+    /**
+     * Checks out <b>one partition</b> of the named branch's head, or empty when a scoped checkout cannot be
+     * served — step 3 of {@code docs/design/partition-scoped-reads.md}.
+     *
+     * <h2>Empty means "check out the whole project", and this does not do it for you</h2>
+     *
+     * The five reasons are {@code PartitionScopedReads}': no declaration, no snapshot, a pre-FORMAT_5 blob, a
+     * partitioning computed under a declaration that has since moved, or an element the snapshot does not hold.
+     * They are one answer because the caller's response to all five is the same.
+     *
+     * <p>It does not fall back, for the reason step 2 recorded and this layer inherits: a read that quietly
+     * returned the whole project would make the feature <em>unobservable</em>. Every call would succeed, and
+     * nothing — no counter, no log, no test — could say whether any call had been scoped. The fallback is the
+     * caller's, and the HTTP client counts it.
+     *
+     * <h2>The existing verbs are untouched</h2>
+     *
+     * {@link #checkout(String, String)} and {@link #checkoutVersion} are unchanged, which is the note's
+     * requirement that "small projects must not pay for this": a project that declared no cut takes exactly the
+     * path it always did, and this method is the only thing that knows partitions exist.
+     *
+     * @param member any element of the wanted partition; the result names the partition's real root
+     */
+    public java.util.Optional<PartitionCheckout> checkoutPartition(
+            String projectId, String branchName, ModelElementId member) {
+        try (Span span = tracer.start("checkoutPartition")) {
+            span.attribute("project", projectId).attribute("branch", branchName);
+            Branch branch = engine.requireBranch(projectId, branchName);
+            return engine.readPartition(projectId, branch.head(), member)
+                    .map(read -> new PartitionCheckout(read, branch.head(), branchName));
         }
     }
 

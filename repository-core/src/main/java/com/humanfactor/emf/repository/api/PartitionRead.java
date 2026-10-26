@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.partition;
+package com.humanfactor.emf.repository.api;
 
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;

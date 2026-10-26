@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.partition;
 
+import com.humanfactor.emf.repository.api.PartitionRead;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.version.VersionId;
 

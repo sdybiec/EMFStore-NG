@@ -7,7 +7,7 @@ import com.humanfactor.emf.repository.server.codec.ByteBackedProject;
 import com.humanfactor.emf.repository.server.codec.VersionCodec;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.model.ModelElementId;
-import com.humanfactor.emf.repository.partition.PartitionRead;
+import com.humanfactor.emf.repository.api.PartitionRead;
 import com.humanfactor.emf.repository.partition.PartitionReads;
 import com.humanfactor.emf.repository.partition.PartitionScopedReads;
 import com.humanfactor.emf.repository.version.Snapshot;

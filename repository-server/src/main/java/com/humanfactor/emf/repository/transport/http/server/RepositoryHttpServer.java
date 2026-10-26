@@ -1066,6 +1066,13 @@ public final class RepositoryHttpServer {
                         return encodeCheckout(server.checkout(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT)));
                     }
                     break;
+                case "checkout-partition":
+                    if (method.equals("GET")) {
+                        return encodePartitionCheckout(server.checkoutPartition(sid, projectId,
+                                q.getOrDefault("branch", Branch.DEFAULT),
+                                com.humanfactor.emf.repository.model.ModelElementId.fromString(q.get("member"))));
+                    }
+                    break;
                 case "checkoutVersion":
                     if (method.equals("GET")) {
                         return encodeCheckout(server.checkoutVersion(sid, projectId, VersionId.of(q.get("version"))));
@@ -1764,6 +1771,39 @@ public final class RepositoryHttpServer {
             out.put(tag.getKey(), tag.getValue().value());
         }
         return Json.obj("tags", out);
+    }
+
+    /**
+     * A partition checkout, or the explicit negative — <b>200 either way</b>, with {@code scoped} saying which.
+     *
+     * <h2>Why a negative is not a 404</h2>
+     *
+     * "This project cannot serve a scoped read" is a normal answer, not an error, and the statuses that look
+     * tempting all say something false. A <b>404</b> claims the resource is absent and is indistinguishable from
+     * a mistyped project id or version — the client would have to guess which. A <b>409</b> or <b>412</b> claims
+     * the request conflicted with state the caller could fix, when in fact the correct next action is simply a
+     * different call. So the route answers 200 with {@code scoped: false} and the client switches on the flag,
+     * which also makes the fallback countable rather than inferred from a status code it shares with real
+     * failures.
+     *
+     * <p>{@code snapshotElementCount} is on the wire beside the members for the reason
+     * {@code PartitionRead} carries it: it is what lets a caller see the size of what it did <em>not</em>
+     * receive, so the saving is reported by the response rather than measured by a stopwatch.
+     */
+    private static Map<String, Object> encodePartitionCheckout(
+            java.util.Optional<com.humanfactor.emf.repository.api.PartitionCheckout> maybe) {
+        if (maybe.isEmpty()) {
+            return Json.obj("scoped", false);
+        }
+        com.humanfactor.emf.repository.api.PartitionCheckout c = maybe.get();
+        return Json.obj(
+                "scoped", true,
+                "root", c.partition().root().toString(),
+                "declaration", c.partition().declarationFingerprint(),
+                "snapshotElementCount", c.partition().snapshotElementCount(),
+                "project", WireCodec.encodeProject(c.partition().members()),
+                "version", c.version().value(),
+                "branch", c.branch());
     }
 
     private static Map<String, Object> encodeCheckout(CheckoutResult r) {
