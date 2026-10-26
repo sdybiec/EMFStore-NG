@@ -19971,3 +19971,77 @@ the 51 CI checks and the `it/torture/` file count are corrected in CLAUDE.md as 
 and a directory listing as their authorities, which is the same remedy by hand rather than by guard.
 
 **Windows is unchanged** — last green `10a013e`, 36 ledger entries ago.
+
+## 2026-10-26 — the module run the ordinal commit owed, and the join the speculation contract never waited for
+
+Two commits' worth of verification, recorded together because the second exists only because of the first: the
+module pass owed by `a358e40` (the derived Windows gap) came back **red on something else entirely**, and
+chasing it found a race in a contract this branch wrote.
+
+**Both are now green: `repository-clientkit-testkit` + `repository-integration-tests -am`, 1,400 / 0 / 59.**
+That is the figure `a358e40` was pushed without and this entry closes. The test count moved 1,390 → 1,400 on the
+ordinal guard's ten.
+
+### The failure, and why its shape was the whole diagnosis
+
+> `WebSocketSpeculationTransportConformanceTest` —
+> `a_users_own_second_editor_is_excluded_so_two_streams_cannot_share_one_name`
+> — *the peer never observed the expected events* — `expected: <[ana#1:D]> but was: <[]>`
+
+**The receiver saw nothing, not something wrong.** An exclusion bug, a numbering bug or a routing bug all put a
+*different* event in that list. An empty list says the broadcast happened and this subscriber was not in the set.
+
+Two facts then settled it without guessing:
+
+* **Nine of the ten contract tests open the receiver first and the sender last.** They therefore pay for the
+  sender's entire handshake before anything is speculated. Exactly two depart from that, and the one that failed
+  is one of the two. The race was not absent from the other nine; its window was just much wider.
+* **An instrumented run observed it.** The hub reported **0 of 1** connections joined at the moment `open()`
+  returned. Not a deduction about threads — the number, printed, once in roughly twenty opens.
+
+The mechanism: `openSpeculationChannel` connects synchronously, so a `Watcher`'s constructor returns when the
+WebSocket handshake completes; the server joins the hub in `SpeculationEndpoint.onOpen`, which Jetty runs *after*
+the handshake on its own thread. A `speculate` in the next statement can be broadcast to a subscriber set the
+receiver has not entered.
+
+### The fix is a handshake, and deliberately not a wait
+
+`SpeculationTransportContract` gains `protected void awaitJoined(int live)`, called from `Watcher`'s constructor —
+not from the tests, because a precondition every test needs should not be a line every test has to remember. It
+defaults to a **no-op**, which is correct for a transport whose `open` joins before it returns, and the WebSocket
+suite overrides it by polling `SpeculationHub.connections`, the server's own answer to who is joined and
+documented for precisely this. Nothing sleeps a fixed interval and hopes.
+
+**No assertion changed**, which is what makes this a fix to apply rather than a decision to raise. And it
+*strengthens* the suite in one place worth naming: an `awaitNothing` on a channel that had not joined yet passes
+for the wrong reason, and such a pass is indistinguishable from a real one. Three contract tests end in an
+`awaitNothing`.
+
+**It is not a production defect.** A preview missed at the instant of joining is indistinguishable from one sent
+before joining, which this protocol already permits — previews are transient and a gap drops them. The race is
+fatal only to a test that expects determinism, so the test-level handshake is the correct repair and not a
+workaround for a protocol gap. Recorded explicitly because "intermittent failure in a transport conformance
+suite" reads like a wire bug and this one is not.
+
+### What these runs cannot say
+
+**Eight consecutive greens on the suite are weak evidence and are not the argument here.** It passed 5 of 5 in
+isolation *before* the fix, and failed once in four module runs. For a load-dependent race, a tally of passes is
+close to uninformative; the observation of `0 of 1` and a wait that now covers it is what carries the claim.
+
+**Nothing about heavier load than this container produces.** The window is a Jetty thread handoff, so a busier or
+slower machine widens it. The hook has a deadline and fails with the count it saw, which turns a future
+recurrence into a legible failure rather than the same empty list.
+
+**The hook covers channels opened through `Watcher` and nothing else.** A test that opens a transport directly
+would race exactly as before, and no guard prevents one.
+
+**And the no-op default is unexercised.** The in-memory transport joins inside `open`, so its override is the
+absence of one; nothing proves a future transport that merely *claims* to join synchronously would be caught.
+
+### The ordinal guard's first real use
+
+`WindowsGapIsDerivedTest` forced this entry's closing figure from 36 to **37**, because appending an entry moves
+the count — which is the whole of what it was written for, arriving one entry after it was written.
+
+**Windows is unchanged** — last green `10a013e`, 37 ledger entries ago.
