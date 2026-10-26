@@ -211,6 +211,28 @@ paths:
         "200": { description: The materialized project at the branch head. }
         "403": { $ref: '#/components/responses/Forbidden' }
 
+  /projects/{projectId}/checkout-partition:
+    get:
+      summary: Check out one partition of a branch head
+      description: >
+        Returns the members of the partition holding `member`, without reading the rest of the snapshot.
+        Answers 200 either way: `scoped: false` means this project cannot serve a scoped read — it published
+        no containment/fragmenting declaration, the branch head carries no snapshot, its snapshot predates the
+        partitioned format, or its stored partitioning was computed under a declaration that has since changed.
+        That is a normal answer and not an error, so a client switches on the flag and falls back to
+        `/checkout`. `member` may be any element of the wanted partition; `root` in the response names the
+        partition. `snapshotElementCount` is the whole snapshot's size, so a caller can see what it did not
+        receive. The returned project is a FRAGMENT: references leaving the partition point at elements it does
+        not contain, and it must never be used as a commit base — a commit against it states that everything
+        outside the partition was deleted. Requires READ, the same permission as `/checkout`.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Branch' }
+        - { name: member, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "Either the partition (scoped: true) or the negative (scoped: false)." }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
   /projects/{projectId}/checkoutVersion:
     get:
       summary: Check out a specific version

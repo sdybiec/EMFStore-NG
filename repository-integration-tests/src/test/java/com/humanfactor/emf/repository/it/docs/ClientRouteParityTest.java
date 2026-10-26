@@ -109,6 +109,15 @@ class ClientRouteParityTest {
             // identical digest, WorkspaceHost.verifyAgainstServer compares it, and this entry had to go or the
             // test would fail for naming a route that is now reached.
             "browser client", Map.of(
+                    "checkout-partition",
+                    "one partition of a branch head, which a memory-constrained client wants MORE than a rich "
+                            + "one -- which is exactly why NOT_APPLICABLE would be a rationalisation here. The "
+                            + "route is reachable over this client's transport and the gap is not transport: a "
+                            + "client holding one partition holds dangling references out of it, and neither "
+                            + "client has the fault-in layer that resolves them (step 4 of "
+                            + "partition-scoped-reads.md, which does not exist on either side). Wiring the call "
+                            + "before that layer would ship a checkout whose result cannot be navigated, so this "
+                            + "waits on step 4 rather than on anything here. A debt with a named blocker",
                     "historyChain",
                     "the browser tier has no history-chain verification yet. It could: the chain folds from the "
                             + "operations it already applies, over the same WireCodec encoding the transpiled "
