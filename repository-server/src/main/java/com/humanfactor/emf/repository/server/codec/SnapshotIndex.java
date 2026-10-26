@@ -204,73 +204,132 @@ public final class SnapshotIndex {
     }
 
     /**
-     * The declaration {@link #partitionOf} answers under, or empty when this blob records no partitioning.
+     * The declaration this blob's partitioning was computed under, or empty when it records none.
      *
-     * <p>Exposed rather than checked here; see the field's note. A caller holding the project's current
-     * containment/fragmenting declaration compares the two and treats a mismatch as no partitioning, because a
-     * stale assignment puts an element in another partition's answer and nothing downstream would catch it.
+     * <p><b>Diagnostic only.</b> It is here so an operator can see which declaration a snapshot was partitioned
+     * under; it is not the way to decide whether that partitioning is usable. That is
+     * {@link #partitioningUnder(String)}, which does the comparison itself rather than handing out a string and
+     * trusting the caller to make it.
      */
     public java.util.Optional<String> partitioningFingerprint() {
         return java.util.Optional.ofNullable(partitioningFingerprint);
     }
 
     /**
-     * The slot whose id names the partition holding {@code id}, or {@link #ABSENT} when this blob records no
-     * partitioning or does not hold {@code id}.
+     * This snapshot's partition membership, <b>but only if it was computed under {@code declarationFingerprint}</b>
+     * — empty otherwise, which covers a blob that records no partitioning and one that records a stale.
+     *
+     * <h2>Why membership is behind this and not beside it</h2>
+     *
+     * Until this existed the accessors answered unconditionally and the fingerprint sat next to them with a
+     * javadoc asking the caller to compare it: <i>"a caller holding the project's current declaration compares
+     * the two and treats a mismatch as no partitioning."</i> That is a correctness rule written where a reader of
+     * the <em>call site</em> cannot see it, and the failure if it is forgotten is silent — a stale assignment
+     * puts an element in another partition's answer, and a partition-scoped read built on it returns a confidently
+     * wrong subset of the project. No later check would catch it: the blob is internally consistent, every id
+     * resolves, and only the declaration it was computed under has moved.
+     *
+     * <p>So the comparison is the only door. The returned {@link Partitioning}'s existence is the proof that the
+     * declaration agreed, which is the same shape as {@link CurrentPartitioning}'s scope on the write side: the
+     * guard is <em>where</em> you can get the answer, not a condition someone has to remember to evaluate.
+     *
+     * <p>A mismatch is not an error and does not throw. The right response is to answer the read from the whole
+     * project, which is always correct and merely slower — but see {@link #partitioningIsStaleUnder(String)} for
+     * telling a stale assignment from an absent one, because falling back silently hides a project whose
+     * snapshots are owed a re-partition.
+     *
+     * @param declarationFingerprint the project's <em>current</em> declaration, from
+     *                               {@link CurrentPartitioning#fingerprintOf} and never spelled by the caller
      */
-    public int partitionRootOf(ModelElementId id) {
-        if (partitionRoot == null) {
-            return ABSENT;
+    public java.util.Optional<Partitioning> partitioningUnder(String declarationFingerprint) {
+        java.util.Objects.requireNonNull(declarationFingerprint, "declarationFingerprint");
+        if (partitionRoot == null || !declarationFingerprint.equals(partitioningFingerprint)) {
+            return java.util.Optional.empty();
         }
-        int slot = slotOf(id);
-        return slot < 0 ? ABSENT : partitionRoot[slot];
-    }
-
-    /** The id naming the partition holding {@code id}, or empty when no partitioning is recorded. */
-    public java.util.Optional<ModelElementId> partitionOf(ModelElementId id) {
-        int root = partitionRootOf(id);
-        return root == ABSENT ? java.util.Optional.empty() : java.util.Optional.of(idAt(root));
+        return java.util.Optional.of(new Partitioning());
     }
 
     /**
-     * Every element of the partition named by {@code rootSlot}, in blob order — the read this whole design is
-     * for. Empty when no partitioning is recorded or no element names that slot as its root.
+     * Whether this blob records a partitioning computed under <b>some other</b> declaration than
+     * {@code declarationFingerprint}.
      *
-     * <p>Answered from the derived partition-ordered view, so the cost is the partition's own size and not the
-     * project's. The first call pays one sort of {@code n} slots; see {@link #byPartition}'s note for why that
-     * view is derived here rather than encoded in the blob.
+     * <p>The difference between this and an empty {@link #partitioningUnder} is the difference between "this
+     * project never declared a cut" and "this project's declaration changed and its snapshots still carry the old
+     * one" — the second is a condition worth logging and eventually re-partitioning for, and both reach a reader
+     * as the same empty optional. Distinguishable rather than inferred, because the silent fallback is the thing
+     * most likely to make a feature look like it is working when it has turned itself off.
      */
-    public int[] membersOfPartition(int rootSlot) {
-        if (partitionRoot == null || rootSlot < 0 || rootSlot >= partitionRoot.length) {
-            return new int[0];
-        }
-        int[] view = partitionView();
-        int[] starts = partitionStart;
-        // Binary-search the runs by their root, which is partitionRoot[view[start]] for each run.
-        int lo = 0;
-        int hi = starts.length - 2; // the last entry is the terminator
-        while (lo <= hi) {
-            int mid = (lo + hi) >>> 1;
-            int root = partitionRoot[view[starts[mid]]];
-            if (root == rootSlot) {
-                return java.util.Arrays.copyOfRange(view, starts[mid], starts[mid + 1]);
-            }
-            if (root < rootSlot) {
-                lo = mid + 1;
-            } else {
-                hi = mid - 1;
-            }
-        }
-        return new int[0];
+    public boolean partitioningIsStaleUnder(String declarationFingerprint) {
+        java.util.Objects.requireNonNull(declarationFingerprint, "declarationFingerprint");
+        return partitionRoot != null && !declarationFingerprint.equals(partitioningFingerprint);
     }
 
-    /** How many distinct partitions this snapshot records; 0 when it records no partitioning. */
-    public int partitionCount() {
-        if (partitionRoot == null) {
-            return 0;
+    /**
+     * One snapshot's partition membership, reachable only through {@link #partitioningUnder(String)} and so only
+     * under the declaration it was computed with.
+     */
+    public final class Partitioning {
+
+        private Partitioning() {
         }
-        partitionView();
-        return partitionStart.length - 1;
+
+        /** The declaration this membership was computed under — the one the caller asked for. */
+        public String fingerprint() {
+            return partitioningFingerprint;
+        }
+
+        /**
+         * The slot whose id names the partition holding {@code id}, or {@link #ABSENT} when this snapshot does
+         * not hold {@code id}.
+         */
+        public int rootOf(ModelElementId id) {
+            int slot = slotOf(id);
+            return slot < 0 ? ABSENT : partitionRoot[slot];
+        }
+
+        /** The id naming the partition holding {@code id}, or empty when this snapshot does not hold it. */
+        public java.util.Optional<ModelElementId> of(ModelElementId id) {
+            int root = rootOf(id);
+            return root == ABSENT ? java.util.Optional.empty() : java.util.Optional.of(idAt(root));
+        }
+
+        /**
+         * Every element of the partition named by {@code rootSlot}, in blob order — the read this whole design is
+         * for. Empty when no element names that slot as its root.
+         *
+         * <p>Answered from the derived partition-ordered view, so the cost is the partition's own size and not
+         * the project's. The first call pays one sort of {@code n} slots; see {@link #byPartition}'s note for why
+         * that view is derived here rather than encoded in the blob.
+         */
+        public int[] membersOf(int rootSlot) {
+            if (rootSlot < 0 || rootSlot >= partitionRoot.length) {
+                return new int[0];
+            }
+            int[] view = partitionView();
+            int[] starts = partitionStart;
+            // Binary-search the runs by their root, which is partitionRoot[view[start]] for each run.
+            int lo = 0;
+            int hi = starts.length - 2; // the last entry is the terminator
+            while (lo <= hi) {
+                int mid = (lo + hi) >>> 1;
+                int root = partitionRoot[view[starts[mid]]];
+                if (root == rootSlot) {
+                    return java.util.Arrays.copyOfRange(view, starts[mid], starts[mid + 1]);
+                }
+                if (root < rootSlot) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid - 1;
+                }
+            }
+            return new int[0];
+        }
+
+        /** How many distinct partitions this snapshot records. */
+        public int count() {
+            partitionView();
+            return partitionStart.length - 1;
+        }
     }
 
     private int[] partitionView() {

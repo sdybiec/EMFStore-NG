@@ -98,13 +98,14 @@ class Format5PartitionMembershipTest {
 
         // Named by the root's id rather than by an ordinal: the array is self-describing, which is why there is
         // no side table in the format to keep in step with the blob.
-        assertEquals(id("e0"), index.partitionOf(id("e1")).orElseThrow());
-        assertEquals(id("e0"), index.partitionOf(id("e0")).orElseThrow());
-        assertEquals(id("e3"), index.partitionOf(id("e4")).orElseThrow());
+        SnapshotIndex.Partitioning parts = index.partitioningUnder(FINGERPRINT).orElseThrow();
+        assertEquals(id("e0"), parts.of(id("e1")).orElseThrow());
+        assertEquals(id("e0"), parts.of(id("e0")).orElseThrow());
+        assertEquals(id("e3"), parts.of(id("e4")).orElseThrow());
 
         // Co-residency is equality of two entries, which is the only predicate a scoped read needs.
-        assertEquals(index.partitionRootOf(id("e1")), index.partitionRootOf(id("e2")));
-        assertFalse(index.partitionRootOf(id("e2")) == index.partitionRootOf(id("e3")));
+        assertEquals(parts.rootOf(id("e1")), parts.rootOf(id("e2")));
+        assertFalse(parts.rootOf(id("e2")) == parts.rootOf(id("e3")));
     }
 
     @Test
@@ -112,10 +113,11 @@ class Format5PartitionMembershipTest {
         byte[] blob = CODEC.encodeFormat5("p", versionOf(twoPartitions()), FINGERPRINT, assignment());
         SnapshotIndex index = CODEC.indexSnapshot("p", blob);
 
-        assertEquals(2, index.partitionCount());
+        SnapshotIndex.Partitioning parts = index.partitioningUnder(FINGERPRINT).orElseThrow();
+        assertEquals(2, parts.count());
 
-        int[] first = index.membersOfPartition(index.partitionRootOf(id("e0")));
-        int[] second = index.membersOfPartition(index.partitionRootOf(id("e3")));
+        int[] first = parts.membersOf(parts.rootOf(id("e0")));
+        int[] second = parts.membersOf(parts.rootOf(id("e3")));
         assertEquals(3, first.length);
         assertEquals(2, second.length);
 
@@ -138,11 +140,12 @@ class Format5PartitionMembershipTest {
                 "the partition-ordered view is derived on demand; an index nobody has asked a partition "
                         + "question of must not be paying for one");
 
-        index.membersOfPartition(index.partitionRootOf(id("e0")));
+        SnapshotIndex.Partitioning parts = index.partitioningUnder(FINGERPRINT).orElseThrow();
+        parts.membersOf(parts.rootOf(id("e0")));
         long afterFirst = index.partitionViewFootprint();
         assertTrue(afterFirst > 0);
 
-        index.membersOfPartition(index.partitionRootOf(id("e3")));
+        parts.membersOf(parts.rootOf(id("e3")));
         assertEquals(afterFirst, index.partitionViewFootprint(), "derived once, not per question");
     }
 
@@ -167,11 +170,11 @@ class Format5PartitionMembershipTest {
         SnapshotIndex index = CODEC.indexSnapshot("p", CODEC.encode("p", versionOf(twoPartitions())));
 
         assertFalse(index.hasPartitions());
-        assertEquals(SnapshotIndex.ABSENT, index.partitionRootOf(id("e1")));
-        assertTrue(index.partitionOf(id("e1")).isEmpty());
+        assertTrue(index.partitioningUnder(FINGERPRINT).isEmpty());
         assertTrue(index.partitioningFingerprint().isEmpty());
-        assertEquals(0, index.partitionCount());
-        assertEquals(0, index.membersOfPartition(0).length);
+        assertFalse(index.partitioningIsStaleUnder(FINGERPRINT),
+                "absent is not stale -- a FORMAT_4 blob never claimed a declaration, so there is nothing to "
+                        + "be out of date with and nothing a re-partition would fix");
 
         // And it still reads as it always did: a format bump that disturbed the rest would be the failure the
         // golden fixtures exist to catch.
@@ -185,7 +188,9 @@ class Format5PartitionMembershipTest {
         SnapshotIndex index = CODEC.indexSnapshot("p", blob);
 
         assertFalse(index.hasPartitions(), "the field is present and says -1; there is nothing to answer with");
-        assertEquals(SnapshotIndex.ABSENT, index.partitionRootOf(id("e1")));
+        assertTrue(index.partitioningUnder(FINGERPRINT).isEmpty());
+        assertFalse(index.partitioningIsStaleUnder(FINGERPRINT),
+                "encoded under no declaration is absent rather than stale, same as a FORMAT_4 blob");
         assertEquals(5, index.size(), "and the snapshot itself is untouched by the absence");
 
         // It is a FORMAT_5 blob, which is the part that differs from the case above: the bytes carry the field.
@@ -205,7 +210,7 @@ class Format5PartitionMembershipTest {
         SnapshotIndex truncated = new SnapshotIndexProbe().withEntryCount(blob, 4);
         assertFalse(truncated.hasPartitions(),
                 "an entry count that disagrees with the element count describes a different snapshot");
-        assertEquals(SnapshotIndex.ABSENT, truncated.partitionRootOf(id("e1")));
+        assertTrue(truncated.partitioningUnder(FINGERPRINT).isEmpty());
         assertEquals(5, truncated.size(), "the snapshot is still readable; only the partitioning is refused");
     }
 
@@ -279,8 +284,9 @@ class Format5PartitionMembershipTest {
         SnapshotIndex index = CODEC.indexSnapshot("p", golden);
         assertTrue(index.hasPartitions());
         assertEquals(FINGERPRINT, index.partitioningFingerprint().orElseThrow());
-        assertEquals(2, index.partitionCount());
-        assertEquals(id("e0"), index.partitionOf(id("e2")).orElseThrow());
+        SnapshotIndex.Partitioning parts = index.partitioningUnder(FINGERPRINT).orElseThrow();
+        assertEquals(2, parts.count());
+        assertEquals(id("e0"), parts.of(id("e2")).orElseThrow());
     }
 
     private static byte[] goldenBytes(String resource) {
@@ -322,7 +328,7 @@ class Format5PartitionMembershipTest {
                 "the default write carries the field and says nothing in it -- a blob that claimed a "
                         + "partitioning the codec never computed would be worse than one that claims none");
         assertTrue(index.partitioningFingerprint().isEmpty());
-        assertEquals(SnapshotIndex.ABSENT, index.partitionRootOf(id("e1")));
+        assertTrue(index.partitioningUnder(FINGERPRINT).isEmpty());
         assertEquals(5, index.size(), "and the snapshot itself is written exactly as it was");
     }
 
@@ -336,8 +342,8 @@ class Format5PartitionMembershipTest {
         assertEquals(5, CODEC.encode("p", versionOf(twoPartitions()))[2]);
         assertFalse(plain.hasPartitions());
         assertTrue(partitioned.hasPartitions());
-        assertEquals(2, partitioned.partitionCount());
-        assertEquals(0, plain.partitionCount());
+        assertEquals(2, partitioned.partitioningUnder(FINGERPRINT).orElseThrow().count());
+        assertTrue(plain.partitioningUnder(FINGERPRINT).isEmpty());
 
         // Same format, same snapshot, different answer to one question -- which is the whole shape of phase 2:
         // the format is in place everywhere and the assignment is supplied where someone can supply it.

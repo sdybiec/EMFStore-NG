@@ -842,9 +842,9 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
         if (containmentFeatures == null || fragmentingFeatures == null) {
             return null;
         }
-        Set<String> fragmentingSet = splitFeatures(fragmentingFeatures);
+        Set<String> fragmentingSet = CurrentPartitioning.featuresOf(fragmentingFeatures);
         List<Partition> partitions = new ContainmentFragmentingStrategy(
-                ContainmentPolicy.of(splitFeatures(containmentFeatures)), fragmentingSet)
+                ContainmentPolicy.of(CurrentPartitioning.featuresOf(containmentFeatures)), fragmentingSet)
                 .partition(version.snapshot().stateOwned());
 
         Map<ModelElementId, ModelElementId> roots = new HashMap<>();
@@ -856,24 +856,22 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
         // The fingerprint is of the declaration and nothing else: it is what a reader compares against the
         // project's current declaration to decide whether this assignment still means anything.
         return new CurrentPartitioning.Assignment(
-                fingerprintOf(containmentFeatures, fragmentingFeatures), roots);
+                CurrentPartitioning.fingerprintOf(containmentFeatures, fragmentingFeatures), roots);
     }
 
-    /** The declaration's fingerprint — order-insensitive, so a reordered publish is not a new declaration. */
-    private static String fingerprintOf(String containmentFeatures, String fragmentingFeatures) {
-        return "c=" + String.join(",", new java.util.TreeSet<>(splitFeatures(containmentFeatures)))
-                + ";f=" + String.join(",", new java.util.TreeSet<>(splitFeatures(fragmentingFeatures)));
-    }
-
-    private static Set<String> splitFeatures(String commaSeparated) {
-        Set<String> features = new java.util.LinkedHashSet<>();
-        for (String part : commaSeparated.split(",")) {
-            String name = part.strip();
-            if (!name.isEmpty()) {
-                features.add(name);
-            }
-        }
-        return features;
+    /**
+     * This project's current declaration as a fingerprint, or empty when it has not published both halves —
+     * the value a reader passes to {@code SnapshotIndex.partitioningUnder} to decide whether a stored assignment
+     * still means anything. Derived through {@link CurrentPartitioning#fingerprintOf} and not spelled here, for
+     * the reason that method gives.
+     */
+    public java.util.Optional<String> declarationFingerprint(String projectId) {
+        String containmentFeatures = containment(projectId).filter(v -> !v.isBlank()).orElse(null);
+        String fragmentingFeatures = fragmenting(projectId).filter(v -> !v.isBlank()).orElse(null);
+        return containmentFeatures == null || fragmentingFeatures == null
+                ? java.util.Optional.empty()
+                : java.util.Optional.of(
+                        CurrentPartitioning.fingerprintOf(containmentFeatures, fragmentingFeatures));
     }
 
     private void insertVersion(Connection c, String projectId, Version version) throws SQLException {

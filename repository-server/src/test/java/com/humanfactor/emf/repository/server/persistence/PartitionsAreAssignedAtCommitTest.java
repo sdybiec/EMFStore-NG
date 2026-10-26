@@ -99,13 +99,19 @@ class PartitionsAreAssignedAtCommitTest {
                 "the fingerprint is of the declaration, order-insensitive, so a reordered publish is not a "
                         + "new declaration");
 
+        // Reached through the project's OWN current declaration, asked of the provider rather than spelled
+        // here: this is the end-to-end shape a real reader has, and it is the assertion that the write side and
+        // the read side agree on one string.
+        SnapshotIndex.Partitioning parts = index
+                .partitioningUnder(provider.declarationFingerprint(P).orElseThrow()).orElseThrow();
+
         // The partitioning itself, read off the stored blob: a release with its two tracks, the catalogue
         // alone, four partitions in all.
-        assertEquals(4, index.partitionCount());
-        assertEquals(id("release-0"), index.partitionOf(id("r0-t1")).orElseThrow());
-        assertEquals(id("release-2"), index.partitionOf(id("r2-t0")).orElseThrow());
-        assertEquals(id("catalogue"), index.partitionOf(id("catalogue")).orElseThrow());
-        assertEquals(3, index.membersOfPartition(index.partitionRootOf(id("release-1"))).length,
+        assertEquals(4, parts.count());
+        assertEquals(id("release-0"), parts.of(id("r0-t1")).orElseThrow());
+        assertEquals(id("release-2"), parts.of(id("r2-t0")).orElseThrow());
+        assertEquals(id("catalogue"), parts.of(id("catalogue")).orElseThrow());
+        assertEquals(3, parts.membersOf(parts.rootOf(id("release-1"))).length,
                 "a release and its two tracks");
     }
 

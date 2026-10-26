@@ -4,6 +4,8 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * The partition assignment in effect while a snapshot is being written — the input FORMAT_5 carries and that no
@@ -54,6 +56,40 @@ public final class CurrentPartitioning {
             Objects.requireNonNull(fingerprint, "fingerprint");
             roots = Map.copyOf(Objects.requireNonNull(roots, "roots"));
         }
+    }
+
+    /**
+     * The one spelling of a declaration's fingerprint — <b>the writer's and every reader's.</b>
+     *
+     * <p>This has to be shared rather than re-derived, and the failure mode if it is not is the quiet kind: a
+     * reader that normalised the two feature lists differently — a different separator, unsorted, or keeping a
+     * blank — computes a fingerprint that never equals a stored one, so <em>every</em> snapshot reads as
+     * partitioned under a stale declaration and every partition-scoped read silently falls back to a whole-project
+     * one. Nothing fails; the feature just stops working. One method, called from both sides.
+     *
+     * <p>Order-insensitive and blank-tolerant by construction, because a republished declaration naming the same
+     * features in another order is the same declaration and must not invalidate stored assignments.
+     *
+     * @param containmentFeatures the project's published containment features, comma-separated; may be null
+     * @param fragmentingFeatures those of them that cut, comma-separated; may be null
+     */
+    public static String fingerprintOf(String containmentFeatures, String fragmentingFeatures) {
+        return "c=" + String.join(",", new TreeSet<>(featuresOf(containmentFeatures)))
+                + ";f=" + String.join(",", new TreeSet<>(featuresOf(fragmentingFeatures)));
+    }
+
+    /** A declaration's feature names, split and trimmed; empty for null or blank. Shared for {@link #fingerprintOf}'s reason. */
+    public static Set<String> featuresOf(String commaSeparated) {
+        if (commaSeparated == null || commaSeparated.isBlank()) {
+            return Set.of();
+        }
+        Set<String> features = new java.util.LinkedHashSet<>();
+        for (String feature : commaSeparated.split(",")) {
+            if (!feature.isBlank()) {
+                features.add(feature.trim());
+            }
+        }
+        return features;
     }
 
     /** A scope that restores the prior assignment on {@link #close()} (nesting-safe). */

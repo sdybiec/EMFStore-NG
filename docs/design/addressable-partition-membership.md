@@ -1,9 +1,11 @@
 # Addressable partition membership in the snapshot index
 
 **Status:** built, and with it step 1 of `partition-scoped-reads.md` — FORMAT_5 readable (`fbe1900`), the write
-format (`984ad88`), and an assignment computed and stored on the commit path (`9687685`). Partition membership
-is now addressable: stored per element, keyed by its partition's root slot, readable without decoding the
-element. Steps 2 to 4 of that note — a server read that answers one partition, a wire verb, EMF proxies — are
+format (`984ad88`), an assignment computed and stored on the commit path (`9687685`), and the declaration
+fingerprint **enforced** rather than merely carried, which closes the correctness gap this note left open and
+four ledger entries named. Partition membership is now addressable: stored per element, keyed by its partition's
+root slot, readable without decoding the element — and reachable only under the declaration it was computed
+with. Steps 2 to 4 of that note — a server read that answers one partition, a wire verb, EMF proxies — are
 untouched. Step 1 of
 [partition-scoped-reads.md](partition-scoped-reads.md), which that note said "is not designed". Written against
 the tree at `03d08fb`, and **amended twice on building it** — three of its decisions were wrong, and §"What the
@@ -185,11 +187,13 @@ Read the ratios and not the milliseconds: one machine, one shape, one blob's ele
 
 Two failure modes, both silent, both needing a guard rather than a comment:
 
-**A stale declaration.** The published feature sets change when the metamodel evolves. A snapshot's partitions
-are only meaningful under the declaration they were computed with, so the index must carry a fingerprint of that
-declaration — a hash of the two comma-separated strings — and `partitionRootOf` must answer `ABSENT` when the
-stored fingerprint differs from the project's current one. Trusting a stale assignment puts an element in
-another partition's answer, which no later check would catch. **Fail to ABSENT, which falls back to walking.**
+**A stale declaration.** *(Enforced. See §"The stale declaration, enforced" — the mechanism is stronger than
+what this paragraph specified.)* The published feature sets change when the metamodel evolves. A snapshot's
+partitions are only meaningful under the declaration they were computed with, so the index must carry a
+fingerprint of that declaration — a hash of the two comma-separated strings — and `partitionRootOf` must answer
+`ABSENT` when the stored fingerprint differs from the project's current one. Trusting a stale assignment puts an
+element in another partition's answer, which no later check would catch. **Fail to ABSENT, which falls back to
+walking.**
 
 **Copy-forward encode.** ADR 0017's copy-forward reuses an unchanged element's *bytes* without decoding them.
 `partitionRoot` lives in the index, not the body, so it is not carried by that reuse — and an element whose bytes
@@ -269,6 +273,57 @@ assertion that nothing wrote FORMAT_5 yet, the store's two re-encode-on-read tes
 whose message is about a *setting* failing to reach the store. The last of those is the interesting one — it was
 written for a different purpose and caught this correctly without modification, needing only its literal
 updated. For a change that alters the bytes of every blob the server will ever store, four is the right number.
+
+## The stale declaration, enforced
+
+The fingerprint was written from the day FORMAT_5 became readable, and for four ledger entries nothing compared
+it to anything — the gap this note's §"two failure modes" described and left to a caller. It is closed now, and
+**not in the way this note specified.**
+
+The design said `partitionRootOf` must answer `ABSENT` when the stored fingerprint differs from the project's
+current one. That is a condition inside an accessor, and it has the shape the write side already rejected: the
+guard is a check someone has to remember to be correct about. The first implementation of it was worse still —
+the accessors answered unconditionally and the fingerprint sat beside them with a javadoc *asking the caller to
+compare*, which puts a correctness rule where a reader of the call site cannot see it.
+
+So membership moved behind a door:
+
+```java
+Optional<Partitioning> partitioningUnder(String declarationFingerprint)
+```
+
+The comparison is the only way in, and the returned handle's **existence** is the proof the declaration agreed.
+That is the same shape as `CurrentPartitioning`'s scope on the write side — the guard is *where* you can get the
+answer, not a condition evaluated at each use — and it makes the hazard unreachable rather than merely checked.
+`rootOf`, `of`, `membersOf` and `count` live on the handle; there is no ungated path to any of them.
+
+**Done before the first reader, which is the point.** Every caller of these accessors was a test, so the hazard
+had no production victim yet. A stale assignment is *internally consistent* — every id resolves, the partitions
+are disjoint and covering, the blob is not corrupt — and the only thing wrong is that the cut it records is not
+the cut the project declares today. A scoped read over it returns a confidently wrong subset, and a subset is
+precisely what a scoped read is supposed to return, so nothing downstream could notice. The cheap moment to make
+that unreachable is before anything depends on the loose version.
+
+### Stale is not absent, and a reader can tell
+
+Both reach a caller as an empty optional, and they are different conditions: *absent* means the project never
+declared a cut, *stale* means its declaration moved and its stored snapshots still carry the old one — a project
+owed a re-partition. `partitioningIsStaleUnder(fingerprint)` separates them, because a fallback that cannot is
+how a feature turns itself off while continuing to return correct answers slowly.
+
+### One spelling of the fingerprint, guarded
+
+Enforcement by string equality creates a hazard of its own, and it is worse than the one it replaces: a reader
+that normalised the two feature lists even slightly differently — another separator, unsorted, a kept blank —
+would compute a fingerprint that never equals a stored one. **Every** snapshot would read as stale, every scoped
+read would fall back, and nothing would fail.
+
+`CurrentPartitioning.fingerprintOf` is therefore the only builder, used by the writer and by
+`JdbcPersistenceProvider.declarationFingerprint` (which is what a reader asks for the project's current
+declaration), and `TheDeclarationFingerprintHasOneSpellingTest` scans every main source for the fingerprint's
+syntax and fails if a second file contains it. Order-insensitivity and blank-tolerance are asserted from the
+reader's side too, since a false *mismatch* is the direction that costs the feature everything and reports
+nothing.
 
 ## What this does not do
 
