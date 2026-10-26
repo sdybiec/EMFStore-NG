@@ -20441,3 +20441,73 @@ having been the previous holder.
 respectively, both before these three tests existed.
 
 **Windows is unchanged** — last green `10a013e`, 42 ledger entries ago.
+
+## 2026-10-26 — the sweep at `46dd3e4`, and what a test-only commit does not owe
+
+**All 51 checks pass, 0 skipped, exit 0.** The gate over both copy-forward guards and the fingerprint
+enforcement together.
+
+| what | result |
+|---|---|
+| `run-parity`, `-worker`, `-session`, `-store` | **32/32 fixtures** each |
+| `run-parity-conflicts` | 18/18 |
+| `mvn -B -e verify` — server | **1,081 / 0 / 6** |
+| `mvn -B -e verify` — integration tests | **1,401 / 0 / 59** |
+| Postgres tier (`-Ppostgres-it`) | 5 run, **0 skipped** — a real database |
+| Postgres in plain `verify` | 5 run, **5 skipped** — so the tier is what exercised it |
+| `AStaleAssignmentIsRefusedTest` | 6/6, inside the gate |
+| `APartitionIsNotCarriedForwardWithReusedBytesTest` | 2/2, inside the gate |
+| `PartitionsAreAssignedAtCommitTest` | 6/6, inside the gate |
+
+The server module's 1,081 matches the standalone module pass exactly, which is the cross-check worth having:
+the same tests under a different invocation, not the same number reported twice.
+
+### A test-only change does not age the server dist
+
+Everything between `d226293` and here is test source and documents — one new test file, one modified test file,
+the design note and this ledger. No main source at all. CLAUDE.md says the dist guard watches "whatever the
+server dist is built from", which does not say whether test sources count, and the answer decides whether a
+test-only commit owes the fourteen-tier rebuild.
+
+**Measured rather than read off the guard**, and from both sides:
+
+* one browser tier (`run-endpoint-contract.mjs`) run **before** any provisioning, against the un-rebuilt dist —
+  passed, 4/4, no refusal;
+* and **zero occurrences of `STALE` anywhere in the 51-tier sweep** that followed.
+
+So the rebuild is owed for main-source changes and not for adding a test. The cost of establishing that was one
+tier and about five seconds — **but only because the probe ran before provisioning.** Afterwards the question is
+unanswerable for the rest of the day, which is the part worth remembering: the cheap experiment and the correct
+habit point in opposite directions, and the experiment has to go first or not at all.
+
+### The container, third time
+
+Postgres was down again with the same stale pid file — the third today. Three occurrences in one day is a
+standing property of this container between runs, not three incidents, and the `5befe6a` entry's reading of it
+as a one-off is now definitely wrong. `--list`'s skip count is the thing that catches it, every time, before the
+sweep starts.
+
+### What this entry deliberately does not contain
+
+**No timing comparison.** The entry two above got that read wrong — reporting a sweep as uniformly slower from
+its three slowest tiers when the median ratio was 1.07 with sixteen tiers flat and six faster — and the
+container has drifted measurably all day. A fresh ratio table over a machine that is no longer the same machine
+would add a number without adding a finding, and the honest thing after getting one wrong is not to offer
+another where it is not the question.
+
+### What this run cannot say
+
+**Nothing about the gated torture tiers**, last run at `1361d81`, and this time the gap is not covered by an
+argument. Three of the four previous torture entries excused staleness on the grounds that no gated class
+reached the changed code; `JdbcTortureTest` drives `JdbcPersistenceProvider` and `encodeTo`, which is precisely
+the encode path the three new tests surround. The sweep does not cover them and nothing here substitutes.
+
+**Nothing about a partition-scoped read**, because none exists: steps 2 to 4 of `partition-scoped-reads.md` are
+the entire remaining feature.
+
+**Nothing about the fingerprint comparison under concurrency** — the oldest open correctness item in this
+design. Nothing gated or concurrent publishes a declaration, so the comparison runs only where one is absent or
+is deliberately mismatched in a unit test. Closing it needs a gated class that publishes a declaration, which
+changes what the torture suite asserts and is therefore a decision to raise rather than a fix to apply.
+
+**Windows is unchanged** — last green `10a013e`, 43 ledger entries ago.
