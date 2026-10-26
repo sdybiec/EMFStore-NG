@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
@@ -113,6 +114,62 @@ class PartitionsAreAssignedAtCommitTest {
         assertEquals(id("catalogue"), parts.of(id("catalogue")).orElseThrow());
         assertEquals(3, parts.membersOf(parts.rootOf(id("release-1"))).length,
                 "a release and its two tracks");
+    }
+
+    /**
+     * <b>A commit that moves an element across the cut re-partitions it.</b> The commit-path half of
+     * {@code APartitionIsNotCarriedForwardWithReusedBytesTest}: that one proves the codec recomputes a partition
+     * for an element whose bytes are copied forward, this one proves the production path does it for a real
+     * change package.
+     *
+     * <p>Moving a track rewrites the two releases' reference lists and not the track's own bytes, because
+     * containment is recorded on the parent. So the track is exactly the element a copy-forward encode reuses
+     * and exactly the element whose partition has moved.
+     *
+     * <p><b>What this cannot say:</b> whether the copy-forward branch actually fired here. That depends on
+     * whether the engine handed {@code insertVersion} a byte-backed snapshot, which is not observable from
+     * outside, so the codec-level test is the one that pins the interaction. This asserts the outcome the
+     * production path must produce either way.
+     */
+    @Test
+    void a_commit_that_moves_an_element_across_the_cut_stores_its_new_partition() throws Exception {
+        JdbcDataSource ds = freshDb("moved");
+        JdbcPersistenceProvider provider = new JdbcPersistenceProvider(ds);
+        VersioningEngine engine = new VersioningEngine(provider, 1);
+        engine.share(P, catalogue(), LOG);
+        provider.setContainment(P, "releases,contains");
+        provider.setFragmenting(P, "releases");
+
+        // v1 with the track where it started, so the move is a change and not the initial placement.
+        engine.commit(P, new ChangePackage(List.of(
+                new AttributeOperation(id("r0-t0"), "title", null, "a track")), LOG), LOG);
+        assertEquals(id("release-0"),
+                partitioningOf(ds, provider, "v1").of(id("r0-t0")).orElseThrow(),
+                "the fixture must start with the track in release-0, or the move proves nothing");
+
+        // v2: move r0-t0 from release-0 to release-1. Two reference edits, neither of them on the track.
+        engine.commit(P, new ChangePackage(List.of(
+                new MultiReferenceOperation(id("release-0"), "contains", false, 0, List.of(id("r0-t0"))),
+                new MultiReferenceOperation(id("release-1"), "contains", true, 0, List.of(id("r0-t0")))),
+                LOG), LOG);
+
+        SnapshotIndex.Partitioning parts = partitioningOf(ds, provider, "v2");
+        assertEquals(id("release-1"), parts.of(id("r0-t0")).orElseThrow(),
+                "the track moved, so its stored partition root must be release-1. An assignment carried "
+                        + "forward from v1 beside the track's unchanged bytes would still say release-0, and "
+                        + "nothing in the blob would look wrong");
+        // A release is a member of its own partition, so these are the release plus its tracks.
+        assertEquals(4, parts.membersOf(parts.rootOf(id("release-1"))).length,
+                "release-1, its own two tracks, and the moved one");
+        assertEquals(2, parts.membersOf(parts.rootOf(id("release-0"))).length,
+                "and release-0 keeps itself and the one track it did not lose");
+    }
+
+    /** The stored blob's membership, under the project's own current declaration. */
+    private static SnapshotIndex.Partitioning partitioningOf(
+            JdbcDataSource ds, JdbcPersistenceProvider provider, String versionId) throws Exception {
+        return indexOf(ds, versionId)
+                .partitioningUnder(provider.declarationFingerprint(P).orElseThrow()).orElseThrow();
     }
 
     /**

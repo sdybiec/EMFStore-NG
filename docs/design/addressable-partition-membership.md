@@ -1,9 +1,9 @@
 # Addressable partition membership in the snapshot index
 
 **Status:** built, and with it step 1 of `partition-scoped-reads.md` — FORMAT_5 readable (`fbe1900`), the write
-format (`984ad88`), an assignment computed and stored on the commit path (`9687685`), and the declaration
-fingerprint **enforced** rather than merely carried, which closes the correctness gap this note left open and
-four ledger entries named. Partition membership is now addressable: stored per element, keyed by its partition's
+format (`984ad88`), an assignment computed and stored on the commit path (`9687685`), the declaration
+fingerprint **enforced** rather than merely carried, and the copy-forward mode **guarded by a test** instead of
+an argument — so both of the silent failure modes this note named are now guards. Partition membership is now addressable: stored per element, keyed by its partition's
 root slot, readable without decoding the element — and reachable only under the declaration it was computed
 with. Steps 2 to 4 of that note — a server read that answers one partition, a wire verb, EMF proxies — are
 untouched. Step 1 of
@@ -195,12 +195,13 @@ fingerprint of that declaration — a hash of the two comma-separated strings �
 element in another partition's answer, which no later check would catch. **Fail to ABSENT, which falls back to
 walking.**
 
-**Copy-forward encode.** ADR 0017's copy-forward reuses an unchanged element's *bytes* without decoding them.
-`partitionRoot` lives in the index, not the body, so it is not carried by that reuse — and an element whose bytes
-did not change can still have moved partition, because a containment edge *elsewhere* moved it. So the array is
-recomputed for the whole snapshot whenever the copy-forward path runs, or the fingerprint is cleared. The
-tempting optimisation — carry entries forward for elements whose bytes were reused — is wrong for exactly the
-case partitioning exists for, and is the one place a wrong answer would be both silent and plausible.
+**Copy-forward encode.** *(Guarded. See §"The copy-forward mode, closed by a test rather than an argument".)*
+ADR 0017's copy-forward reuses an unchanged element's *bytes* without decoding them. `partitionRoot` lives in the
+index, not the body, so it is not carried by that reuse — and an element whose bytes did not change can still
+have moved partition, because a containment edge *elsewhere* moved it. So the array is recomputed for the whole
+snapshot whenever the copy-forward path runs, or the fingerprint is cleared. The tempting optimisation — carry
+entries forward for elements whose bytes were reused — is wrong for exactly the case partitioning exists for,
+and is the one place a wrong answer would be both silent and plausible.
 
 ## Format
 
@@ -324,6 +325,45 @@ declaration), and `TheDeclarationFingerprintHasOneSpellingTest` scans every main
 syntax and fails if a second file contains it. Order-insensitivity and blank-tolerance are asserted from the
 reader's side too, since a false *mismatch* is the direction that costs the feature everything and reports
 nothing.
+
+## The copy-forward mode, closed by a test rather than an argument
+
+The second of the two silent failure modes above, and the one that outlasted the first. For four ledger entries
+it was carried as reasoning: the assignment is computed over the whole snapshot by
+`ContainmentFragmentingStrategy`, not per element, so byte-level reuse cannot reach it. That is true and it was
+never a guard — nothing stopped a later optimisation from carrying entries forward for exactly the elements
+whose bytes were reused, which is the change this note calls "wrong for exactly the case partitioning exists
+for".
+
+**The case, in one sentence: a track moved between releases.** The two releases' reference lists change; the
+track's own bytes do not, because containment is recorded on the parent. So the track is precisely the element
+copy-forward reuses verbatim *and* precisely the element whose partition root has moved.
+
+`APartitionIsNotCarriedForwardWithReusedBytesTest` builds that: a FORMAT_5 base recording the track in
+release-0, a `BlobBackedProject` over it, the move applied through the project's own mutation path, then a
+re-encode. It asserts the outcome — the stored root is release-1, release-1's membership contains the track and
+release-0's does not — and, before that, the two things that stop a green from being vacuous:
+
+* the moved track **is** `unchangedFromBase`, while both releases are not, so the copy-forward branch applies to
+  the element in question;
+* the track's bytes come out of the new blob **byte-identical** to the base's, which observes the reuse rather
+  than inferring it from the flag.
+
+**Falsified by injecting the tempting optimisation** — re-encoding with the base's assignment instead of a fresh
+one, which is what carrying entries forward would produce. It failed with `expected: <release-1> but was:
+<release-0>`, so the assertion is sensitive to the defect and not merely true.
+
+A second test covers the adjacent leak: a copy-forward encode that supplies **no** assignment must not inherit
+the base blob's. The base carries one and the default write does not, and a partitioning nobody computed is
+worse than none.
+
+And `PartitionsAreAssignedAtCommitTest` has the production half — a real change package of two
+`MultiReferenceOperation`s moving the track, with the stored blob read back under the project's own declaration.
+What that one *cannot* say is whether the copy-forward branch fired on the commit path, since whether the engine
+hands `insertVersion` a byte-backed snapshot is not observable from outside; the codec-level test is what pins
+the interaction, and the commit-path test pins the outcome the production path owes either way.
+
+With this, **both** failure modes this note named are guards rather than comments.
 
 ## What this does not do
 
