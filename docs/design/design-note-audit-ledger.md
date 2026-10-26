@@ -21106,3 +21106,78 @@ wide margin.
 **Nothing about the gated torture tiers** at this commit; the last was `676d513`, three steps ago.
 
 **Windows is unchanged** — last green `10a013e`, 51 ledger entries ago.
+
+## 2026-10-26 — a client through all four steps, and the gap that only joining them up could show
+
+`d56e75b`. **Core 376, client 252, `repository-server` 1,091 / 0 / 6, client-kit EMF layer 302 / 0 / 0,
+`repository-integration-tests` 1,410 / 0 / 59** — all five modules green **before the push**, which is the first
+time in five steps that sentence has been true in that order.
+
+`PartitionedCheckout.open` asks the server for one partition, materialises it with proxies on every outbound
+edge, and installs a resolver backed by the same client. One call, four steps, and the first caller to join them
+up. The entry before last recorded the gap as *"a green gate over four separated surfaces is not evidence that
+the path through them works"*; this is the evidence, and it found a defect on the way.
+
+### The defect: four green steps whose path could not honour its own guarantee
+
+A partition proxy carries the **version** it was created at, and `PartitionProxies`' own javadoc explains why at
+length — resolving against a branch head later would mix a fragment from version N with a neighbour from the
+present, a torn read nothing downstream could detect.
+
+**Only the branch-addressed `checkoutPartition` existed.** So the fetch behind a proxy could ask for "the head
+of branch B" and nothing else. Every one of the four steps was green; the guarantee the fourth one documents was
+unreachable through the third.
+
+**No isolated test could have found this.** Step 3's tests exercise the verb and step 4's use a local fetcher
+that honours whatever version it is handed; only a caller holding both ends at once has the problem. That is the
+general lesson and it is worth more than the fix: **a seam tested from both sides can still be unusable from
+end to end**, and the four-step gate said nothing about it.
+
+### The fix, and one decision inside it
+
+`RepositoryService.checkoutPartitionAt`, its secured wrapper on the same READ gate, and
+`RepositoryHttpClient.checkoutPartitionAt`.
+
+**A `version` parameter on the existing route rather than a second route.** This is where it departs from
+`checkout`/`checkoutVersion`, which *are* two routes. A new route would owe the OpenAPI contract, the
+client-parity table and the Hessian parity map a second time over — the four registries step 3 learned about the
+hard way — for a verb that differs only in how its subject is named. One route, one contract entry gaining a
+parameter, three registries untouched.
+
+**And `PartitionCheckout` required a non-null branch**, which a version-addressed checkout does not have.
+`CheckoutResult` has carried `null` there since it existed; requiring one was an error in step 3 that only this
+wiring surfaced.
+
+### Tested rather than asserted
+
+Read a fragment at v1, advance the branch so the neighbour's title changes, then follow the proxy: the neighbour
+must still come from v1. **Falsified by injecting a branch-addressed fetch**, which failed with
+`expected: <release four> but was: <RENAMED>` — two versions in one model, caught by the assertion written for
+exactly that.
+
+The end-to-end test also pins what the four steps are *for*: one partition of twelve over the wire, 7 of 91
+elements, 92% of the snapshot not read, then a plain `eGet` triggering a second HTTP fetch — with
+`scopedCheckoutFallbacks()` at 0, so neither call quietly became a whole-project checkout.
+
+### The process note, finally the other way
+
+Every one of the previous four steps was pushed before its owed module run finished; two came back red. This one
+waited: five modules green, then the commit. It cost about six minutes and no follow-up commit, against two
+follow-ups across the earlier four. Recorded because the pattern was recorded four times going the other way,
+and a correction that is not written down is indistinguishable from luck.
+
+### What is still open
+
+**The browser client is still unwired**, so its recorded gap in `ClientRouteParityTest` stands — and it is now
+the only consumer-side gap, since the Java path works end to end. The entry names step 4 as its blocker, which
+is satisfied; what remains is the wiring itself.
+
+**A scoped checkout answers only on snapshot-bearing heads** — one in five at the default interval.
+
+**A fragment is still not writable.** Navigable is not committable, and nothing here changes the second.
+
+**Nothing about concurrency.** The fingerprint comparison the whole read path depends on has never run under
+concurrent load — unchanged across all four steps and this wiring, and now the only correctness item in this
+design with no test of any kind behind it.
+
+**Windows is unchanged** — last green `10a013e`, 52 ledger entries ago.
