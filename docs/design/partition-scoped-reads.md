@@ -63,7 +63,8 @@ question by writing client code.
 3. **A transport verb and a client API.** *(Built — see §"Step 3, as built".)*
    `checkout(projectId, partition)` through the wire codec,
    with the existing whole-project verbs unchanged — small projects must not pay for this.
-4. **Proxies in the EMF mapper.** Inter-partition references become EMF proxies keyed by
+4. **Proxies in the EMF mapper.** *(Built — see §"Step 4, as built".)* Inter-partition references become EMF
+   proxies keyed by
    `ModelElementId`, resolved by fetching the partition that holds the target. Until this lands, a
    client that asks for one partition gets a model it cannot navigate out of.
 
@@ -366,6 +367,67 @@ put `PartitionRead` in `repository-server`'s `partition` package because that wa
 and `repository-client` depends on core alone, so a client API was impossible until it moved. They are API value
 types over core types; `PartitionReads` and `PartitionScopedReads`, which touch `SnapshotIndex`, stayed where they
 were.
+
+## Step 4, as built
+
+`PartitionProxies` makes the proxy, `EmfModelMapper.toResourceWithProxies` installs them, and
+`PartitionProxyResolver` resolves one by fetching the partition holding its target.
+
+### The gap was worse than this note said
+
+The note describes it as "a client that asks for one partition gets a model it cannot navigate out of". The
+mapper was harsher. `toResource` wired references with `if (target == null) continue`, so an edge whose target
+the project did not hold was **silently dropped** — a fragment arrived *looking complete*, with its outbound
+edges simply absent. That is strictly harder to notice than a model that admits it has edges it cannot follow,
+and it is the condition the first new test would have caught.
+
+### Navigation needs no new API, which was found by a test failing
+
+An ordinary `eGet` resolves the proxy. The second test asserted `eIsProxy()` after a plain `eGet` and got false,
+because EMF resolves on access by default — so a caller follows an inter-partition reference with the same call
+it would have made anyway, knowing nothing about partitioning. `eGet(feature, false)` is how a test observes the
+unresolved state, and the transparency is now pinned by its own test rather than discovered twice.
+
+### Opt-in, so the whole-project path is untouched
+
+`toResourceWithProxies` is a separate entry point, not a flag on `toResource`. The two callers want opposite
+things from the same situation: in a full checkout an absent target is an anomaly the validator refuses; in a
+fragment it is the point. Step 3's rule — the existing verbs must not change — applies to the mapper too, and a
+test asserts the old entry point still drops.
+
+### One fetch per partition, through EMF's URI map
+
+A proxy URI is `vellum-partition:/<project>/<version>/<element>#<element>`. The element is in the **path** and
+not only the fragment because `EcoreUtil.resolve` strips the fragment before asking the resource set for a
+resource — so a resource cannot see which element was wanted, and a scoped fetch needs one. (Any member
+addresses the partition, which is what step 2's widening exists for; this is the caller it was widened for.)
+
+The cost is that two proxies into one partition by different targets name different resources. After the first
+fetch the resolver installs a **URI map entry for every member** of the partition it just loaded, pointing each
+member's resource URI at the resource already holding it — EMF consults the URI map in `getResource`, so later
+proxies into that neighbour land in the same resource. Three edges into one partition cost one fetch and yield
+one `EObject` per element, asserted by a counting fetcher rather than assumed.
+
+**The version is in the URI** and never taken from the branch head at resolution time. A resolve is a second
+server call, later; resolving against "now" would mix a fragment from version N with a neighbour from the
+present — a torn read no later check could spot.
+
+### The limitation that cannot be designed away
+
+A proxy must be an instance the reference will accept, and an **abstract or interface reference type cannot be
+instantiated**. Guessing a concrete subtype would put a type on the wire that resolution later replaces:
+harmless once resolved, and a lie before, to anyone inspecting `eClass()`. So those edges still drop — but
+`FragmentResult.unproxyable()` counts them and `complete()` says whether any were lost. Reporting one
+unproxyable edge is not the same as dropping it without a word, which is the whole distance step 4 travels.
+
+### What step 4 does not do
+
+**It does not make a fragment writable.** A model assembled this way must not be a commit base, for the reason
+`PartitionCheckout`'s contract gives, and nothing here changes that.
+
+**It is not wired into a client.** `PartitionProxyResolver.Fetcher` is the seam, and a real caller would back it
+with `RepositoryHttpClient.checkoutPartition`. The browser client's recorded gap named step 4 as its blocker;
+step 4 existing does not by itself close that entry, which still needs the call wired on that side.
 
 ## What this note does not claim
 
