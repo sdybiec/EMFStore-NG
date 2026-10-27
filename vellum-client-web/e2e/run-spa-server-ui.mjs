@@ -17,7 +17,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { requirePrereqs, startServer } from "./harness.mjs";
+import { requirePrereqs, resolveHeadlessShell, startServer } from "./harness.mjs";
 import { VellumClient } from "../dist/index.js";
 import { assertDeclaredCount } from "../declared-count.mjs";
 
@@ -83,19 +83,8 @@ await seed.login("e2e", "e2epass");
 const shared = await seed.endpoint.share(PROJECT, BASE, { author: "e2e", timestamp: null, message: "init" });
 console.log(`server ${server.serverUrl} serving UI + API (one origin)\nseeded ${PROJECT}@${shared.version}`);
 
-const headShell = () => {
-  const root = process.env.PLAYWRIGHT_BROWSERS_PATH;
-  if (root && existsSync(root)) {
-    const shell = readdirSync(root).find((d) => d.startsWith("chromium_headless_shell"));
-    if (shell) {
-      const bin = join(root, shell, "chrome-linux", "headless_shell");
-      if (existsSync(bin)) return bin;
-    }
-  }
-  return chromium.executablePath();
-};
 
-const browser = await chromium.launch({ executablePath: headShell(), args: ["--no-sandbox"] });
+const browser = await chromium.launch({ executablePath: resolveHeadlessShell(), args: ["--no-sandbox"] });
 const result = {};
 try {
   const page = await browser.newPage();

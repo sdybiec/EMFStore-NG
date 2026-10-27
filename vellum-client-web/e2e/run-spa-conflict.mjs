@@ -19,7 +19,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { requirePrereqs, startServer } from "./harness.mjs";
+import { requirePrereqs, resolveHeadlessShell, startServer } from "./harness.mjs";
 import { VellumClient } from "../dist/index.js";
 import { assertDeclaredCount } from "../declared-count.mjs";
 
@@ -84,17 +84,6 @@ await seed.login("e2e", "e2epass");
 const shared = await seed.endpoint.share(PROJECT, BASE, { author: "e2e", timestamp: null, message: "init" });
 console.log(`server ${server.serverUrl} serving UI + API (one origin)\nseeded ${PROJECT}@${shared.version}`);
 
-const headShell = () => {
-  const root = process.env.PLAYWRIGHT_BROWSERS_PATH;
-  if (root && existsSync(root)) {
-    const shell = readdirSync(root).find((d) => d.startsWith("chromium_headless_shell"));
-    if (shell) {
-      const bin = join(root, shell, "chrome-linux", "headless_shell");
-      if (existsSync(bin)) return bin;
-    }
-  }
-  return chromium.executablePath();
-};
 
 /** Opens one SPA client in its own isolated context (its own OPFS + IndexedDB), logs in, opens the project, and waits
  *  for its offline editor to be ready — returning the page and the context for teardown. */
@@ -131,7 +120,7 @@ async function commit(page) {
   await page.getByText(/\d+ pending/).waitFor({ state: "detached", timeout: 30000 });
 }
 
-const browser = await chromium.launch({ executablePath: headShell(), args: ["--no-sandbox"] });
+const browser = await chromium.launch({ executablePath: resolveHeadlessShell(), args: ["--no-sandbox"] });
 const result = {};
 try {
   const a = await openClient(browser, "A");
