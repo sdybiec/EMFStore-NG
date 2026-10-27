@@ -22096,3 +22096,119 @@ it wants a gated class that publishes a declaration, which changes what the tort
 half and is one documents commit behind this.
 
 **Windows is unchanged** — last green `10a013e`, 63 ledger entries ago.
+
+## 2026-10-27 — the fingerprint under concurrency, written up as a decision; the write-up found the prior gap
+
+Nine entries have closed with "the fingerprint comparison has never run under concurrent load." Asked to turn
+that into a decision, the first thing the decision needed was the code, and the code says the question is
+downstream of a bigger one.
+
+### Nothing on a running server publishes a declaration, so nothing can serve a scoped read
+
+`setFragmenting` has **eighteen references in the repository and not one production caller.** The interface
+default, the caching decorator's delegation, the two store implementations — and fourteen calls from seven test
+classes. `setContainment` has exactly one production caller, `RepositoryService.share`, and the HTTP share route
+passes `body.get("containment")` and nothing else.
+
+`declarationFingerprint` requires **both halves or none**, for the reason it states: "one half cannot name a
+cut: containment alone says what holds a partition together and nothing about where one ends." So on a running
+server it always returns empty. Both stores then decline before they load anything:
+
+```java
+String fingerprint = declarationFingerprint(projectId).orElse(null);
+if (fingerprint == null) {
+    return java.util.Optional.empty();
+}
+```
+
+And the write side needs both halves too — `assignmentFor` returns null unless each is non-blank, so
+**FORMAT_5 stamps "no declaration" on every snapshot a production server writes.**
+
+**The feature is dormant end to end.** Nothing stamps a partitioning; nothing could match one if it did. All
+four steps work and are tested, and every one of the seven test classes reaches past the service into the
+provider to call `setFragmenting` directly — which is exactly why the tests pass and the server cannot do it.
+
+### What that does to the concurrency item
+
+The two tears are real in the code, and worth stating precisely because they are what a test would target.
+**The reader's:** `declarationFingerprint` reads the halves through two separate provider calls, two separate
+connections in JDBC. **The writer's:** `setContainment` and `setFragmenting` are separate auto-commit `UPDATE`s
+on separate connections, with nothing transacting the pair. Either side can therefore assemble
+`fingerprintOf(newContainment, oldFragmenting)` — a fingerprint that was never published.
+
+The consequences, worked through rather than asserted:
+
+- **Reader tear: a transient spurious decline.** The torn fingerprint matches no stored stamp, `partitioningUnder`
+  returns empty, the scoped read declines and the caller falls back — counted by `scopedCheckoutFallbacks()`.
+  Fail-safe, and over as soon as the publish completes.
+- **Writer tear: a permanent silent one, and this is the case worth a test.** `assignmentFor` stamps the
+  snapshot with a fingerprint of the same torn pair it computed the assignment from, so the stamp is internally
+  consistent and describes a declaration that was never published. **No reader will ever match it.** That
+  snapshot's membership is dead weight for the life of the version: every scoped read of it declines, silently,
+  with nothing distinguishing it from a project that declared no cut.
+- **One incorrect-answer path, and it needs oscillation.** If a torn pair happens to equal a pair that *was*
+  published earlier, the gate matches and serves membership genuinely computed under the fingerprint it was
+  given. The gate's contract holds; the caller's intent does not, because it named a declaration the project has
+  abandoned.
+- **No corruption path.** Nothing writes a stamp that disagrees with the assignment beside it.
+
+**But none of it is reachable while no publish path exists.** The item is not untested, it is **unreachable** —
+and nine entries recorded it as a hole in the gate rather than as a hole in the feature's wiring.
+
+### Two claims this ledger carried forward and should not have
+
+**"The only correctness item in this design with no test of any kind" — five times.** Wrong. Seven classes and
+**41 tests** exercise the comparison: `AStaleAssignmentIsRefusedTest` (6) exists for the mismatch specifically,
+`Format5PartitionMembershipTest` (10), `AServerReadAnswersOnePartitionTest` (10),
+`PartitionsAreAssignedAtCommitTest` (6), `OnePartitionOverHttpTest` (6), `APartitionIsNotCarriedForwardWith
+ReusedBytesTest` (2), `TheDeclarationFingerprintHasOneSpellingTest` (1). One entry even says the mismatch "is
+deliberately mismatched in a unit test" — two hundred lines from an entry that denies any test exists. The
+accurate claim was always the narrow one: no test **under concurrency**.
+
+**"Closing it needs a gated class that publishes a declaration" — five times.** Asserted once and copied
+forward. A gate is needed for a *soak*; a bounded test needs none. That sentence is the whole reason the item
+was filed as a decision rather than a fix, and it was never checked.
+
+Neither is a drifted count, so neither extends the tally `CLAUDE.md` keeps for those. They are something else:
+**a claim that was true enough to repeat and never re-read.** The repetition is what made them look settled.
+
+### The decision
+
+**1. Wire a publish path, and remove the writer tear instead of testing it.** A
+`setDeclaration(projectId, containment, fragmenting)` on the service and a route, written as one statement or
+one transaction, makes a torn stamp impossible by construction and makes the feature reachable at the same time.
+Known cost: a new provider method means `CachingProviderDelegationTest` demands an explicit delegation — the
+`d9e0ecc` lesson, where the decorator's default would have worked and the guard is categorical.
+
+**2. Record the feature as dormant by design, and retire the concurrency line.** Cheapest and most honest if
+the feature is not meant to be reachable yet. It stops a tenth repetition of a gap nobody can reach.
+
+**3. A bounded, ungated concurrency test now.** Barrier, a publish racing scoped reads, a few seconds, no gate
+and no invariant change — so **not a decision but a fix**, available whenever wanted. Today it guards a path
+production cannot enter; after option 1 it guards the reader tear.
+
+**4. A gated soak.** The only option that is a decision on the original terms, because it turns the **18** into
+**19** and invalidates the invariant every torture entry has used to prove its run was real. Recommend against
+until option 1 exists, and even then prefer option 3.
+
+**Recommendation: 2 now, 1 when the feature is meant to be reachable, 3 alongside it, 4 not at all.** A test of
+an unreachable race guards nothing, and the honest ledger line today is "dormant", not "untested".
+
+### What this write-up cannot say
+
+**Nothing was built and nothing was tested.** No code changed; this is the decision, not its resolution.
+
+**The dormancy is read from the code, not observed on a running server.** It rests on a `grep` for callers, the
+`declarationFingerprint` contract and two `readPartition` bodies. Code readings in this ledger have looked this
+solid and been wrong — the residency assertion that inspected its own fixture, and the browser blocker this
+ledger named as step 4 when step 4 was not involved. **The cheap confirmation has not been written:** a
+server-level test asserting `checkout-partition` answers `scoped:false` for a project shared through the
+ordinary route, which would pin the dormancy as a fact rather than an inference, and would fail the day option 1
+lands — which is exactly when someone wants to know.
+
+**Whether the feature is supposed to be reachable yet is not this entry's call.** It is worth noting why the
+question went unasked for four steps: `partition-scoped-reads.md` still closes with "No step above has been
+built", three "as built" sections after that stopped being true. A note whose status line contradicts its body
+invites exactly this. Corrected in that file, with a pointer to this entry.
+
+**Windows is unchanged** — last green `10a013e`, 64 ledger entries ago.

@@ -465,9 +465,19 @@ and deserves the same scepticism as a measurement.**
 
 ## What this note does not claim
 
-No step above has been built. Step 1 is still not designed, but the reason has moved: the index-size
-measurement it was waiting on turned out not to separate the candidates, so the choice is about migration and
-about readability-without-the-index.
+**Steps 2, 3 and 4 are built — see the "as built" sections above — and this paragraph said "No step above has
+been built" for all three of them.** It was written before any of them existed and never re-read, which is
+worth recording here rather than quietly deleting: a status line that contradicts its own document is how a
+question goes unasked, and one did. Nothing on a running server publishes the fragmenting half of a
+declaration, so `declarationFingerprint` is always empty, so **no production server can serve a scoped read or
+even stamp a partitioning** — the feature is dormant end to end, reachable only from a test that calls
+`setFragmenting` past the service. Four steps were built and nine ledger entries went by without that being
+noticed, while this section said the steps did not exist. Written up as a decision in the ledger
+(2026-10-27, *"the fingerprint under concurrency, written up as a decision"*), with the publish path as the
+first option.
+
+Step 1 is still not designed, and that part is unchanged: the index-size measurement it was waiting on turned
+out not to separate the candidates, so the choice is about migration and about readability-without-the-index.
 
 **The feature is not settled, but it is no longer waiting on a number.** The decision rule was complete for
 every value of the one owed figure, and the figure arrived: on the consumer's own measurement the skew cap is
