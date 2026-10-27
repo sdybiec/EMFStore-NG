@@ -21247,3 +21247,59 @@ what the torture suite asserts, which is a decision to raise rather than a fix t
 change ago.
 
 **Windows is unchanged** — last green `10a013e`, 53 ledger entries ago.
+
+## 2026-10-27 — the torture tiers at `5d02e59`: a confirming run, said so in advance, and the last word on the per-class series
+
+**1,410 / 0 / 41 with the flag in 14:25; 1,410 / 0 / 59 without in 06:25.** Both `BUILD SUCCESS`, 26 reactor
+modules installed first. The flag turned **59 skips into 41 — exactly 18**, localised per class
+(3 + 4 + 2 + 4 + 1 + 1 + 3), all seven at 0 on-arm. `JdbcTortureTest` 9/9.
+
+### Called a confirming run before it ran, which is the point
+
+The fifteen files of production change since `676d513` reach the gated classes through **two lines**: the
+`PartitionReads` import in `JdbcPersistenceProvider` after the type move. Everything else is
+`RepositoryHttpServer`, the service layer, the client and the EMF mapper, and no gated class touches any of
+them. So this was stated in advance as a confirming run rather than a discovering one — the same shape as the
+two earlier runs whose stake this ledger overstated, and the difference is that the claim was made from the
+diff beforehand instead of from the result afterwards.
+
+### Seven runs, and the series is finished as an instrument
+
+| class | `0618199` | `0a2a02a` | `162d75f` | `1361d81` | `dbd3e6c` | `676d513` | `5d02e59` |
+|---|---|---|---|---|---|---|---|
+| `TortureContentionTest` | 210.4 s | 211.4 s | 210.7 s | 212.4 s | 213.5 s | 211.6 s | **209.2 s** |
+| `HttpTortureTest` | 176.8 s | 176.6 s | 175.1 s | 177.8 s | 180.3 s | 177.3 s | **174.2 s** |
+| `JdbcTortureTest` | 21.9 s | 21.9 s | 22.5 s | 23.2 s | 24.3 s | 21.6 s | **20.2 s** |
+| `LostAnswerTortureTest` | — | 15.9 s | 16.9 s | 19.6 s | 20.9 s | 17.6 s | **13.5 s** |
+| `TierATortureTest` | 46.0 s | 55.8 s | 53.3 s | 58.3 s | 61.4 s | 52.2 s | **44.6 s** |
+| `PowerCutTortureTest` | 26.6 s | 29.2 s | 30.2 s | 35.6 s | 36.4 s | 28.5 s | **24.2 s** |
+| whole run | 14:42 | 15:38 | 15:17 | 16:55 | 17:38 | 15:30 | **14:25** |
+
+**Every CPU-bound class is now at or below its first-ever sample**, and the whole run is the fastest of the
+seven. `PowerCutTortureTest`'s seven-point range is **24.2–36.4 s, a 1.50× spread**, with no change to that
+class in any of it.
+
+That settles the claim this ledger made and withdrew twice. The fifth entry called the five-point **1.37×** span
+"real"; the sixth withdrew the span reading on the strength of a sixth sample; the seventh puts the spread at
+**1.50×** — wider than the number that was once offered as evidence of a trend. **A 1.5× spread swallows any
+regression anyone would plausibly be looking for**, so the per-class series is finished as a drift instrument,
+and CLAUDE.md now carries the range rather than a percentage.
+
+The two wait-bound classes stayed inside **209.2–213.5 s** across all seven — a **1.02×** spread. That remains
+the only durable observation the series ever produced, and it is durable precisely because those two are
+insensitive to the thing that moves everything else.
+
+### What this run cannot say
+
+**Nothing about the fingerprint comparison under concurrency.** No file under `it/torture/` publishes a
+declaration, so the gated classes exercise the comparison only where there is nothing to compare. Unchanged
+across four steps, the end-to-end wiring, seven sweeps and five torture runs; still the only correctness item in
+this design with no test of any kind behind it, because closing it changes what the torture suite asserts.
+
+**Nothing about step 2's read.** The torture classes commit; they do not perform partition-scoped reads, and
+`PartitionScopedReads` has no gated caller.
+
+**Nothing about the end-to-end path.** That is `APartitionIsCheckedOutAndNavigatedOverHttpTest`, which is in the
+ordinary pass and the sweep, not here.
+
+**Windows is unchanged** — last green `10a013e`, 54 ledger entries ago.

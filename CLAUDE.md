@@ -242,12 +242,17 @@ This paragraph used to end by salvaging the series — "worth keeping for its sp
 latest value within 7% of the lowest. `TierATortureTest`, `JdbcTortureTest` and `LostAnswerTortureTest` all
 fell with it, in the same run whose ungated baseline went 7:56 → 7:18 and whose total went 17:38 → 15:30.
 
-**So the model that fits all six runs is: container speed wanders about ±20% across a day, CPU-bound tiers
-track it, wait-bound tiers do not.** `TortureContentionTest` and `HttpTortureTest` have been flat to ~1% for
-six runs, which is the only durable observation the series has produced. **No cross-run comparison of a
-CPU-bound tier is informative at one sample per run — not a step, not a span, not a trend.** Three timing
-claims in this project have been withdrawn on this point; the cheap habit that would have prevented all
-three is repeats before words.
+**So the model that fits all seven runs is: container speed wanders, CPU-bound tiers track it, wait-bound
+tiers do not.** `TortureContentionTest` and `HttpTortureTest` have stayed inside **209.2–213.5 s** across
+seven runs — a **1.02×** spread — and that is the only durable observation the series has produced.
+`PowerCutTortureTest` over the same seven ran **24.2–36.4 s**, a **1.50×** spread, with no change to that
+class in any of them. The seventh run came in at its series minimum and the whole run at 14:25, its fastest.
+
+**No cross-run comparison of a CPU-bound tier is informative at one sample per run — not a step, not a span,
+not a trend.** A 1.5× spread swallows any regression anyone would plausibly be looking for. Three timing
+claims in this project have been withdrawn on this point, the last of them a 1.37× "span" that the full
+seven-point range then exceeded; the cheap habit that would have prevented all three is repeats before
+words.
 
 ## Don't disturb a running build
 
