@@ -21303,3 +21303,70 @@ this design with no test of any kind behind it, because closing it changes what 
 ordinary pass and the sweep, not here.
 
 **Windows is unchanged** — last green `10a013e`, 54 ledger entries ago.
+
+## 2026-10-27 — the browser client wired, and a blocker this ledger named wrongly
+
+`ec36c70`. **Browser suite 35 files / 472 tests** with a clean typecheck, the three parity guards 14/14, and
+`repository-integration-tests` **1,410 / 0 / 59** — all before the push, the second step in a row that way.
+
+`RepositoryEndpoint.checkoutPartition(projectId, {branch|version}, member)` returning
+`PartitionCheckoutResult`, with `scoped: false` as a normal answer. `ClientRouteParityTest`'s recorded gap for
+this client is **closed and its entry removed**.
+
+### The correction, which is the substance
+
+The gap entry read: *"neither client has the fault-in layer that resolves them (step 4 of
+partition-scoped-reads.md, which does not exist on either side). Wiring the call before that layer would ship a
+checkout whose result cannot be navigated, so this waits on step 4."*
+
+**Step 4 landed and did not unblock this client.** Step 4 is the *EMF* proxy layer; this client has no EMF. Its
+project is an opaque `WireCodec` value the transpiled engine opens a workspace from, so nothing in TypeScript
+ever sees an element lookup to intercept. The blocker was misdiagnosed, and it took wiring the client to find
+out — the entry was written two steps earlier, satisfied one step earlier, and still applied.
+
+### What the browser can and cannot do
+
+**Can:** read one partition without the server materialising the project, with `snapshotElementCount` beside the
+fragment's own size reporting what it did not receive.
+
+**Can:** fetch the partition holding an id it could not resolve, by calling the same method again with that id
+and the same `version`. **The fetch is the resolution** — pinned by a test, including that the second call
+carries the version and not the branch, because a moved head would mix two versions into one model.
+
+**Cannot:** resolve a reference automatically. The equivalent fault-in belongs **inside the transpiled engine**,
+not in hand-written TypeScript: the engine is generated from `repository-core`/`repository-client` and is held to
+the Java implementation by five parity harnesses, so a TS-only layer would sit outside the thing that keeps the
+two honest. That is the real blocker, it is larger than this note has scoped, and naming it correctly is the
+only thing this entry can claim to have fixed about it.
+
+### The lesson, which generalises past this feature
+
+A debt entry that names its blocker beats one that offers an excuse — that was the explicit reasoning when the
+entry was written, and it still holds. But **a named blocker can be the wrong one, and then satisfying it looks
+like progress and is not.** Step 4 closing read as "the browser is now unblocked" in two separate entries of
+this ledger. Nothing checked that causal claim until the work was attempted.
+
+**A blocker is a claim about causation and deserves the scepticism a measurement gets.** This project already
+demands repeats before a timing claim; the equivalent for a blocker is to say which line of code would change
+when it clears, and the entry said nothing a test or a diff could have checked.
+
+### One thing this trade made worse, recorded rather than left implicit
+
+The route-parity entry is gone because the route is now named — correctly, since that guard measures routes and
+not capabilities. The capability limitation moved to the design note. **It is therefore no longer enforced by
+anything**: no check fails if someone writes browser code that assumes a fragment is navigable. The previous
+arrangement had the limitation in a guard for the wrong reason; the new one has it in the right place with no
+teeth. That is a net improvement in accuracy and a net loss in enforcement, and saying so is cheaper than
+pretending the move was free.
+
+### What is still open
+
+**Nothing about concurrency.** The fingerprint comparison has never run under concurrent load — unchanged across
+four steps, two client wirings, seven sweeps and five torture runs. Still the only correctness item in this
+design with no test of any kind behind it.
+
+**A scoped checkout still answers only on snapshot-bearing heads** — one in five at the default interval.
+
+**A fragment is still not writable**, on either client.
+
+**Windows is unchanged** — last green `10a013e`, 55 ledger entries ago.
