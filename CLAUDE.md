@@ -24,7 +24,7 @@ mvn -B -ntp install -DskipTests                      # ~/.m2 + every module's ta
 mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package -DskipTests
 mvn -pl repository-dist -am package -DskipTests       # the SERVER dist — a second freshness guard
 npm --prefix vellum-client-web/e2e ci                # NOT vellum-client-web — see below
-npm --prefix vellum-svelte-web run build             # and vellum-vue-web
+for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run build; done   # in THAT order
 ```
 
 - **No `~/.m2/toolchains.xml`** → both Tycho tiers fail at 10–80 s with `No toolchain found for type jdk`. The
@@ -33,23 +33,34 @@ npm --prefix vellum-svelte-web run build             # and vellum-vue-web
 - **`playwright` missing** → eight browser tiers fail in under a second. `vellum-client-web/e2e` has its **own**
   `package.json` and is the one that declares playwright; installing in the parent directory succeeds and fixes
   nothing. Never run `playwright install` — the browsers are already at `/opt/pw-browsers`.
-- **`vellum-svelte-web/dist` / `vellum-vue-web/dist` unbuilt** → the two example SPAs and the starter-template
-  verify fail on `Cannot find module '@vellum/svelte'`. The adapters' own typecheck and test pass regardless,
-  because only their *consumers* need the built output. Built, not only installed.
-- **…and STALE those two dists silently, which is the trap the other guards do not have.** Both adapters
-  depend on `@vellum/client` as `file:../vellum-client-web`, so **any change under
-  `vellum-client-web/src` leaves both `dist/` directories describing the previous version** — and
-  **nothing checks it**. The engine bundle and the server dist each refuse loudly with the file that aged
-  them; here there is only the *missing*-build failure above, so a stale-but-present dist lets all
-  seventeen SPA-consuming tiers pass against yesterday's client and say nothing. So after editing
-  `vellum-client-web/src`, rebuild both before believing any of them:
+- **A `dist/` unbuilt** → its consumers fail on `Cannot find module '@vellum/svelte'`. The adapters' own
+  typecheck and test pass regardless, because only their *consumers* need the built output. Built, not only
+  installed — and the five builds are ordered, because each links the one before it.
+- **…and a STALE dist, which used to be the trap the other guards did not have.** Every package above depends
+  on `@vellum/client` as `file:../vellum-client-web` and resolves it through `dist`, so **any change under
+  `vellum-client-web/src` leaves every dist downstream of it describing the previous version**. There was only
+  the *missing*-build failure above, which is loud; a stale-but-present dist let every check that reads one pass
+  against yesterday's client and say nothing. **There is now a third freshness guard** and it refuses them,
+  naming the source file that aged each dist and the one command that fixes it, deepest dependency first:
 
   ```
-  npm --prefix vellum-svelte-web run build && npm --prefix vellum-vue-web run build
+  STALE: @vellum/react's dist is older than its sources
+         newer: vellum-client-web/src/endpoint.ts
+         rebuild: npm --prefix vellum-react-web run build
   ```
 
-  A freshness guard for this surface is raised as a decision in the ledger (2026-10-27) and deliberately
-  not added, because it changes what those seventeen checks assert.
+  It covers every check whose working directory links a package by `file:` (sixteen npm tiers), the five
+  `run-spa-*` tiers, and the starter-template verify. Derived from the `file:` specs, not listed, so a new
+  adapter or example app is covered by existing. Two things about it are worth knowing. It checks what a
+  package **links**, never the dist that package builds for itself — otherwise `vellum-client-web`'s own two
+  tiers and the `run-spa-*` tiers, which rebuild what they read, would refuse on an edit they handle
+  correctly. And staleness **propagates along the links**: one touch of a client source ages the client's dist
+  and every adapter's, which is both what CI produces by construction and why one refusal lists every rebuild
+  instead of surfacing them a container round at a time.
+
+  It found a real one on its first run: `vellum-react-web/dist` was a month behind, because the provisioning
+  line here said *svelte and vue* and no more, and `vellum-example-spa`'s two checks had been green against it
+  throughout. Do not set `VELLUM_SKIP_FRESHNESS=1`, for the reason the engine-bundle section gives.
 - **A stale `repository-dist`** → **fourteen** browser tiers refuse in under a second with `STALE: the server
   dist is older than its sources`, naming the file that aged it. This is a **second** freshness guard, separate
   from the engine bundle's, and it bites a different change: the bundle guard watches

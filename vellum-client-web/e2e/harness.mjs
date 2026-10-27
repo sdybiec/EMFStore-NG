@@ -13,9 +13,9 @@ import http from "node:http";
 import net from "node:net";
 import { spawn, execSync } from "node:child_process";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { OVERRIDE, describe, engineBundleStaleness, lenient, newestOf, newestUnder }
+import { OVERRIDE, dependencyDistStaleness, describe, engineBundleStaleness, lenient, newestOf, newestUnder }
   from "../../vellum-engine-mergecore/parity/freshness.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -39,8 +39,14 @@ export const SKIP = 2;
  * start. Sharing the module rather than the logic keeps one implementation: a second copy is a thing to keep in
  * step, not a proof.
  */
-function staleArtifacts() {
+function staleArtifacts(reads) {
   const stale = [];
+
+  // The third surface: the `file:`-linked package dists. Only the tiers that name an app they do not build
+  // themselves pay for this — `reads` is a list of package directories, and what is checked is what each one
+  // *links* (see `dependencyDistStaleness`). The harnesses that run `tsc` in `vellum-client-web` during
+  // `buildAssets` pass nothing, because they rebuild the only dist they read.
+  for (const s of dependencyDistStaleness(reads.map((d) => relative(REPO, resolve(REPO, d))))) stale.push(s);
 
   const libDir = join(SERVER_DIST, "lib");
   const distInputs = readdirSync(libDir)
@@ -70,8 +76,12 @@ function staleArtifacts() {
  *
  * `VELLUM_SKIP_FRESHNESS=1` downgrades it to a warning, for the case where you are deliberately testing an old
  * server against a new client.
+ *
+ * `reads` names package directories whose `file:`-linked dists this tier consumes without building — the five
+ * `run-spa-*` tiers pass the example SPA, whose `vite build` they run but whose `@vellum/client` and
+ * `@vellum/react` dists they cannot produce. Default empty, so a harness that builds what it reads is unaffected.
  */
-export function requirePrereqs() {
+export function requirePrereqs({ reads = [] } = {}) {
   const need = (path, hint) => {
     if (!existsSync(path)) {
       console.log(`SKIP: missing ${path}\n      build it: ${hint}`);
@@ -87,7 +97,7 @@ export function requirePrereqs() {
     process.exit(SKIP);
   }
 
-  const stale = staleArtifacts();
+  const stale = staleArtifacts(reads);
   if (stale.length > 0) {
     const relaxed = lenient();
     for (const s of stale) console.log(describe(s, relaxed ? "WARN" : "STALE"));

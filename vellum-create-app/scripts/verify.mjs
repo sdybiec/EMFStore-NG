@@ -4,6 +4,8 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECKOUT_ROOT, ENGINE_BUNDLE_DIR, FRAMEWORKS, scaffold } from "../src/scaffold.mjs";
+import { OVERRIDE, dependencyDistStaleness, describe, lenient }
+  from "../../vellum-engine-mergecore/parity/freshness.mjs";
 
 /**
  * Scaffolds every template and *builds* it — the check the vitest suite deliberately does not do.
@@ -54,6 +56,23 @@ if (!existsSync(bundles)) {
   );
   process.exit(1);
 }
+
+/**
+ * A generated app depends on `@vellum/client` and its framework adapter through `file:` specs into this checkout,
+ * and resolves both through their built `dist/` — so a stale dist here means this verifies a starter template
+ * against an adapter nobody is shipping. The example app whose `node_modules` each generated app borrows has the
+ * same two links, which is what makes the set checkable without naming it: the table below is `FRAMEWORKS`.
+ *
+ * Missing is reported by the borrow check in the loop; this is the stale-but-present case, which has no other
+ * symptom.
+ */
+const staleDists = dependencyDistStaleness(Object.values(FRAMEWORKS).map((spec) => spec.exampleDir), CHECKOUT_ROOT);
+if (staleDists.length > 0 && !lenient()) {
+  process.stderr.write(`${staleDists.map((s) => describe(s)).join("\n")}\n\n`
+    + `a template built against these would not reflect your working tree; set ${OVERRIDE}=1 to verify anyway\n`);
+  process.exit(1);
+}
+for (const s of lenient() ? staleDists : []) process.stdout.write(`${describe(s, "WARN")}\n`);
 
 const workspace = mkdtempSync(join(tmpdir(), "create-vellum-app-verify-"));
 try {

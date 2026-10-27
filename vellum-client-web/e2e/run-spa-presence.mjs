@@ -41,7 +41,7 @@ function skip(msg) {
 // Shared with every other live tier: presence of a JDK, the server dist and the transpiled engine — and,
 // the part these runners never had, a FRESHNESS check that fails when an artifact is older than the
 // sources it was built from. Rolling their own existence checks meant a stale dist was used in silence.
-requirePrereqs();
+requirePrereqs({ reads: [SPA] });
 if (!existsSync(join(SPA, "node_modules"))) skip("SPA deps not installed — run `npm --prefix vellum-example-spa install`");
 
 console.log("building the example SPA (vite build)…");

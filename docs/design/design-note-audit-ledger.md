@@ -21452,3 +21452,130 @@ by nothing. Recorded there as a net gain in accuracy and a net loss in enforceme
 could have caught a regression against it and cannot.
 
 **Windows is unchanged** — last green `10a013e`, 56 ledger entries ago.
+
+## 2026-10-27 — the third freshness guard, built; and it found a month-old dist on its first run
+
+The decision raised in the previous entry, applied. The `file:`-linked JavaScript dists now refuse a check that
+would read one built before the sources behind it, which is what the engine bundle and the server dist have
+always done.
+
+### What was built, and how it differs from what was raised
+
+The raised decision was narrow: *refuse when `vellum-svelte-web/dist` or `vellum-vue-web/dist` is older than
+`vellum-client-web/src`.* What is committed is the same rule over the graph those two are an instance of, because
+writing the narrow version meant writing the general one and then throwing information away.
+
+`linkedPackages` reads every directory with a `package.json` and records its `file:` specs as edges — derived
+from the specs, not listed, which is the server dist's choice of deriving its inputs from the jars it packages
+rather than a hand-kept list. `staleLinkedDists` is pure over `{links, source, distAt}`, for `selectBundles`'
+reason: the rule can then be proven against a described graph in milliseconds instead of only by whatever state
+a container happens to be in.
+
+Three differences from the raised shape are worth naming:
+
+**It is five dists, not two.** `@vellum/client`, `@vellum/react`, `@vellum/svelte`, `@vellum/vue` and
+`@vellum/testkit` all publish one and all link one. Naming two of them was an artefact of which two had bitten.
+
+**Staleness propagates along the links.** A package's effective source time is the newest of its own sources and
+its dependencies' *source* times, not their build times. One touch of `vellum-client-web/src/endpoint.ts`
+therefore ages the client's dist and every adapter's in one pass, and the refusal lists every rebuild in
+dependency order. The alternative — per-package comparison — surfaces the same work one container round at a
+time, because rebuilding the client is what makes the adapters stale. It is also the ordering CI produces by
+construction: each package is built in the step before the one that links it, in one job, which is why **CI's
+dists cannot be stale and a working tree's can**, and why nothing in a workflow file was ever going to catch
+this.
+
+**It checks what a package links, never the dist that package builds for itself.** This was not in the raised
+decision and is the thing that makes the guard usable. `vellum-client-web`'s own typecheck and test compile from
+`src` and never read `dist`; the five `run-spa-*` tiers run `vite build` on `vellum-example-spa` themselves. A
+guard on a dependant's own dist would refuse all seven of those on an edit they handle correctly — the kind of
+false refusal that gets a guard switched off rather than fixed.
+
+### Where it is enforced, and the count the raised decision got wrong
+
+| surface | checks | how it knows what they read |
+|---|---|---|
+| `run-ci-tiers.mjs`, per tier | 16 | the `file:` links of the tier's own working directory |
+| `requirePrereqs({ reads })` | 5 | the SPA directory each `run-spa-*` tier already names |
+| `vellum-create-app/scripts/verify.mjs` | 1 | `FRAMEWORKS`' `exampleDir`, whose `node_modules` it borrows |
+
+Twenty-two, not the seventeen raised — and the earlier list was wrong in both directions. It omitted
+`@vellum/testkit`'s and `@vellum/desktop`'s four checks, and it named `run-adapters-live`, which imports the
+adapters from `../../vellum-svelte-web/src/workspace.js`. **That tier reads adapter source, not adapter dist,
+and a dist guard does not apply to it.** Treat the twenty-two as derived and re-derivable (tiers whose `cwd`
+links a package, plus the two declared sites) rather than as a number to maintain, for the reason the 51 and the
+`it/torture/` count both gave.
+
+The runner is the enforcement point for the npm tiers because it is the only place a check and the artefact it
+reads meet without a build in between. It checks at the tier's turn rather than once up front, which matters:
+the browser harnesses run `tsc` in `vellum-client-web` while building their page assets, and browser-e2e runs
+before web-ci — so a dist can be freshened *during* a sweep, and a tier that reads the freshened one is reading
+current output. A refusal computed up front would have been a refusal about the tree twenty minutes earlier.
+
+### It found one immediately, and the finding is about the eight sweeps before it
+
+First run against an untouched tree: **`vellum-react-web/dist` was built 2026-09-26 17:33:54, twelve seconds
+after this container's clone, and `vellum-client-web/src` has moved many times since.** The runner refused
+`@vellum/example-rubric-spa`'s two checks and nothing else.
+
+The cause is in this file's own provisioning block, which said *svelte and vue* and no more — because those are
+the two that produced a visible failure once. React's dist existed from container setup, so it never produced
+the missing-module error, and `vellum-example-spa`'s typecheck and test have been green against a month-old
+adapter through all eight sweeps recorded here. Every one of those greens is correct about what it ran and says
+nothing about the adapter in the tree, which is the exposure the previous entry described in the abstract while
+an instance of it sat in the container the entry was written in.
+
+CLAUDE.md's provisioning line is now all five builds in dependency order.
+
+### Falsified, six ways
+
+- **15 pure-rule tests** (`vellum-client-web/test/freshness.test.ts`): the fresh case, the named rebuild
+  command, propagation through a two-link chain in rebuild order, one report per dist however many paths reach
+  it, an absent dist left alone, a package outside the asked-for closure left alone, a `file:` cycle broken
+  rather than recursed, a dangling `file:` spec not read as fresh-at-zero, and the own-dist exclusion both ways.
+  The browser suite is 36 files / 487 tests with them, from 35 / 472.
+- Three of those tests read the real checkout, and one is a drift guard rather than a unit: **every `file:` spec
+  in the tree resolves to a package the reader knows.** A spec naming something it does not treat as a package
+  would be an edge the guard cannot follow, and the dist behind it would go unchecked with nothing saying so.
+  The engine bundle's over-refusal is deliberate; an under-refusal here would not be.
+- **By hand, on the real tree:** `touch vellum-client-web/src/endpoint.ts` → the client's dist and each adapter's
+  reported in rebuild order, `vellum-client-web`'s own closure still clean.
+- **Through the runner:** two checks refused in 0.0 s with `STALE: @vellum/react's dist is older than its
+  sources`, and exactly those two — including `@vellum/react`'s own typecheck and test, which read their own
+  `src` and are correctly left alone by a guard on the dist they publish.
+- **Through the harness:** `run-spa-live.mjs` refused before launching anything, naming the client's and
+  react's dists.
+- **Through verify:** `verify.mjs` exited 1 naming four dists, before scaffolding.
+- **The override:** `VELLUM_SKIP_FRESHNESS=1` downgrades each to `WARN` and proceeds. Recorded because it is
+  the behaviour the other two guards have, not because it should be used.
+
+**No falsification-manifest row.** The replayer runs a JUnit subject in a Maven module; this guard's subject is
+a vitest file. That is the same treatment the engine-bundle and server-dist guards get — neither has a row
+either — and it is a gap in the manifest's reach, not a judgement that these are proven differently.
+
+### What this run cannot say
+
+**It does not say the react staleness was a defect.** The guard asserts the build ordering CI produces, not that
+a stale dist is observably wrong. An adapter is a thin binding whose emitted `.d.ts` mostly *references*
+`@vellum/client` rather than inlining it, so most stale dists are harmless — the argument the previous entry
+recorded against building this at all. That argument still stands, and it was overridden on the engine bundle's
+recorded grounds: deciding which `.d.ts` inlined an inferred type from upstream cannot be done from mtimes, so
+the choice is between over-refusing for one `npm run build` and under-refusing silently. **Over-refusal is the
+accepted cost here, stated rather than discovered later.**
+
+**It does not cover a direct invocation.** `npm --prefix vellum-example-spa test`, run by hand, reads whatever
+dist is there. The guard lives at the runner, the harness and verify because that is where the checks are
+driven; a tier run outside all three is unguarded, exactly as a parity harness loaded by something other than
+`load-bundle.mjs` would be. In CI it does not matter, because CI builds in the same job.
+
+**Nothing about concurrency.** The fingerprint comparison has still never run under concurrent load — unchanged
+across four steps, two client wirings, eight sweeps and five torture runs.
+
+**No sweep at this commit yet.** What ran here is the web-ci workflow twice — 16 of 19 the first time (the two
+refusals above, plus `@vellum/client`'s typecheck on a misplaced `@ts-expect-error` in the new test file, the
+directive sitting above a two-line import and so covering neither line that erred) and 19 of 19 after the
+rebuild and the fix — the new test file, and the by-hand falsifications. No Java
+changed, so the integration module is not owed; the docs-tagged pass is, and ran: **126 tests, 0 failures**
+(11 + 7 + 108 across the three modules), `WindowsGapIsDerivedTest` and `BrowserTierCountsTest` among them.
+
+**Windows is unchanged** — last green `10a013e`, 57 ledger entries ago.
