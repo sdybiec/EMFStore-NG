@@ -211,11 +211,15 @@ jobs:
           POSTGRES_URL: jdbc:postgresql://localhost:5432/vellum
           POSTGRES_USER: vellum
           POSTGRES_PASSWORD: vellum
-        # A PATTERN, not a class: PostgresPartitionedReadIntegrationTest was added for partition-scoped
-        # reads, whose saving lives in `versions.data` — the one column whose storage class differs by
-        # dialect (BYTEA here, BLOB on H2). Naming one class meant a second one would have compiled,
-        # self-skipped nowhere, and simply never run on this tier.
-        run: mvn -B -ntp -Ppostgres-it -pl repository-server -am '-Dtest=Postgres*IntegrationTest' -Dsurefire.failIfNoSpecifiedTests=false test
+        # BOTH classes, named. PostgresPartitionedReadIntegrationTest was added for partition-scoped reads,
+        # whose saving lives in `versions.data` — the one column whose storage class differs by dialect (BYTEA
+        # here, BLOB on H2) — and naming only the first class meant the second compiled, self-skipped nowhere,
+        # and simply never ran on this tier. A glob (`Postgres*IntegrationTest`) fixes that and breaks
+        # EnvGatedSuitesAreWiredTest, whose whole job is reading this `-Dtest=` list to check that a
+        # self-disabling suite is run by a step that sets its variable: it cannot expand a pattern, and said so
+        # by reporting its own scan as the suspect. So the list is explicit, and a third class forgotten here is
+        # caught by InvocationInventoryTest's count reconciliation against the verification map.
+        run: mvn -B -ntp -Ppostgres-it -pl repository-server -am -Dtest=PostgresStoreIntegrationTest,PostgresPartitionedReadIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test
 
   # The replay tool's skip rule decides what NOT to run, so a bug in it is silent by construction: it can only
   # cause a row to be skipped that should have been replayed, and the report then reads "skipped" rather than

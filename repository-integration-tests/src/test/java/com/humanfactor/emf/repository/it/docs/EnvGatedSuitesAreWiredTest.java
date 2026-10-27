@@ -67,8 +67,17 @@ class EnvGatedSuitesAreWiredTest {
     private static final Pattern SELF_DISABLING_GATE = Pattern.compile(
             "@EnabledIf(EnvironmentVariable|SystemProperty)\\s*\\(\\s*named\\s*=\\s*\"([A-Za-z0-9_.]+)\"");
 
-    /** {@code -Dtest=SomeTest} in a workflow's {@code run:} line. */
-    private static final Pattern SELECTS_TEST = Pattern.compile("-Dtest=([A-Za-z0-9_$]+)");
+    /**
+     * {@code -Dtest=SomeTest} in a workflow's {@code run:} line, or a comma-separated list of them.
+     *
+     * <p>The list form was added because a step that runs two env-gated suites used to be read as running
+     * only the first: this captured one identifier and stopped at the comma, so the second class was invisible
+     * to the wiring check while looking wired to a reader. The alternative the step tried first was a glob
+     * ({@code -Dtest=Postgres*IntegrationTest}), which this cannot expand at all — it matched up to the
+     * {@code *}, resolved to no class, and dropped the step's suites entirely, which is what made the floor
+     * below fail with "the scan has drifted". It had.
+     */
+    private static final Pattern SELECTS_TEST = Pattern.compile("-Dtest=([A-Za-z0-9_$,]+)");
 
     /** A workflow step boundary, so a step's own {@code env:} can be told from a neighbour's. */
     private static final Pattern STEP_START = Pattern.compile("^\\s*-\\s+(name|uses):");
@@ -91,15 +100,17 @@ class EnvGatedSuitesAreWiredTest {
             for (int i = 0; i < lines.size(); i++) {
                 Matcher selects = SELECTS_TEST.matcher(lines.get(i));
                 while (selects.find()) {
-                    String variable = gatedByClass.get(selects.group(1));
-                    if (variable == null) {
-                        continue; // not an env-gated suite; nothing to wire
-                    }
-                    if (step(lines, i).contains(variable)) {
-                        wired++;
-                    } else {
-                        unwired.add(RepoPaths.slashed(repo.relativize(workflow)) + ":" + (i + 1) + " runs "
-                                + selects.group(1) + ", which disables itself unless " + variable + " is set");
+                    for (String selected : selects.group(1).split(",")) {
+                        String variable = gatedByClass.get(selected);
+                        if (variable == null) {
+                            continue; // not an env-gated suite; nothing to wire
+                        }
+                        if (step(lines, i).contains(variable)) {
+                            wired++;
+                        } else {
+                            unwired.add(RepoPaths.slashed(repo.relativize(workflow)) + ":" + (i + 1) + " runs "
+                                    + selected + ", which disables itself unless " + variable + " is set");
+                        }
                     }
                 }
             }
