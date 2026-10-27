@@ -22687,3 +22687,90 @@ it would turn the 18 into 19.
 tests pass and none touch a declaration or a scoped read.
 
 **Windows is unchanged** — last green `10a013e`, 70 ledger entries ago.
+
+## 2026-10-27 — partitioning on PostgreSQL: the oldest unexamined corner, and two guards about the attempt to examine it
+
+Five entries have closed by naming this gap: every partitioning test ran on H2, and the Postgres tier's five
+tests cover the fleet-shared stores without touching a declaration or a scoped read. Closed.
+`PostgresPartitionedReadIntegrationTest`, **4 of 4 against a real PostgreSQL 16**.
+
+### Why it was a real gap and not a completeness ritual
+
+`VellumSchema` names the reason itself: `versions.data` is *"the ONE column whose storage class has to differ
+by dialect"* — `BYTEA` on PostgreSQL, which TOASTs a large value out of line, against `BLOB` on H2, chosen
+because H2 holds `BYTEA` inline and retained **8–9× one row** on this project's own measurement.
+
+A partition-scoped read is built entirely on reading that column *lazily*. `PartitionReads.of` requires the
+snapshot's state to be a `BlobBackedProject`, and `JdbcPersistenceProvider.lazySnapshotAt` carries its own
+comments about `rs.getBytes` materialising the whole BYTEA where `getBinaryStream` does not. **So "does the
+saving survive on Postgres" had a dialect-specific answer, and the answer was never checked.** It survives:
+`residentElements()` is 0 after a scoped read on BYTEA, exactly as on H2.
+
+The four tests are the declaration's two columns written and read as one; FORMAT_5 stamped at commit into BYTEA
+and read back, answering a non-root member with its real root; the undecoded-snapshot assertion; and the
+stale-declaration refusal.
+
+**The third is the class's reason for existing and it is falsified on this dialect**, with the injection the H2
+test records: `elementForReading` swapped for `element` gives `expected: <0> but was: <7>` — the partition's
+seven members promoted into the overlay. Without it, a buffering driver or pool would leave every other
+assertion passing while the saving was gone, which is precisely the failure a dialect difference would produce.
+
+**No manifest row.** The injection needs a live PostgreSQL, which is environment-dependent rather than merely
+expensive — a worse fit than the Tycho case the manifest's header already keeps out. Recorded here instead,
+which is what that header says to do.
+
+### The tier would have hidden the whole class
+
+The step ran `-Dtest=PostgresStoreIntegrationTest` — **a specific class**. A second class gated the same way
+would have compiled, self-skipped nowhere, and simply never run on the only tier that sets `POSTGRES_URL`. It
+would have looked like coverage and been a file.
+
+The first fix was a glob, `-Dtest=Postgres*IntegrationTest`. The owed module run then produced two guards.
+
+### `EnvGatedSuitesAreWiredTest` suspected its own scan, and was right
+
+Its message says: *"no workflow was found running any self-disabling suite, so this check verified nothing —
+and with nothing reported unwired above, the `-Dtest=` scan or the annotation scan has drifted rather than CI
+having changed."* It had. The pattern is `-Dtest=([A-Za-z0-9_$]+)`, which matched up to the `*`, resolved to no
+class, and dropped the step's suites entirely.
+
+**A guard that names its own instrument as a candidate is a guard worth having**, and this is the first time in
+this ledger one has done so and been correct about it. The alternative reading — "CI changed" — was available
+and wrong.
+
+So the step names both classes and **the scan now reads a comma-separated list**, which closes a hole the glob
+would have papered over instead: the old pattern stopped at the first comma, so a step running two gated suites
+was read as running only the first, and the second was invisible to the wiring check while looking wired to
+anyone reading the YAML. Falsified by removing `POSTGRES_URL` from the step — the guard now names **both**
+classes, where before it could only have named one.
+
+Explicit costs nothing in coverage, which is why it is the right answer rather than merely the compatible one:
+a third class forgotten in that step is caught by the count reconciliation below.
+
+### `InvocationInventoryTest`: the map said 5, the sources gate 9
+
+The second guard. `verification-map.md` is the document whose job is "what is gated and how to enable it", and
+its POSTGRES_URL row still said five. Updated to nine with the split named — five for the fleet-shared stores,
+four for partition-scoped reads against BYTEA — and that reconciliation is what makes the explicit list safe.
+
+### Figures
+
+Module green: core **376 / 0 / 0**, client **252 / 0 / 0**, server **1,101 / 0 / 10**, integration tests
+**1,414 / 0 / 59**. The server module moved from 1,097 / 0 / 6: **+4 tests and +4 skips**, which is the new
+class self-skipping in the default build and running only where the variable is set. The Postgres tier is now
+**9** tests. The **18** gated torture methods are untouched — this class gates on an environment variable, not
+on `vellum.torture`.
+
+### What this cannot say
+
+**Nothing about Postgres under the other dialect-sensitive paths of this feature.** The four tests cover the
+declaration columns, stamping, lazy reading and the stale gate. The commit-path *assignment* walk, the
+snapshot-interval interaction and the caching decorator over a real database are all still H2-only.
+
+**Nothing about an in-memory node answering the negative cleanly** — still the cheap unwritten test, now the
+oldest named gap in this feature's list, since this entry closes the one that held that title.
+
+**No sweep at this commit.** The module run is the broad check; the gate's other fifty-one checks have not run
+against this change.
+
+**Windows is unchanged** — last green `10a013e`, 71 ledger entries ago.
