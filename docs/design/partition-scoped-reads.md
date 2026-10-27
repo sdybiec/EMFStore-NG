@@ -468,13 +468,35 @@ and deserves the same scepticism as a measurement.**
 **Steps 2, 3 and 4 are built — see the "as built" sections above — and this paragraph said "No step above has
 been built" for all three of them.** It was written before any of them existed and never re-read, which is
 worth recording here rather than quietly deleting: a status line that contradicts its own document is how a
-question goes unasked, and one did. Nothing on a running server publishes the fragmenting half of a
-declaration, so `declarationFingerprint` is always empty, so **no production server can serve a scoped read or
-even stamp a partitioning** — the feature is dormant end to end, reachable only from a test that calls
+question goes unasked, and one did. Nothing on a running server could publish the fragmenting half of a
+declaration, so `declarationFingerprint` was always empty, so **no production server could serve a scoped read
+or even stamp a partitioning** — the feature was dormant end to end, reachable only from a test that called
 `setFragmenting` past the service. Four steps were built and nine ledger entries went by without that being
-noticed, while this section said the steps did not exist. Written up as a decision in the ledger
-(2026-10-27, *"the fingerprint under concurrency, written up as a decision"*), with the publish path as the
-first option.
+noticed, while this section said the steps did not exist.
+
+## The publish path, as built
+
+`POST /projects/{id}/declaration` publishes both halves and `GET` reads them back, on both clients and over
+Hessian (`MetamodelEndpoint.declarationOf` / `setDeclaration`). ADMINISTER, like the metamodel upload the
+declaration is derived from, because it decides how every later snapshot is cut.
+
+**One call rather than two, and one read rather than two, in both stores.** A declaration is one fact and the
+two halves were separately writable and separately readable, so a publish racing a read produced
+`fingerprintOf(newContainment, oldFragmenting)` — a pair never published. On the read side that is a transient
+decline; on the **write** side it is permanent, because `assignmentFor` stamps a snapshot with a fingerprint of
+whatever pair it read, and a snapshot stamped under a pair nobody published can never be matched by any reader.
+So the tear is removed rather than tested: one `UPDATE` and one `SELECT` in the JDBC store, one lock across two
+maps in the in-memory one, and a bounded race test that fails against the two-call shape.
+
+**It does not re-partition history.** An assignment is computed where a snapshot is stored, so a declaration
+governs commits made after it; a scoped read of an older version still declines. Retracting either half returns
+the project to unscoped for later commits.
+
+**What the dormancy cost, recorded because it is the lesson rather than the feature:** every test of steps 2–4
+published through the provider, which is exactly why they passed while no server could. A test that reaches
+around the gap it covers is how four steps shipped unreachable. The end-to-end test now goes through the
+routes and asserts the dormancy as its first step, so a regression of the publish path fails rather than
+silently returning the feature to answering `scoped: false` forever.
 
 Step 1 is still not designed, and that part is unchanged: the index-size measurement it was waiting on turned
 out not to separate the candidates, so the choice is about migration and about readability-without-the-index.

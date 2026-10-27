@@ -234,6 +234,49 @@ paths:
         "200": { description: "Either the partition (scoped: true) or the negative (scoped: false)." }
         "403": { $ref: '#/components/responses/Forbidden' }
 
+  /projects/{projectId}/declaration:
+    get:
+      summary: Read the project's partitioning declaration
+      description: >
+        Both halves of the declaration — `containment`, the features holding parent→child edges, and
+        `fragmenting`, which of those features start a new partition. Answers 200 either way: `declared: false`
+        means this project has not published both halves, which is a normal answer about a project that exists
+        and is why it is not a 404. A project with no declaration is partitioned not at all: its snapshots are
+        stamped "no declaration" and `/checkout-partition` answers `scoped: false` for every member.
+        Requires READ.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "Either the declaration (declared: true) or the negative (declared: false)." }
+        "403": { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: Publish the project's partitioning declaration
+      description: >
+        Publishes both halves at once, and is the only way to publish `fragmenting`. Both are required for the
+        declaration to mean anything — containment alone says what holds a partition together and nothing about
+        where one ends — so they are set in a single change that no reader and no commit can observe half of.
+        Sending `null` for either half retracts the declaration, after which new snapshots carry no
+        partitioning again. It does NOT re-partition history: an assignment is computed where a snapshot is
+        stored, so this applies to snapshots written after it, and a scoped read of an older version still
+        answers `scoped: false`. The feature names are the client's own derivation from its metamodel, in the
+        same comma-separated syntax as the `containment` field of `/share`; the server stores them opaquely and
+        never parses a metamodel. Requires ADMINISTER, like the metamodel upload it is derived from, because it
+        changes how every later snapshot is cut.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                containment: { type: string, nullable: true, description: "Comma-separated containment features." }
+                fragmenting: { type: string, nullable: true, description: "Comma-separated features that cut." }
+      responses:
+        "200": { description: The declaration as stored after the publish, in the GET's shape. }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
   /projects/{projectId}/checkoutVersion:
     get:
       summary: Check out a specific version

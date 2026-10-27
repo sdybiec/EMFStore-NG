@@ -89,6 +89,12 @@ class HessianSurfaceParityTest {
             Map.entry("canonicalForm", "canonicalForm"),
             Map.entry("historyChain", "historyChain"),
             Map.entry("contentType", "contentTypeOf"),
+            // The route has a GET and a POST; `declarationOf` is the half this map checks for, and
+            // `setDeclaration` sits beside it on the same interface. Served rather than recorded as debt
+            // because the work was two methods on an interface with one implementor — unlike
+            // `checkout-partition` below, which needs the snapshot-stream wire format extended. A debt entry
+            // for twenty lines would be the rationalisation this map exists to prevent.
+            Map.entry("declaration", "declarationOf"),
             Map.entry("delete", "deleteProject"),
             Map.entry("exportHistory", "exportHistory"),
             Map.entry("head", "headOf"),

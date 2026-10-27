@@ -226,6 +226,58 @@ public final class JdbcPersistenceProvider
         }
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>One statement, which is the whole point: the two columns change together or not at all, so no reader
+     * and no commit can observe a half-published declaration. The interface's default does it in two calls and
+     * says why that is not good enough.
+     */
+    @Override
+    public void setDeclaration(String projectId, String containmentFeatures, String fragmentingFeatures) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "UPDATE projects SET containment = ?, fragmenting = ? WHERE id = ?")) {
+            ps.setString(1, containmentFeatures);
+            ps.setString(2, fragmentingFeatures);
+            ps.setString(3, projectId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw fail("setDeclaration", e);
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>One statement, for the other half of {@link #setDeclaration}'s reason: an atomic write does not make a
+     * reader safe, because two separate {@code SELECT}s straddle the commit between them.
+     */
+    @Override
+    public java.util.Optional<Declaration> declaration(String projectId) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT containment, fragmenting FROM projects WHERE id = ?")) {
+            ps.setString(1, projectId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return java.util.Optional.empty();
+                }
+                String containmentFeatures = blankToNull(rs.getString(1));
+                String fragmentingFeatures = blankToNull(rs.getString(2));
+                return containmentFeatures == null || fragmentingFeatures == null
+                        ? java.util.Optional.empty()
+                        : java.util.Optional.of(new Declaration(containmentFeatures, fragmentingFeatures));
+            }
+        } catch (SQLException e) {
+            throw fail("declaration", e);
+        }
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+
     @Override
     public void setFragmenting(String projectId, String fragmentingFeatures) {
         try (Connection c = dataSource.getConnection();

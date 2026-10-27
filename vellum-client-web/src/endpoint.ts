@@ -59,6 +59,17 @@ export const wouldBeAccepted = (verdict: ConformanceVerdict): boolean =>
 export const wouldBeFlagged = (verdict: ConformanceVerdict): boolean =>
   verdict.governed && !verdict.enforced && verdict.violations.length > 0;
 
+/**
+ * A project's partitioning declaration, or the server's statement that it has none.
+ *
+ * `declared: false` is a **normal answer** about a project that exists: both halves are required for a
+ * declaration to name a cut, so a project with one or neither has none. It is also the one cause of an unscoped
+ * {@link PartitionCheckoutResult} that a caller can remedy, by publishing one.
+ */
+export type DeclarationResult =
+  | { declared: false }
+  | { declared: true; containment: string; fragmenting: string };
+
 /** The receipt a commit returns: the new version id, its branch, and its sequence number. */
 export interface CommitReceipt {
   version: string;
@@ -366,6 +377,46 @@ export class RepositoryEndpoint {
       "GET",
       `/projects/${seg(projectId)}/checkout-partition`,
       { query: { ...at, member } },
+    );
+  }
+
+  /**
+   * The project's partitioning declaration (`GET /projects/{id}/declaration`), or the negative.
+   *
+   * This is the diagnosis for an unscoped {@link checkoutPartition}. `scoped: false` has five causes and
+   * `declared: false` identifies the one a caller can do something about — nothing was published, so no snapshot
+   * in the project carries a partitioning and no member will ever scope. Without this the browser could only
+   * count fallbacks; the Java client's `scopedCheckoutFallbacks` has the same blind spot and the same remedy.
+   *
+   * Requires READ.
+   */
+  async declaration(projectId: string): Promise<DeclarationResult> {
+    return this.transport.request<DeclarationResult>(
+      "GET",
+      `/projects/${seg(projectId)}/declaration`,
+    );
+  }
+
+  /**
+   * Publishes both halves of the declaration (`POST /projects/{id}/declaration`) and returns it as stored.
+   * Requires **ADMINISTER**.
+   *
+   * Both halves in one call, because the server has no route that sets one: a reader observing half a publish
+   * would stamp a snapshot with a fingerprint nothing can ever match, and that snapshot's partitioning would be
+   * unreadable for the life of the version. Passing `null` for either half retracts the declaration.
+   *
+   * **It does not re-partition history.** An assignment is computed where a snapshot is stored, so this governs
+   * commits made after it; a scoped read of an existing version still answers `scoped: false`.
+   */
+  async setDeclaration(
+    projectId: string,
+    containment: string | null,
+    fragmenting: string | null,
+  ): Promise<DeclarationResult> {
+    return this.transport.request<DeclarationResult>(
+      "POST",
+      `/projects/${seg(projectId)}/declaration`,
+      { body: { containment, fragmenting } },
     );
   }
 

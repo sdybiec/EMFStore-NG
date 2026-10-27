@@ -467,6 +467,26 @@ public final class SecuredRepositoryService {
     }
 
     /**
+     * Publishes both halves of the project's partitioning declaration. Requires <b>ADMINISTER</b>, on
+     * {@link #uploadMetamodel}'s reasoning rather than {@code share}'s: publishing containment <em>at share
+     * time</em> is a fact the sharer is already stating about the metamodel, but changing the declaration of a
+     * project that exists changes how every later snapshot is cut, and which reads can be scoped. That is a
+     * project-configuration decision, like the metamodel it is derived from.
+     */
+    public void setDeclaration(SessionId sid, String projectId, String containmentFeatures,
+                               String fragmentingFeatures) {
+        guard(sid, projectId, Action.ADMINISTER);
+        delegate.setDeclaration(projectId, containmentFeatures, fragmentingFeatures);
+    }
+
+    /** Both halves of the project's declaration, or empty unless both were published. Requires READ. */
+    public java.util.Optional<com.humanfactor.emf.repository.server.persistence.PersistenceProvider.Declaration>
+            declaration(SessionId sid, String projectId) {
+        guard(sid, projectId, Action.READ);
+        return delegate.declaration(projectId);
+    }
+
+    /**
      * <b>Would this commit be accepted?</b> — §14.1's pre-flight (ADR 0019 slice 6). Requires <b>WRITE</b>, and
      * is charged against no budget.
      *

@@ -1061,6 +1061,21 @@ public final class RepositoryHttpServer {
                         return share(sid, projectId, body(ex));
                     }
                     break;
+                case "declaration":
+                    // GET reads it, POST publishes both halves. One route and one verb pair, rather than a
+                    // route per half, because a half is not a declaration: `declarationFingerprint` needs both
+                    // and the server must never observe one without the other. See
+                    // PersistenceProvider.setDeclaration.
+                    if (method.equals("GET")) {
+                        return encodeDeclaration(server.declaration(sid, projectId));
+                    }
+                    if (method.equals("POST")) {
+                        Map<String, Object> body = body(ex);
+                        server.setDeclaration(sid, projectId,
+                                (String) body.get("containment"), (String) body.get("fragmenting"));
+                        return encodeDeclaration(server.declaration(sid, projectId));
+                    }
+                    break;
                 case "checkout":
                     if (method.equals("GET")) {
                         return encodeCheckout(server.checkout(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT)));
@@ -1815,6 +1830,28 @@ public final class RepositoryHttpServer {
                 // null for a version-addressed checkout, exactly as encodeCheckout carries it for
                 // checkoutVersion. A client reading it back must not assume a branch.
                 "branch", c.branch());
+    }
+
+    /**
+     * A project's declaration, or the explicit negative — <b>200 either way</b>, with {@code declared} saying
+     * which, on {@link #encodePartitionCheckout}'s reasoning: "this project has not declared a cut" is a normal
+     * answer about a project that exists, and a 404 would be indistinguishable from a mistyped id.
+     *
+     * <p>Both halves are returned, not a fingerprint. The fingerprint is a server-side comparison key with one
+     * spelling ({@code CurrentPartitioning.fingerprintOf}) and no meaning to a client; the two feature lists are
+     * what a client published and what it can diff against its own metamodel.
+     */
+    private static Map<String, Object> encodeDeclaration(
+            java.util.Optional<com.humanfactor.emf.repository.server.persistence
+                    .PersistenceProvider.Declaration> maybe) {
+        if (maybe.isEmpty()) {
+            return Json.obj("declared", false);
+        }
+        com.humanfactor.emf.repository.server.persistence.PersistenceProvider.Declaration d = maybe.get();
+        return Json.obj(
+                "declared", true,
+                "containment", d.containmentFeatures(),
+                "fragmenting", d.fragmentingFeatures());
     }
 
     private static Map<String, Object> encodeCheckout(CheckoutResult r) {

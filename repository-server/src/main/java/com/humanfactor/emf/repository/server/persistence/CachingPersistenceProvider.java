@@ -400,6 +400,22 @@ public final class CachingPersistenceProvider
         delegate.setFragmenting(projectId, fragmentingFeatures);
     }
 
+    /**
+     * Delegated, not inherited — and here the difference is the feature. The interface's default publishes in
+     * two calls, so inheriting it would route an atomic publish through the torn shape and reintroduce exactly
+     * the tear the store below removes, while the decorator looked correct.
+     */
+    @Override
+    public void setDeclaration(String projectId, String containmentFeatures, String fragmentingFeatures) {
+        delegate.setDeclaration(projectId, containmentFeatures, fragmentingFeatures);
+    }
+
+    /** Delegated for {@link #setDeclaration}'s reason, read side: the default would be two reads. */
+    @Override
+    public java.util.Optional<Declaration> declaration(String projectId) {
+        return delegate.declaration(projectId);
+    }
+
     @Override
     public java.util.Optional<String> fragmenting(String projectId) {
         return delegate.fragmenting(projectId);

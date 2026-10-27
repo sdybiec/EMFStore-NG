@@ -29,6 +29,33 @@ public interface MetamodelEndpoint {
     String contentTypeOf(String projectId);
 
     /**
+     * The project's partitioning declaration as {@code [containment, fragmenting]}, or null when it has not
+     * published both halves.
+     *
+     * <h2>Why one call returning a pair, and not two accessors</h2>
+     *
+     * Two calls would be the natural shape here and are the one shape this must not have. A caller holding a
+     * containment set from after a publish beside a fragmenting set from before it computes a fingerprint that
+     * was never published, and the consequence is permanent: a commit under a torn pair stamps its snapshot
+     * with a fingerprint no reader can ever match, so that version's partitioning is unreadable for the life
+     * of the version. The JSON route and both stores are atomic on both sides for this reason, and an RPC
+     * surface that re-split the pair would reintroduce the tear on the port whose clients hold the largest
+     * projects.
+     *
+     * <p>A {@link List} rather than a record for this interface's documented wire reason — the two-element
+     * list is the same accommodation {@link #catalogNsUris()} makes, and null rather than an empty list is how
+     * every "may be absent" answer here is spelled.
+     */
+    List<String> declarationOf(String projectId);
+
+    /**
+     * Publishes both halves of the project's declaration, together. Requires ADMINISTER, like
+     * {@link #uploadMetamodel}, because it changes how every later snapshot is cut. Either half may be null to
+     * retract the declaration.
+     */
+    void setDeclaration(String projectId, String containmentFeatures, String fragmentingFeatures);
+
+    /**
      * Stores the project's metamodel <em>content</em> — opaque {@code .ecore} bytes. Requires ADMINISTER on the
      * project, since the metamodel defines the shape of every model in it. Does not set {@link #metamodelOf};
      * see there.

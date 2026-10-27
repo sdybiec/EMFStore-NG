@@ -420,6 +420,47 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     }
 
     /**
+     * Both halves of a project's partitioning declaration, or empty when it has not published both. Requires
+     * READ.
+     *
+     * <p>This is the answer to "why did my scoped checkout come back unscoped?" — {@code scoped: false} has
+     * five causes and an absent declaration is the one a client can fix. Reading it costs one small request and
+     * is the difference between a counted fallback and a diagnosed one.
+     */
+    public java.util.Optional<Declaration> declaration(String projectId) {
+        Map<String, Object> resp = get("/projects/" + seg(projectId) + "/declaration");
+        return decodeDeclaration(resp);
+    }
+
+    /**
+     * Publishes both halves of the project's declaration, and returns it as stored. Requires <b>ADMINISTER</b>.
+     *
+     * <p>One call, because a declaration is one fact: the server has no route that sets a single half, for the
+     * reason {@code PersistenceProvider.setDeclaration} gives — a reader that saw one half of a publish would
+     * stamp a snapshot with a fingerprint nothing can ever match.
+     *
+     * <p><b>It applies to snapshots written after it.</b> Publishing a declaration does not re-partition
+     * history, so a scoped read of an existing version still comes back unscoped; the first commit after this
+     * call is the first one that can be read by partition.
+     */
+    public java.util.Optional<Declaration> setDeclaration(
+            String projectId, String containmentFeatures, String fragmentingFeatures) {
+        return decodeDeclaration(post("/projects/" + seg(projectId) + "/declaration",
+                Json.obj("containment", containmentFeatures, "fragmenting", fragmentingFeatures)));
+    }
+
+    /** A project's declaration as the server reports it. */
+    public record Declaration(String containmentFeatures, String fragmentingFeatures) {
+    }
+
+    private static java.util.Optional<Declaration> decodeDeclaration(Map<String, Object> resp) {
+        return Boolean.TRUE.equals(resp.get("declared"))
+                ? java.util.Optional.of(new Declaration(
+                        (String) resp.get("containment"), (String) resp.get("fragmenting")))
+                : java.util.Optional.empty();
+    }
+
+    /**
      * Streaming checkout of the branch head (spec §3.2): the snapshot arrives as NDJSON and is
      * decoded element-by-element into the project, so a large checkout is never buffered whole.
      * Result-identical to {@link #checkout}; prefer it for large models.

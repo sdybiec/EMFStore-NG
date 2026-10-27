@@ -282,6 +282,18 @@ public final class SessionScopedRepository
     }
 
     @Override
+    public java.util.List<String> declarationOf(String projectId) {
+        return secured.declaration(session, projectId)
+                .map(d -> java.util.List.of(d.containmentFeatures(), d.fragmentingFeatures()))
+                .orElse(null);
+    }
+
+    @Override
+    public void setDeclaration(String projectId, String containmentFeatures, String fragmentingFeatures) {
+        secured.setDeclaration(session, projectId, containmentFeatures, fragmentingFeatures);
+    }
+
+    @Override
     public void uploadMetamodel(String projectId, byte[] ecore) {
         secured.uploadMetamodel(session, projectId, ecore);
     }

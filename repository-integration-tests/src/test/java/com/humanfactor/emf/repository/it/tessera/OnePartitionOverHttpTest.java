@@ -100,7 +100,7 @@ class OnePartitionOverHttpTest {
     void one_partition_arrives_over_the_wire_with_its_root_and_the_size_it_skipped() {
         RepositoryHttpClient alice = login("alice");
         com.humanfactor.emf.repository.version.VersionId base = alice.share(P, catalogue(), LOG);
-        declare();
+        declare(alice);
         // A commit after the declaration, so the head's snapshot carries a partitioning (v0 predates it).
         touch(alice, base);
 
@@ -136,7 +136,7 @@ class OnePartitionOverHttpTest {
     void the_whole_project_verb_still_returns_the_whole_project() {
         RepositoryHttpClient alice = login("alice");
         com.humanfactor.emf.repository.version.VersionId base = alice.share(P, catalogue(), LOG);
-        declare();
+        declare(alice);
         touch(alice, base);
 
         assertTrue(alice.checkoutPartition(P, "trunk", id("release-3")).isPresent(), "scoped works here");
@@ -171,7 +171,7 @@ class OnePartitionOverHttpTest {
     void an_unknown_member_is_the_same_negative_rather_than_a_transport_error() {
         RepositoryHttpClient alice = login("alice");
         com.humanfactor.emf.repository.version.VersionId base = alice.share(P, catalogue(), LOG);
-        declare();
+        declare(alice);
         touch(alice, base);
 
         assertTrue(alice.checkoutPartition(P, "trunk", id("release-999")).isEmpty());
@@ -187,7 +187,7 @@ class OnePartitionOverHttpTest {
     void a_caller_without_read_is_refused_rather_than_given_a_fragment() {
         RepositoryHttpClient alice = login("alice");
         com.humanfactor.emf.repository.version.VersionId base = alice.share(P, catalogue(), LOG);
-        declare();
+        declare(alice);
         touch(alice, base);
 
         RepositoryHttpClient bob = login("bob");
@@ -208,10 +208,17 @@ class OnePartitionOverHttpTest {
 
     // ---- fixture ---------------------------------------------------------------------------------------------
 
-    /** Published through the provider: the declaration has no wire route, being ADR 0018's surface. */
-    private void declare() {
-        provider.setContainment(P, "releases,contains");
-        provider.setFragmenting(P, "releases");
+    /**
+     * Published through the <b>route</b>, as a client would.
+     *
+     * <p>This used to reach past the service into the provider, with the comment "the declaration has no wire
+     * route, being ADR 0018's surface". That was true, and it was also why the whole feature was dormant: no
+     * client could publish the fragmenting half, so on a running server {@code declarationFingerprint} was
+     * always empty and every scoped read declined. The route exists now and the fixture uses it — a test that
+     * reaches around the gap it is meant to cover is how that gap survived four steps.
+     */
+    private void declare(RepositoryHttpClient client) {
+        client.setDeclaration(P, "releases,contains", "releases");
     }
 
     /** One commit after the declaration, so the branch head's snapshot carries a partitioning. */
