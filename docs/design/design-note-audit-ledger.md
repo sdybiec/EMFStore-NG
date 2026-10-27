@@ -22572,3 +22572,60 @@ touch partitioning.
 docs-tagged pass are what ran. The sweep this tier now belongs to has not been run with it in.
 
 **Windows is unchanged** — last green `10a013e`, 68 ledger entries ago.
+
+## 2026-10-27 — the sweep at `4d5cd56`: 52 of 52 in one run, with the new tier inside the gate
+
+**52 of 52, 0 skipped, nothing re-run** — the second sweep in this container to need only one attempt, and the
+first to include `run-declaration.mjs`, which passed its 10 of 10 *inside* the gate at 4.6 s rather than only
+by hand. That is the thing a new tier actually owes: a tier that passes when its author runs it and has never
+run in the sweep is a tier whose place in the gate is untested.
+
+Reactor figures from the `verify` tier, unchanged: core **376 / 0 / 0**, client **252 / 0 / 0**, server
+**1,097 / 0 / 6**, integration tests **1,414 / 0 / 59**. Both Postgres halves correct — **5 skipped** in the
+plain `verify`, **0 skipped** in the tier.
+
+### Pre-flight, and the one surface that needed it
+
+Five checks, four clean: engine bundle fresh, all dists current, the browser resolver finding build 1243, and
+`--list` at 52 / 0 skipped. The fifth was Postgres, **down with a stale pid file for the fourth time in this
+container** — and this time `pg_ctlcluster` took long enough to be moved to the background mid-command, which
+is new. The role and database created this morning survived again.
+
+Nothing in that needed thought, which is the point of writing the checks down as commands: the diff since the
+last sweep is JavaScript and documents, so the two Maven-built artefacts were predictably fresh and the only
+question was the database.
+
+### The count-paragraph drift, fixed in the same breath as being caused
+
+`CLAUDE.md`'s check-count paragraph exists to say that hand-maintained counts drift and `--list` is the
+authority. The commit that added the tier moved its headline to 52 and **left "treat the 51 as a dated
+observation" standing two lines below**, so for exactly one commit the paragraph about numbers drifting
+disagreed with itself about its own subject.
+
+Noticed during this sweep's pre-flight, fixed before the run, and worth recording for its *scale* rather than
+its content: the three earlier instances this file lists took a tier addition and weeks, or sixteen ledger
+entries, to be caught. This one took one commit and two lines — and it was caused by the same hand that had
+just finished writing about the previous one. The remedy added is a sentence anyone can follow without
+understanding the history: **change both halves or neither.**
+
+### What this run cannot say
+
+**Nothing about the gated torture tiers**, which `--all` does not cover. They last ran at `5ce2775`, and the
+interval since is the declaration tier plus documents — JavaScript and markdown, nothing a torture class can
+reach. So unlike the previous sweep's entry, **that gap has no content this time**, and saying so is the
+distinction the two entries are for.
+
+**Nothing about an in-memory node answering the negative cleanly.** The tier proves the arc on a JDBC store
+with interval 1, and the previous entry named the missing negative: nothing asserts that a standalone
+in-memory node answers `scoped: false` rather than failing some other way. Still unwritten, still cheap.
+
+**Nothing about Postgres and partitioning.** The Postgres tier's five tests pass and none of them touch a
+declaration or a scoped read. H2 satisfies the probe; whether the Postgres dialect stamps and reads
+partitionings identically is untested, and that is now the oldest unexamined corner of this feature.
+
+**No timing reading.** The first Tycho tier ran 71.0 s against this container's earlier 219.6 / 54.4 / 81.5,
+and its later sibling 125.0 s against 139.0 / 128.6 / 143.7 — a fourth sample of a first-of-kind tier whose
+four-point range is now 54.4–219.6 s, which is the same lesson the withdrawn per-class threshold taught and
+needs no new number attached to it.
+
+**Windows is unchanged** — last green `10a013e`, 69 ledger entries ago.
