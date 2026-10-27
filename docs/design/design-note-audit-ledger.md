@@ -22030,3 +22030,69 @@ was written for cannot come back silently; a differently-spelled one still can.
 **A scoped checkout still answers only on snapshot-bearing heads** — one in five at the default interval.
 
 **Windows is unchanged** — last green `10a013e`, 62 ledger entries ago.
+
+## 2026-10-27 — the torture tiers at `b70efdc`: the 1.16× step came back down, on a tree that could not have moved
+
+| | tests | failures | skipped | module | wall |
+|---|---|---|---|---|---|
+| ungated | 1,410 | 0 | **59** | 6:24 | 7:33 |
+| `-Dvellum.torture=true` | 1,410 | 0 | **41** | 15:15 | 16:22 |
+
+**Delta exactly 18**, same per-class decomposition as the last two runs, every other module unchanged: core
+**376 / 0 / 0**, client **252 / 0 / 0**, server **1,091 / 0 / 6**, client-kit **477**, TCK **162**, JSON-LD
+**255**, EMF layer **302 / 0 / 0**.
+
+### A stronger negative control than the last one
+
+The previous entry called its run a negative control because the diff was JavaScript and documents. This one is
+**two documents and nothing else** — `CLAUDE.md` and this ledger. Nothing executable changed in the tree
+between the two runs, so the third sample is as controlled as a cross-run comparison in this project can be.
+
+### Three samples, one machine, an unchanged tree
+
+| class | `07578c0` | `65ef112` | `b70efdc` | range |
+|---|---|---|---|---|
+| `TortureContentionTest` | 211.9 s | 213.8 s | 213.5 s | **1.01×** |
+| `HttpTortureTest` | 176.1 s | 178.4 s | 176.5 s | **1.01×** |
+| `JdbcTortureTest` | 22.1 s | 23.1 s | 23.0 s | 1.05× |
+| `LostAnswerTortureTest` | 17.0 s | 17.8 s | 17.9 s | 1.05× |
+| `HessianTortureTest` | 4.2 s | 4.6 s | 4.3 s | 1.10× |
+| `TierATortureTest` | 56.7 s | 59.7 s | **61.8 s** | 1.09× |
+| `PowerCutTortureTest` | 30.4 s | **35.4 s** | 31.5 s | 1.16× |
+| whole run | 16:06 | 16:40 | 16:22 | 1.04× |
+| ungated baseline | 6:54 | 7:35 | 7:33 | 1.10× |
+
+**`PowerCutTortureTest`'s 1.16× step is retired, and this time by the habit rather than by argument.** The
+previous entry recorded it as a floor measurement and declined to run repeats because the diff could not reach
+the class; the next run supplied the third point for free and it came back to 31.5 s, inside 4% of the first.
+The three-point range on a tree that did not change is **1.16×** — which is exactly the number that looked
+like a step, so the ~1.20× threshold written into `CLAUDE.md` one run ago is now measured rather than
+estimated.
+
+**And `TierATortureTest` is monotone across all three: 56.7 → 59.7 → 61.8.** That is the shape the Timing
+section warns about twice, and it is *provably* causeless here — two of the three intervals are documents-only
+commits. It is the third independent demonstration that a monotone rise in this project means nothing, after
+`PowerCutTortureTest`'s four-run climb and the three back-to-back repeats that first measured the floor. **No
+claim is made that TierA is drifting.** If it still looks monotone in three more runs it will still not be a
+finding without a diff that could cause it.
+
+The wait-bound pair at **1.01× across three runs** is the only thing here that would have been worth predicting,
+and it was predicted.
+
+### What this run cannot say
+
+**Nothing at all about the code**, which is the point: the interval it spans is two documents. Its entire
+contribution is the third timing sample and the confirmation that the gate still opens to exactly 18.
+
+**Nothing about the gated classes' coverage**, which has not changed. Seven gated classes, 18 gated methods,
+44 tests living in those classes.
+
+**Nothing about concurrency.** The fingerprint comparison has still never run under concurrent load —
+unchanged across four steps, two client wirings, eleven sweeps and **eight** torture runs. Eight repetitions
+of one sentence is the clearest signal in this ledger that the item needs a decision rather than another run:
+it wants a gated class that publishes a declaration, which changes what the torture suite asserts.
+
+**Nothing the sweep covers**, `--all` and the gated suite being disjoint; the sweep at `b19ed87` is the other
+half and is one documents commit behind this.
+
+**Windows is unchanged** — last green `10a013e`, 63 ledger entries ago.

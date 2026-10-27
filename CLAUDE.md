@@ -324,6 +324,13 @@ so the suite cannot reach anything that changed. Everything else moved 1.01–1.
 check the diff before the stopwatch: a commit the suite cannot reach needs no repeats, because there is no
 hypothesis for them to test.
 
+**A tenth run supplied the third point and the step retired itself: 30.4 → 35.4 → 31.5 s**, the last within 4%
+of the first, over two intervals whose diffs are documents only. So the ~1.20× above is measured, not
+estimated — **1.16× is the three-point range of this class on a tree that did not change.** The same run has
+`TierATortureTest` monotone across all three (56.7 → 59.7 → 61.8), which is the third causeless instance of
+the shape this section warns about, and `TortureContentionTest`/`HttpTortureTest` flat to **1.01×** across all
+three, which remains the only predictable thing in the series.
+
 **No cross-run comparison of a CPU-bound tier is informative at one sample per run — not a step, not a span,
 not a trend.** A 1.5× spread swallows any regression anyone would plausibly be looking for. Three timing
 claims in this project have been withdrawn on this point, the last of them a 1.37× "span" that the full
