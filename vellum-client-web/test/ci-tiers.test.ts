@@ -264,6 +264,6 @@ describe("ci-tiers", () => {
       expect(row, `no published count for ${t.label}`).toBeDefined();
       return sum + row.count;
     }, 0);
-    expect(total).toBe(219);
+    expect(total).toBe(229);
   });
 });

@@ -498,6 +498,34 @@ around the gap it covers is how four steps shipped unreachable. The end-to-end t
 routes and asserts the dormancy as its first step, so a regression of the publish path fails rather than
 silently returning the feature to answering `scoped: false` forever.
 
+### The two deployment conditions a scoped read needs, found by the browser tier failing
+
+`e2e/run-declaration.mjs` drives the whole arc from real Chromium against the real server dist. Building it
+turned up two conditions that no document stated as deployment facts, each of which makes every positive
+answer the negative:
+
+**A JDBC store. The in-memory one cannot scope at all.** `PartitionScopedReads` is a probe so that a provider
+which cannot serve a scoped read declines rather than guessing, and its own docstring says it: *"an in-memory
+provider holding decoded versions can satisfy none of it."* The capability needs a FORMAT_5 blob carrying a
+stored partitioning, and the in-memory store holds decoded versions. So **the standalone default server — the
+one whose banner says "standalone, in-memory" — cannot serve a scoped read however it is declared.** The
+tier's first run published a declaration successfully and still got `scoped: false`, which is the narrower
+dormancy underneath the one the publish path fixed: reachable needs a database, not just a declaration.
+
+**Snapshot interval 1 for a test, and an understanding of the default in production.** A scoped read is
+index-based and only a snapshot has an index, so at the shipped default of 5 the branch head is a delta four
+times in five. This is recorded above as a step-3 limitation; what the tier adds is that it bites a *live
+server* exactly as it bites a unit fixture.
+
+Neither is a defect and both are removed in the tier, because the tier is about the verb. They are written
+here because a deployment that declares a cut and reads nothing back has no error to go on — the answer is a
+normal `scoped: false`, and these are the first two things to check.
+
+**The tier falsified its own positive checks twice before passing**, once for each condition: the publish
+succeeded and the scoped read declined, first because the store could not scope and then because the head
+carried no snapshot. Those three checks have therefore been watched failing for two distinct real reasons,
+which is better evidence that they are not vacuous than any injection would have given.
+
 Step 1 is still not designed, and that part is unchanged: the index-size measurement it was waiting on turned
 out not to separate the candidates, so the choice is about migration and about readability-without-the-index.
 

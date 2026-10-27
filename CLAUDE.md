@@ -106,7 +106,7 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
 ## Running the checks
 
 CI is **6 gate workflows** (`release.yml` is a seventh file and is not a gate), and the number of checks in them
-is whatever `--list` says — **51 at `21a6338`**, from 50 for most of this branch's life. Do not maintain a list of
+is whatever `--list` says — **52 at `5758b6e`**, from 51, from 50 for most of this branch's life. Do not maintain a list of
 them by hand; it was wrong in both directions when it was hand-maintained. Treat the 51 as a dated observation
 and `--list` as the authority, for the same reason the torture totals below are dated: this paragraph said 50
 while the tree held 51, because a tier was added (`run-parity-conformance.mjs`, in `8d9fe69`) and the sentence

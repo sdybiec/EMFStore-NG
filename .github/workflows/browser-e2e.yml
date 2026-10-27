@@ -190,6 +190,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm --prefix vellum-client-web/e2e run test:adapters:online
 
+      # The declaration publish path. Added because the route's browser half was proven in shape (wire-shape
+      # tests against a mock) and not in traffic, which the ledger recorded as owed.
+      - name: 'Live: the declaration publish path'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:declaration
+
       # The SPA exercises need the example app's dependency tree; each runner then builds it (vite) itself,
       # deliberately, so a stale dist cannot be mistaken for a fresh one.
       - name: 'example SPA — install'
