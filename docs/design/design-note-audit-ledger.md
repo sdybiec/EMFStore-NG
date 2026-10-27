@@ -21579,3 +21579,85 @@ changed, so the integration module is not owed; the docs-tagged pass is, and ran
 (11 + 7 + 108 across the three modules), `WindowsGapIsDerivedTest` and `BrowserTierCountsTest` among them.
 
 **Windows is unchanged** — last green `10a013e`, 57 ledger entries ago.
+
+## 2026-10-27 — the sweep at `cc92808`: 50 of 51, and the one red is a skip count I read past
+
+First sweep with the third freshness guard inside the gate. `--all`, so nothing was skipped for want of a
+probe — and that is why the run came back **50 of 51** instead of 51 of 51.
+
+| workflow | checks | result |
+|---|---|---|
+| transpiled-engine | 8 | 8 pass — five parity harnesses 32/32 or 18/18, engine-soak 79/79, shrink self-test PASS |
+| browser-e2e | 15 | 15 pass — storage 55/55, multi-process 22/22, the four contract tiers, live-loop 19/19, tags 7/7, adapters 10/10 and 6/6, the five SPA tiers |
+| web-ci | 19 | 19 pass |
+| starter-template | 1 | `scripts/verify.mjs` 12/12 |
+| rcp-resolve | 3 | 3 pass, including the SWTBot tier under `xvfb-run` at 130.8 s |
+| supply-chain | 5 | **4 pass, 1 FAIL** — the Postgres tier; 5 of 5 on the re-run below |
+
+Reactor figures from the `mvn -B -e verify` tier, unchanged from the previous sweep: core **376 / 0 / 0**,
+client **252 / 0 / 0**, server **1,091 / 0 / 6**, client-kit **477**, TCK **162**, JSON-LD **255**, EMF layer
+**302 / 0 / 0**, integration tests **1,410 / 0 / 59**. The browser suite is 36 files / 487 tests.
+
+### The red, and whose mistake it was
+
+`Connection to localhost:5432 refused`. The cluster was down with the same stale pid file as the six times
+before it — **the seventh occurrence**, and by now a standing property of this container between runs rather
+than an incident.
+
+What is new is where the failure actually came from. `--list` printed `1 skipped — probed for, not found`
+**before** the sweep started, which is precisely the signal four previous entries record as the thing that
+catches this every time. I read it and ran `--all`, which by design runs even what the probe says is absent, so
+the dead cluster arrived as a FAIL twelve minutes later instead of as a SKIP in the first second. The mechanism
+is not the gap any more; the reader was. Worth writing down because the previous six entries all end by
+recommending a habit, and a habit that is recommended six times and skipped on the seventh is evidence about
+the habit's form, not about the container.
+
+`pg_ctlcluster 16 main start` — "Removed stale pid file" — then `--list` reported `0 skipped`, and the
+**supply-chain workflow re-ran 5 of 5**, the Postgres tier among them at 5.0 s (5 tests, 0 failures, 0 skipped).
+Re-run through the runner rather than by hand, deliberately: the first fix attempt was a direct `mvn` with
+`POSTGRES_URL` exported, which proves the database and not the check — the runner supplies its own default URL,
+and it is the runner's invocation that the sweep makes. So the gate is **51 of 51 at this commit**, across two
+passes, with the 50 of 51 above standing as what the container gave on the first.
+
+| half | with the cluster down | with it up |
+|---|---|---|
+| Postgres tier (`-Ppostgres-it`) | **5 errors** — `Connection refused` | 5 run, **0 skipped** — a real database |
+| Postgres in plain `verify` | 5 run, **5 skipped** | 5 run, **5 skipped** |
+
+The right-hand column is the two-row table every recent sweep carries. The left-hand one is new and is the
+point of including it: **the plain-verify half reads the same either way**, because those five are gated on
+`@EnabledIfEnvironmentVariable(POSTGRES_URL)` and not on the port. It is not evidence about the cluster and
+never was — the gate and the probe check different things, which is what `ci-tiers.mjs` says in the comment
+above the probe and what the 498-second `verify` tier demonstrated by passing while the database was dead.
+
+### What the guard's green does and does not mean
+
+All twenty-two of the new guard's enforcement points ran and passed: the sixteen npm checks, the five
+`run-spa-*` tiers, and `scripts/verify.mjs` at 12/12. **That is a statement about the tree, not about the
+guard.** Every dist was current because the previous commit rebuilt all five, so a guard that did nothing at
+all would have produced this identical table. The guard's evidence is the six falsifications in the previous
+entry; this sweep adds only that it does not refuse a correct tree — which is worth having, since an
+over-refusing freshness guard would have shown up here as up to twenty-two reds, and showed up as none.
+
+### What this run cannot say
+
+**Nothing about timing.** One sample per run on a container whose CPU-bound tiers have a 1.50× spread across
+seven measurements. The rule in CLAUDE.md is repeats before words, and a ratio table here would be a number
+without a finding. The one back-to-back pair this run happens to hold makes the point rather than breaking it:
+`mvn -B -e verify` ran 498.0 s and then 479.1 s, an hour apart, nothing changed between them — **0.96×**, which
+is inside the noise floor and says only that the floor is where it was measured.
+
+**Nothing about the gated torture tiers**, which `--all` does not cover. Last run at `5d02e59`; two commits
+have landed since, both JavaScript and documents, neither reachable from a torture class.
+
+**Nothing about concurrency.** The fingerprint comparison has still never run under concurrent load — unchanged
+across four steps, two client wirings, nine sweeps and five torture runs.
+
+**Nothing about a dist read outside the runner, the harness or verify.** The guard's one acknowledged gap, and
+this sweep drives all three of those surfaces, so it could not have exercised the gap either way.
+
+**A scoped checkout still answers only on snapshot-bearing heads** — one in five at the default interval.
+
+**Nothing about the browser's navigation limit**, which lives in the design note and is enforced by nothing.
+
+**Windows is unchanged** — last green `10a013e`, 58 ledger entries ago.
