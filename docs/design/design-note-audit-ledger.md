@@ -22629,3 +22629,61 @@ four-point range is now 54.4–219.6 s, which is the same lesson the withdrawn p
 needs no new number attached to it.
 
 **Windows is unchanged** — last green `10a013e`, 69 ledger entries ago.
+
+## 2026-10-27 — the torture tiers at `fa4e340`: a third negative control, predicted in advance this time
+
+| | tests | failures | skipped | wall |
+|---|---|---|---|---|
+| ungated | 1,414 | 0 | **59** | 7:49 |
+| `-Dvellum.torture=true` | 1,414 | 0 | **41** | 16:02 |
+
+**Delta exactly 18**, same per-class decomposition, every other module unchanged. This entry is short on purpose.
+
+### What is new is that it was called beforehand
+
+Zero Java changed since `5ce2775`: the interval is one workflow file, five documents and three JS/TS files. So
+this is the third consecutive negative control — and the first that was **identified as one before the run
+rather than after it.** The previous sweep's entry said the torture gap "has NO content this time, the interval
+being JavaScript and markdown that no torture class can reach", and this run is that sentence being checked
+rather than assumed. The difference is small and worth having: two entries ago the control status was a reading
+of the diff after the fact; here it was a prediction, stated, and then confirmed.
+
+**And the honest note about value: a third null is worth less than the first.** The first established that a
+causeless step can appear; the second supplied the point that retired a threshold; this one confirms the gate
+still opens to 18 and nothing more. Periodic confirmation is not worthless — the 18 is the only thing that says
+a torture run was real — but it is twenty-three minutes for one bit.
+
+### The fifth per-class sample, with no number minted from it
+
+| class | five samples | range |
+|---|---|---|
+| `TortureContentionTest` | 211.9, 213.8, 213.5, 209.3, **211.6** | 1.02× |
+| `HttpTortureTest` | 176.1, 178.4, 176.5, 176.3, **176.3** | 1.013× |
+| `PowerCutTortureTest` | 30.4, 35.4, 31.5, 27.6, **29.9** | 1.28× |
+| `TierATortureTest` | 56.7, 59.7, 61.8, 50.0, **53.4** | 1.24× |
+| `JdbcTortureTest` | 22.1, 23.1, 23.0, 20.9, **21.4** | 1.10× |
+| `LostAnswerTortureTest` | 17.0, 17.8, 17.9, 15.1, **15.3** | 1.19× |
+| whole run | 16:06, 16:40, 16:22, 14:57, **16:02** | 1.11× |
+
+`PowerCutTortureTest`'s fifth point landed **inside** the four-point range, which did not grow. **That is not
+evidence the range is 1.28×**, and the previous entry's lesson is exactly why it must not be written as one: a
+bound that survives one more sample is a bound that has survived one more sample. `CLAUDE.md` now says to quote
+no per-class threshold, and this run is the first chance to honour that rather than restate it.
+
+The wait-bound pair at **1.02× and 1.013× over five samples** remains the only thing in this series worth
+predicting, and the whole run going 14:57 → 16:02 while that pair held is container speed for the fifth time.
+
+### What this run cannot say
+
+**Nothing about the four commits since the last one** — a browser-e2e tier, a verification-map total, a
+falsification row and documents. The sweep at `4d5cd56` is their evidence, including the declaration tier's
+10 of 10 inside the gate.
+
+**Nothing about the declaration surface at all**, which is the thing most recently built: the gated classes do
+not publish declarations, and racing one against commits remains option 4 of the decision — not taken, because
+it would turn the 18 into 19.
+
+**Nothing about Postgres and partitioning.** Still the oldest unexamined corner: the gated Postgres tier's five
+tests pass and none touch a declaration or a scoped read.
+
+**Windows is unchanged** — last green `10a013e`, 70 ledger entries ago.
