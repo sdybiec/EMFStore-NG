@@ -22494,3 +22494,81 @@ in the decision and remains not taken: it would turn the 18 into 19.
 **No claim that the container is faster for a reason.** Four runs, one machine, nothing controlled.
 
 **Windows is unchanged** — last green `10a013e`, 67 ledger entries ago.
+
+## 2026-10-27 — the declaration tier: 10 of 10 in a browser, and a second dormancy underneath the first
+
+The previous two entries both closed by naming the same owed piece: the publish route's browser half was proven
+**in shape and not in traffic** — five wire-shape tests against a mock, every live assertion in Java. Built:
+`e2e/run-declaration.mjs`, real Chromium against the real server dist, **10 of 10**. The gate goes 51 → 52.
+
+### The ordering is the exercise, not any single call
+
+Any one of these answers can be made to look right alone. The sequence cannot: unscoped before the publish,
+scoped after a commit under it, and **the pre-declaration version still unscoped**, because an assignment is
+computed where a snapshot is stored and publishing does not reach back. A server that served scoped reads by
+walking the project would pass the middle check and fail that one. Then a retraction, and later commits stop
+scoping.
+
+### The second dormancy: a declaration is not enough, the store has to be able to scope
+
+The tier's first run published a declaration successfully, read both halves back, and still answered
+`scoped: false`. The banner said why: **`standalone, in-memory`.**
+
+`PartitionScopedReads` is a probe so that a provider which cannot serve a scoped read declines rather than
+guessing, and its docstring states the case outright — *"an in-memory provider holding decoded versions can
+satisfy none of it."* The capability needs a FORMAT_5 blob carrying a stored partitioning; the in-memory store
+holds decoded versions. So **the standalone default server cannot serve a scoped read however it is
+declared.**
+
+That is a narrower dormancy sitting underneath the one the publish path fixed, and it had the same shape: true,
+written down in a docstring, and stated nowhere as a deployment fact. Two entries ago the finding was "nothing
+can publish a declaration"; this one is "publishing is not sufficient — reachable needs a database". **Both were
+discoverable only by driving the thing end to end**, and in both cases the code said so to anyone who went
+looking for the sentence afterwards.
+
+A second condition came with it: **snapshot interval 1**. A scoped read is index-based and only a snapshot has
+an index, so at the shipped default of 5 the branch head is a delta four times in five. That limitation is
+recorded in the design note as a step-3 property; what the tier adds is that it bites a *live server* exactly as
+it bites a unit fixture. Both conditions are removed in the tier, because the tier is about the verb, and both
+are now written in the design note — a deployment that declares a cut and reads nothing back has no error to go
+on, and these are the first two things to check.
+
+### The positive checks were watched failing twice, which beats an injection
+
+The three checks that assert a *successful* scoped read failed for two distinct real reasons before passing:
+once because the store could not scope, once because the head carried no snapshot. **That is better evidence
+they are not vacuous than any planted fault would have given**, because neither failure was arranged — and this
+project has a recorded case of an assertion that looked like its strongest and was inspecting its own fixture.
+No manifest row was added: the tier needs a Chromium launch and a server start, which is the expensive class
+the manifest's header says to guard in its own test and record here instead.
+
+### The count chain fired again, exactly as the previous entry described it
+
+That entry's closing claim was that guards here are coupled to each other's artefacts, so satisfying one can
+decay another. One new tier, and the published total moved 219 → 229, which has **three** dependents:
+
+1. `BrowserTierCountsTest` sums the rows in Java with its own workflow parser.
+2. `ci-tiers.test.ts` sums the same number in TypeScript with a different parser — two independent readers of
+   one published figure, deliberately, so that a drifting parser turns one of them red.
+3. A falsification row anchored on the **text of the sum itself** (`142 + 77 torture = 219`).
+
+All three updated; the row's anchor repaired, replayed by hand until it failed with its expected message, and
+its date moved — a resolving anchor is not the claim a row makes. **The second reader is the part worth
+noticing**: it is not duplication, it is the thing that makes two readers of one file survivable, and it earned
+itself here by failing independently of the Java guard.
+
+### What this run cannot say
+
+**Nothing about the default deployment.** The tier proves the arc on a node with a JDBC store and interval 1.
+A standalone in-memory node still cannot scope, and that is now a documented condition rather than a surprise —
+but it is also **untested as a negative**: nothing asserts that an in-memory node answers `scoped: false`
+cleanly rather than failing some other way. That assertion would be cheap and is not written.
+
+**Nothing about Postgres.** H2 in memory is a JDBC store and satisfies the probe; whether the Postgres dialect
+stamps and reads partitionings identically is covered only by the gated Postgres tier's five tests, which do not
+touch partitioning.
+
+**No sweep or torture run at this commit.** The tier itself, the browser suite, the client typecheck and the
+docs-tagged pass are what ran. The sweep this tier now belongs to has not been run with it in.
+
+**Windows is unchanged** — last green `10a013e`, 68 ledger entries ago.
