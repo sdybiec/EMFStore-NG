@@ -21893,3 +21893,73 @@ across four steps, two client wirings, ten sweeps and six torture runs.
 **A scoped checkout still answers only on snapshot-bearing heads** — one in five at the default interval.
 
 **Windows is unchanged** — last green `10a013e`, 60 ledger entries ago.
+
+## 2026-10-27 — the torture tiers at `65ef112`: a run that cannot have a finding, which is what makes it useful
+
+| | tests | failures | skipped | module | wall |
+|---|---|---|---|---|---|
+| ungated | 1,410 | 0 | **59** | 6:24 | 7:35 |
+| `-Dvellum.torture=true` | 1,410 | 0 | **41** | 15:34 | 16:40 |
+
+**Delta exactly 18**, the annotation counted in the tree beforehand, and the same per-class decomposition as
+last time: TierA 3, Http 3, Jdbc 4, Hessian 4, Contention 2, PowerCut 1, LostAnswer 1 — the seven gated classes
+and no others, all zero with the flag. Every other module unchanged: core **376 / 0 / 0**, client
+**252 / 0 / 0**, server **1,091 / 0 / 6**, client-kit **477**, TCK **162**, JSON-LD **255**, EMF layer
+**302 / 0 / 0**.
+
+### Why this is a negative control and not a measurement
+
+`git diff --name-only 07578c0..HEAD` is ten files: two documents, seven `.mjs` runners, one `.ts` test.
+**Zero `.java`.** The torture suite cannot reach any of it — the gated classes exercise the Java server under
+induced faults, and the three commits since the previous torture run touched the browser resolver, a vitest
+guard, `CLAUDE.md` and the ledger.
+
+So this is the first torture run on this branch where a per-class regression is **impossible by construction**,
+which makes it the cleanest null the timing model has been offered. It is also the same container as the
+previous run, so for once a cross-run per-class comparison is within one machine:
+
+| class | `07578c0` | `65ef112` | step |
+|---|---|---|---|
+| `TortureContentionTest` | 211.9 s | 213.8 s | 1.01 |
+| `HttpTortureTest` | 176.1 s | 178.4 s | 1.01 |
+| `TierATortureTest` | 56.7 s | 59.7 s | 1.05 |
+| `JdbcTortureTest` | 22.1 s | 23.1 s | 1.05 |
+| `LostAnswerTortureTest` | 17.0 s | 17.8 s | 1.05 |
+| `HessianTortureTest` | 4.2 s | 4.6 s | 1.10 |
+| `PowerCutTortureTest` | 30.4 s | **35.4 s** | **1.16** |
+| whole run | 16:06 | 16:40 | 1.04 |
+| ungated baseline | 6:54 | 7:35 | 1.10 |
+
+**`PowerCutTortureTest` stepped 1.16× on a commit that changed no Java.** That is just over the ~1.15 threshold
+this file calls the limit of an uninformative step, and it is the same class, with the same shape, that was
+flagged across four runs as "the one number not to wave through" before three repeats retired it and a sixth
+sample retired its span too.
+
+No repeats were run this time, and the reason is not thrift: **there is no hypothesis to test.** The documented
+habit — run it three times before calling a single tier's ratio a finding — exists to separate a regression from
+the machine. Here the diff cannot reach the class, so the alternative to "the machine" is nothing at all. What
+the number does is measure the floor again, from a direction the three back-to-back repeats could not: a 1.16
+step across two runs twenty minutes apart with the code under test byte-identical. **The floor is not
+7% on this class; on this evidence it is at least 16%**, which is the fifth time PowerCut has produced a
+plausible-looking step with no cause and the first time the absence of a cause is provable from the diff rather
+than argued.
+
+Everything else moved 1.01–1.10 with the wait-bound pair at 1.01, exactly as the model says.
+
+### What this run cannot say
+
+**Nothing about the three commits it ran at.** They are a browser-resolver fix, a source-text guard and two
+documents; the Java suite is blind to all of it. The evidence for those is the sweep at `5110fc3` recorded in
+the previous entry, and nothing here adds to or subtracts from it.
+
+**Nothing about concurrency.** The fingerprint comparison has still never run under concurrent load — now
+unchanged across four steps, two client wirings, ten sweeps and **seven** torture runs. The reason it stays
+open has not changed either: closing it needs a gated class that publishes a declaration, which changes what
+the torture suite asserts, and that is a decision to raise rather than a fix to apply.
+
+**Nothing the sweep covers**, `--all` and the gated suite being disjoint by construction.
+
+**No claim that PowerCut is slower.** The step above is offered as a floor measurement, not a trend, and a
+sixth sample of this class has already demolished one span claim in this file.
+
+**Windows is unchanged** — last green `10a013e`, 61 ledger entries ago.

@@ -316,6 +316,14 @@ inside their ranges in that run and it means nothing: those bands are 1.20× to 
 eighth column to the per-class series** — it was declared finished as an instrument, and a number from
 another container is not the next point in it.
 
+**The ~1.15 step threshold above is too low for `PowerCutTortureTest`, and that is now provable from a diff
+rather than argued.** A ninth run, same container, twenty minutes after the eighth, stepped it 30.4 s → 35.4 s
+(**1.16×**) on a commit whose diff is two documents, seven `.mjs` runners and one `.ts` test — **zero `.java`**,
+so the suite cannot reach anything that changed. Everything else moved 1.01–1.10 and the wait-bound pair sat at
+1.01. On this class treat a step under **~1.20×** as uninformative, and when a step does look like a finding,
+check the diff before the stopwatch: a commit the suite cannot reach needs no repeats, because there is no
+hypothesis for them to test.
+
 **No cross-run comparison of a CPU-bound tier is informative at one sample per run — not a step, not a span,
 not a trend.** A 1.5× spread swallows any regression anyone would plausibly be looking for. Three timing
 claims in this project have been withdrawn on this point, the last of them a 1.37× "span" that the full
