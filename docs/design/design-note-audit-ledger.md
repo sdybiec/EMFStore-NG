@@ -21181,3 +21181,69 @@ concurrent load — unchanged across all four steps and this wiring, and now the
 design with no test of any kind behind it.
 
 **Windows is unchanged** — last green `10a013e`, 52 ledger entries ago.
+
+## 2026-10-27 — the sweep at `b439617`: 51 of 51 with the end-to-end path inside the gate
+
+**All 51 checks pass, 0 skipped, exit 0**, zero `STALE` anywhere.
+
+| what | result |
+|---|---|
+| `run-parity`, `-worker`, `-session`, `-store` | **32/32 fixtures** each, against a freshly rebuilt bundle |
+| `run-parity-conflicts` | 18/18 |
+| `mvn -B -e verify` — core / client | 376 / 252 |
+| `mvn -B -e verify` — server | **1,091 / 0 / 6** |
+| `mvn -B -e verify` — client-kit EMF layer | **302 / 0 / 0** |
+| `mvn -B -e verify` — integration tests | **1,410 / 0 / 59** |
+| Postgres tier (`-Ppostgres-it`) | 5 run, **0 skipped** — a real database |
+| Postgres in plain `verify` | 5 run, **5 skipped** — so the tier is what exercised it |
+| `APartitionIsCheckedOutAndNavigatedOverHttpTest` | 3/3, **inside the gate** |
+
+Every figure matches its standalone module run.
+
+### What is different about this one
+
+**The end-to-end path is now a gate check rather than something run by hand.** The entry two above recorded the
+gap as "a green gate over four separated surfaces is not evidence that the path through them works". That
+sentence no longer applies: the suite that drives a real client through a real server — one partition of twelve
+over the wire, then a plain `eGet` triggering a second HTTP fetch at the pinned version — runs on every sweep
+from here.
+
+It is three tests out of 1,410. The proportion is the point: the four steps' own coverage is large and was
+never the thing in doubt.
+
+### Both freshness guards owed, for the second time
+
+`PartitionCheckout` (core) and `RepositoryHttpClient` (client) age the engine bundle; `RepositoryService`,
+`SecuredRepositoryService` and `RepositoryHttpServer` age the dist. **Both occurrences of the "both" case have
+been changes that span the client/server boundary**, which is now an observation rather than a coincidence —
+end-to-end wiring necessarily touches every layer, so it necessarily owes both. The parity harnesses therefore
+matter again here: core changed, and they ran against a bundle rebuilt from today's transpile.
+
+### A pattern broke, and reading the count is why that was visible
+
+**Postgres was already running**, after six consecutive sweeps of finding it dead with a stale pid file. The
+container was evidently not recycled this time. `--list` still reported 0 skipped before the run started, which
+is the whole argument for reading the number rather than acting on the habit: the habit would have said "restart
+it", and only the count says whether that mattered. Six-for-six is now six-of-seven, and the probe was right
+every time.
+
+### What this run cannot say
+
+**The browser client is still unwired** — the only consumer-side gap left, and its recorded blocker in
+`ClientRouteParityTest` (step 4) is satisfied. What remains is the wiring itself, and no check here touches it.
+
+**A scoped checkout still answers only on snapshot-bearing heads** — one in five at the default interval. The
+gate says the path is correct, not that it is usually available.
+
+**A fragment is navigable and not committable.** Nothing in this sweep exercises a commit from one, because
+nothing should.
+
+**Nothing about concurrency.** The fingerprint comparison the whole read path depends on has never run under
+concurrent load — unchanged across four steps, the end-to-end wiring, and seven sweeps. It is the only
+correctness item in this design with no test of any kind behind it, and the reason is that closing it changes
+what the torture suite asserts, which is a decision to raise rather than a fix to apply.
+
+**Nothing about the gated torture tiers** at this commit; the last was `676d513`, four commits of production
+change ago.
+
+**Windows is unchanged** — last green `10a013e`, 53 ledger entries ago.
