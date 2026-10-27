@@ -21661,3 +21661,103 @@ this sweep drives all three of those surfaces, so it could not have exercised th
 **Nothing about the browser's navigation limit**, which lives in the design note and is enforced by nothing.
 
 **Windows is unchanged** — last green `10a013e`, 58 ledger entries ago.
+
+## 2026-10-27 — the torture tiers at `07578c0`, in a container that arrived 17 commits behind
+
+Both halves green, the gate demonstrably open, and the run's most useful finding happened before any test
+started.
+
+### The clone was 17 commits behind, and the handed `CLAUDE.md` was the stale one
+
+A new container. `git fetch && git rev-parse HEAD origin/<branch>` disagreed: `676d513` against `07578c0`,
+**17 commits** — the largest gap this branch has seen, after a nine and a one. The first rule in `CLAUDE.md`
+caught it in a second, before anything was built or measured.
+
+The second half of that rule is the part that had never been tested. It was written from the nine-commit case
+as a *prediction* — "a stale `CLAUDE.md` describes a stale project… if `HEAD` was behind, re-read this file
+after fast-forwarding" — and this run is the first time it earned itself. Three concrete things the handed copy
+would have caused:
+
+- Its provisioning block said `npm --prefix vellum-svelte-web run build  # and vellum-vue-web`, **with no react
+  build** — the exact omission that left `vellum-react-web/dist` a month stale and that the guard committed two
+  commits ago exists to catch. Following the stale instructions would have reproduced the bug the current
+  instructions were rewritten to prevent.
+- Its Timing section still ended with *"a per-class series is worth keeping for its span — PowerCut's five-point
+  1.37× does exceed the floor"*, a claim the sixth sample retired and the current file replaces. This run makes
+  a per-class observation below, so citing the withdrawn sentence as current was not hypothetical.
+- It had no third-freshness-guard section at all, so a reader would have concluded the SPA dists are unguarded
+  and that the decision about them was still open.
+
+**Nothing was wrong with the container. Everything was wrong with what it was handed**, and the only reason
+that is a paragraph rather than a wasted run is two commands at the top of a file that says to run them first.
+
+### Provisioning, and why the install was not optional here
+
+`*/target/classes` was absent — a genuinely fresh tree, which is the case `CLAUDE.md` says makes
+`SerialVersionUidPinnedTest` fail on its own floor rather than on a defect. `mvn -B -ntp install -DskipTests`
+built 26 modules; 18 carry compiled output against the test's floor of `>= 15`, so the `it.build` scans were
+looking in the right place and their clean result means something. It passed, as did everything else in
+`it.build`.
+
+### The two runs
+
+| | tests | failures | skipped | module | reactor |
+|---|---|---|---|---|---|
+| ungated | 1,410 | 0 | **59** | 5:49 | 6:54 |
+| `-Dvellum.torture=true` | 1,410 | 0 | **41** | 15:03 | 16:06 |
+
+**Delta exactly 18**, which is the invariant and the only thing that says the gate opened. The annotation count
+in the tree is 18 (`grep -rc`), checked before the runs rather than inferred from them.
+
+The 18 also decomposes correctly per class, which is a stronger check than the total and costs nothing: the
+ungated run's skips were `TierATortureTest` 3, `HttpTortureTest` 3, `JdbcTortureTest` 4, `HessianTortureTest` 4,
+`TortureContentionTest` 2, `PowerCutTortureTest` 1, `LostAnswerTortureTest` 1 — the **seven** gated classes and
+no others, summing to 18, every one of them zero in the gated run.
+
+Every other module identical across the two: core **376 / 0 / 0**, client **252 / 0 / 0**, server
+**1,091 / 0 / 6**, client-kit **477**, TCK **162**, JSON-LD **255**, EMF layer **302 / 0 / 0**.
+
+### The one timing statement this run is entitled to
+
+| class | seven-run range (other machine) | spread | this run |
+|---|---|---|---|
+| `TortureContentionTest` | 209.2–213.5 s | 1.02× | **211.9 s** |
+| `HttpTortureTest` | 174.2–180.3 s | 1.035× | **176.1 s** |
+| `TierATortureTest` | 44.6–61.4 s | 1.38× | 56.7 s |
+| `PowerCutTortureTest` | 24.2–36.4 s | 1.50× | 30.4 s |
+| `JdbcTortureTest` | 20.2–24.3 s | 1.20× | 22.1 s |
+| `LostAnswerTortureTest` | 13.5–20.9 s | 1.55× | 17.0 s |
+| whole run | 14:25–17:38 | 1.22× | 16:06 |
+
+**This is a different container, so the series is not extended by these numbers — not by a step, not by a
+span.** The series was declared finished as an instrument at `5d02e59` and nothing here reopens it.
+
+What the numbers can do is test the *model* the series produced, and only two rows carry any weight for that.
+**The wait-bound pair landed inside bands 1.02× and 1.035× wide, on a machine that has never run them before.**
+That is the model's actual prediction — "container speed wanders, CPU-bound tiers track it, wait-bound tiers do
+not" — observed for the first time across machines rather than within one. Every CPU-bound row also landed
+inside its range, and that says close to nothing: those bands are 1.20× to 1.55× wide and would have swallowed
+any plausible result, which is the point three withdrawn timing claims were withdrawn over.
+
+**A correction to `CLAUDE.md`, found while writing that table.** Its Timing section said
+*"`TortureContentionTest` and `HttpTortureTest` have stayed inside **209.2–213.5 s** across seven runs — a
+**1.02×** spread"*, attaching one band to both classes. It cannot describe both: the same paragraph puts
+`HttpTortureTest` at ~176 s, and its seven samples are 174.2–180.3 s. The claim behind the sentence is right —
+each is flat to within a few percent — but a band that is wrong by 35 seconds for one of its two subjects is a
+number a later run would have to re-derive to use, which is exactly what this run had to do. Fixed in place:
+the two bands are now stated separately.
+
+### What this run cannot say
+
+**Nothing about the new freshness guard.** It is JavaScript, no torture class reaches it, and the gated suite
+does not load a dist. The guard's evidence remains the six falsifications recorded two entries ago.
+
+**Nothing about concurrency.** The fingerprint comparison has still never run under concurrent load — unchanged
+across four steps, two client wirings, nine sweeps and six torture runs. Six runs of saying so is itself the
+finding: this is the only correctness item in the partitioning design with no test of any kind, and the reason
+it stays open is that closing it changes what the torture suite asserts, which is a decision and not a fix.
+
+**Nothing the sweep covers.** `--all` and the gated suite are disjoint by construction; the 51 at `cc92808` is
+the other half of this commit's evidence, recorded in the previous entry.
+
+**Windows is unchanged** — last green `10a013e`, 59 ledger entries ago.

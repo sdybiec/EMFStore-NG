@@ -5,16 +5,23 @@ has already produced a wrong result or a wasted run.
 
 ## A container you have not used before
 
-**Compare `HEAD` against the remote before anything else.** A fresh clone has twice come up behind the branch
-head — once by nine commits, once by one — and the nine-commit case was only noticed because the head did not
-match what had just been pushed. One commit behind looks like nothing. `git fetch && git rev-parse HEAD
-origin/<branch>` costs a second and is the only thing that makes any later result about the tree you think you
-are testing.
+**Compare `HEAD` against the remote before anything else.** A fresh clone has three times come up behind the
+branch head — by nine commits, by one, and by **seventeen** — and the nine-commit case was only noticed because
+the head did not match what had just been pushed. One commit behind looks like nothing. `git fetch && git
+rev-parse HEAD origin/<branch>` costs a second and is the only thing that makes any later result about the tree
+you think you are testing.
 
 **The instruction file you were handed is part of the clone.** A stale `CLAUDE.md` describes a stale project: the
 nine-commit clone's copy had no `mvn -Pbump` section and still led with the `versions:set` trap, so following it
 would have walked into a trap this file had already removed. If `HEAD` was behind, re-read this file after
 fast-forwarding.
+
+That was written as a prediction and the seventeen-commit clone confirmed it, three ways at once. Its copy of
+the provisioning block below named *svelte and vue* and no react build — the omission the dist guard was added
+to catch, so following it would have reproduced the bug the current text exists to prevent. Its Timing section
+still carried a span claim a later run had withdrawn, in a run that then made a per-class observation. And it
+had no dist-guard section at all, so its reader would have concluded that decision was still open. **The
+container was fine; what it handed over was a month old.**
 
 **Then provision, or the sweep reports the container and not the code.** Each line below produced failures that
 read exactly like a defect:
@@ -268,10 +275,19 @@ latest value within 7% of the lowest. `TierATortureTest`, `JdbcTortureTest` and 
 fell with it, in the same run whose ungated baseline went 7:56 → 7:18 and whose total went 17:38 → 15:30.
 
 **So the model that fits all seven runs is: container speed wanders, CPU-bound tiers track it, wait-bound
-tiers do not.** `TortureContentionTest` and `HttpTortureTest` have stayed inside **209.2–213.5 s** across
-seven runs — a **1.02×** spread — and that is the only durable observation the series has produced.
+tiers do not.** `TortureContentionTest` has stayed inside **209.2–213.5 s** across seven runs (a **1.02×**
+spread) and `HttpTortureTest` inside **174.2–180.3 s** (**1.035×**) — two bands, because one band cannot
+describe both classes and this sentence stated only the first for both until a run had to re-derive the
+second to use it. That pair is the only durable observation the series has produced.
 `PowerCutTortureTest` over the same seven ran **24.2–36.4 s**, a **1.50×** spread, with no change to that
 class in any of them. The seventh run came in at its series minimum and the whole run at 14:25, its fastest.
+
+**And the pair held on a machine that had never run them.** An eighth run, in a different container, put
+`TortureContentionTest` at 211.9 s and `HttpTortureTest` at 176.1 s — inside both bands above. That is the
+model's one real prediction checked across machines instead of within one. The CPU-bound classes also landed
+inside their ranges in that run and it means nothing: those bands are 1.20× to 1.55× wide. **Do not add an
+eighth column to the per-class series** — it was declared finished as an instrument, and a number from
+another container is not the next point in it.
 
 **No cross-run comparison of a CPU-bound tier is informative at one sample per run — not a step, not a span,
 not a trend.** A 1.5× spread swallows any regression anyone would plausibly be looking for. Three timing
