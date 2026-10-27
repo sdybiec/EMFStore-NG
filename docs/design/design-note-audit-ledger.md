@@ -22212,3 +22212,127 @@ built", three "as built" sections after that stopped being true. A note whose st
 invites exactly this. Corrected in that file, with a pointer to this entry.
 
 **Windows is unchanged** — last green `10a013e`, 64 ledger entries ago.
+
+## 2026-10-27 — the publish path: the feature stopped being dormant, and the dormancy was confirmed on the way out
+
+The previous entry wrote the concurrency item up as a decision and found a prior one: nothing on a running
+server could publish the fragmenting half of a declaration, so the whole of partition-scoped reads was
+unreachable. Option 1 was to wire the publish path and remove the writer tear by construction rather than test
+it. Taken.
+
+The owed module run is green at the third attempt: core **376 / 0 / 0**, client **252 / 0 / 0**, server
+**1,097 / 0 / 6** (up 6, the new atomicity tests), client-kit **477**, TCK **162**, JSON-LD **255**, EMF layer
+**302 / 0 / 0**, integration tests **1,414 / 0 / 59** (up 4, the new end-to-end tests). The gated count is
+**still 18**, because everything added here is ungated. The browser suite is 38 files / 497 tests.
+
+### What was built
+
+`POST`/`GET /projects/{id}/declaration`, on both clients and over Hessian
+(`MetamodelEndpoint.declarationOf` / `setDeclaration`), gated **ADMINISTER** on `uploadMetamodel`'s reasoning:
+publishing containment *at share time* is a fact the sharer is already stating, but re-declaring a project that
+exists changes how every later snapshot is cut.
+
+**Both tears are closed, and closing one would not have been enough.** The writer's — `setContainment` and
+`setFragmenting` as separate auto-commit `UPDATE`s — and the reader's — `declarationFingerprint` assembling the
+halves through two accessors. An atomic write alone leaves a reader straddling the commit, so the JDBC store
+now does one `UPDATE` and one `SELECT`, the in-memory store takes one lock across both maps, and
+`declarationFingerprint` derives from a single observation. `CachingPersistenceProvider` delegates both
+explicitly; inheriting the interface defaults would have routed an atomic publish back through the torn shape
+while the decorator looked correct, which is the `d9e0ecc` lesson arriving where it was predicted to.
+
+Served over Hessian rather than recorded as debt because the work was two methods on an interface with one
+implementor. `checkout-partition`'s debt entry stands unchanged — that one needs the snapshot-stream wire format
+extended, which is the distinction the map exists to preserve. `declarationOf` returns
+`[containment, fragmenting]` as **one** call, since two accessors would have reintroduced the tear on the port
+whose clients hold the largest projects.
+
+### The code reading held, and the test that says so is the one the last entry said was missing
+
+The previous entry recorded its own dormancy finding as **read, not observed**, and named the confirmation it
+had not written: "a server-level test asserting `checkout-partition` answers `scoped: false` for a project
+shared through the ordinary route". That is now the **first assertion** of
+`APublishedDeclarationMakesScopedReadsReachableTest`, and it passed as written: a project shared through
+`/share`, committed, and asked for one partition answers `scoped: false` — before the publish, through the real
+routes. **The inference was correct.** Worth stating plainly, because the same entry listed two prior code
+readings on this feature that looked equally solid and were wrong, and a correct one deserves the same
+treatment as those did.
+
+### The tear, observed for the first time
+
+Nine entries asserted the tear from the code. The bounded race test — three readers against a publisher
+flipping between two declarations — reports it directly when either store is allowed to inherit the two-call
+default: `[tracks,holds/releases, releases,contains/tracks]`, **both** mixed pairs, in under two seconds. The
+test is ungated and bounded, as the decision recommended, so the **18** gated methods are still 18 and no
+torture entry's invariant moves.
+
+### The fixture that reached around the gap it covered
+
+Every test of steps 2–4 published through the provider, past the service. `OnePartitionOverHttpTest` said so in
+a comment — *"Published through the provider: the declaration has no wire route, being ADR 0018's surface"* —
+and that was true, and it was the dormancy, written down and accepted as a fixture detail. **That is how four
+steps shipped unreachable: the tests could do the thing no server could, and the comment explaining why was
+read as an explanation rather than as a finding.** All four of its call sites now publish through the route.
+
+### A chain of four guards, of which I predicted three
+
+I predicted three would fire — client parity, Hessian surface parity, OpenAPI coverage — ran all three, fixed
+what they asked for, and all three went green. That read as completeness, and the commit was pushed with the
+owed module run still going. It then found a **fourth and a fifth, in sequence**:
+
+1. **Predicted.** `ClientRouteParityTest` — two clients had to name the route. Wired both.
+2. **Predicted.** `HessianSurfaceParityTest` — serve it or record the absence. Served: two methods on an
+   interface with one implementor.
+3. **Predicted.** `OpenApiCoverageTest` — document the route. Documented.
+4. **Not predicted.** `HessianRouteCoverageTest` — a *third* Hessian map, in `docs/deployment.md`, whose rows
+   must name every method of the interface a path mounts. A path there is only a mount — one skeleton, one
+   interface — so the operations **are** the methods and a prose summary cannot be checked against a reflected
+   list. Fixed by naming the two new calls in that row.
+5. **Caused by the fix for 4.** `FalsificationManifestTest` — **two manifest rows anchor on the exact text of
+   the line step 4 made me edit**, so repairing one guard decayed two falsifications. Both anchors updated and
+   both rows **replayed by hand** to re-establish them: deleting the route-table row fails
+   `everyMountedRouteIsInTheDocumentedTable` with "the port mounts [/rpc/metamodels] and the route table never
+   mentions it", and eliding `uploadMetamodel` fails `everyCallOnEveryServedInterfaceIsNamedInItsRow` with
+   "serves uploadMetamodel(), the table's row does not name it". Anchors resolving is not the claim a row
+   makes; watching it fail is, so both dates move to today.
+
+**The lesson is sharper than the two earlier instances of this.** Both of those came back red on code I had
+changed and could have re-checked. This one came back red on a map I did not know existed, and then on a
+consequence of fixing it — a chain no amount of care in *predicting* would have walked, because step 5 does not
+exist until step 4's fix is written. **A predicted-guard sweep is not the owed run**, and the reason is now
+concrete: guards here are coupled to each other's artefacts, so satisfying one can decay another.
+
+### Two defects fixed in passing
+
+Both from `9687685`, the commit that added `setFragmenting`. `InMemoryPersistenceProvider.setContainment`
+also cleared the *fragmenting* map, mis-indented, inside its null branch — a store-parity divergence from every
+JDBC store that nothing tested because nothing clears a declaration. And its `fragmenting` map was a
+`ConcurrentHashMap`, alone among its neighbours and against the comment directly above them explaining why they
+are `synchronizedMap`. Neither was load-bearing; both are now consistent, and the maps are under one lock
+because the invariant spans them.
+
+### What this cannot say
+
+**Reachable is not used.** The dormancy line retires and its honest successor is narrower: both clients now
+*have* the call and no shipped caller makes it. Nothing publishes a declaration on its own.
+
+**And a client must still write both feature lists by hand**, which is the next gap and is worth naming
+precisely because the derivations exist. Containment is derivable — `EmfModelMapper.containmentFeatures`
+returns exactly the set this route wants. The fragmenting half is computed inside
+`TesseraPartitioningStrategy.partition` as a **local variable** and never exposed as names, and that class
+lives in `repository-emf`, the server-side facade, which is the wrong side for a client to call — the same
+Maven-cycle story the containment scan already went through twice, recorded in
+`EcoreContainmentPolicy`'s own note. So the publish path is reachable by hand and not yet by derivation.
+
+**The race test is bounded.** A few thousand interleavings on one machine establish that the window is closed
+under that load, not that no interleaving exists. What it does guarantee is the regression direction: it fails
+loudly against the two-call shape, which is the shape a future edit would reintroduce.
+
+**No sweep at this commit.** The module run is the broad check here; the gate's other fifty checks have not run
+against this change. Given that the module found two guards the targeted runs did not, that gap is worth
+naming rather than assuming benign.
+
+**And the manifest's budget is unchanged.** Two rows were repaired, none added, so the wall-clock ceiling
+`FalsificationManifestTest` holds is untouched — the race test went in as an ordinary ungated test rather than
+as a row, for the reason the manifest's own header gives about what a row costs forever.
+
+**Windows is unchanged** — last green `10a013e`, 65 ledger entries ago.
