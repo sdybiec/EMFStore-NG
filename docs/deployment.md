@@ -162,7 +162,7 @@ more because the bulk calls are streamed rather than dispatched.
 |---|---|---|
 | `/rpc` | `RepositoryEndpoint` | commit, commitDeclaring, headOf, getChanges, update, stateDigest, storedDigest, historyChain, canonicalForm, checkoutVersion, acquireLock, renewLock, releaseLock, dryRunConformance |
 | `/rpc/projects` | `ProjectManagementEndpoint` | share, listProjects, deleteProject, branches, createBranch, history, commitMerge, exportHistory, importHistory, tags, tag, removeTag, listGrants, grantRole, revokeRole |
-| `/rpc/metamodels` | `MetamodelEndpoint` | metamodelOf, contentTypeOf, uploadMetamodel, downloadMetamodel, catalogNsUris, catalogMetamodel, catalogMetamodelHash, putCatalogMetamodel |
+| `/rpc/metamodels` | `MetamodelEndpoint` | metamodelOf, contentTypeOf, declarationOf, setDeclaration, uploadMetamodel, downloadMetamodel, catalogNsUris, catalogMetamodel, catalogMetamodelHash, putCatalogMetamodel |
 | `/checkout` | streaming (NDJSON) | checkout, checkoutVersion |
 | `/commit-stream` | streaming (framed) | commit |
 | `/changes-stream` | streaming (framed) | getChanges |
