@@ -22849,3 +22849,56 @@ the oldest remaining gaps in this feature.
 **No sweep at this commit.** The module run is the broad check.
 
 **Windows is unchanged** — last green `10a013e`, 72 ledger entries ago.
+
+## 2026-10-27 — the sweep at `b0056fe`: 52 of 52, and the Postgres table finally has four cells
+
+**52 of 52, 0 skipped, one run** — the third single-attempt sweep in this container, and the first to cover
+both of the partitioning gaps that five entries had named open.
+
+Reactor figures from the `verify` tier: core **376 / 0 / 0**, client **252 / 0 / 0**, server
+**1,101 / 0 / 10**, integration tests **1,418 / 0 / 59**.
+
+### The Postgres halves, which are now halves of something worth splitting
+
+Every recent entry has carried a two-row table: the tier runs the gated tests, the plain `verify` skips them. It
+was true and it was thin, because both rows described one class. With `PostgresPartitionedReadIntegrationTest`
+in, the same table says something:
+
+| class | in the tier (`POSTGRES_URL` set) | in the plain `verify` |
+|---|---|---|
+| `PostgresStoreIntegrationTest` | 5 run, **0 skipped** | 5 run, **5 skipped** |
+| `PostgresPartitionedReadIntegrationTest` | 4 run, **0 skipped** | 4 run, **4 skipped** |
+
+**Four cells rather than two, and the bottom row is the one that was missing for the whole life of this
+feature.** It also makes the claim checkable in both directions at a glance: nine gated tests, nine skips
+without the variable, zero with it — which is exactly the reconciliation `InvocationInventoryTest` enforces
+against the verification map and the number that map now publishes.
+
+### Pre-flight
+
+Engine bundle fresh, dists current, browser resolver finding build 1243 — all predictable from the diff, which
+was two Java **test** classes, documents and one workflow line, so nothing the two Maven artefacts are built
+from had moved. The one surface needing action was Postgres, **down with a stale pid file for the sixth time in
+this container**; started before the run so the 52nd check would not be the lesson a third time. The role
+persisted, as it has every time since it was created.
+
+### What this run cannot say
+
+**Nothing about the gated torture tiers**, which `--all` does not cover. They last ran at `fa4e340`, and the
+interval since is two Java test classes plus docs — **no production Java at all**, so the gap again has no
+content, which is the second consecutive sweep where that is true and worth saying rather than implying.
+
+**Nothing about the launcher's own wiring**, named by the previous entry: the in-memory test builds that
+provider directly and does not assert `ServerLauncher` selects it when no `vellum.db.url` is set. A launcher
+that defaulted to JDBC would leave every check here green while the deployment the test describes stopped
+existing.
+
+**Nothing about the three H2-only paths** — the commit-path assignment walk, the snapshot-interval interaction
+and the caching decorator over a real database. These are now the oldest open items in this feature, and the
+caching decorator has a sharper form worth recording: it delegates `readPartition`, so a decorator over an
+in-memory delegate is untested in **either** direction — it should decline, and nothing says so.
+
+**No timing reading.** Nothing in the diff could move a tier, and this container has already produced a
+54.4–219.6 s range on one first-of-kind tier with nothing underneath it.
+
+**Windows is unchanged** — last green `10a013e`, 73 ledger entries ago.
