@@ -63,9 +63,9 @@ describe("the partitioning declaration", () => {
     const result = await endpoint(mf).setDeclaration("lib", "releases,contains", "releases");
 
     expect(seen).toHaveLength(1);
-    expect(seen[0].method).toBe("POST");
-    expect(seen[0].url).toBe(`${BASE}/projects/lib/declaration`);
-    expect(seen[0].body).toEqual({
+    expect(seen[0]!.method).toBe("POST");
+    expect(seen[0]!.url).toBe(`${BASE}/projects/lib/declaration`);
+    expect(seen[0]!.body).toEqual({
       containment: "releases,contains",
       fragmenting: "releases",
     });
@@ -83,7 +83,7 @@ describe("the partitioning declaration", () => {
 
     // Omitting the key would read on the server as "no value supplied" rather than "clear this", and the two
     // differ: one leaves the stored half in place and the other is the retraction the caller asked for.
-    expect(seen[0].body).toEqual({ containment: "releases,contains", fragmenting: null });
+    expect(seen[0]!.body).toEqual({ containment: "releases,contains", fragmenting: null });
     expect(result.declared).toBe(false);
   });
 

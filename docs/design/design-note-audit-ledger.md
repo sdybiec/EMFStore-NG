@@ -22336,3 +22336,83 @@ naming rather than assuming benign.
 as a row, for the reason the manifest's own header gives about what a row costs forever.
 
 **Windows is unchanged** — last green `10a013e`, 65 ledger entries ago.
+
+## 2026-10-27 — the sweep at `54000e6`: 50 of 51, and both misses were mine
+
+**50 of 51**, and the one red was my own test file: `@vellum/client`'s typecheck on four
+`Object is possibly 'undefined'` errors in `test/declaration.test.ts`. 19 of 19 after the fix, so the gate is
+51 of 51 at this tree across the two passes.
+
+**The miss has a shape and it is the second instance of it.** `tsconfig.json` sets
+`noUncheckedIndexedAccess`, so `seen[0].method` is an error that **vitest does not see** — I ran
+`npx vitest run` on the new file and it passed five of five. I had run `npm run typecheck` earlier in the same
+piece of work, *before* writing that file, and did not run it again after. The previous sweep caught the same
+thing in the same way: a misplaced `@ts-expect-error` in `test/freshness.test.ts`, also green under vitest,
+also a typecheck I had run before adding the file rather than after. **Two sweeps, two reds, one habit:
+`npm run typecheck` belongs after the last test file is written, not before the first.** The project's idiom
+for this is `seen[0]!`, used in four existing test files.
+
+### Pre-flight, five checks, two needed action
+
+| surface | result |
+|---|---|
+| engine bundle | **STALE**, aged by `repository-core/.../MetamodelEndpoint.java` |
+| server dist | **stale**, from the `repository-server` edits — rebuilt |
+| the five linked dists | all current (rebuilt with the publish-path commit) |
+| browser binary | resolved, exists |
+| Postgres port | **down, stale pid file** — third time in this container |
+| Postgres role | present; the role created this morning survived again |
+| `--list` | 51, **0 skipped** |
+
+Both staleness cases were predictable from the diff rather than discovered twelve minutes into a run, which is
+the entire value of the four one-second commands: the commit touched `repository-core` and
+`repository-client` (the bundle's inputs) and `repository-server` (the dist's), so both guards were owed a
+rebuild before anything ran.
+
+Reactor figures from the `verify` tier: core **376 / 0 / 0**, client **252 / 0 / 0**, server
+**1,097 / 0 / 6**, integration tests **1,414 / 0 / 59**. Both Postgres halves correct — **5 skipped** in the
+plain `verify`, **0 skipped** in the tier, which is the publish path's first pass against a real database.
+
+### The other miss: a guard I excused, and should not have
+
+On seeing the bundle refusal I said it was the guard's **documented over-refusal** — the deliberate kind,
+`MetamodelEndpoint` being an interface that surely is not transpiled. **That was wrong.** The pom includes
+`com/humanfactor/emf/repository/api/*.java` wholesale, `MetamodelEndpoint.java` carries no exclude (only
+`ProjectManagementEndpoint.java` does), and `declarationOf` is in the rebuilt bundle. The guard refused
+correctly: editing that interface genuinely ages the transpiled engine.
+
+**The failure mode is worth more than the fact.** The over-refusal is real, it is documented two paragraphs
+from the guard, and it was the *available* explanation — so it got reached for instead of the include list,
+which is one `grep` away. An explanation that a document has pre-approved is the easiest kind to apply to a
+case it does not cover. It also would have understated the change: the browser's transpiled engine now carries
+the declaration surface, which the over-refusal reading implicitly denied.
+
+### What this sweep adds to the module run, and what it does not
+
+The owed module run was the broad check on the publish path. The sweep adds what the module cannot: the five
+`run-spa-*` tiers and the four contract tiers against a **rebuilt server dist that contains the new route**,
+the parity and release gates, and the browser suite with its five new declaration tests.
+
+**It does not exercise the new route against a live server from a browser.** No e2e harness publishes a
+declaration — the browser coverage is wire-shape tests against a mock, and the live coverage is Java. So the
+route's browser half is proven in shape and not in traffic, and the natural next piece of work is an e2e tier
+that publishes a declaration and then scopes a read in Chromium. Named here because "51 of 51 over the publish
+path" would otherwise read as more than it is.
+
+### What this run cannot say
+
+**Nothing about whether anyone publishes a declaration.** Unchanged from the previous entry and still the
+honest successor to the dormancy line: both clients have the call, no shipped caller makes it, and a client
+must still write both feature lists by hand because the fragmenting derivation is a local variable in a
+server-side class.
+
+**Nothing about the gated torture tiers**, which `--all` does not cover; last run at `b70efdc`, before the
+publish path existed. **This is the first sweep in a while where that gap has real content** — the commit
+changed `repository-server` and both stores, which is exactly the surface the torture classes exercise under
+induced faults. The two halves of this commit's evidence are not both in yet.
+
+**No timing reading.** The bundle and dist were rebuilt immediately before the run, so the first tier of
+several kinds pays a cold cost that has nothing to do with the change, and this container has already produced
+a 4.0× spread on one first-of-kind tier with nothing underneath it.
+
+**Windows is unchanged** — last green `10a013e`, 66 ledger entries ago.
