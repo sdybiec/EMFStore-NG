@@ -429,6 +429,40 @@ unproxyable edge is not the same as dropping it without a word, which is the who
 with `RepositoryHttpClient.checkoutPartition`. The browser client's recorded gap named step 4 as its blocker;
 step 4 existing does not by itself close that entry, which still needs the call wired on that side.
 
+## The browser client, and a blocker that was misdiagnosed
+
+`RepositoryEndpoint.checkoutPartition(projectId, {branch|version}, member)` — the route, from the browser,
+returning `PartitionCheckoutResult` with `scoped: false` as a normal answer. The route-parity guard's recorded
+gap for this client is **closed and its entry removed**.
+
+**Its stated reason was wrong, and worth correcting rather than quietly dropping.** The entry read: *"neither
+client has the fault-in layer that resolves them (step 4 of partition-scoped-reads.md, which does not exist on
+either side) … so this waits on step 4."* Step 4 landed and that did not unblock this client, because **step 4
+is the EMF proxy layer and this client has no EMF**. Its project is an opaque `WireCodec` value the transpiled
+engine opens a workspace from, so nothing in TypeScript sees an element lookup to intercept.
+
+### What the browser can and cannot do, now that the route is wired
+
+**It can read one partition** without the server materialising the project — the whole saving, reported by
+`snapshotElementCount` beside the fragment's own size.
+
+**It can fetch the partition holding an id it could not resolve**, by calling the same method again with that id
+and the same `version`. The fetch *is* the resolution. A test pins this, including that the second call carries
+the version rather than the branch, because a moved head would mix two versions into one model.
+
+**It cannot resolve a reference automatically.** There is no proxy to trigger a fetch, and the equivalent
+fault-in belongs **inside the transpiled engine** rather than in hand-written TypeScript: the engine is generated
+from `repository-core`/`repository-client` and is held to the Java implementation by five parity harnesses, so a
+TS-only layer would sit outside the thing that keeps the two honest. That is the real blocker, it is not step 4,
+and it is a larger piece of work than this note has scoped.
+
+### The lesson about recorded blockers
+
+A debt entry naming its blocker is better than one offering an excuse — that was the point of writing it that
+way. But a *named* blocker can be the wrong one, and then satisfying it looks like progress and is not: step 4
+closed, the entry still applied, and only wiring the client showed why. **A blocker is a claim about causation
+and deserves the same scepticism as a measurement.**
+
 ## What this note does not claim
 
 No step above has been built. Step 1 is still not designed, but the reason has moved: the index-size

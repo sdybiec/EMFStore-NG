@@ -67,6 +67,33 @@ export interface CommitReceipt {
 }
 
 /**
+ * One partition of a project, or the server's refusal to scope the read.
+ *
+ * `scoped: false` is a **normal answer**, not an error — the project published no containment/fragmenting
+ * declaration, the head carries no snapshot, its snapshot predates the partitioned format, its stored
+ * partitioning was computed under a declaration that has since changed, or the snapshot does not hold `member`.
+ * The remedy in every case is {@link RepositoryEndpoint.checkout}. The server answers 200 either way precisely
+ * so a client switches on this flag rather than on a status code it would share with real failures.
+ *
+ * `project` is a **fragment**: references leaving the partition point at elements it does not contain. See
+ * {@link RepositoryEndpoint.checkoutPartition} for what this browser can and cannot do with that.
+ */
+export type PartitionCheckoutResult =
+  | { scoped: false }
+  | {
+      scoped: true;
+      /** The id naming the partition — its root, which is often not the member that was asked for. */
+      root: string;
+      /** The containment/fragmenting declaration the membership was computed under. */
+      declaration: string;
+      /** How many elements the whole snapshot holds, so a caller can see the size of what it did not receive. */
+      snapshotElementCount: number;
+      project: unknown;
+      version: string;
+      branch: string | null;
+    };
+
+/**
  * A materialized checkout: the full project state at a version, as the server reconstructed it. `project` is an opaque
  * `WireCodec` project value the engine opens a workspace from; `version` is the head the state is anchored at.
  */
@@ -305,6 +332,41 @@ export class RepositoryEndpoint {
       { query: { version } },
     );
     return resp.stateDigest ?? null;
+  }
+
+  /**
+   * Materializes **one partition** of the project (`GET /projects/{id}/checkout-partition`) — step 3 of
+   * `docs/design/partition-scoped-reads.md`, from this client.
+   *
+   * Give `branch` to scope at that branch's head, or `version` to scope at a specific version. A caller
+   * resolving references out of the fragment must use `version`: the partition it fetches next has to come from
+   * the same version, or the result mixes two versions into one model.
+   *
+   * `member` may be **any** element of the wanted partition — the server answers with the partition holding it
+   * and names the real root in the response. That is deliberate (step 2 widened the server read for exactly this
+   * reason), so a caller following a reference does not have to know whether its target is a root.
+   *
+   * ## What this browser can and cannot do with the result
+   *
+   * It can **read** one partition without the server materialising the project: that is the whole saving, and
+   * `snapshotElementCount` beside the fragment's own size reports it.
+   *
+   * It cannot yet **navigate out** of one automatically. The Java client resolves an inter-partition reference
+   * through EMF proxies (step 4), and this client has no EMF — its project is an opaque `WireCodec` value the
+   * transpiled engine opens a workspace from, so the equivalent fault-in belongs inside that engine rather than
+   * in TypeScript here. What a caller *can* do is call this method again with the id it could not resolve,
+   * passing the same `version`; the fetch is the resolution, it is simply not automatic.
+   */
+  async checkoutPartition(
+    projectId: string,
+    at: { branch: string } | { version: string },
+    member: string,
+  ): Promise<PartitionCheckoutResult> {
+    return this.transport.request<PartitionCheckoutResult>(
+      "GET",
+      `/projects/${seg(projectId)}/checkout-partition`,
+      { query: { ...at, member } },
+    );
   }
 
   /**
