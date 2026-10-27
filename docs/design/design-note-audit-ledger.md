@@ -22416,3 +22416,81 @@ several kinds pays a cold cost that has nothing to do with the change, and this 
 a 4.0× spread on one first-of-kind tier with nothing underneath it.
 
 **Windows is unchanged** — last green `10a013e`, 66 ledger entries ago.
+
+## 2026-10-27 — the torture tiers at `5ce2775`: the publish path under induced faults, and a threshold I set one run ago is already wrong
+
+| | tests | failures | skipped | module | wall |
+|---|---|---|---|---|---|
+| ungated | 1,414 | 0 | **59** | 5:46 | 6:54 |
+| `-Dvellum.torture=true` | 1,414 | 0 | **41** | 13:57 | 14:57 |
+
+**Delta exactly 18**, same per-class decomposition, every other module unchanged: core **376 / 0 / 0**, client
+**252 / 0 / 0**, server **1,097 / 0 / 6**, client-kit **477**, TCK **162**, JSON-LD **255**, EMF layer
+**302 / 0 / 0**.
+
+### The first torture run in three that could have found something
+
+The previous two were negative controls — documents-only diffs the Java suite cannot reach. This interval is
+**14 Java files**, among them `JdbcPersistenceProvider`, `InMemoryPersistenceProvider`,
+`SecuredRepositoryService` and `RepositoryHttpServer`: the stores and the server, which is precisely what the
+gated classes drive under induced faults. `JdbcTortureTest` and `PowerCutTortureTest` exercise the store the
+publish path changed, and the in-memory store gained a `synchronized (declarationLock)` on both halves of a
+declaration write.
+
+**Nothing failed.** That is the result the publish-path work owed and had not had: the sweep's fifty checks and
+the module run both pass on a quiet tree, and this is the first evidence that the atomic publish and the
+single-statement read hold up with faults injected around them.
+
+### The ~1.20× threshold I added one run ago is exceeded by the next sample
+
+Every class came down together:
+
+| class | `07578c0` | `65ef112` | `b70efdc` | `5ce2775` | step |
+|---|---|---|---|---|---|
+| `TortureContentionTest` | 211.9 s | 213.8 s | 213.5 s | **209.3 s** | 0.98 |
+| `HttpTortureTest` | 176.1 s | 178.4 s | 176.5 s | **176.3 s** | 1.00 |
+| `TierATortureTest` | 56.7 s | 59.7 s | 61.8 s | **50.0 s** | **0.81** |
+| `LostAnswerTortureTest` | 17.0 s | 17.8 s | 17.9 s | **15.1 s** | 0.84 |
+| `PowerCutTortureTest` | 30.4 s | 35.4 s | 31.5 s | **27.6 s** | 0.88 |
+| `HessianTortureTest` | 4.2 s | 4.6 s | 4.3 s | **3.8 s** | 0.88 |
+| `JdbcTortureTest` | 22.1 s | 23.1 s | 23.0 s | **20.9 s** | 0.91 |
+| whole run | 16:06 | 16:40 | 16:22 | **14:57** | 0.91 |
+
+**The model fits again and the threshold does not.** The wait-bound pair sat at 0.98 and 1.00 while every
+CPU-bound class fell 9–19% together — container speed, exactly as described, and the change caused none of it.
+
+But the previous entry wrote **~1.20×** into `CLAUDE.md` as this class's uninformative-step bound, called it
+"measured, not estimated", and derived it from a three-point range of 1.16×. **`PowerCutTortureTest`'s
+four-point range is now 27.6–35.4 s, which is 1.28×** — larger than the threshold set from the shorter series.
+A number derived from three samples was exceeded by the fourth.
+
+**So the threshold is withdrawn rather than raised**, because raising it would be the same error a third time:
+1.16× from three points, 1.28× from four, and no reason to believe five points stop there. The file already
+carries the rule that covers this — *no cross-run comparison of a CPU-bound tier is informative at one sample
+per run, not a step, not a span, not a trend* — and a per-class threshold sitting two paragraphs above it was
+in tension with it from the moment it was written. **This is the fourth timing claim withdrawn in this
+project**, and the first one I made myself and then retired with the next sample rather than leaving for
+someone else to trip over.
+
+### And `TierATortureTest`'s monotone rise broke, as predicted
+
+It read 56.7 → 59.7 → 61.8 last run and the entry recorded it as "the third causeless instance of the shape
+this section warns about… **explicitly not a finding.** If it still looks monotone in three more runs it will
+still not be a finding without a diff that could cause it." The fourth point is **50.0 s** — a 0.81 step, below
+its first-ever sample. One run, not three, and the shape is gone. Recorded because declining to call it a trend
+was the right call and this is what makes that checkable rather than merely cautious.
+
+### What this run cannot say
+
+**Nothing about the browser half of the publish path**, which no Java suite reaches. The route is proven in
+shape by five mock tests and in traffic only from Java; the e2e tier that publishes a declaration and scopes a
+read in Chromium is still the named next piece.
+
+**Nothing about concurrency on the *fingerprint* beyond what the publish path's own tests say.** The bounded
+race test lives in `repository-server`'s suite and ran here as an ordinary test; the gated classes do not
+publish declarations, so the torture suite still does not race a declaration against commits. That was option 4
+in the decision and remains not taken: it would turn the 18 into 19.
+
+**No claim that the container is faster for a reason.** Four runs, one machine, nothing controlled.
+
+**Windows is unchanged** — last green `10a013e`, 67 ledger entries ago.

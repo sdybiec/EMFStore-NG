@@ -320,22 +320,31 @@ another container is not the next point in it.
 rather than argued.** A ninth run, same container, twenty minutes after the eighth, stepped it 30.4 s → 35.4 s
 (**1.16×**) on a commit whose diff is two documents, seven `.mjs` runners and one `.ts` test — **zero `.java`**,
 so the suite cannot reach anything that changed. Everything else moved 1.01–1.10 and the wait-bound pair sat at
-1.01. On this class treat a step under **~1.20×** as uninformative, and when a step does look like a finding,
-check the diff before the stopwatch: a commit the suite cannot reach needs no repeats, because there is no
-hypothesis for them to test.
+1.01. The durable half of that reading is the cheap first move: **check the diff before the stopwatch**, because
+a commit the suite cannot reach needs no repeats — there is no hypothesis for them to test.
 
-**A tenth run supplied the third point and the step retired itself: 30.4 → 35.4 → 31.5 s**, the last within 4%
-of the first, over two intervals whose diffs are documents only. So the ~1.20× above is measured, not
-estimated — **1.16× is the three-point range of this class on a tree that did not change.** The same run has
-`TierATortureTest` monotone across all three (56.7 → 59.7 → 61.8), which is the third causeless instance of
-the shape this section warns about, and `TortureContentionTest`/`HttpTortureTest` flat to **1.01×** across all
-three, which remains the only predictable thing in the series.
+**The other half was a number, and the number did not survive.** That entry put this class's uninformative-step
+bound at ~1.20×, called it "measured, not estimated", and derived it from a three-point range of 1.16× over
+documents-only intervals. The fourth sample came in at **27.6 s**, making the four-point range
+**27.6–35.4 s = 1.28×** — larger than the threshold the three points produced. 1.16× from three, 1.28× from
+four, and nothing suggesting five would stop. **So the threshold is withdrawn, not raised**, which is the
+fourth timing claim withdrawn here; the rule two paragraphs below already covers the case and a per-class
+number was in tension with it from the moment it was written. Quote no per-class threshold.
+
+**What the fourth run did confirm**, in the same table: `TierATortureTest` read 56.7 → 59.7 → 61.8 and was
+recorded as monotone-but-not-a-finding; the fourth point is **50.0 s**, below its first-ever sample, so the
+shape broke in one run rather than three. And `TortureContentionTest`/`HttpTortureTest` sat at 0.98 and 1.00
+while every CPU-bound class fell 9–19% together — the model holding over four runs, which remains the only
+thing in this series worth predicting.
 
 **No cross-run comparison of a CPU-bound tier is informative at one sample per run — not a step, not a span,
-not a trend.** A 1.5× spread swallows any regression anyone would plausibly be looking for. Three timing
-claims in this project have been withdrawn on this point, the last of them a 1.37× "span" that the full
-seven-point range then exceeded; the cheap habit that would have prevented all three is repeats before
-words.
+not a trend.** A 1.5× spread swallows any regression anyone would plausibly be looking for. **Four** timing
+claims in this project have been withdrawn on this point. Three were spans or trends that a later sample
+exceeded — the clearest a 1.37× "span" that the full seven-point range then overtook. The fourth was a
+*threshold* derived from a short range, which is the same error wearing a more respectable hat: a bound of
+~1.20× computed from three points, exceeded by the fourth at 1.28×. The cheap habit that would have prevented
+all four is repeats before words; the cheaper one is not minting a number from a series this paragraph already
+says is uninformative.
 
 ## Don't disturb a running build
 
