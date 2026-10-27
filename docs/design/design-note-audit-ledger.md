@@ -21370,3 +21370,85 @@ design with no test of any kind behind it.
 **A fragment is still not writable**, on either client.
 
 **Windows is unchanged** — last green `10a013e`, 55 ledger entries ago.
+
+## 2026-10-27 — the sweep at `004d8f1`, and a third freshness surface with no guard (a decision, raised)
+
+**All 51 checks pass, 0 skipped, exit 0**, zero `STALE`. Four parity harnesses at 32/32 fixtures; `verify` at
+core 376, client 252, server **1,091 / 0 / 6**, client-kit EMF layer **302 / 0 / 0**, integration tests
+**1,410 / 0 / 59**; both Postgres halves (0 skipped in the tier, 5 in the plain run).
+
+### The finding: seventeen tiers passed, and that proves nothing about freshness
+
+The only main source changed since the last sweep is `vellum-client-web/src/endpoint.ts`. Both Java freshness
+guards are correctly fresh. But **both SPA adapters depend on `@vellum/client` as
+`file:../vellum-client-web`**, so their built `dist/` directories were produced from the *previous* version of
+that file.
+
+**Nothing checks that.** The engine bundle and the server dist each refuse loudly, naming the file that aged
+them — fourteen red tiers over one edited Java file, which is why that lesson was learnable. This third surface
+has only a *missing*-build failure (`Cannot find module '@vellum/svelte'`); a stale-but-present dist is
+indistinguishable from a current one.
+
+The dists were rebuilt before this run, so these seventeen tiers tested today's client:
+`run-adapters-live` 10/10, `run-spa-live` 2/2, `run-spa-server-ui` 4/4, `run-spa-two-client` 5/5,
+`run-spa-conflict` 5/5, `run-spa-presence` 4/4, the ten adapter and example typecheck/test tiers, and
+`scripts/verify.mjs` 12/12. **Had they not been, every one would have passed identically.** That is the whole
+finding: the green is correct and carries no information about the thing it looks like it covers.
+
+Fifth answer to the provisioning question, and the first where the right action was invisible from outside:
+
+| diff touched | engine bundle | server dist | SPA dists |
+|---|---|---|---|
+| tests and documents only | no | no | no |
+| `repository-server` | no | **yes** | no |
+| core + client + server | **yes** | **yes** | no |
+| `repository-clientkit-emf` | no | no | no |
+| `vellum-client-web/src` | no | no | **yes, unguarded** |
+
+CLAUDE.md's provisioning block now carries the rebuild and the reason.
+
+### Raised, not applied: a freshness guard on the SPA dists
+
+**The decision.** Add a staleness check to the tiers that consume `vellum-svelte-web/dist` and
+`vellum-vue-web/dist`, refusing when either is older than `vellum-client-web/src`, in the shape the engine
+bundle and server dist guards already have.
+
+**Why it is a decision and not a fix.** It changes what seventeen checks assert: today they say "the built SPA
+behaves correctly", afterwards they would say "the built SPA is current *and* behaves correctly". That is the
+rule's exact case, so it is raised here rather than committed.
+
+**What it buys.** The same thing the other two guards buy, stated in their own terms: a green tier against a
+stale artefact is a result about code that is not in the tree. Two of three surfaces are already protected on
+that argument; the third is exposed for no recorded reason, which is the asymmetry worth deciding about rather
+than the risk level.
+
+**What it costs.** Seventeen tiers refuse until a rebuild — about the cost of the `npm run build` pair,
+seconds, far below the engine bundle's ~18 s. The engine-bundle guard deliberately over-refuses on files that
+are not transpiled at all, and the recorded judgement there was that over-refusing is cheap; the same judgement
+applies here with a smaller bill.
+
+**What argues against it.** The exposure is narrower than it looks. The adapters are thin bindings over
+`@vellum/client`, so a change to the client that the adapters do not surface — like today's additive method —
+cannot make a stale dist wrong. A guard would refuse on every such change, which is most of them. That is a
+real argument for leaving it, and it is the one the engine-bundle guard's note explicitly rejected for itself;
+whether the same answer holds here is the actual question.
+
+**Not recorded as debt.** It is not a gap in the feature, it is a choice about a check's strictness, and filing
+it as debt would make a decision look like an oversight — which is the failure the route-parity and Hessian
+parity maps exist to prevent.
+
+### What this run cannot say
+
+**Nothing about SPA-dist staleness**, by construction — see above. Today's green is about today's dists because
+they were rebuilt by hand, not because anything verified them.
+
+**Nothing about concurrency.** The fingerprint comparison has never run under concurrent load — unchanged
+across four steps, two client wirings, eight sweeps and five torture runs.
+
+**A scoped checkout still answers only on snapshot-bearing heads** — one in five at the default interval.
+
+**Nothing about the browser's navigation limit**, which since `ec36c70` lives in the design note and is enforced
+by nothing. Recorded there as a net gain in accuracy and a net loss in enforcement; this sweep is the first that
+could have caught a regression against it and cannot.
+
+**Windows is unchanged** — last green `10a013e`, 56 ledger entries ago.

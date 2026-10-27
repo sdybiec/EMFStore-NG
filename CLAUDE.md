@@ -36,6 +36,20 @@ npm --prefix vellum-svelte-web run build             # and vellum-vue-web
 - **`vellum-svelte-web/dist` / `vellum-vue-web/dist` unbuilt** → the two example SPAs and the starter-template
   verify fail on `Cannot find module '@vellum/svelte'`. The adapters' own typecheck and test pass regardless,
   because only their *consumers* need the built output. Built, not only installed.
+- **…and STALE those two dists silently, which is the trap the other guards do not have.** Both adapters
+  depend on `@vellum/client` as `file:../vellum-client-web`, so **any change under
+  `vellum-client-web/src` leaves both `dist/` directories describing the previous version** — and
+  **nothing checks it**. The engine bundle and the server dist each refuse loudly with the file that aged
+  them; here there is only the *missing*-build failure above, so a stale-but-present dist lets all
+  seventeen SPA-consuming tiers pass against yesterday's client and say nothing. So after editing
+  `vellum-client-web/src`, rebuild both before believing any of them:
+
+  ```
+  npm --prefix vellum-svelte-web run build && npm --prefix vellum-vue-web run build
+  ```
+
+  A freshness guard for this surface is raised as a decision in the ledger (2026-10-27) and deliberately
+  not added, because it changes what those seventeen checks assert.
 - **A stale `repository-dist`** → **fourteen** browser tiers refuse in under a second with `STALE: the server
   dist is older than its sources`, naming the file that aged it. This is a **second** freshness guard, separate
   from the engine bundle's, and it bites a different change: the bundle guard watches
