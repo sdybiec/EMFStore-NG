@@ -21761,3 +21761,135 @@ it stays open is that closing it changes what the torture suite asserts, which i
 the other half of this commit's evidence, recorded in the previous entry.
 
 **Windows is unchanged** — last green `10a013e`, 59 ledger entries ago.
+
+## 2026-10-27 — the sweep at `5110fc3`: two container faults, a copied rule, and a fix that verified itself too early
+
+Three runs to get one sweep, and the interesting half is why.
+
+| run | commit | result |
+|---|---|---|
+| sweep, `--all` | `b6069fe` | **35 pass / 16 FAIL** — fifteen browser tiers, plus Postgres |
+| browser-e2e only | `acb3f98` | **9 pass / 6 FAIL** — the resolver fixed, the copies not |
+| browser-e2e, then sweep | `5110fc3` | 15 of 15, then **51 of 51** |
+
+Both faults were the container. Neither read like it.
+
+Reactor figures from the passing sweep's `verify` tier, unchanged: core **376 / 0 / 0**, client **252 / 0 / 0**,
+server **1,091 / 0 / 6**, client-kit **477**, TCK **162**, JSON-LD **255**, EMF layer **302 / 0 / 0**,
+integration tests **1,410 / 0 / 59**. Both Postgres halves as they should be — **5 skipped** in the plain
+`verify`, **0 skipped** in the tier. The browser suite is 37 files / 492 tests with the new guard.
+
+### Provisioning a container that had never run this, and checking rather than assuming
+
+The torture entry's container, fast-forwarded. Missing: `~/.m2/toolchains.xml`, `vellum-client-web/e2e`'s
+`node_modules`, the engine bundle, and — less obviously — **every one of the five package dists**, which existed
+from the image and so predated seventeen commits of client source. The server dist existed too and was built
+from the pre-fast-forward tree.
+
+Two things were verified before the sweep instead of after it. The dist guard committed two commits ago reported
+`(every dist current)` once the five were rebuilt in order — **its first use was confirming provisioning, not
+refusing a check**, which is a use its own design note did not anticipate. And `--list` reported `0 skipped`,
+which is the thing the previous sweep's entry says was read past. Both cost a second.
+
+### A renamed path, and why fifteen reds read like a defect
+
+Every browser tier died in four to seven seconds:
+
+```
+browserType.launch: Failed to launch chromium because executable doesn't exist at
+  /opt/pw-browsers/chromium-1234/chrome-linux64/chrome
+```
+
+**The whole diagnosis is in two numbers that the message does not put side by side.** The image ships Chromium
+build **1243**; `1234` is the build the e2e package's Playwright 1.62.1 expects. The harness never intended to
+ask Playwright — `resolveHeadlessShell` exists precisely because `playwright install` is unavailable here — but
+it named one path, `chromium_headless_shell-*/chrome-linux/headless_shell`, and this image renamed it to
+`chrome-headless-shell-linux64/chrome-headless-shell`. The old path merely failed `existsSync`, so the function
+fell through to its last-resort `chromium.executablePath()` and reported a path nobody chose.
+
+A silent fallthrough is what turned a renamed directory entry into fifteen red tiers naming neither the rename
+nor the fallback. The fix discovers the layout — search each candidate directory a few levels deep for a known
+binary name — so a future rename *inside* the directory does not break it, which is the rename that happened.
+
+### The copied rule, which is this entry's actual finding
+
+The fix went in and **nine tiers went green while six failed again in the same run with the identical message.**
+
+Six tiers carried a verbatim copy of the resolver, inlined as `const headShell = () => {…}`: the same nine
+lines, the same named path, six times. `run-realtime-contract.mjs` is the only tier that launches its own browser
+*and* imports the export — it survived the rename. The repair and the defect sat in one directory and the
+workflow still came back red.
+
+`harness.mjs` argues against exactly this, two paragraphs above the function that was copied, about its own
+freshness rule: sharing the module rather than the logic "keeps one implementation: **a second copy is a thing
+to keep in step, not a proof**." The engine-bundle guard was moved beside the loader for this reason and the
+reasoning was recorded; the resolver two screens below it was copied anyway. **A lesson written down in the same
+file is not a lesson enforced.**
+
+So it is enforced now, by `vellum-client-web/test/browser-resolution.test.ts` (5 tests): `PLAYWRIGHT_BROWSERS_PATH`
+and `executablePath()` may each be named in one file, and every `chromium.launch` must take its path from the
+harness. That last clause is the positive half and it is not decoration — a launch with **no** `executablePath`
+fails identically and would pass a purely negative check. Falsified three ways: a private resolver injected into
+a runner trips the first two, a bare launch trips the third, and the floor test fails if the sweep finds no
+runners at all. Net −2 lines.
+
+### The fix that verified itself too early
+
+`acb3f98` claimed verification from "the two tiers that failed first now passing 55/55 and 22/22". That was
+true, and it was evidence about the *resolver* rather than about the *workflow* — the run it did not wait for
+then found six more failures of the same kind.
+
+This branch has recorded committing before an owed run finished, four steps in a row, with the runs coming back
+red. This is the sharper version: the partial evidence was **positive and specific**, which is more persuasive
+than no evidence and bounded the same way. Two passing tiers of fifteen cannot speak for the other thirteen, and
+the message said so only because the message was written carefully, not because the number knew its own limits.
+
+### The second container fault, and a failure mode the ledger had not recorded
+
+The Postgres tier failed with the cluster **up**: `FATAL: password authentication failed for user "vellum"`. The
+role and the database did not exist in this cluster's data directory. Created to match `supply-chain.yml`
+(`vellum`/`vellum`/`vellum`) and the tier passes.
+
+Seven previous entries record Postgres down on arrival, every one of them the same stale pid file, and this
+container's cluster was running from the start. **"Postgres is not available" has at least two causes and the
+ledger had recorded one**, which is why the `pg_ctlcluster` habit those entries recommend reported "Cluster is
+already running" and left the tier still red. CLAUDE.md now says to check the role as well as the port, and both
+checks are one command.
+
+### The one timing reading, and this time the discriminator could be checked twice
+
+The first Tycho tier ran **219.6 s** in the first sweep against 78.3 s in the previous container — 2.8×, the
+largest ratio anywhere in either run, and the third reading in CLAUDE.md rather than a signal. Two checks, not
+one:
+
+- **The later sibling of the same kind held.** The second Tycho tier was 139.0 s against 130.8 s.
+- **And the same tier came back down on the same machine.** Three runs later it was **54.4 s** — below the other
+  container's 78.3 s — with the second at 128.6 s. 219.6 → 54.4 with no change to anything it builds.
+
+A first-of-kind cold p2 resolve on a container that has never resolved one is exactly what that paragraph
+describes, and this is the cleanest instance of it the branch has recorded: the suspect quartered itself while
+its sibling moved 1%. No other ratio is offered — this is a different machine from the seven-run series.
+
+### What this run cannot say
+
+**The 50-of-51 at `b6069fe` is not a result about that commit's code.** Sixteen reds, sixteen container faults.
+The only code finding in the whole episode is one the sweep could not have produced: that six tiers had copied a
+rule, which was invisible for as long as the old path existed.
+
+**So no previous green says anything about the duplication.** Every sweep since those copies were written passed
+all fifteen browser tiers, because the layout they named was present. The guard is the first thing that would
+have failed on the copy rather than on its consequence.
+
+**The new guard reads source text, not behaviour.** A seventh copy spelled differently — a resolver that reaches
+the same wrong path without naming `PLAYWRIGHT_BROWSERS_PATH` — passes it. It catches the copy that has actually
+been made six times, and claims nothing beyond that.
+
+**Nothing about the gated torture tiers**, which `--all` does not cover; last run at `07578c0`, two commits of
+JavaScript and documents ago, none of it reachable from a torture class.
+
+**Nothing about concurrency.** The fingerprint comparison has still never run under concurrent load — unchanged
+across four steps, two client wirings, ten sweeps and six torture runs.
+
+**A scoped checkout still answers only on snapshot-bearing heads** — one in five at the default interval.
+
+**Windows is unchanged** — last green `10a013e`, 60 ledger entries ago.

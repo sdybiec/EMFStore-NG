@@ -40,6 +40,33 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
 - **`playwright` missing** → eight browser tiers fail in under a second. `vellum-client-web/e2e` has its **own**
   `package.json` and is the one that declares playwright; installing in the parent directory succeeds and fixes
   nothing. Never run `playwright install` — the browsers are already at `/opt/pw-browsers`.
+- **…and the browser's path inside `/opt/pw-browsers` is not stable across images.** An image bump renamed
+  `chromium_headless_shell-*/chrome-linux/headless_shell` to
+  `chrome-headless-shell-linux64/chrome-headless-shell` and moved the build from 1234 to 1243. All fifteen
+  browser tiers then died in four to seven seconds with `executable doesn't exist at …/chromium-1234/…` — a
+  path **nobody configured**: the harness's own lookup failed `existsSync` and fell through to
+  `chromium.executablePath()`, which names the build the installed Playwright expects. Two numbers in one
+  message, and the message puts neither beside the other. The harness now searches for the binary instead of
+  naming its path, so this should not recur; if it does, `ls /opt/pw-browsers/*/` is the whole diagnosis and
+  `node -e 'import("./vellum-client-web/e2e/harness.mjs").then(h=>console.log(h.resolveHeadlessShell()))'`
+  is the check. **Nothing in that chain is a defect in the code under test.**
+- **Postgres up is not Postgres ready.** Eight entries record the cluster down on arrival with a stale pid
+  file, and `pg_ctlcluster 16 main start` is the fix for that one. A ninth container had the cluster
+  **already running** and the tier still failed — `FATAL: password authentication failed for user "vellum"`,
+  because the role and database were absent from that data directory. So check both, and they are one command
+  each:
+
+  ```
+  pg_isready -h 127.0.0.1 -p 5432 || pg_ctlcluster 16 main start
+  PGPASSWORD=vellum psql -h 127.0.0.1 -U vellum -d vellum -tAc 'select 1' \
+    || { su postgres -c "psql -c \"CREATE ROLE vellum LOGIN PASSWORD 'vellum' SUPERUSER\""; \
+         su postgres -c 'psql -c "CREATE DATABASE vellum OWNER vellum"'; }
+  ```
+
+  The credentials are `supply-chain.yml`'s (`vellum`/`vellum`/`vellum`); the runner supplies a matching default
+  URL, so nothing needs exporting by hand. And `--list`'s skip count does **not** catch this one: the port
+  probe passes, which is the ci-tiers comment's own warning that a probe and an in-process gate check
+  different things.
 - **A `dist/` unbuilt** → its consumers fail on `Cannot find module '@vellum/svelte'`. The adapters' own
   typecheck and test pass regardless, because only their *consumers* need the built output. Built, not only
   installed — and the five builds are ordered, because each links the one before it.
