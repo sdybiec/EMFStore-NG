@@ -21963,3 +21963,70 @@ the torture suite asserts, and that is a decision to raise rather than a fix to 
 sixth sample of this class has already demolished one span claim in this file.
 
 **Windows is unchanged** — last green `10a013e`, 61 ledger entries ago.
+
+## 2026-10-27 — the sweep at `b19ed87`: 51 of 51 in one run, because the pre-flight checks were run
+
+51 of 51, 0 skipped, nothing re-run. The first sweep in this container that needed only one attempt, and the
+reason is four commands that cost a second each.
+
+| surface | checked with | result |
+|---|---|---|
+| engine bundle | `engineBundleStaleness()` | fresh |
+| the five linked dists | `dependencyDistStaleness()` | all current |
+| the browser binary | `resolveHeadlessShell()` | resolved, exists |
+| Postgres port | `pg_isready` | **down — stale pid file** |
+| Postgres role | `psql … select 1` | present |
+| the check list | `--list` | 51, **0 skipped** |
+
+Reactor figures from the `verify` tier, unchanged: core **376 / 0 / 0**, client **252 / 0 / 0**, server
+**1,091 / 0 / 6**, client-kit **477**, TCK **162**, JSON-LD **255**, EMF layer **302 / 0 / 0**, integration
+tests **1,410 / 0 / 59**. Both Postgres halves correct — **5 skipped** in the plain `verify`, **0 skipped** in
+the tier.
+
+### The container produced both Postgres failure modes in one day, one per visit
+
+This morning it handed over a cluster that was **running** with no `vellum` role — the ninth container, and the
+failure mode eight previous entries had not recorded. This afternoon, same container, the cluster was **down
+with a stale pid file**, which is the mode those eight entries did record. **The role and database created this
+morning survived**, so `pg_ctlcluster 16 main start` was the whole fix the second time.
+
+That is "the cluster never survives, the data always does" observed from both sides within one container, and
+it is the argument for the two-command check that went into `CLAUDE.md` an hour before this sweep: either check
+alone passes in one of the two cases. The port probe passes when the role is missing; the role query cannot run
+when the port is dead. Running both is why this sweep did not spend a twelve-minute run discovering it.
+
+### Three samples of one first-of-kind tier, and the ratio is still not a finding
+
+| tier | `b6069fe` | `5110fc3` | `b19ed87` |
+|---|---|---|---|
+| first Tycho (`-DskipTests -Ptycho`) | 219.6 s | 54.4 s | **81.5 s** |
+| second Tycho (`xvfb-run`, full) | 139.0 s | 128.6 s | **143.7 s** |
+| `mvn -B -e verify` | 524.8 s | 535.0 s | 493.3 s |
+
+**54.4–219.6 s on one machine, with nothing changed underneath it**, against its later sibling's 128.6–143.7 s
+— a 4.0× spread beside a 1.12× one. The cold p2/Maven resolve is the only difference between those three
+numbers, and the third reading in `CLAUDE.md` says the discriminator is the later sibling of the same kind, not
+the neighbour in the list. Three samples make that case better than any pair: had only the 219.6 and the 81.5
+been seen, 2.7× would have looked like a slow container; the 54.4 in between says it is cache state.
+
+No ratio here is offered as a finding, and the per-class torture series is not touched.
+
+### What this run cannot say
+
+**Nothing about the two commits since the last sweep** beyond that they do not break the gate — they are the
+torture entry and the timing correction in `CLAUDE.md`, both documents. The sweep's green is the same green it
+gave at `5110fc3`, which is what a documents-only interval should produce.
+
+**Nothing about the gated torture tiers**, `--all` and the gated suite being disjoint; last run at `65ef112`,
+one documents commit ago.
+
+**Nothing about concurrency.** The fingerprint comparison has still never run under concurrent load —
+unchanged across four steps, two client wirings, **eleven** sweeps and seven torture runs.
+
+**Nothing about the resolver guard's reach.** `browser-resolution.test.ts` passed inside the sweep, as it did
+at `5110fc3`, and a source-text guard passing says only that no copy exists in the text it reads. The copy it
+was written for cannot come back silently; a differently-spelled one still can.
+
+**A scoped checkout still answers only on snapshot-bearing heads** — one in five at the default interval.
+
+**Windows is unchanged** — last green `10a013e`, 62 ledger entries ago.
