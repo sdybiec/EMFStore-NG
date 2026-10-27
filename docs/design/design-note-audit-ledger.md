@@ -22774,3 +22774,78 @@ oldest named gap in this feature's list, since this entry closes the one that he
 against this change.
 
 **Windows is unchanged** — last green `10a013e`, 71 ledger entries ago.
+
+## 2026-10-27 — the in-memory negative, written at last; and a test that would not compile because the language already guaranteed it
+
+The gap three entries named in the same words, each time calling it cheap. **That is exactly the kind of test
+that never gets written**, and the three repetitions are the evidence: an item described as cheap and left
+undone three times is not being deferred on cost. `AnInMemoryNodeDeclinesScopedReadsCleanlyTest`, **4 of 4**,
+and the owed module run green at the first attempt: integration tests **1,418 / 0 / 59**, up exactly 4 from
+1,414 with **no new skips**, which is the right shape for an ungated class.
+
+### What "cleanly" was made to mean
+
+A standalone node cannot serve a partition-scoped read at all — `PartitionScopedReads` is a probe so a provider
+that cannot serve one declines rather than guesses, and an in-memory provider holding decoded versions has no
+FORMAT_5 blob to read a partitioning out of. The unasserted half was that it declines *cleanly*, and a test of
+"it returns empty" would have been nearly worthless, because a mis-built fixture returns empty too.
+
+So **every other precondition is satisfied on purpose**: the declaration is published through the route and
+reads back, a commit lands under it, the interval is 1 so the head carries a snapshot, and the member is a real
+element of a real partition. The only missing thing is the capability, so a 500, a throw, an empty project or a
+short fragment each has one attributable cause. Two further things carry the claim:
+
+- **The 200 is proven indirectly but soundly.** `RepositoryHttpClient` throws on a non-2xx status, so an empty
+  `Optional` from `checkoutPartition` *is* the evidence that the server answered normally. No status assertion
+  was needed, and writing one would have been weaker — it would have passed against a client that swallowed
+  errors.
+- **A companion test reads the whole project on the same node** and finds every element. Without it the first
+  test proves nothing about partitioning: a node that could not serve anything would pass it.
+
+The fallback is also **counted** rather than inferred — `scopedCheckoutFallbacks()` reads 1 after the negative
+and 0 after a whole-project read, which is the instrument that distinguishes a deployment where partitioning
+does nothing from one where it works.
+
+### The assertion that would not compile, which is the entry's finding
+
+The structural test was first written as `new InMemoryPersistenceProvider() instanceof PartitionScopedReads`
+and **javac rejected it**: the class is `final` and does not implement the probe, so the `instanceof` is
+provably false and is a compile error, not a passing assertion.
+
+**That is a stronger guarantee than the test was trying to buy** — the language, not a suite, forbids this
+provider from claiming the capability while it stays final. It is also *invisible*: a guarantee that shows up
+as nothing in a test report is one a future reader cannot find. So the assertion stays, through the
+`PersistenceProvider` type the engine's probe actually sees, and its comment records both halves: the compile
+error is the real guard today, and the assertion is what fails loudly on the day the class gains the interface
+without being able to honour it.
+
+Worth recording because the instinct on hitting that compile error is to delete the test as redundant. It is
+not redundant; it is a different guard with a different trigger, and the class is only `final` until someone
+has a reason.
+
+### Falsified at both layers
+
+Injecting a throw where the engine's probe declines — `UnsupportedOperationException` instead of
+`Optional.empty()` — fails **two** of the four: the engine test directly, and the HTTP test through what would
+have been the 500. The structural test and the whole-project test stayed green, correctly, because neither is
+about that behaviour. A falsification that reddens exactly the tests whose subject moved, and no others, is the
+most one can ask of an injection.
+
+### What this cannot say
+
+**Nothing about the launcher's own wiring.** The test builds the in-memory provider directly, as the standalone
+server does when no `vellum.db.url` is set; it does not assert that `ServerLauncher` chooses that provider in
+that configuration. A change making the launcher default to a JDBC store would leave this test green and
+correct while the deployment it describes no longer existed.
+
+**Nothing about the other store that cannot scope.** `CachingPersistenceProvider` delegates `readPartition`, so
+it scopes when its delegate does — but a caching decorator over an *in-memory* delegate is untested in either
+direction.
+
+**Nothing new about Postgres.** The three H2-only paths the previous entry named — the commit-path assignment
+walk, the snapshot-interval interaction, the caching decorator over a real database — are untouched and are now
+the oldest remaining gaps in this feature.
+
+**No sweep at this commit.** The module run is the broad check.
+
+**Windows is unchanged** — last green `10a013e`, 72 ledger entries ago.
