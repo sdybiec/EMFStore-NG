@@ -23875,3 +23875,80 @@ after all. The habit this suggests is cheap and was missing: `HEAD` against `ori
 rule, and it assumes origin is what ships.
 
 **Windows is unchanged** — last green `01067c3`, 0 ledger entries ago.
+
+## 2026-10-28 — the retirement criterion applied: three rows of eight, and the guess it replaced was wrong twice
+
+The criterion proposed in the encryption entry was approved. Applied, it retires **three** rows: the manifest
+goes **363 → 360**, which is **90.06 minutes against the 91-minute ceiling** and **headroom for three rows**
+where there was none. Docs-tagged 126/0, replay self-test 0 wrong.
+
+### The candidates were eight, not seven
+
+The ceiling entry named *"seven: `CompositionSurfaceTest` (1), `SeamContractCoverageTest` (2),
+`BrowserTierCountsTest` (2), `ParityCorpusCountTest` (1), `InvocationInventoryTest` (1)"*. The tree holds
+**eight**: `SeamContractCoverageTest` has three rows, not two — `clientkit-seam-coverage` names the class
+without a `#method` and was evidently not counted with the two that do. **A fifth hand-maintained count on this
+branch, found the only way these are ever found: by deriving it instead of reading it.**
+
+### Clause (b) was applied by replay, not by argument
+
+Clause (a) admits all eight — every guard's subject is a count or inventory. Clause (b) asks whether the row's
+injection is the *only* thing between that guard and a silent pass, and **that is a question with an
+experiment**: apply the injection, see how many assertions redden. One means the row is load-bearing; two or
+more means a sibling already carries the claim.
+
+| row | guard | assertions reddened | clause (b) | verdict |
+|---|---|---|---|---|
+| `clientkit-seam-coverage` | `SeamContractCoverageTest` | **2** | met | **retired** |
+| `seam-list-completeness` | `SeamContractCoverageTest` | **2** | met | **retired** |
+| `seam-scan-not-blind` | `SeamContractCoverageTest` | **2** | met | **retired** |
+| `composition-surface-pinned` | `CompositionSurfaceTest` | 1 | not met | kept |
+| `gate-count-reconciles` | `InvocationInventoryTest` | 1 | not met | kept |
+| `parity-count-is-the-corpus` | `ParityCorpusCountTest` | 1 | not met | kept |
+| `browser-count-checked-at-runtime` | `BrowserTierCountsTest` | 1 | not met | kept |
+| `browser-total-is-what-ci-runs` | `BrowserTierCountsTest` | 1 | not met | kept |
+
+**All three retirements are one class, and that is the finding rather than a coincidence.**
+`SeamContractCoverageTest` carries six interlocking assertions over one scanned inventory, so no single
+injection into that subject can trip only one of them. The most striking is `seam-scan-not-blind`: breaking the
+implements-clause regex reddens the anti-blind floor *and* `everyRecordedReasonStillNamesASeamThatNeedsOne`,
+because a blind scan makes every recorded reason look stale. **A guard dense enough needs fewer rows, not
+more** — which is a better argument for retirement than any property of the rows themselves.
+
+Each retirement is **commented out in place** with what it claimed, why it is redundant and which pair now
+carries it, per the manifest's own rule and clause (c). A claim a fix has retired is history; deleting the line
+loses the fact that anyone believed it.
+
+### The ceiling entry's guess was wrong in both directions
+
+It predicted *"retiring four of those seven would have bought these four rows with no raise at all."* The
+answer is **three, not four**, and they are **all from one class** rather than spread across the five. So the
+raise it took was *not* avoidable at the size it claimed — the entry conceded more than the evidence required,
+which is the rarer direction for a concession to be wrong in and worth recording as such.
+
+**And the floor heuristic it proposed would have retired the wrong rows.** *"Look first at rows whose own test
+carries a floor that would fail loudly"* points hardest at `BrowserTierCountsTest` and `ParityCorpusCountTest`,
+whose javadocs are largely about floors — and both are **kept** here, because a floor failing loudly says
+nothing about whether anything else catches *this* injection. `ParityCorpusCountTest` is a single-method class:
+its row is the only thing between the guard and a silent pass, by construction. The entry argued against its
+own heuristic on reasoning; the replay shows the reasoning was right.
+
+### What this cannot say
+
+**Nothing about the 360 rows that remain.** No full replay was run — it is the 90 minutes the ceiling is
+denominated in, and it is not part of `--all`. The three retirements are each grounded in an observed replay of
+that row; the rest are unchanged and were passing at the last full run.
+
+**Nothing about whether three rows of headroom is enough.** It is room for the next three expensive injections
+and no more. The next one after that re-opens this question, and the criterion is now written down for it.
+
+**Nothing about clause (b) as a general rule.** It was applied eight times here, by experiment, and in every
+case the answer was unambiguous — 1 or 2, never a judgement call. That is a property of these eight, not a
+guarantee about the ninth.
+
+**A seventh derived-count guard fired in passing**: `production-readiness-checklist.md` quotes the row count,
+and `FalsificationManifestTest#theReadinessChecklistQuotesTheRealRowCount` refused 363 against 360. Updated. It
+is the seventh time a change to a count has surfaced a document that restates it, which is the system working
+rather than a nuisance.
+
+**Windows is unchanged** — last green `01067c3`, 1 ledger entries ago.
