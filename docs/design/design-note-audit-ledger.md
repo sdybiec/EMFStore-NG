@@ -24499,3 +24499,78 @@ would need an exemption rather than a wire.
 **No sweep or torture run.** The module run is the broad check.
 
 **Windows is unchanged** — last green `01067c3`, 10 ledger entries ago.
+
+## 2026-10-28 — the scheduled retention sweep, and a cheaper assertion this class forbids
+
+The previous entry left six keys with an unverified second link and named one as the highest-consequence of
+them: *"a retention interval that reaches no scheduler never prunes."* Followed. `WiredProductionControlsTest`
+**26 of 26**, integration tests **1,432 / 0 / 59**, and the wire turns out to be correct — the gap was the
+test, as it was for all four wires found earlier in this session.
+
+### What the three campaign tests could not say
+
+PROD-09 has two halves. The campaign half — an operator calls `startCampaign("retention")` — has three tests,
+and the last of them is load-bearing in a way worth repeating: it asserts `pruned=` is non-zero because
+`retention-execute` is audited whether or not anything was removed, and the first version of that wire passed a
+null branch name, pruning nothing while auditing a success.
+
+The other half is the sweep that runs with nobody asking, and **no test in the tree set its key**: a grep for
+`VELLUM_RETENTION_INTERVAL` across every test source matched nothing. Delete
+`if (ops.retentionIntervalMillis() > 0)` from the launcher and all three campaign tests stay green while an
+operator who configured a nightly sweep gets no sweep and no error — the same shape as the speculation flag
+that mounts no channel, one key over.
+
+### The cheaper assertion, and why this class forbids it
+
+The launcher names the sweeper thread `vellum-retention`, and `consoleThreads()` in this same class already
+counts threads by name — so the obvious test was a thread-name assertion, and that was my first instinct.
+**The class's own header rules it out**, in a sentence written about this exact wire: these tests assert
+observable behaviour rather than the launcher's structure, because *"the retention wire in this same change
+initially passed a null branch name, which resolves to no branch, prunes nothing, and audits a
+successful-looking sweep."* A thread-name assertion passes on precisely that node. The thread is a structure
+claim wearing a behaviour claim's clothes, which is the one shape this class exists to refuse.
+
+So the observable is the campaign test's: a `retention-execute` carrying a non-zero `pruned=`, polled rather
+than slept on, because the sweep's first run is one interval after boot and a single sleep either flakes or
+wastes the slack it needs.
+
+### Falsified twice, each reddening exactly one test — including the control
+
+- **The interval guard disabled** (`if (false)`) → only `aConfiguredIntervalSweepsHistoryWithNobodyStartingACampaign`
+  fails, at 30 s, and the three campaign tests stay green. That is the gap measured rather than argued.
+- **The sweep made unconditional** (a 250 ms default when the key is absent) → only
+  `withNoIntervalConfiguredNothingSweepsOnItsOwn` fails. Writing the control first is this session's third
+  catch of a vacuous assertion before it shipped; here it had nothing to catch, and the falsification is what
+  establishes that rather than assuming it.
+
+The second one also **corrected a number in the test I had just written**. The seeding helper's javadoc said
+keep=1 leaves *"the interior four"* prunable; the unconditional node audited `branch=trunk pruned=5`. The
+helper now quotes the measured 5 and says where it came from. A six-line docstring on a fixture is exactly
+where a derived-by-eye count hides, and this branch has watched five of those drift.
+
+### Not a manifest row, and the reason is the budget rather than the value
+
+A replay of either injection needs a `repository-server` rebuild plus a 35-second integration class, well past
+the manifest's 15.01 s per row, and the ceiling has three rows of headroom. Per the manifest's own rule an
+expensive injection is guarded in its own test and recorded here instead. Both injections are described above
+precisely enough to replay by hand.
+
+### What this cannot say
+
+**Nothing about the sweep's failure path.** `sweepRetention` catches per project and audits
+`retention-sweep-failed` so one bad project cannot stop the rest — deliberate, commented, and asserted by
+nothing. A sweep that aborted on the first project would pass both tests here, because they have one project.
+
+**Nothing about the other scheduled sweep, which is the same shape and the same gap.** The soft-conflict
+sweep sits twenty lines below the retention one, guarded by `ops.softConflicts().intervalMillis() > 0`, and
+**no test sets `vellum.soft-conflicts.interval` either**. `TheServerChecksModelIntegrityTest` covers what the
+launcher's builder installs, which is the layer the speculation finding showed is not the same question. Named
+as the next lead, not as a defect.
+
+**Nothing about the remaining five keys' second link** — `auth.local.pepper`, `governance.region`,
+`governance.tenant-regions`, `hessian.tls.password`, `presence.relay` are where the previous entry left them.
+
+**No sweep or torture run.** The module run is the broad check, and the dist and engine bundle were rebuilt
+after the inject-and-revert round before anything was measured.
+
+**Windows is unchanged** — last green `01067c3`, 11 ledger entries ago.

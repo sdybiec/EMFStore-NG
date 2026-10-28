@@ -40,6 +40,7 @@ import java.util.logging.Logger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -442,16 +443,7 @@ class WiredProductionControlsTest {
     void theRetentionCampaignRemovesHistoryBeyondTheKeepWindow() throws Exception {
         try (ServerLauncher.Node node = ServerLauncher.launch(
                 config(null, Map.of("VELLUM_RETENTION_KEEP_VERSIONS", "1")))) {
-            var client = repoClient(node);
-            client.login("admin", "secret");
-            InMemoryProject project = new InMemoryProject();
-            ModelElementId book = ModelElementId.fromString("b0");
-            project.addElement(ModelElement.create(book, "Book"));
-            VersionId head = client.share("prunable", project, LOG);
-            for (int i = 0; i < 5; i++) {
-                head = client.commit("prunable", Branch.DEFAULT, head,
-                        new ChangePackage(List.of(new AttributeOperation(book, "title", null, "v" + i)), LOG), LOG);
-            }
+            seedPrunableHistory(node, "prunable");
 
             SessionId sid = operator(node);
             assertEquals(JobStatus.COMPLETED, node.admin().startCampaign(sid, "retention").status());
@@ -464,6 +456,80 @@ class WiredProductionControlsTest {
             assertTrue(detail.contains("pruned=") && !detail.contains("pruned=0"),
                     "the retention pass removed nothing from a six-version history with keep=1. The executor "
                             + "ran and audited a success; it just had no branch to prune. Detail: " + detail);
+        }
+    }
+
+    /**
+     * <b>{@code vellum.retention.interval} is what starts the scheduled sweep, which nothing asserted.</b>
+     *
+     * <h2>The gap</h2>
+     *
+     * The three tests above cover the <em>campaign</em> path: an operator calls {@code startCampaign} and the
+     * executor runs. PROD-09's other half is the sweep that runs with nobody asking, and <b>no test in the tree
+     * set the key</b> — a grep for {@code VELLUM_RETENTION_INTERVAL} across every test source matched nothing.
+     * Delete the launcher's {@code if (ops.retentionIntervalMillis() > 0)} block and all three stay green while
+     * an operator who configured a nightly sweep gets no sweep, no error, and an audit trail that is empty
+     * because nothing ran rather than because nothing needed pruning.
+     *
+     * <p>That is the same question as the crypto-shred reaching the cache and the speculation flag mounting its
+     * channel: not "is the executor correct" — three tests say it is — but "where does this key reach".
+     *
+     * <h2>Why the effect and not the thread</h2>
+     *
+     * A cheaper assertion was available and is deliberately not used: the launcher names the sweeper thread
+     * {@code vellum-retention}, and {@code consoleThreads()} in this same class shows thread-name counting is an
+     * idiom here. But this class's contract is observable behaviour, for the reason its own header gives — the
+     * first version of the retention wire passed a null branch name, which resolves to no branch and prunes
+     * nothing while auditing a successful-looking sweep. A thread-name assertion passes on exactly that node.
+     * So the observable is the one the campaign test already established as load-bearing: a
+     * {@code retention-execute} carrying a non-zero {@code pruned=}.
+     *
+     * <h2>Why three assertions</h2>
+     *
+     * Polled rather than slept-on, because the sweep's first run is one interval after boot and a single sleep
+     * either flakes or wastes the slack it needs. The {@code campaign-start} assertion is what makes the
+     * {@code pruned=} assertion a statement about the <em>scheduler</em>: without it the test would pass against
+     * a node that pruned because something else started a campaign. And the control below is what makes it a
+     * statement about <em>the key</em>: without it the test would pass against a node that swept unconditionally.
+     */
+    @Test
+    void aConfiguredIntervalSweepsHistoryWithNobodyStartingACampaign() throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(null, Map.of(
+                "VELLUM_RETENTION_INTERVAL", "250ms",
+                "VELLUM_RETENTION_KEEP_VERSIONS", "1")))) {
+            seedPrunableHistory(node, "swept");
+            SessionId sid = operator(node);
+
+            String detail = awaitScheduledPrune(node, sid, 30_000);
+            assertNotNull(detail,
+                    "vellum.retention.interval=250ms and 30s later nothing had been pruned from a six-version "
+                            + "history with keep=1. Either the launcher is not reading the key into "
+                            + "Tuning.Operations.retentionIntervalMillis, or it reads it and starts no sweeper: "
+                            + "an operator who configured a periodic sweep has none, and gets no error saying so. "
+                            + "The three campaign tests above stay green through this, because every one of them "
+                            + "starts the campaign by hand. Audit trail: " + actions(node.admin().recentAudit(sid, 200)));
+
+            assertFalse(node.admin().recentAudit(sid, 200).stream()
+                            .anyMatch(e -> "campaign-start".equals(e.action())),
+                    "something started a campaign on this node, so the prune above is not evidence of the "
+                            + "scheduled sweep -- this test would pass on a launcher that ignores the interval");
+        }
+    }
+
+    /** No interval configured ⇒ no sweep, which is what gives the test above its meaning (and is the default). */
+    @Test
+    void withNoIntervalConfiguredNothingSweepsOnItsOwn() throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(
+                config(null, Map.of("VELLUM_RETENTION_KEEP_VERSIONS", "1")))) {
+            seedPrunableHistory(node, "unswept");
+            SessionId sid = operator(node);
+
+            assertNull(awaitScheduledPrune(node, sid, 3_000),
+                    "history was pruned on a node that configured no retention interval -- twelve times the "
+                            + "interval the test above needs. The sweep is running unconditionally, so that "
+                            + "test says nothing about the key, and this node prunes history its operator never "
+                            + "asked it to touch. Absent means no scheduled sweep, per the key's own "
+                            + "documentation; an operator can still run the campaign on demand");
         }
     }
 
@@ -484,16 +550,7 @@ class WiredProductionControlsTest {
         try (ServerLauncher.Node node = ServerLauncher.launch(config(null, Map.of(
                 "VELLUM_RETENTION_KEEP_VERSIONS", "1",
                 "VELLUM_RETENTION_ARCHIVE_DIR", archiveDir.toString())))) {
-            var client = repoClient(node);
-            client.login("admin", "secret");
-            InMemoryProject project = new InMemoryProject();
-            ModelElementId book = ModelElementId.fromString("b0");
-            project.addElement(ModelElement.create(book, "Book"));
-            VersionId head = client.share("archivable", project, LOG);
-            for (int i = 0; i < 5; i++) {
-                head = client.commit("archivable", Branch.DEFAULT, head,
-                        new ChangePackage(List.of(new AttributeOperation(book, "title", null, "v" + i)), LOG), LOG);
-            }
+            seedPrunableHistory(node, "archivable");
 
             SessionId sid = operator(node);
             assertEquals(JobStatus.COMPLETED, node.admin().startCampaign(sid, "retention").status());
@@ -630,6 +687,47 @@ class WiredProductionControlsTest {
     }
 
     // ---- helpers -----------------------------------------------------------------------------------------
+
+    /**
+     * Six versions on the default branch: with {@code keep=1} a real pass audits {@code pruned=5} — measured,
+     * from the falsification that made the sweep unconditional — so a pass that removes nothing and a pass that
+     * removes everything it may are both visible in the one {@code retention-execute} detail.
+     */
+    private static void seedPrunableHistory(ServerLauncher.Node node, String projectId) {
+        var client = repoClient(node);
+        client.login("admin", "secret");
+        InMemoryProject project = new InMemoryProject();
+        ModelElementId book = ModelElementId.fromString("b0");
+        project.addElement(ModelElement.create(book, "Book"));
+        VersionId head = client.share(projectId, project, LOG);
+        for (int i = 0; i < 5; i++) {
+            head = client.commit(projectId, Branch.DEFAULT, head,
+                    new ChangePackage(List.of(new AttributeOperation(book, "title", null, "v" + i)), LOG), LOG);
+        }
+    }
+
+    /**
+     * The detail of the first {@code retention-execute} that actually removed something, or {@code null} if none
+     * appeared inside the window. Polled rather than slept-on: the positive use needs to wait for a scheduled
+     * run whose latency it does not control, and the negative use needs a window long enough that a passing
+     * result is not luck. Both are then one assertion on the same observable.
+     */
+    private static String awaitScheduledPrune(ServerLauncher.Node node, SessionId sid, long withinMillis)
+            throws InterruptedException {
+        long deadline = System.nanoTime() + withinMillis * 1_000_000L;
+        do {
+            var pruned = node.admin().recentAudit(sid, 200).stream()
+                    .filter(e -> "retention-execute".equals(e.action()))
+                    .map(AuditEvent::detail)
+                    .filter(d -> d != null && d.contains("pruned=") && !d.contains("pruned=0"))
+                    .findFirst();
+            if (pruned.isPresent()) {
+                return pruned.get();
+            }
+            Thread.sleep(50);
+        } while (System.nanoTime() < deadline);
+        return null;
+    }
 
     /** Shares a small project so the retention and GC campaigns have a real work-list. */
     private static void seedProject(ServerLauncher.Node node, String projectId) throws Exception {
