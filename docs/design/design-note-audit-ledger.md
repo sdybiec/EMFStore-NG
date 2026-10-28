@@ -24243,3 +24243,61 @@ not only for the default, and the "worth writing then" trigger is not live for a
 **Nothing new about the gate.** No code changed; both module runs and the sweep at `4e0ce1d3` stand.
 
 **Windows is unchanged** — last green `01067c3`, 6 ledger entries ago.
+
+## 2026-10-28 — the fourth cache key, which this class's own javadoc named and its tests did not cover
+
+`SnapshotCacheWiringTest` **9 of 9**, integration tests **1,425 / 0 / 59**, docs-tagged 126/0. One test, and it
+was found by reading a test class's opening sentence against its method list.
+
+### The gap, and where it was hiding
+
+That class opens: *"the snapshot-cache tier, which **four** documented config keys configured and nothing
+built"*, and names them — `.enabled`, `.budget`, `.disabled-tenants`, `.reuse-profiler.sample-rate`. Its eight
+methods covered **three**. Nothing said the fourth was out of scope; it was simply absent, in the one class
+whose stated subject is all four.
+
+The fourth had coverage at **both ends and none in the middle**. `CachingProviderFactoryTest` proves the
+factory builds a profiler when the rate is non-zero. `PerformanceMetricsTest` proves the metrics export one
+when handed it. `CachingPersistenceProvider` feeds it on every access. **Nothing proved the launcher hands it
+over** — and that hand-off is two lines in a private assembly method.
+
+**This is the crypto-shred shape again, two entries later and found deliberately rather than by accident.** The
+question that found both is the same one: not "is this control correct" but "where does it reach". That
+question has now produced three findings in this session — the shred, the launcher's provider selection, and
+this — which is enough to call it the most productive instrument here rather than a lucky one.
+
+### Demonstrated rather than argued
+
+Deleting the launcher's `if (cache.profiler() != null) performanceMetrics.trackReuseDistance(...)`:
+
+| | under the injection |
+|---|---|
+| `CachingProviderFactoryTest` + `PerformanceMetricsTest` (15 tests) | **all green** |
+| `SnapshotCacheWiringTest.theReuseProfilerKeyReachesTheMetrics` | **fails** |
+
+So an operator who set `vellum.cache.reuse-profiler.sample-rate` would have collected nothing, with every
+existing test green. The consequence is milder than the shred's — a diagnostic that silently produces no
+diagnosis rather than an erasure that erases nothing — but the shape and the silence are identical.
+
+### The control, and why presence alone would not have done
+
+The test is two halves. At rate 1 the histogram family must be **present** in the `/metrics` scrape; at the
+default rate of 0 it must be **absent**. Presence alone would pass if the histogram were exported
+unconditionally, which is exactly the reading that would make the first half meaningless — and the absent half
+is also what would notice the key being ignored in the *other* direction. Five vacuous assertions have been
+caught in this session by this question; writing the control first is cheaper than being caught by an
+injection a sixth time.
+
+### What this cannot say
+
+**Nothing about the numbers the histogram reports.** The test asserts the family reaches the scrape, not that
+its buckets are right — `ReuseDistanceProfiler`'s own unit tests own that, and conflating the two would make
+this test fail for reasons that are not about wiring.
+
+**Nothing about sampling.** Rate 1 samples everything, which is what makes the family appear deterministically.
+A rate of N where the test did fewer than N accesses would be flaky, and that is why the test does not vary it.
+
+**Nothing about the remaining named gaps**: eviction under concurrency, and the
+cache × encryption × Postgres triple, both still deliberately open.
+
+**Windows is unchanged** — last green `01067c3`, 7 ledger entries ago.
