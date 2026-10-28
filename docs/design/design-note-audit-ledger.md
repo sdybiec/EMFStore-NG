@@ -24180,3 +24180,66 @@ unchanged by this one.
 changed here, only the instrument used to interrogate it.
 
 **Windows is unchanged** — last green `01067c3`, 5 ledger entries ago.
+
+## 2026-10-28 — the concurrency test for the encrypted read path, not written, and the evidence for not writing it
+
+The previous two entries left a second hedge beside the one the probe settled: **no gated class configures
+`vellum.encryption.at-rest`**, so `EncryptingVersionCodec.lazySnapshot` — production code added to the read
+path two entries ago — has no concurrency coverage at all. The obvious next move is the bounded, ungated race
+this ledger has endorsed before as *"not a decision but a fix"*. **It should not be written, and the reason is
+worth more than the test would have been.**
+
+### The property is guaranteed at two independent levels, and no realistic injection breaks it
+
+A concurrency test earns its place when a plausible future change makes it fail. The plausible change here is
+the one an optimiser reaches for: **cache the cipher instead of making a new one per call.** Follow it:
+
+- `DerivedTenantKeyring.cipherFor` is `suite.newCipher(derived.computeIfAbsent(tenant, this::derive))` — a
+  **fresh `PayloadCipher` per call**, over a cached key. So concurrent readers share no cipher today.
+- `AesGcmPayloadCipher` constructs its `javax.crypto.Cipher` **inside** each `seal` and `open`. Its only fields
+  are the key and a `SecureRandom`, which is thread-safe. **So even a shared instance would be safe**, and the
+  injection changes nothing.
+
+That is the whole finding. The property holds by construction at two levels, the second of which survives the
+first being removed — so a race test over this path would pass, and would have passed against every version of
+this code, and would keep passing under the one change it was ostensibly guarding. **A test whose only
+plausible injection leaves it green is the vacuity this session has now caught five times**, and the cheapest
+place to catch it is before writing it rather than after an injection reddens nothing.
+
+### What would have made it worth writing
+
+Stated so the judgement can be checked rather than taken: a race test here would be worth it if the cipher held
+per-instance state across calls (a reused `Cipher` object, a counter, a nonce sequence), or if `cipherFor`
+returned a shared instance, or if the key derivation mutated shared state outside a concurrent map. **None of
+those is true today, and the first would be caught by the test the moment it became true** — which is exactly
+the argument for writing it *then*, with a falsification that bites, rather than now with one that does not.
+
+### A narrow race observed while looking, recorded rather than raised
+
+`shred(tenant)` runs `salts.destroy(tenant)` then `derived.remove(tenant)` as two statements. A reader calling
+`cipherFor` **between** them gets the still-cached key and decrypts successfully after `salts.destroy` has
+returned, which makes the javadoc's *"stops being able to read the tenant immediately"* approximate by a few
+nanoseconds.
+
+**It is not worth changing, and the reason is the honest one**: a reader that obtained its key *before* the
+shred holds a `SecretKey` it can use indefinitely, and nothing can prevent that. The window adds no capability
+that the unavoidable case does not already give. Recorded because the next person to read that method will
+notice the two statements and should find the reasoning here rather than re-deriving it — and because an
+observation stated as "not worth fixing, here is why" is checkable in a way that silence is not.
+
+### What this cannot say
+
+**Nothing about concurrency on the encrypted path empirically.** This is an argument from the code, not a
+measurement. It predicts that a race test would pass; it does not run one.
+
+**The other cipher suites were checked rather than excused.** An earlier draft of this entry carried the
+caveat *"`PostQuantumCipherSuite` was not read"*, which is a resolvable hedge of exactly the kind the previous
+entry argued against — so it was resolved before this was committed. `PostQuantumCipherSuite.newCipher`
+returns a `HybridPayloadCipher` over an AES-GCM and a ChaCha20-Poly1305 cipher; the ChaCha implementation has
+the same shape as the AES one (key plus a `SecureRandom`, `Cipher.getInstance` inside each call) and the
+hybrid holds two final delegates and nothing else. **So the second level holds for every suite in the tree**,
+not only for the default, and the "worth writing then" trigger is not live for any of them today.
+
+**Nothing new about the gate.** No code changed; both module runs and the sweep at `4e0ce1d3` stand.
+
+**Windows is unchanged** — last green `01067c3`, 6 ledger entries ago.
