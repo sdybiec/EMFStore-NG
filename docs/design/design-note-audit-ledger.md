@@ -23067,3 +23067,113 @@ open items here, untouched again.
 about container noise across one interval; it is not a per-class series and must not be turned into one.
 
 **Windows is unchanged** — last green `10a013e`, 75 ledger entries ago.
+
+## 2026-10-28 — the launcher gap, which was not the gap three entries described; and the same error made inside the test written to document it
+
+`TheStandaloneNodeTheLauncherActuallyBuildsTest`, **4 of 4**, with the owed module run green at the first
+attempt: integration tests **1,422 / 0 / 59**, up exactly 4 from 1,418 with **no new skips** and no derived-count
+guard tripped — the first source commit in this stretch not to need a second pass through the guard chain.
+
+### The gap three entries named, and what reading the launcher actually showed
+
+Three consecutive entries closed with the same sentence in nearly the same words: *"the test builds the
+in-memory provider directly and does not assert `ServerLauncher` chooses it"*. Each time it was listed as a
+cheap formality — the wiring assertion behind a behaviour already proven.
+
+**That sentence contains an assumption, and the assumption is false.** `ServerLauncher` does not hand the
+engine a bare in-memory store in any configuration. It builds one and then wraps it, unconditionally, in
+`CachingProviderFactory.assemble(...)` — and `vellum.cache.enabled` defaults to **`true`**, in two places that
+agree (the config schema's `ConfigKey.optional(CACHE_ENABLED, "true", …)` and the factory's
+`settingsFrom(..., true)`). So the shipped standalone deployment runs a `CachingPersistenceProvider` over an
+in-memory delegate.
+
+That is not a wiring detail, because **the two classes answer the engine's probe differently**:
+
+| | claims `PartitionScopedReads`? | the engine's probe |
+|---|---|---|
+| `InMemoryPersistenceProvider` | **no** (does not implement it) | declines before entering the store |
+| `CachingPersistenceProvider` over it | **yes** (implements it unconditionally) | routes the read *in* |
+
+So the previous entry's test — and the comment inside it claiming to build *"what `ServerLauncher` uses when no
+`vellum.db.url` is configured"* — describes a deployment that does not exist. That comment is now corrected in
+place, pointing at this class for the deployment's own behaviour.
+
+### And two entries stated the decorator's mechanism wrongly
+
+The same three entries recorded that `CachingPersistenceProvider` *"delegates `readPartition`, so it scopes when
+its delegate does"*. **It does not delegate it.** It implements the algorithm itself, from
+`declarationFingerprint` (which it does delegate) and `lazySnapshotAt`. The decline over an in-memory delegate
+happens a layer deeper than advertised and for an unrelated reason: `lazySnapshotAt` opens with
+`if (!(delegate instanceof LazySnapshotReads store)) return empty()`, the in-memory provider does not implement
+*that* interface either, and the missing snapshot collapses the scoped read to empty.
+
+**The decorator therefore claims a capability it cannot honour, and is correct only because a second,
+unrelated probe fails first.** No behavioural defect today — the client sees the same ordinary negative the
+browser e2e tier has seen all along, which is exactly why nothing forced the mechanism to be checked. But a
+right answer reached through a wrong mechanism is the thing a test pins and prose does not, so both halves are
+pinned: that the decorator *claims* the interface and that it *still declines*. Pinning only the second would
+let someone make the interface conditional and keep this green; pinning only the first would read as an
+endorsement of an unhonoured claim.
+
+### The finding: the same error, inside the test written to document it
+
+Injection B below was meant to redden the decline assertions. It reddened the HTTP test with a 500 — and left
+`theCachingDecoratorOverAnInMemoryStoreClaimsTheCapabilityAndStillDeclines` **green**, which should have been
+impossible, since that test calls the injected method directly.
+
+The reason is that `readPartition` returns empty *immediately* when `declarationFingerprint` is absent, and the
+test had published no declaration on its bare delegate. **So the assertion was green through the
+no-declaration door while its own message claimed to demonstrate the lazy-snapshot probe** — an outcome
+asserted with the wrong stated cause, which is precisely the error this entry exists to correct in two earlier
+entries. It is attractive enough that I made it in the very test documenting it, one screen below writing the
+words.
+
+Fixed by publishing the declaration and asserting the fingerprint is present *before* asking, so the empty
+answer cannot be the no-declaration case. The injection then reddens both layers, 2 errors rather than 1.
+
+**The durable lesson is about falsification itself: an injection that leaves a test green is as informative as
+one that reddens it, and only if you predicted which.** Both injections were run with a prediction written
+first; the value came entirely from the one that did not match.
+
+### Falsified, both injections, production tree restored and re-verified green
+
+- **Cache default flipped to `false`** → `aStandaloneNodeRunsTheCachingDecoratorByDefault` fails on
+  `cacheStats()` being null, and **the two deployment tests stay green** — correctly, because a bare in-memory
+  node declines too. That is the discrimination the class claims: exactly one assertion is about composition.
+- **The decorator's `readPartition` made to throw** → the HTTP deployment test fails with
+  `Transport server error 500`, the failure mode the sibling class exists to rule out, and (after the fixture
+  correction) the decorator test fails directly. The whole-project read and the composition assertion stay
+  green, correctly: neither is about that behaviour.
+
+`cacheStats()` is the seam both halves rest on, and it was built for this: its javadoc records that the cache's
+first tests asserted parsed config and correct reads and *both stayed green with the assembly bypassed
+entirely*, because a cache is transparent and behaviour alone cannot tell an installed one from an absent one.
+Reusing that seam is why no production code had to change to close this gap.
+
+**The provably-false `instanceof` fired a second time.** Writing `new InMemoryPersistenceProvider() instanceof
+PartitionScopedReads` is a compile error, as the previous entry recorded; this test hit it again by reaching for
+the concrete type anyway. A guard that catches the same reach twice in two tests is a guard, not a curiosity —
+which retires the previous entry's open question about whether that assertion was worth keeping.
+
+### What this cannot say
+
+**Nothing about the caching decorator over a real database**, which remains one of the three H2-only paths and
+is now the *only* untested direction of this decorator: over an in-memory delegate it is pinned in both, over
+JDBC-on-Postgres in neither.
+
+**Nothing about the other two H2-only paths** — the commit-path assignment walk and the snapshot-interval
+interaction. Untouched, and now the oldest open items here by a wider margin.
+
+**Nothing about a node with `vellum.cache.enabled=false`.** That configuration *does* produce the bare
+in-memory provider the sibling test builds, so the pair now covers both shapes — but no test asserts that the
+flag is what selects between them.
+
+**No manifest rows were added.** Both injections are cheap, but the falsification manifest's subject is
+*guards*, and these are behavioural tests; past practice records such injections in the ledger instead. Calling
+that out rather than leaving it implicit, because "a guard whose falsification is not in the manifest is
+unproven" invites the opposite reading.
+
+**No sweep and no torture run at this commit.** The module run is the broad check, and it is what a source
+commit owes.
+
+**Windows is unchanged** — last green `10a013e`, 76 ledger entries ago.
