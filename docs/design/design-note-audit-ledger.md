@@ -24433,3 +24433,69 @@ this test exercises the JSON port only.
 injection cycle so the tree is sweepable.
 
 **Windows is unchanged** — last green `01067c3`, 9 ledger entries ago.
+
+## 2026-10-28 — the scan becomes a guard, and the key count reaches its floor: zero
+
+`EveryDocumentedKeyReachesTheConfigTest` **2 of 2**, integration tests **1,430 / 0 / 59**, docs-tagged 126/0.
+The instrument that found two wires by pointing at places to look is now a check that runs every build.
+
+### The measurement that made a point test unnecessary
+
+The previous entry left seven keys unexamined and named two as worth doing on consequence: a Hessian TLS
+keystore that does not reach its port serves plaintext, and a retention interval that reaches no scheduler
+never prunes. Reading the first one changed the question. `TlsRotationOnALaunchedNodeTest` **already** launches
+a node with the Hessian keystore and rotates all three ports — through the explicit `launch(...)` arguments
+rather than through config keys. So the consequential half, field to port, is covered; the uncovered half was
+only key to field.
+
+That is a much smaller target, and a much better shaped one: **a key that maps to nothing produces a `Config`
+identical to the default.** Set each key in turn, compare, and the question answers itself with no knowledge of
+which field the key feeds.
+
+**Prototyped before being written: of the 76 keys, 0 are inert.** Every documented key changes
+`ServerLauncher.Config` when set, including all seven that no test had ever named. So the key-to-field link is
+sound across the whole surface, and the point tests those seven might have earned are not needed for that link.
+
+### Why the shape avoids the failure it is guarding against
+
+The obvious version asserts each key lands in its own accessor — which writes the key-to-field mapping down a
+second time, and **a duplicated mapping drifts**. This branch has recorded five hand-maintained numbers going
+stale; a hand-maintained *mapping* is the same thing with more places to be wrong. Comparing two `Config`
+values needs no mapping at all.
+
+It is falsified by the shape it exists for: adding a documented key that nothing reads fails it by name
+(`[vellum.unread.example]`), which is exactly what `SnapshotCacheWiringTest`'s javadoc describes happening for
+four keys at once — *"configured and nothing built"* — found by hand years of commits later.
+
+### What it does not prove, stated because it is the larger half
+
+**A key reaching `Config` is not a key reaching an effect.** All four wires found in this session —
+the crypto-shred reaching the cache, the reuse profiler reaching the metrics, the speculation flag mounting its
+channel, the request ceiling reaching the server — were keys that reached `Config` perfectly well and then
+stopped. **This guard would have caught none of them.** It covers the first link for every key; the composition
+tests cover the second link for four of them. Writing that down matters more than the guard does, because a
+green here is exactly the kind of result that invites the broader inference.
+
+### The scan's whole arc, now that it has one
+
+It said **20** keys were untested, then **9** under better matching, then — examined — **0** with a broken
+first link and four with a broken second one that the scan never claimed to see. **Each refinement moved the
+number by about 2×, always downward, and the final answer to the question as originally posed is zero.** The
+instrument was still worth building: it produced two real findings by pointing at places to look. But its
+output was never a defect count, and quoting any of those three numbers as one would have been the fifth
+withdrawn figure on this branch.
+
+### What this cannot say
+
+**Nothing about the second link for the remaining keys.** `auth.local.pepper`, `governance.region`,
+`governance.tenant-regions`, `hessian.tls.password`, `presence.relay`, `retention.interval` reach `Config` and
+nothing here follows them further. The Hessian keystore's second link is covered by
+`TlsRotationOnALaunchedNodeTest`; the other six are not known either way.
+
+**Nothing about keys read outside `ServerLauncher.Config`.** A key consumed directly by a component would be
+inert by this test's measure and is not; none exists today, which is why the count is zero, and a future one
+would need an exemption rather than a wire.
+
+**No sweep or torture run.** The module run is the broad check.
+
+**Windows is unchanged** — last green `01067c3`, 10 ledger entries ago.
