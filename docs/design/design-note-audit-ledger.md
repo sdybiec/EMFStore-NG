@@ -24656,3 +24656,84 @@ provider, and nothing here or anywhere boots one.
 the three inject-and-revert rounds.
 
 **Windows is unchanged** — last green `01067c3`, 12 ledger entries ago.
+
+## 2026-10-28 — data residency on a launched node: the one unwired-looking control that would have served
+
+Fifth key-to-effect wire in this session, and the one with the worst failure mode of the five.
+`DataResidencyOnALaunchedNodeTest` **4 of 4**, integration tests **1,439 / 0 / 59**. The wire is correct; the
+coverage was absent in the usual shape.
+
+### Why this one rather than the four keys left
+
+`governance.region` was one of five keys whose second link was unverified. It is the one whose silent absence
+is not a missing feature. The other four wires found this session go *quiet* when the key stops reaching —
+an unmounted channel, an unrun sweep, a cache nobody shreds. **This one serves.** An operator who pins a
+tenant to `us-east` and runs the node in `eu-west` gets no error, no log line and every read of that tenant's
+data answered in full. The falsification printed the project's elements in the response body, which is the
+whole argument for doing this one first.
+
+### The gap, and the seven tests that look like they cover it
+
+`SecuredResidencyEnforcementTest` is thorough about the enforcement itself: refusal, service, unpinned
+tenants, every project-scoped verb, what an unauthorized caller learns, residency off until configured. All
+seven construct a `SecuredRepositoryService` and call `withResidency(...)` themselves, so **all seven are
+green on a node whose launcher never calls `wireResidency`** — and no test in the tree set the key.
+
+### What is asserted, and why the status rather than the exception
+
+The observable is the HTTP status on the real request path. `RepositoryHttpServer` maps this one exception to
+**451 Unavailable For Legal Reasons** deliberately, and its comment gives the reason: 403 would say the
+caller's credentials are wrong, and a client whose correct remedy is to retry elsewhere must be able to tell
+those apart. An in-process test catching `ResidencyViolationException` would assert the guard fires without
+asserting that a caller can act on it.
+
+Four tests, and the two that are not about the refusal are what make the refusal mean something: no region
+configured ⇒ served (so the refusal is about *that key*), and the tenant pinned to *this* region ⇒ served (so
+the refusal is about the pin and not about residency being on at all). The fourth covers
+`governance.project-tenants` as a pair on one node — the mapped project refused, an unmapped one served
+through the unpinned default tenant — because either half alone passes against a launcher that ignores the map.
+
+### Falsified four times, one per test, after the previous entry's lesson
+
+The previous entry's first draft was green on its first run and an injection proved that green was luck. So
+this class was falsified **per test** rather than per wire:
+
+- **`wireResidency` returns immediately** → the two refusal tests fail, both controls hold. The 200 response
+  body carried the project's elements.
+- **The project-to-tenant map ignored** (always the default tenant) → only the map test fails.
+- **The node's own region replaced with `nowhere`** → the pinned-here test fails *and* the refusal test's
+  second assertion fails, naming the body it got: `accessed from 'nowhere'`. Two reds, both correct, and the
+  second confirms that assertion is about the configured region rather than about any refusal arriving.
+- **Residency wired with a default region when the key is absent** → only the no-region control fails.
+
+Every assertion in the class is now known to bite, which is what the previous entry could not say about
+itself before the fact.
+
+### An observation that is a decision, not a fix
+
+`RepositoryHttpClient.mapError` has **no case for 451**: it falls to `default -> TransportException("server
+error 451: …")`. The server's own comment says a client must be able to tell a legal refusal from a credential
+refusal, and strictly it can — 403 maps to `AccessDeniedException`, 451 does not map to that — but a
+jurisdictional refusal reaching Java callers as a generic transport error is weaker than the status the server
+took care to choose, and weaker than the typed mapping 423, 429 and both flavours of 503 get. Adding a type is
+a change to the client's public surface, so it is **raised here rather than applied**: the test reads the
+status directly and records why in its own javadoc.
+
+### What this cannot say
+
+**Nothing about residency over the Hessian port.** 451 is the JSON transport's mapping; the RPC surface
+carries the same exception and nothing here looks at how it arrives.
+
+**Nothing about residency and encryption at rest together**, though they now provably share a resolver — the
+launcher passes one `tenantOfProject` to both, which is asserted by neither. That crossing is the third
+untested pairing recorded in this session, after cache × encryption and the two scheduled sweeps.
+
+**Nothing about the remaining four keys** — `auth.local.pepper`, `governance.tenant-regions`'s parse edge
+cases, `hessian.tls.password`, `presence.relay`. The pepper is the next one worth doing on consequence: a
+pepper that reaches no hasher is a password store that is weaker than its configuration claims, and that is
+also silent.
+
+**No sweep or torture run.** The module run is the broad check; dist and engine bundle rebuilt after the four
+inject-and-revert rounds.
+
+**Windows is unchanged** — last green `01067c3`, 13 ledger entries ago.
