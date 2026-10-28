@@ -23534,3 +23534,81 @@ declaration route or the fingerprint. The one new class in this run's totals is 
 work on a node with `vellum.encryption-at-rest`. That remains the only named open item on this feature.
 
 **Windows is unchanged** — last green `10a013e`, 80 ledger entries ago.
+
+## 2026-10-28 — the cache's own branches: eviction, non-admission, concurrency, and the flag that selects the shape
+
+Four tests, closing every item the previous two entries named as open except the one that is a decision.
+`PostgresCachedPartitionedReadIntegrationTest` **7 of 7**, `TheStandaloneNodeTheLauncherActuallyBuildsTest`
+**5 of 5**, `repository-server` **1,112 / 0 / 20**, integration tests **1,423 / 0 / 59**.
+
+### Eviction and non-admission are two branches, not one
+
+The previous entry recorded that every cached test ran inside the 256 MB default against a ~4 KB blob, so the
+hit path was covered and the miss path was not. Reading the cache before writing the test turned "the eviction
+path" into **two** paths that a single budget cannot exercise together:
+
+- `putLazySnapshot` opens with `weightBytes > budgetBytes -> return`, so a blob heavier than the **whole**
+  budget is **never admitted** and therefore never evicted. Every read is a miss.
+- **Eviction** needs a budget that holds one entry and not two. Sized at 6,000 bytes against the ~4.4 KB blob
+  the earlier diagnostic had already measured, a second version's snapshot displaces the first.
+
+Both are now pinned, and the scoped read is correct through both. The eviction test asserts
+**`evictions() > 0`** before asserting the reload, and the non-admission test asserts `entries()` and
+`evictions()` are both **0** — those assertions are what keep the two tests from being two copies of the hit
+path. Neither number was guessed: the budget came from a measured blob weight.
+
+### Concurrency, asserted on the failure that is not a crash
+
+Eight readers, each asking for a different release off one cached blob. **The failure mode worth guarding is a
+mixed answer** — one reader's root with another's members — not an exception, so each thread's root *and* its
+membership are checked rather than only that nothing threw. A test that merely ran eight threads and asserted
+no throw would pass against a cache that handed every reader the same partition.
+
+### The flag that selects between the two provider shapes
+
+The previous entry closed by naming this precisely: the pair was covered in both directions — bare store by the
+sibling class, decorator by the launcher tests — and **nothing said `vellum.cache.enabled` was what chose
+between them.** Now the same node is booted twice, and the two assertions are a deliberate pair:
+`cacheStats()` goes null (the decorator leaving the read path) **and** the scoped read still declines (because
+the bare in-memory store cannot scope either). The first alone would pass if the flag disabled something
+unrelated; the second alone passes on both shapes.
+
+### Falsified three times, each reddening exactly one test
+
+Every injection's target was written down first, and all three hit it:
+
+- **The admission budget ignored** (`weightBytes > budgetBytes` removed) → only the non-admission test fails,
+  and on `evictions()` reading 2 rather than 0: the oversized blob is admitted and then immediately evicted.
+  The sharper of its two assertions is the one that fired.
+- **`evictToBudget` made a no-op** → only the eviction test fails, on exactly the control sentence written for
+  it: *"the budget must actually have evicted something, or this is just another hit-path test."* Without that
+  assertion the test would have silently become a second hit-path test — which is the failure mode three
+  entries in a row have now been caught by or guarded against.
+- **`cache.enabled` ignored in `assemble`** → only the flag test fails, on `cacheStats()` returning
+  `Stats[hits=0, …]` where null was required. The sibling in-memory class stays green, correctly.
+
+### The guard chain bit again, and this time it was predictable
+
+The integration module failed first attempt: `InvocationInventoryTest` — *"POSTGRES_URL: the map says 16
+test(s), the sources gate 19"*. Three new gated tests, one stale count in `verification-map.md`. **This is the
+sixth time a change to this feature has tripped a derived-count guard**, and unlike the earlier ones it was
+foreseeable from the previous entry, which had just updated that same row from 13 to 16 for the same reason.
+Knowing a guard exists is not the same as remembering it fires; the cheap habit is to update the map in the
+same edit as the test, not after the module tells you.
+
+### What this cannot say
+
+**Nothing about the encryption decision**, which is the only item left on this feature's list and is not a gap
+to fill: whether partition-scoped reads should work on a node with `vellum.encryption-at-rest` is a decision
+about where plaintext lives. Raised at `ce06b28`, still open, deliberately untouched.
+
+**Nothing about eviction under concurrency.** The eviction test is single-threaded and the concurrency test
+runs at the default budget. The cross — readers racing while entries are being evicted — is not covered, and
+sizing a budget to force that interleaving reliably is a different exercise from either test here.
+
+**Nothing about the reuse profiler**, the fourth `vellum.cache.*` key, which no test in this file touches.
+
+**No sweep and no torture run at this commit.** Both module runs are the broad checks, and the Postgres tier
+is 19 now rather than 16.
+
+**Windows is unchanged** — last green `10a013e`, 81 ledger entries ago.

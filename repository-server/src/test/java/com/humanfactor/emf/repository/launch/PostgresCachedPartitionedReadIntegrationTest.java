@@ -213,6 +213,102 @@ class PostgresCachedPartitionedReadIntegrationTest {
                         + "bytes the cache goes on serving to everyone else");
     }
 
+    /**
+     * <b>A snapshot evicted between two scoped reads is reloaded and still scopes.</b> The previous entry
+     * recorded that every cached test ran inside the 256 MB default against a ~4 KB blob, so the hit path was
+     * covered and the eviction path was not — and the miss branch is a different piece of code: it goes back to
+     * Postgres, re-indexes the BYTEA, and re-admits.
+     *
+     * <p>The budget is sized to hold <b>one</b> entry and not two, which is what makes this eviction rather
+     * than non-admission: {@code putLazySnapshot} refuses outright anything heavier than the whole budget
+     * ({@code weightBytes > budgetBytes -> return}), so a budget below one blob would exercise the
+     * never-admitted path instead and never evict at all. Those are two distinct branches and the test below
+     * covers the other one.
+     *
+     * <p>{@code evictions()} rising is the evidence the branch was actually taken; without it a budget that
+     * happened to hold both entries would leave this test green as a second hit-path test.
+     */
+    @Test
+    void a_snapshot_evicted_between_reads_is_reloaded_and_still_scopes() {
+        Fixture f = declared(oneEntryBudget());
+
+        PartitionRead before = f.engine.readPartition(f.projectId, f.head, id("r3-t2")).orElseThrow();
+        assertEquals(PER_RELEASE + 1, before.size(), "the control: it scopes while its snapshot is held");
+
+        // A second version's snapshot competes for a budget that holds one, evicting the first.
+        VersionId second = f.engine.commit(f.projectId, new ChangePackage(List.of(
+                new AttributeOperation(id("r1-t1"), "title", null, "again")), LOG), LOG).id();
+        f.lazy.lazySnapshotAt(f.projectId, second).orElseThrow();
+
+        assertTrue(f.stats().evictions() > 0,
+                "the budget must actually have evicted something, or this is just another hit-path test");
+
+        PartitionRead after = f.engine.readPartition(f.projectId, f.head, id("r3-t2")).orElseThrow(
+                () -> new AssertionError("after eviction the scoped read went empty: the miss branch reloads "
+                        + "from Postgres and re-indexes, and it does not scope"));
+        assertEquals(before.root(), after.root(), "same root through a reload");
+        assertEquals(before.size(), after.size(), "and the same partition, rebuilt from the BYTEA");
+        assertEquals(before.snapshotElementCount(), after.snapshotElementCount(), "and the same whole-snapshot size");
+    }
+
+    /**
+     * The other branch: a budget smaller than one blob, where the snapshot is <b>never admitted</b> rather than
+     * evicted. Every read is a miss, and every read must still scope — a cache that cannot help must not be
+     * able to harm.
+     */
+    @Test
+    void a_budget_too_small_to_admit_the_snapshot_still_serves_correct_scoped_reads() {
+        Fixture f = declared(new CachingProviderFactory.Settings(true, 64, java.util.Set.of(), 0));
+
+        PartitionRead read = f.engine.readPartition(f.projectId, f.head, id("r3-t2")).orElseThrow(
+                () -> new AssertionError("with nothing admitted the read must fall through to the store and "
+                        + "still scope"));
+        assertEquals(id("release-3"), read.root());
+        assertEquals(PER_RELEASE + 1, read.size());
+
+        assertEquals(0, f.stats().entries(),
+                "and nothing was admitted -- which is what distinguishes this branch from the eviction one: "
+                        + "putLazySnapshot refuses anything heavier than the whole budget");
+        assertEquals(0, f.stats().evictions(), "so there is nothing to evict either");
+    }
+
+    /**
+     * <b>Concurrent readers of different partitions off one cached blob.</b> Named as untested by the previous
+     * entry: the independence test promotes on one thread, which catches a shared instance but says nothing
+     * about two readers racing. Each thread asks for a different release and must get its own.
+     *
+     * <p>A failure here is not a crash but a <em>mixed</em> answer — one thread's root with another's members —
+     * which is why both the root and the membership are checked per thread rather than only that nothing threw.
+     */
+    @Test
+    void concurrent_readers_each_get_their_own_partition() throws Exception {
+        Fixture f = declared();
+        int readers = 8;
+
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(readers);
+        try {
+            java.util.List<java.util.concurrent.Future<PartitionRead>> futures = new java.util.ArrayList<>();
+            for (int i = 0; i < readers; i++) {
+                int release = i % RELEASES;
+                futures.add(pool.submit(() ->
+                        f.engine.readPartition(f.projectId, f.head, id("r" + release + "-t1")).orElseThrow()));
+            }
+            for (int i = 0; i < readers; i++) {
+                PartitionRead read = futures.get(i).get(30, java.util.concurrent.TimeUnit.SECONDS);
+                assertEquals(id("release-" + (i % RELEASES)), read.root(),
+                        "reader " + i + " was handed another reader's partition root");
+                assertEquals(PER_RELEASE + 1, read.size(), "reader " + i + " got a mixed member set");
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /** A budget that holds one ~4 KB snapshot and not two, measured from the blob rather than guessed. */
+    private static CachingProviderFactory.Settings oneEntryBudget() {
+        return new CachingProviderFactory.Settings(true, 6_000, java.util.Set.of(), 0);
+    }
+
     // ---- fixture ---------------------------------------------------------------------------------------------
 
     private PartitionRead PartitionReadsOf(Snapshot snapshot, Fixture f) {
@@ -246,13 +342,18 @@ class PostgresCachedPartitionedReadIntegrationTest {
 
     /** Declared, with one commit after the declaration so the head's snapshot carries a partitioning. */
     private static Fixture declared() {
+        return declared(CachingProviderFactory.Settings.defaults());
+    }
+
+    /** As above, at a chosen cache budget, so the admission and eviction branches can be reached. */
+    private static Fixture declared(CachingProviderFactory.Settings settings) {
         String projectId = "pg-cached-partition-" + System.nanoTime();
 
         // The launcher's own assembly call, with the launcher's own defaults: this is the chain under test, and
         // building it any other way would test a deployment nobody runs.
         JdbcPersistenceProvider store = new JdbcPersistenceProvider(pool);
         CachingProviderFactory.Assembly assembly = CachingProviderFactory
-                .assemble(CachingProviderFactory.Settings.defaults(), store, p -> "tenant");
+                .assemble(settings, store, p -> "tenant");
         PersistenceProvider provider = assembly.provider();
         assertNotNull(assembly.cache(), "the default settings must produce a cache, or this class tests nothing");
 

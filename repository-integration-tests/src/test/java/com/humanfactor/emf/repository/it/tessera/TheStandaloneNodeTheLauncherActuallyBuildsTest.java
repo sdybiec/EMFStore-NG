@@ -29,6 +29,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -185,6 +186,40 @@ class TheStandaloneNodeTheLauncherActuallyBuildsTest {
                         + "LazySnapshotReads -- NOT by delegating readPartition, which this class does not do");
     }
 
+    /**
+     * <b>The flag that selects between the two provider shapes, which nothing asserted.</b> The previous entry
+     * recorded the pair as covered in both directions — the bare store by the sibling class, the decorator by
+     * the tests above — and then named the remaining hole precisely: no test said that
+     * {@code vellum.cache.enabled} is what chooses between them.
+     *
+     * <p>So: the same node, the same everything else, the flag off. {@code cacheStats()} must go null, which is
+     * the decorator leaving the read path — and the scoped read must still decline, because with the cache gone
+     * the provider is the bare in-memory store the sibling class pins, which cannot scope either. The two
+     * assertions are a pair on purpose: the first alone would pass if the flag disabled something unrelated,
+     * and the second alone passes on both shapes.
+     */
+    @Test
+    void theCacheEnabledFlagIsWhatSelectsBetweenTheTwoProviderShapes() {
+        try (ServerLauncher.Node on = ServerLauncher.launch(standalone())) {
+            assertNotNull(on.cacheStats(), "the control: default on, decorator in the path");
+        }
+        try (ServerLauncher.Node off = ServerLauncher.launch(standaloneWithoutCache())) {
+            assertNull(off.cacheStats(),
+                    "vellum.cache.enabled=false must take the decorator out of the read path, leaving the bare "
+                            + "in-memory provider -- the shape AnInMemoryNodeDeclinesScopedReadsCleanlyTest "
+                            + "builds by hand");
+
+            RepositoryHttpClient admin = login(off);
+            VersionId base = admin.share(P, catalogue(), LOG);
+            admin.setDeclaration(P, "releases,contains", "releases");
+            touch(admin, base);
+
+            assertTrue(admin.checkoutPartition(P, Branch.DEFAULT, id("r1-t1")).isEmpty(),
+                    "and it still declines, because neither shape can scope over an in-memory store -- the "
+                            + "flag changes which class answers the probe, not the answer a client sees");
+        }
+    }
+
     // ---- fixture ---------------------------------------------------------------------------------------------
 
     /** A standalone node: no {@code vellum.db.url}, ephemeral ports, interval 1 so the head carries a snapshot. */
@@ -194,6 +229,17 @@ class TheStandaloneNodeTheLauncherActuallyBuildsTest {
                         "vellum.repository.port", "0",
                         "vellum.admin.port", "0",
                         "vellum.users", "admin:admin",
+                        VellumConfigKeys.SNAPSHOT_INTERVAL, "1"))));
+    }
+
+    /** The same node with the snapshot cache off, which is the only difference under test. */
+    private static ServerLauncher.Config standaloneWithoutCache() {
+        return ServerLauncher.Config.from(com.humanfactor.emf.repository.config.Config.of(
+                ConfigSource.map(Map.of(
+                        "vellum.repository.port", "0",
+                        "vellum.admin.port", "0",
+                        "vellum.users", "admin:admin",
+                        VellumConfigKeys.CACHE_ENABLED, "false",
                         VellumConfigKeys.SNAPSHOT_INTERVAL, "1"))));
     }
 
