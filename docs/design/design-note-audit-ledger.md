@@ -24370,3 +24370,66 @@ because it would gate the build on nine pieces of work — raised rather than ta
 documentation requires for this channel; what the flag does without Jetty is untested here.
 
 **Windows is unchanged** — last green `01067c3`, 8 ledger entries ago.
+
+## 2026-10-28 — the fourth wire, and the key count that keeps shrinking under examination
+
+`TunableSettingsWiringTest` **20 of 20**, integration tests **1,428 / 0 / 59**. The fourth composition wire
+found by the same question, and the second found by counting rather than by reading.
+
+### `vellum.request.max-bytes` reached nothing that a test could see
+
+The previous entry left eight keys unexamined and raised a guard over them as a decision. Examining them is
+not a decision, so: all eight are read in `ServerLauncher`, which rules out the "configured and nothing reads
+it" shape for every one of them. **The remaining risk is the shape this session keeps finding** — read, wired,
+and nothing testing the wire — so the eight were ranked by what a silent failure would cost, and the ceiling on
+request bodies came first.
+
+`TunableSettingsWiringTest` pins eighteen tunables to their enforcers — the sync-lock lease, the stream budget,
+the logout interval, the drain, the campaign lease and attempts, reencode-on-read. **Not this one.** The only
+test in the tree touching the limit is `GzipOnTheJsonPortTest`, which calls `server.maxRequestBytes(...)`
+**directly on the server**. So the limit was proven enforced and the key proven read, with nothing carrying one
+to the other.
+
+### The failure mode is quieter than "unbounded", which is why it is worth a test
+
+Deleting `repository.maxRequestBytes(ops.tunables().maxRequestBytes())` does not give an unbounded node. It
+gives one that silently enforces `EmbeddedServerPolicy`'s **larger default** — so an operator who *lowered* the
+ceiling deliberately keeps the one they were trying to move. Under the injection:
+
+| | under the injection |
+|---|---|
+| `GzipOnTheJsonPortTest` (sets the limit on the server itself) | **green** |
+| the other 19 tunable wirings | **green** |
+| `theRequestCeilingIsWhatTheKeySays` | **fails** |
+
+And the observed status is **500**, not a success: without the ceiling the oversized body is not refused at the
+edge, it reaches the handler and fails deeper. That is why the assertion is the exact status rather than "not
+2xx" — a looser assertion would have passed under the injection and called a 500 a refusal.
+
+### The count that keeps shrinking, which is the methodological half
+
+The mechanical scan has now been wrong twice in the same direction. It first said **20** keys were untested;
+substring and environment-form matching brought that to **9**; and examining the nine shows the number that
+matters is smaller again, because being referenced by no test is not the same as being untested — several are
+exercised through a tunables record without the key's name appearing anywhere.
+
+**A scan that over-reports is still the right instrument**, and this is the second finding it has produced. But
+its output is a list of *places to look*, never a list of defects, and the gap between those two has been 2×
+each time it was measured. Quoting the raw number as a gap count would have been the fifth withdrawn figure on
+this branch.
+
+### What this cannot say
+
+**Nothing about the seven keys still unexamined** — `auth.local.pepper`, `governance.region`,
+`governance.tenant-regions`, `hessian.tls.keystore`, `hessian.tls.password`, `presence.relay`,
+`retention.interval`. All are read in the launcher; none has had its wire checked. Two look worth doing on
+consequence alone: a TLS keystore that does not reach the Hessian port serves plaintext, and a retention
+interval that reaches no scheduler never prunes.
+
+**Nothing about the ceiling on the binary RPC port.** The launcher passes the same value to a second consumer;
+this test exercises the JSON port only.
+
+**Nothing from a sweep or torture run.** The module run is the broad check, and the dist was rebuilt after the
+injection cycle so the tree is sweepable.
+
+**Windows is unchanged** — last green `01067c3`, 9 ledger entries ago.

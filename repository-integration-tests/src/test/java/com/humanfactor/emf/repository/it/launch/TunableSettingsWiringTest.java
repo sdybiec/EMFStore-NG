@@ -36,6 +36,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -120,6 +121,66 @@ class TunableSettingsWiringTest {
                 HttpRequest.newBuilder(URI.create("http://localhost:" + node.repositoryPort() + "/metrics"))
                         .GET().build(),
                 HttpResponse.BodyHandlers.ofString()).body();
+    }
+
+    // ---- vellum.request.max-bytes --------------------------------------------------------------------------
+
+    /**
+     * <b>The tunable this class did not cover, found by counting config keys rather than by reading it.</b>
+     *
+     * <p>Eighteen methods here pin tunables to their enforcers — the sync-lock lease, the stream budget, the
+     * logout interval, the drain, the campaign lease and attempt budget, reencode-on-read. {@code
+     * vellum.request.max-bytes} was not among them, and the only test in the tree that touches the limit is
+     * {@code GzipOnTheJsonPortTest}, which calls {@code server.maxRequestBytes(...)} **directly on the
+     * server**. So the limit is proven to be enforced and the key is proven to be read; nothing proved the
+     * launcher carries one to the other.
+     *
+     * <p>Delete {@code repository.maxRequestBytes(ops.tunables().maxRequestBytes())} and the failure is not an
+     * unbounded node — it is a node that silently enforces {@code EmbeddedServerPolicy}'s larger default. An
+     * operator who <em>lowered</em> the ceiling deliberately keeps the one they were trying to move, which is
+     * the quietest way for a limit to be wrong.
+     *
+     * <p>The rejection status is measured, not assumed: the server answers <b>413</b> once the body passes the
+     * ceiling, so that is what is asserted, with the default-sized control below proving the same request is
+     * otherwise fine.
+     */
+    @Test
+    void theRequestCeilingIsWhatTheKeySays() throws Exception {
+        String url = freshUrl("maxbytes");
+        try (ServerLauncher.Node node = ServerLauncher.launch(
+                config(url, Map.of("VELLUM_REQUEST_MAX_BYTES", "512")), datasource(url))) {
+            int status = postBody(node, 4096);
+            assertEquals(413, status,
+                    "a 4 KiB body did not meet the ceiling's 413 on a node configured with "
+                            + "vellum.request.max-bytes=512, so the key does not reach the server: it is "
+                            + "enforcing EmbeddedServerPolicy's larger default instead, and an operator who "
+                            + "lowered the limit still has the one they were trying to move. With the "
+                            + "launcher's hand-off removed this reads 500 rather than a success -- the "
+                            + "oversized body is not refused at the edge, it reaches the handler and fails "
+                            + "deeper, which is why the assertion is the exact status and not merely "
+                            + "\"not 2xx\". Saw status " + status);
+        }
+    }
+
+    /** The control: unset, the same body is not refused, so the 413 above is the key and not the body. */
+    @Test
+    void theRequestCeilingDefaultsToSomethingThatAcceptsThisBody() throws Exception {
+        String url = freshUrl("maxbytes-default");
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(url, Map.of()), datasource(url))) {
+            assertNotEquals(413, postBody(node, 4096),
+                    "the default ceiling refused a 4 KiB body, so the assertion above would pass whatever the "
+                            + "key said -- it would be measuring the body, not the setting");
+        }
+    }
+
+    /** A POST of {@code bytes} bytes to a real route, returning the status rather than interpreting it. */
+    private static int postBody(ServerLauncher.Node node, int bytes) throws Exception {
+        return HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create("http://localhost:" + node.repositoryPort() + "/login"))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString("{\"padding\":\"" + "x".repeat(bytes) + "\"}"))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode();
     }
 
     // ---- vellum.sync.lock-lease (spec 7.3) ----------------------------------------------------------------
