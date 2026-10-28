@@ -24066,3 +24066,63 @@ an oversight.
 **No sweep and no torture run.** The module run and the full Postgres tier are the broad checks.
 
 **Windows is unchanged** — last green `01067c3`, 3 ledger entries ago.
+
+## 2026-10-28 — both halves of the gate at `4e0ce1d3`, and the first torture run in five that could reach the diff
+
+**52 of 52, 0 skipped**, and **1,424 / 0 / 41** gated against the same run's ungated **1,424 / 0 / 59** — delta
+exactly 18. Both halves at one commit, which has not happened before in this session and is the only reason the
+two results can be read together. Reactor figures: core **376 / 0 / 0**, client **252 / 0 / 0**, server
+**1,124 / 0 / 23**, integration **1,424 / 0 / 59**. Postgres tier **22 / 22**, reconciling with the map.
+
+### The torture gap finally had content, and that is the result
+
+Four consecutive torture entries recorded the same thing: the interval since the last run was documents and
+tests, **zero production Java**, so the suite could not reach anything that changed and no ratio needed
+repeats. This interval contains four production files — `VersionCodec`, `BinaryVersionCodec`,
+`EncryptingVersionCodec` and `JdbcPersistenceProvider` — and the last of those is the class `JdbcTortureTest` is
+named for. **So for the first time in five runs there was a hypothesis**, and the run is evidence against it
+rather than an absence of evidence: `JdbcTortureTest` 9 of 9 green, every class green.
+
+**What a green here does not establish**, and the distinction is worth keeping sharp: the suite exercises the
+store class that changed, which is more than the previous four runs could say. It does not follow that these 18
+gated methods execute the changed lines. `lazySnapshotAt` is a read path and the torture classes are about
+concurrency, failure and recovery; "the changed class is under torture" and "the changed code is under torture"
+are different claims and only the first is supported.
+
+### The eighth per-class sample, and two ranges that grew
+
+| class | eight samples | range |
+|---|---|---|
+| `TortureContentionTest` | 211.9, 213.8, 213.5, 209.3, 211.6, 208.7, 212.9, **209.0** | 1.024× |
+| `HttpTortureTest` | 176.1, 178.4, 176.5, 176.3, 176.3, 175.3, 176.1, **174.7** | 1.021× |
+| `PowerCutTortureTest` | 30.4, 35.4, 31.5, 27.6, 29.9, 26.2, 29.9, **27.3** | 1.35× |
+| `TierATortureTest` | 56.7, 59.7, 61.8, 50.0, 53.4, 50.4, 55.4, **51.1** | 1.24× |
+| `JdbcTortureTest` | 22.1, 23.1, 23.0, 20.9, 21.4, 22.0, 23.0, **21.5** | 1.105× |
+| `LostAnswerTortureTest` | 17.0, 17.8, 17.9, 15.1, 15.3, 15.2, 16.7, **14.2** | **1.26×** |
+| whole run | 16:06, 16:40, 16:22, 14:57, 16:02, 15:11, 16:04, **15:28** | 1.115× |
+
+Two new lows — `HttpTortureTest` at 174.7 s and `LostAnswerTortureTest` at 14.2 s, the latter growing its range
+from 1.19× to 1.26×. **Neither is a finding and the previous entry is why**: it recorded that nothing grew and
+immediately said that was an observation rather than a claim, because seven samples staying inside six samples'
+range is one more draw from a wide distribution. The eighth grew two ranges. **Had that entry written "the
+ranges have settled", it would be the fifth withdrawn timing claim one run later.**
+
+The model is untouched: the container was slightly faster (whole run 0.96×), the wait-bound pair moved 0.98 and
+0.99, and the four CPU-bound classes fell 0.85–0.93 together. `HttpTortureTest`'s 174.7 is a low for this
+container and still inside the cross-container band, so nothing there is withdrawn either.
+
+### What these runs cannot say
+
+**Nothing about whether the changed lines are exercised**, as above — only that the class containing them is.
+
+**Nothing about the encrypted paths under torture.** No gated class configures `vellum.encryption.at-rest`, so
+the codec change is covered by the sweep's ordinary suites and not by this one.
+
+**Nothing new about Postgres.** The tier's 22 ran inside the sweep; no torture class is gated on
+`POSTGRES_URL`, and the three Postgres classes live in `repository-server`, which this module's run does not
+execute.
+
+**Nothing about the manifest's 360 rows.** The full replay is not part of `--all` and was not run; the three
+retirements two entries ago were each grounded in an observed replay of that row.
+
+**Windows is unchanged** — last green `01067c3`, 4 ledger entries ago.
