@@ -23952,3 +23952,73 @@ is the seventh time a change to a count has surfaced a document that restates it
 rather than a nuisance.
 
 **Windows is unchanged** — last green `01067c3`, 1 ledger entries ago.
+
+## 2026-10-28 — the production chain for an encrypted node, and a crypto-shred that nothing checked reached the cache
+
+Two tests. `repository-server` **1,121 / 0 / 20**, integration tests **1,424 / 0 / 59**. The second test is the
+entry: a security-relevant composition that every existing control passed over.
+
+### First, the chain a shipped encrypted node actually serves from
+
+The encryption entry's tests drive the **bare** `JdbcPersistenceProvider`. `ServerLauncher` wraps every store
+in `CachingProviderFactory.assemble(...)` with the cache defaulting on, so the provider the engine holds on an
+encrypted node is a `CachingPersistenceProvider` over a JDBC store carrying an `EncryptingVersionCodec` — a
+crossing with **no test in either direction**. It works: the scoped read returns the right partition, a second
+read is a cache hit, and a hit still hands back an unmaterialised blob-backed copy over decrypted bytes.
+
+That is the same gap in the same shape as `TheStandaloneNodeTheLauncherActuallyBuildsTest` two days ago — a
+test of a deployment nobody runs — and noticing it this time took no discovery, only the habit of asking what
+the launcher builds. Worth recording as the cheap half of a lesson that cost a lot the first time.
+
+### The entry's finding: a shred that reaches the cache, asserted by nothing
+
+With encryption at rest the database holds ciphertext and a PROD-10 shred destroys the keys, so the stored
+bytes become permanently unreadable. **The cache does not hold the stored bytes.** It holds snapshots the codec
+already decrypted. A shred that did not reach it would leave a destroyed tenant's plaintext being served from
+memory for as long as the node stayed up — an erasure that erased nothing.
+
+`ServerLauncher.shreddingKeyring` exists for exactly this, wrapping the keyring so `shred(tenant)` also walks
+the provider's projects and invalidates each one belonging to that tenant. The wire is there and reads
+correctly. **Nothing tested it**, and the reason it could sit untested is the interesting part:
+
+- the three tests that call `shred` drive keyrings **directly** — `DerivedTenantKeyringTest`,
+  `FileArchiveSinkTest` — and pass because the delegate shreds;
+- `invalidateProject` is covered by the cache's **own** unit tests and passes because the cache invalidates;
+- the encryption tests pass because the codec encrypts.
+
+**Delete the wrapper and all three stay green.** Both controls are correct and the question was where one of
+them *reaches* — which is a property of the composition, so no test of either control could observe it. This
+file's own rule, written about transports, applied here without anyone applying it.
+
+`ACryptoShredReachesTheSnapshotCacheTest` drives the whole chain through public seams: a launched node with
+`vellum.encryption.at-rest` on, over HTTP until the cache holds something, then
+`AdminControlApi.deleteTenant` — the operator route a real erasure takes — with `Node.cacheStats()` read either
+side.
+
+**The before-reading is the half that makes the after-reading mean anything.** A cache that was empty all along
+satisfies "0 entries after the shred" by itself, which is the vacuity this session has now caught four times;
+asserting `entries() > 0` first is what costs that reading its ability to pass for free.
+
+### Falsified, and the number is the point
+
+Removing the cache half of `shreddingKeyring` — leaving `delegate.shred(tenant)` alone — fails the test with
+**2 cached entries surviving the shred**. Not an abstraction: two decrypted snapshots of a tenant whose keys
+had just been destroyed, still being served. That is what the wire prevents and what nothing had checked.
+
+### What this cannot say
+
+**Nothing about a shred on a node whose cache is disabled.** `cacheStats()` is null there and the question does
+not arise, but no test states that.
+
+**Nothing about other decrypted state surviving a shred.** The cache is one holder of plaintext; sessions,
+in-flight requests and the retention archive are others, and `FileArchiveSink` has its own shred tests for the
+last of those. This entry closes the cache and names the rest.
+
+**Nothing about Postgres with encryption.** Both new tests are H2. The claim is about the codec and the
+composition rather than the dialect, and the Postgres tier's 19 are untouched — but no test crosses encryption
+with BYTEA streaming, which is the one place a dialect could bite.
+
+**No sweep and no torture run.** Both module runs are the broad checks; the dist was rebuilt afterwards and
+`staleArtifacts([])` is empty, so the tree is sweepable.
+
+**Windows is unchanged** — last green `01067c3`, 2 ledger entries ago.

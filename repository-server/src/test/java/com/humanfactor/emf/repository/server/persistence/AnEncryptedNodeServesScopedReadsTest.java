@@ -134,6 +134,55 @@ class AnEncryptedNodeServesScopedReadsTest {
                         + "cannot, which is what makes the encrypting codec's override meaningful");
     }
 
+    /**
+     * <b>The chain a shipped encrypted node actually serves from: the cache in front of the encrypting store.</b>
+     *
+     * <p>Every test above drives the <em>bare</em> {@code JdbcPersistenceProvider}. {@code ServerLauncher} wraps
+     * every store it builds in {@code CachingProviderFactory.assemble(...)} with {@code vellum.cache.enabled}
+     * defaulting to true, so on an encrypted node the provider the engine holds is a
+     * {@code CachingPersistenceProvider} over a {@code JdbcPersistenceProvider} carrying an
+     * {@link EncryptingVersionCodec}. **That crossing had no test in either direction** — which is the same
+     * gap, in the same shape, that {@code TheStandaloneNodeTheLauncherActuallyBuildsTest} was written to close
+     * for the in-memory store: a test of a deployment nobody runs.
+     *
+     * <p>The launcher also hands {@code assemble} the <em>encrypting</em> codec as the weigher, so on such a
+     * node the cache sizes entries by ciphertext length. That is checked here only in the sense that the
+     * assembly is built the launcher's way; the budget is large enough that weighing cannot change the result.
+     *
+     * <p>What the cache then holds is a snapshot over the <b>decrypted</b> blob. That is the posture
+     * {@code resolving-a-version.md} already describes for the cache under encryption at rest, and the
+     * per-project opt-out remains the way to keep a tenant's bytes out of memory.
+     */
+    @Test
+    void theCachedChainOverAnEncryptingStoreAlsoScopes() {
+        Fixture f = encrypted();
+        CachingProviderFactory.Assembly assembly = CachingProviderFactory.assemble(
+                CachingProviderFactory.Settings.defaults(), f.provider, p -> "acme");
+        PersistenceProvider cached = assembly.provider();
+        VersioningEngine engine = new VersioningEngine(cached, 1);
+
+        PartitionRead read = engine.readPartition(f.projectId, f.head, id("r3-t2")).orElseThrow(
+                () -> new AssertionError("the production chain for an encrypted node -- engine over cache over "
+                        + "an encrypting store -- served no partition, although the bare store under it does"));
+        assertEquals(id("release-3"), read.root());
+        assertEquals(PER_RELEASE + 1, read.size());
+
+        // The cache is demonstrably in the path, not merely constructed: a second scoped read of the same
+        // version is a hit. Without this the test passes identically with the assembly bypassed, which is the
+        // transparency problem Node.cacheStats() exists for.
+        long hits = assembly.cache().stats().hits();
+        engine.readPartition(f.projectId, f.head, id("r5-t1")).orElseThrow();
+        assertTrue(assembly.cache().stats().hits() > hits,
+                "the second scoped read must be served from the held blob; equal hit counts mean the cache is "
+                        + "correct, constructed, and not in this read path");
+
+        // And the saving survives the cipher AND the cache together, which is the pair neither earlier test
+        // covers: the hit hands back a copy of a blob-backed project over decrypted bytes.
+        Snapshot hit = ((LazySnapshotReads) cached).lazySnapshotAt(f.projectId, f.head).orElseThrow();
+        assertEquals(0, ((BlobBackedProject) hit.stateOwned()).residentElements(),
+                "a cache hit on an encrypted node must still hand back an unmaterialised blob-backed copy");
+    }
+
     // ---- fixture ---------------------------------------------------------------------------------------------
 
     private record Fixture(String projectId, JdbcPersistenceProvider provider, VersioningEngine engine,
