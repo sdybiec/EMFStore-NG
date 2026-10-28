@@ -24022,3 +24022,47 @@ with BYTEA streaming, which is the one place a dialect could bite.
 `staleArtifacts([])` is empty, so the tree is sweepable.
 
 **Windows is unchanged** — last green `01067c3`, 2 ledger entries ago.
+
+## 2026-10-28 — encryption crossed with BYTEA, closing the gap the previous entry named
+
+Three tests, the last item the encryption work left open. The Postgres tier is **22 / 22**,
+`repository-server` **1,124 / 0 / 23**, docs-tagged 126/0, the map reconciled at 22.
+
+### The crossing, and why it was worth not inheriting
+
+The encrypted scoped read was built and tested on H2, and the claim is about the **codec** rather than the
+dialect — which is exactly the reasoning this class of test exists to distrust. `versions.data` is the one
+column whose storage class differs (BYTEA against BLOB), and the encrypted path adds a step: the cipher
+produces a fresh plaintext array and the spans point into *that*, not into what the driver returned. Whether
+the saving survives is therefore a property of the pair, not of either half, and inheriting the H2 result would
+have been assuming precisely what the dialect could break.
+
+It holds. The scoped read returns the right partition from a sealed BYTEA, and the read still leaves the rest
+of the decrypted snapshot undecoded.
+
+### The control is the test, again
+
+`and_the_bytea_column_holds_ciphertext` reads the column **by SQL** and checks the plain codec can make nothing
+of it, and that an attribute value the scoped read returns in plaintext is not sitting in the row. Without it
+the other two pass just as well against a node that quietly stopped encrypting — the one way to make this work
+that nobody wants.
+
+**Falsified exactly there.** Replacing the encrypting codec with a plain one in the fixture fails that test and
+**only** that test: the other two stay green, because a plaintext store scopes perfectly well. A single-test
+injection against a single-test claim, which is the cleanest discrimination this sequence has produced.
+
+### What this cannot say
+
+**Nothing about the cache in front of an encrypting Postgres store.** Three axes now have pairwise coverage —
+cache×Postgres, cache×encryption, encryption×Postgres — and the triple has no test. That is a deliberate stop:
+each pair was worth checking because a specific mechanism crossed, and the triple composes mechanisms already
+checked in both directions rather than introducing a new one. Named here so the stop is a decision rather than
+an oversight.
+
+**Nothing about eviction on an encrypted node**, where the miss branch re-fetches and re-decrypts.
+
+**Nothing about key rotation**, which `DerivedTenantKeyring` handles and no partitioning test touches.
+
+**No sweep and no torture run.** The module run and the full Postgres tier are the broad checks.
+
+**Windows is unchanged** — last green `01067c3`, 3 ledger entries ago.

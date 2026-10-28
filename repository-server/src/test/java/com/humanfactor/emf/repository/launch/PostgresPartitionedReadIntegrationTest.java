@@ -10,6 +10,7 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.partition.PartitionReads;
 import com.humanfactor.emf.repository.server.VersioningEngine;
+import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
 import com.humanfactor.emf.repository.server.codec.BlobBackedProject;
 import com.humanfactor.emf.repository.server.persistence.JdbcPersistenceProvider;
 import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
@@ -25,6 +26,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -238,6 +240,67 @@ class PostgresPartitionedReadIntegrationTest {
         return ids;
     }
 
+    /**
+     * <b>Encryption at rest, on the dialect whose storage class differs.</b> The encrypted scoped read was
+     * built and tested on H2; the claim is about the codec rather than the dialect, which is exactly the
+     * reasoning this class exists to distrust. Here ciphertext goes into BYTEA and comes back through the same
+     * fetch the plaintext path uses, is opened by the codec, and is then indexed — the one combination where a
+     * dialect difference could bite and the last gap the encryption entry named.
+     */
+    @Test
+    void an_encrypted_store_on_postgres_serves_a_scoped_read() {
+        Fixture f = encrypted();
+
+        PartitionRead read = f.engine.readPartition(f.projectId, f.head, id("r3-t2")).orElseThrow(
+                () -> new AssertionError("an encrypted Postgres store served no partition. The blob is sealed "
+                        + "into BYTEA on the way in and opened by the codec on the way out"));
+
+        assertEquals(id("release-3"), read.root(), "asked by a track, answered with its release");
+        assertEquals(PER_RELEASE + 1, read.size(), "the release and its six tracks");
+        assertEquals(SNAPSHOT_ELEMENTS, read.snapshotElementCount(), "and the whole snapshot's size");
+    }
+
+    /**
+     * The control, by SQL against the real column: without it the test above passes just as well against a
+     * store that quietly stopped encrypting, which is the one way to make this work that nobody wants.
+     */
+    @Test
+    void and_the_bytea_column_holds_ciphertext() {
+        Fixture f = encrypted();
+        byte[] stored = storedBytes(f);
+
+        assertTrue(new BinaryVersionCodec().lazySnapshot(f.projectId, stored).isEmpty(),
+                "the plain codec made sense of the BYTEA, so the column is not encrypted and this class is "
+                        + "testing the plaintext path twice");
+        assertFalse(new String(stored, java.nio.charset.StandardCharsets.ISO_8859_1)
+                        .contains("track 2 of release 3"),
+                "an attribute value the scoped read returns in plaintext is sitting in the column");
+    }
+
+    /**
+     * And the saving survives the cipher on this dialect. Worth its own assertion rather than inheriting the
+     * H2 result: the decrypt produces a fresh plaintext array, so whether the spans still point into something
+     * nobody has decoded is a property of the pair, not of either half.
+     */
+    @Test
+    void the_encrypted_read_leaves_the_rest_of_the_snapshot_undecoded_on_postgres() {
+        Fixture f = encrypted();
+
+        Snapshot snapshot = f.provider.lazySnapshotAt(f.projectId, f.head).orElseThrow();
+        BlobBackedProject lazy = (BlobBackedProject) snapshot.stateOwned();
+        assertEquals(0, lazy.residentElements(), "a freshly decrypted and indexed blob holds nothing yet");
+
+        PartitionRead read = PartitionReads
+                .of(snapshot, f.provider.declarationFingerprint(f.projectId).orElseThrow(), id("r3-t2"))
+                .orElseThrow();
+        assertEquals(PER_RELEASE + 1, read.size());
+
+        assertEquals(0, lazy.residentElements(),
+                "the scoped read decoded the rest of the decrypted snapshot. Every assertion about the members "
+                        + "would still pass and the saving would be gone -- and here the cost avoided includes "
+                        + "walking a graph the cipher had just produced");
+    }
+
     // ---- fixture ---------------------------------------------------------------------------------------------
 
     private record Fixture(String projectId, JdbcPersistenceProvider provider, VersioningEngine engine,
@@ -251,6 +314,38 @@ class PostgresPartitionedReadIntegrationTest {
         VersionId head = f.engine.commit(f.projectId, new ChangePackage(List.of(
                 new AttributeOperation(id("r0-t0"), "title", null, "touched")), LOG), LOG).id();
         return new Fixture(f.projectId, f.provider, f.engine, head);
+    }
+
+    /** Declared and committed as above, but with every blob sealed by a real tenant key. */
+    private static Fixture encrypted() {
+        String projectId = "pg-encrypted-" + System.nanoTime();
+        JdbcPersistenceProvider provider = new JdbcPersistenceProvider(pool);
+        provider.withCodec(new com.humanfactor.emf.repository.server.codec.EncryptingVersionCodec(
+                new BinaryVersionCodec(),
+                new com.humanfactor.emf.repository.crypto.InMemoryTenantKeyring().withTenant("acme"),
+                p -> "acme"));
+        VersioningEngine engine = new VersioningEngine(provider, 1);
+        engine.share(projectId, catalogue(), LOG);
+        provider.setDeclaration(projectId, CONTAINMENT, FRAGMENTING);
+        VersionId head = engine.commit(projectId, new ChangePackage(List.of(
+                new AttributeOperation(id("r0-t0"), "title", null, "touched")), LOG), LOG).id();
+        return new Fixture(projectId, provider, engine, head);
+    }
+
+    /** The `data` column as stored, so the ciphertext claim is about the database and not an accessor. */
+    private static byte[] storedBytes(Fixture f) {
+        try (java.sql.Connection c = pool.getConnection();
+             java.sql.PreparedStatement ps =
+                     c.prepareStatement("SELECT data FROM versions WHERE project = ? AND id = ?")) {
+            ps.setString(1, f.projectId);
+            ps.setString(2, f.head.value());
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                assertTrue(rs.next(), "the head version has no row to check for ciphertext");
+                return rs.getBytes(1);
+            }
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException("read the stored blob", e);
+        }
     }
 
     private static Fixture undeclared() {
