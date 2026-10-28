@@ -24800,3 +24800,75 @@ password fails loudly, which is why it has stayed last on every list.
 three inject-and-revert rounds.
 
 **Windows is unchanged** — last green `01067c3`, 14 ledger entries ago.
+
+## 2026-10-28 — the presence relay key, and a control whose value is narrower than it looks
+
+Seventh key-to-effect wire this session and the last of the keys worth doing on consequence.
+`ThePresenceRelayKeyOnALaunchedFleetTest` **2 of 2**, `repository-server` 1,124 / 0 / 23, integration tests
+**1,444 / 0 / 59**. The wire is correct.
+
+### The gap, named by the existing test's own javadoc
+
+`PresenceFleetOverJettyTest` drives fleet presence end to end and says how: *"two Jetty nodes, each with its
+own PresenceHub, joined by one InMemoryPresenceRelay standing in for the fleet relay."* It constructs both
+hubs and the relay, so it proves the fan-out works **when relayed**. `JdbcPresenceRelayTest` covers the relay
+against a database, also constructed directly. Neither touches `vellum.presence.relay`, and nothing else in
+the tree set it: a grep matched only `JdbcPresenceRelayTest`'s own H2 URL, which is the string `presence-relay`
+in a JDBC path and not the key at all — the kind of match that makes a grep look like coverage.
+
+Delete the launcher's relay branch and both stay green while a fleet that configured the relay has node-local
+presence: each node shows only the users holding a socket to it. **A collaboration display that is quietly
+wrong rather than absent**, which is why this one was worth doing and the remaining two are not yet.
+
+### What is asserted
+
+Two launched nodes over one H2 database — which is what makes them a fleet, per `Config.isFleet()` — driving
+the real kit transport against the real WebSocket endpoints, with real logins and the real
+`PresenceAuthorizer` rather than the stub the sibling installs (ana shares and grants the other two `READER`,
+because presence is ACL-gated at the handshake). Asserted in **both** directions, since one direction is one
+node's listener.
+
+The negative window is four poll intervals, taken from the code under test: the launcher's one-argument
+`JdbcPresenceRelay` tails every second, so cross-node delivery is bounded by that. A sleep derived from the
+subject is the only kind this assertion could rest on honestly — and the first test's 15 s ceiling is 15× the
+bound rather than a guess.
+
+### Falsified three times, and the third one taught me what my control is worth
+
+- **The relay branch never taken** → only the first test fails, at the first direction, printing `Saw: [ana]`.
+- **The relay wired regardless of the key** (`ds != null` alone) → only the second test's cross-node assertion
+  fails. The key, not the datasource, is what opts in.
+- **Presence never mounted at all** → both tests **error** at `WebSocketHandshakeException`, not at the
+  assertion I wrote the control for.
+
+That third result is worth stating precisely rather than claiming as a win. The second test's first half —
+carol, on ana's own node, sees her — was written to stop "bob cannot see ana" passing on a node whose presence
+is broken. Against the broken-ness I could actually inject, the test does not reach any assertion: the
+handshake throws first. **So the control's distinct value is narrower than its comment implied**: it covers a
+node that completes the handshake and then fans nothing out locally, which is a state I did not construct and
+cannot produce with a one-line injection. Kept, because the shape it guards is real and it costs nothing, but
+not credited with the broader claim.
+
+### What this cannot say
+
+**Nothing about presence under TLS or across origins.** The browser path redeems a `?ticket=` and is
+allow-list gated for CSWSH; these peers are the kit transport over plaintext with a session.
+
+**Nothing about the relay's own failure handling on a launched node.** `JdbcPresenceRelayTest` covers a DB blip
+not killing the poller, by direct construction, and this class does not cross the two.
+
+**Nothing about the banner's claim.** `startupBanner` prints "fleet relay" when the key and a shared database
+agree, and it is derived from the same two values rather than from the hub that was built — so it could say
+"fleet relay" on a node whose relay branch was deleted. It is not reachable from this module's package;
+recorded as the kind of claim this repository has already been bitten by once, in the archive sink that audited
+an archive it discarded.
+
+**Two keys left past `Config`**: `governance.tenant-regions` parse edges and `hessian.tls.password`. The second
+fails loudly, which is why it has stayed last on every list for three entries; the first is a parse, not a
+wire, and `parsePairs` ignores entries without an `=` silently — a typo'd pin is a pin that does not exist,
+which is the next thing here worth a test and the first that is a defect rather than a gap.
+
+**No sweep or torture run.** The module runs are the broad check; dist and engine bundle rebuilt after the
+three inject-and-revert rounds.
+
+**Windows is unchanged** — last green `01067c3`, 15 ledger entries ago.
