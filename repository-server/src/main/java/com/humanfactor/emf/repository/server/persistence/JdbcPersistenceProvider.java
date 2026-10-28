@@ -589,12 +589,9 @@ public final class JdbcPersistenceProvider
     @Override
     public java.util.Optional<com.humanfactor.emf.repository.version.Snapshot> lazySnapshotAt(
             String projectId, VersionId id) {
-        if (!lazySnapshotReads
-                || !(codec instanceof com.humanfactor.emf.repository.server.codec.BinaryVersionCodec)) {
+        if (!lazySnapshotReads) {
             return java.util.Optional.empty();
         }
-        com.humanfactor.emf.repository.server.codec.BinaryVersionCodec binary =
-                (com.humanfactor.emf.repository.server.codec.BinaryVersionCodec) codec;
         byte[] blob = blobOf(projectId, id);
         if (reencodeOnRead && codec.shouldReencode(projectId, blob)) {
             // LAZINESS YIELDS TO A PENDING MIGRATION, and this is not a nicety.
@@ -611,7 +608,11 @@ public final class JdbcPersistenceProvider
             // by default, so a deployment that has not opted into the rollout never pays it.
             return java.util.Optional.empty();
         }
-        return binary.lazySnapshot(projectId, blob);
+        // Asked of the codec, not inferred from its class. Naming BinaryVersionCodec here is what made
+        // partition-scoped reads unavailable on every `vellum.encryption-at-rest` node: the encrypting codec
+        // decrypts and delegates, so it can answer, and the type check said otherwise for every project at
+        // every interval. See VersionCodec#lazySnapshot.
+        return codec.lazySnapshot(projectId, blob);
     }
 
     /**

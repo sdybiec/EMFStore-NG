@@ -23686,3 +23686,140 @@ hand-overridability is a decision, and the documented rationale is at least stat
 empty and `browser-e2e` passes 16 of 16 against the edited harness.
 
 **Windows is unchanged** — last green `10a013e`, 82 ledger entries ago.
+
+## 2026-10-28 — encryption at rest serves scoped reads; four decisions answered, one of them unanswerable as given
+
+Four decisions came back. Three are applied here; the fourth cannot be, and saying so is part of the entry.
+`repository-server` **1,120 / 0 / 20**, integration tests **1,423 / 0 / 59**, docs-tagged 126/0,
+`freshness.test.ts` 15/15, production diff **four files, 65 insertions**.
+
+### 1. Encryption at rest is a real deployment posture — so partitioning works there now
+
+The decision raised at `ce06b28` was taken, and the shape of the fix is the whole of it. The store used to
+open with `!(codec instanceof BinaryVersionCodec) -> empty`, which is a true statement about *which class holds
+the span-walking code* and a false one about *which codecs can answer*. **The capability is now a question the
+codec answers** — `VersionCodec.lazySnapshot` — which is the probe idiom `PartitionScopedReads` and
+`LazySnapshotReads` already use one layer up: a capability is declared by whoever has it, never inferred from a
+class name. `BinaryVersionCodec` walks the spans, `EncryptingVersionCodec` opens the cipher and delegates, a
+Java-serialized blob inherits the empty default because an object graph has no field order to point spans at.
+
+**There is no new exposure, and that is an argument rather than a reassurance.** A scoped read retains
+plaintext spans over a decrypted blob — and `EncryptingVersionCodec.decode` *is* the lazy read, so every
+ordinary resolve on such a node has always decrypted into the same heap and retained **more** of it. This reads
+less. Checked, not assumed: `decode` opens the cipher and delegates to the base codec, which is the shape
+`decodeMaterialised`'s javadoc had already documented and argued.
+
+`AnEncryptedNodeServesScopedReadsTest`, 4 of 4, through a real `InMemoryTenantKeyring`. **Its control is the
+one that matters**: the stored bytes are read back by SQL and checked to still be ciphertext — the plain codec
+can make nothing of them, and an attribute value the scoped read returns in plaintext is not present in the
+row. Without that, the test would pass just as well against a store that had quietly stopped encrypting, which
+is the one way to make this work that nobody wants. The blob is read by SQL rather than through a new provider
+accessor, because a test seam on production with no production caller is the shape this project sweeps for.
+
+### The guard that had to come with it, and what it found on its first run
+
+Moving the capability to an interface `default` is the right shape **and** precisely the trap
+`CachingProviderDelegationTest` exists for one layer up: a decorator that forgets to override answers the
+neutral value, silently, on every encrypted node, while every unencrypted test stays green. The codec decorator
+had no such guard. `EncryptingCodecDelegationTest` is it.
+
+**It named four more methods on its first run, and was wrong to.** `encodeTo`, `sizeOf`,
+`decode(id, data, counter)` and `branchOf` are all undeclared on the decorator and all **safe**, because every
+one routes through `encode` or `decode`, which it *does* declare — so each already seals or opens.
+`CachingProviderDelegationTest` can be categorical because the defaults it polices answer the interface's
+*neutral* value and reach nothing the decorator overrode; these reach the cipher by construction. **The
+categorical rule does not transfer, and the difference is the kind of default, not the layer.**
+
+So the guard carries an allow-list of those four with the routing argument recorded, and **fails closed**: a
+new `default` on `VersionCodec` is named until someone states why it is safe. A second test refuses a stale
+exemption naming a method the interface no longer declares. The failure direction is a red test and a sentence
+to write — never a capability silently off, which is the opposite drift direction from the four hand-maintained
+counts this branch has watched go stale.
+
+### A test I wrote one commit ago had to be rewritten, and its failure was the evidence
+
+`a_node_encrypting_at_rest_cannot_serve_a_scoped_read_at_all` pinned the limitation deliberately. The first
+module run after the fix **errored on it with a `NullPointerException`** — it had passed a `null` keyring on the
+explicit ground that the gate refused before decrypting anything, *"so reaching the keyring at all would be the
+bug"*. After the fix it reached it. **The NPE is the cleanest possible proof that the codec is now asked.**
+
+Rewritten rather than deleted, because a claim a fix has retired is kept with its explanation — this
+repository's rule for the falsification manifest and the same question here. What it asserts now is that the
+cipher is *reached*: over the fixture's pre-existing plaintext blobs the codec throws `CipherException: no key`,
+and **the whole-project read throws identically**, which is what makes it a statement about a codec meeting
+foreign bytes rather than about scoped reads being special. That also settles a question worth stating:
+**turning the flag on over a store that already holds plaintext is not a migration path, on either path, and
+was not one before this change.**
+
+### Falsified twice, each reddening exactly its own set
+
+- **The class check restored** → three assertions fail across two classes: the encrypted scoped read, the
+  undecoded-saving assertion, and the rewritten reached-the-cipher test. The delegation guard stays green
+  (correctly — it is about declarations) and so does the still-sealed control (correctly — the row is ciphertext
+  either way).
+- **The decorator's override removed** → both delegation assertions fire *and* the two behavioural ones. That
+  is the silent-default trap caught loudly, which is the entire reason the guard was written before it was
+  needed rather than after.
+
+### 2. The falsification manifest — a criterion proposed, not applied
+
+The manifest is at **363 rows × 15.01 s = 90.81 min against a 91-minute ceiling**: row 364 fails the guard, so
+this is now blocking rather than theoretical. Retirement was approved **on a stated criterion**, so here is the
+criterion, and nothing is retired until it is approved:
+
+> **A row may be retired when all three hold.** (a) Its guard's subject is a *count or inventory* derived from
+> the tree, so a scan going empty or stale makes the guard itself fail loudly rather than pass vacuously.
+> (b) The row's injection is **not** the only thing standing between that guard and a silent pass — i.e. the
+> guard has at least one other assertion that bites on the same subject. (c) Retiring it is recorded with the
+> claim it made, why it is redundant, and which guard now carries the claim — never a deletion.
+
+**What that criterion does and does not license.** It deliberately does *not* use the floor heuristic the
+ceiling entry proposed and then argued against: "its own test carries a floor that would fail loudly" conflates
+*a scan going empty* with *the injection the row replays*, which are different failures. Clause (a) keeps the
+loud-failure idea but restricts it to guards whose subject is a count — where an empty scan genuinely is the
+failure — and clause (b) then requires independent coverage of the same subject, which is the part the
+heuristic was missing. On the seven named candidates — `CompositionSurfaceTest` (1), `SeamContractCoverageTest`
+(2), `BrowserTierCountsTest` (2), `ParityCorpusCountTest` (1), `InvocationInventoryTest` (1) — clause (a) admits
+all seven and clause (b) has to be checked one at a time against each guard's other assertions. **I have not
+checked it yet**, because the criterion needs approving first; on approval the check is a reading of five test
+classes and the retirements that survive it are recorded under clause (c).
+
+### 3. The ambient-env policy stays
+
+`envFor`'s order is unchanged: an explicit export still beats a tier's declared `env:`. Decided and recorded
+so the previous entry's open question closes rather than lingering as a weakened item.
+
+### 4. Windows — the commit given does not exist in this repository
+
+The decision was reported as *"Windows build is green at commit `0ce7001`"*, and **`0ce7001` resolves to
+nothing here.** `git fetch origin` pulled new tags and then `git cat-file -t`, `git rev-parse --disambiguate`
+and `git branch -r --contains` all came back empty: no object carries that prefix, on this branch or any other.
+
+**So the anchor is not moved**, and the Windows status line below still names `10a013e`. The reason to be strict
+is that `WindowsGapIsDerivedTest`'s `ANCHOR` is the string the gap is measured from: pointing it at a hash
+nobody can resolve would convert a derived count into an unverifiable one, which is the exact failure mode this
+document has recorded four times. The hash is wanted, or the branch it is on.
+
+**And the cosmetic Windows defect found while looking** is fixed, because it is a fix and not a decision:
+`freshness.mjs`'s refusal message built a relative path with `source.replace(REPO_ROOT + "/", "")`, which on
+`\`-separated paths never matches and prints an absolute path. It is `relative(REPO_ROOT, source)` now. The
+verdict was never affected — but it is the same *shape* as three of the six defects the Windows workflow was
+added to catch, where a `/`-spelled comparison changed an answer rather than a message.
+
+### What this cannot say
+
+**Nothing about an encrypted node under the full gate.** The sweep has not run at this commit. The dist was
+rebuilt afterwards and `staleArtifacts([])` returns empty, so the tree is sweepable — which is this session's
+own lesson applied rather than rediscovered.
+
+**Nothing about Postgres with encryption.** `AnEncryptedNodeServesScopedReadsTest` is H2. The claim is about the
+codec rather than the dialect, and the Postgres tier's 19 are unchanged, but no test crosses the two.
+
+**Nothing about the cache in front of an encrypting store.** `CachingPersistenceProvider` holds decoded or
+blob-backed state, which `resolving-a-version.md` already treats as a tenant's caching decision; the crossing of
+that with a scoped read is untested in either direction.
+
+**Nothing about eviction under concurrency or the reuse profiler**, both still open and both work rather than
+decisions.
+
+**Windows is unchanged** — last green `10a013e`, 83 ledger entries ago.

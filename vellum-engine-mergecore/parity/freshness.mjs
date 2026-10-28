@@ -79,7 +79,11 @@ export function engineBundleStaleness() {
 /** Renders one staleness for a console, paths relative to the repo root. */
 export function describe({ what, source, hint }, label = "STALE") {
   return `${label}: ${what} is older than its sources\n`
-    + `       newer: ${source.replace(REPO_ROOT + "/", "")}\n`
+    // `relative` and not a string replace: on Windows the paths are `\`-separated, so a `/`-spelled literal
+    // never matches and the refusal prints an absolute path. Cosmetic -- the verdict is unaffected -- but it
+    // is the same shape as three of the six defects the Windows build was added to catch, where a `/`-spelled
+    // comparison changed an answer rather than a message.
+    + `       newer: ${relative(REPO_ROOT, source)}\n`
     + `       rebuild: ${hint}`;
 }
 

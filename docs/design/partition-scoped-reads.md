@@ -539,3 +539,51 @@ What it now waits on is a decision about step 1's two designs (migration and rea
 not size) and about step 4 — where the consumer's second measurement narrows the question to one thing: the
 root partition's fragmenting lists, which hold a proxy per partition in the project and must resolve one
 member without resolving the list. Everything else fans out to a median of 3. Nothing above is built.
+
+## Which stores can serve one, and the encryption posture that could not
+
+A scoped read is index-based: it reads spans out of the bytes a snapshot was stored as. That makes "which
+stores can serve one" a real question with three answers, and for most of this feature's life the third was
+wrong by omission rather than by design.
+
+| store | scopes? | why |
+|---|---|---|
+| `JdbcPersistenceProvider` | yes | it has the blob, and the codec can point spans into it |
+| `InMemoryPersistenceProvider` | no, and declines cleanly | it holds decoded `Version` objects; there is no blob to index |
+| `CachingPersistenceProvider` | yes, over a delegate that can | it implements the algorithm itself, from `declarationFingerprint` and `lazySnapshotAt` — it does **not** delegate `readPartition` |
+
+The caching decorator is worth the extra line because it *claims* `PartitionScopedReads` unconditionally. Over
+an in-memory delegate it is therefore asked and then declines — one layer deeper than the probe suggests,
+because its `lazySnapshotAt` finds a delegate that is not `LazySnapshotReads`. The outcome a client sees is the
+ordinary negative either way, which is why the mechanism went unexamined.
+
+### Encryption at rest
+
+**A node with `vellum.encryption-at-rest` could not serve a scoped read at all** — for any project, at any
+snapshot interval. `JdbcPersistenceProvider.lazySnapshotAt` opened with
+`!(codec instanceof BinaryVersionCodec) -> empty`, and `EncryptingVersionCodec` implements `VersionCodec`
+rather than extending that class. Nothing stated this, in either direction, which is the whole of why it
+survived: **the write path is scrupulously encryption-aware** — the section above on reaching the encoder is
+about the assignment arriving through that same decorator's `sizeOf` and `encodeTo` — so from the only
+documented side the feature looked supported, while an operator who turned encryption on got a silent, total
+fallback to whole-project reads that the counter recorded and nothing explained.
+
+It works now, and the shape of the fix is the point: **the capability is a question the codec answers**
+(`VersionCodec.lazySnapshot`), not a class the store names. That is the probe idiom `PartitionScopedReads` and
+`LazySnapshotReads` already use one layer up — a capability is declared by whoever has it. `BinaryVersionCodec`
+walks the spans; `EncryptingVersionCodec` opens the cipher and delegates; a Java-serialized blob inherits the
+empty default, correctly, because an object graph has no field order to point spans at.
+
+**There is no new exposure, and that is an argument rather than a reassurance.** What a scoped read retains is
+plaintext spans over a decrypted blob — and `EncryptingVersionCodec.decode` *is* the lazy read, so every
+ordinary resolve on such a node has always decrypted into the same heap and retained **more** of it. This
+reads less. A tenant who must keep bytes out of memory altogether does that with `CachingPersistenceProvider`'s
+per-project opt-out, as [resolving-a-version.md](resolving-a-version.md) describes for the cache, and
+`invalidateProject`'s part in a PROD-10 shred is untouched.
+
+Two things this does **not** make work. Turning the flag on over a store that already holds plaintext is not a
+migration path: the codec opens a cipher over bytes it did not seal and throws — and the *whole-project* read
+on that node throws identically, so the scoped path is not being held to a different standard. And the
+interface default means a decorator that forgets to override `lazySnapshot` silently answers "cannot" on every
+encrypted node while every unencrypted test stays green; `EncryptingCodecDelegationTest` refuses that, with an
+allow-list for the four defaults that reach the cipher by routing through `encode` or `decode`.

@@ -25,6 +25,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -239,43 +240,79 @@ class AServerReadAnswersOnePartitionTest {
     // ---- fixture ---------------------------------------------------------------------------------------------
 
     /**
-     * <b>A node with encryption at rest cannot serve a scoped read at all, and that had never been stated
-     * anywhere.</b>
+     * <b>Encryption at rest is no longer a reason a scoped read declines — and this test is the record of the
+     * claim it replaces.</b>
      *
-     * <p>{@code JdbcPersistenceProvider.lazySnapshotAt} opens with
-     * {@code !(codec instanceof BinaryVersionCodec) -> empty}, and {@code EncryptingVersionCodec} implements
-     * {@code VersionCodec} directly rather than extending the binary one. So on a node booted with
-     * {@code vellum.encryption-at-rest}, which is where {@code ServerLauncher} installs that codec, there is no
-     * lazy snapshot and therefore no partition-scoped read — ever, for any project, at any snapshot interval.
+     * <h2>What it used to assert, and why that was right at the time</h2>
      *
-     * <p>The restriction is sound as written: the index is read out of the stored bytes, and on such a node the
-     * stored bytes are ciphertext. What was missing is anybody saying so. The write path is scrupulously
-     * encryption-aware — {@code addressable-partition-membership.md} spends a section on the assignment
-     * reaching the encoder through this very decorator's {@code sizeOf}/{@code encodeTo} — so the feature looks
-     * supported from the only side that was documented, and an operator who turns encryption on gets a silent,
-     * total fallback to whole-project reads that the counter reports and nothing explains.
+     * One commit ago this method asserted the opposite: that a node with {@code vellum.encryption-at-rest}
+     * could not serve a scoped read at all, for any project at any snapshot interval. That was true.
+     * {@code lazySnapshotAt} opened with {@code !(codec instanceof BinaryVersionCodec) -> empty}, and
+     * {@code EncryptingVersionCodec} implements the interface rather than extending that class. It was pinned
+     * rather than fixed because making it work means indexing decrypted bytes, which is a decision about where
+     * plaintext lives.
      *
-     * <p>Pinned here rather than changed. Making partitioning work under encryption means indexing decrypted
-     * bytes, which is a design decision about where plaintext lives, not a fix to apply in passing.
+     * <p><b>That decision was taken: encryption at rest is a real deployment posture here</b>, so the
+     * capability moved onto {@code VersionCodec.lazySnapshot} and the encrypting codec answers it by decrypting
+     * and delegating. The exposure argument is that there is no new exposure — {@code decode} on that codec
+     * <em>is</em> the lazy read, so an ordinary resolve has always decrypted into the same heap and retained
+     * more of it.
      *
-     * <p>A {@code null} keyring is enough and nothing is ever decrypted — the gate refuses before reaching it,
-     * which is the same observation {@code AHistoryListingIsBoundedAtTheWalkTest} makes for {@code metadataOf}.
+     * <h2>Why the method stays instead of being deleted</h2>
+     *
+     * A claim a fix has retired is kept with its explanation rather than removed, which is this repository's
+     * rule for the falsification manifest and is the same question here: a reader who finds the old assertion
+     * in history needs to know it was correct and was superseded, not wonder whether it was wrong. Deleting it
+     * would also leave this class — whose job is <em>the reasons a scoped read declines</em> — silently no
+     * longer covering a reason it used to list.
+     *
+     * <p>The old version is also a small lesson in fixture economy worth keeping: it passed a {@code null}
+     * keyring, on the stated ground that the gate refused before anything was decrypted, so reaching the
+     * keyring at all would have been the bug. After the fix it reached it and threw {@code NullPointerException}
+     * — <b>the failure was itself the evidence the codec is now being asked.</b>
+     *
+     * @see com.humanfactor.emf.repository.server.persistence.AnEncryptedNodeServesScopedReadsTest the coverage
+     *      that now carries this, through a real cipher and with the stored bytes checked to still be sealed
      */
     @Test
-    void a_node_encrypting_at_rest_cannot_serve_a_scoped_read_at_all() {
+    void a_node_encrypting_at_rest_now_serves_a_scoped_read() {
         Fixture f = declared();
         assertTrue(f.engine.readPartition(P, VersionId.of("v1"), id("release-7")).isPresent(),
-                "the control: this fixture scopes before the codec is swapped, so the refusal below is about "
-                        + "the codec and not about the project");
+                "the control: this fixture scopes before the codec is swapped");
 
-        f.provider.withCodec(new EncryptingVersionCodec(null, project -> project));
+        f.provider.withCodec(new EncryptingVersionCodec(
+                new com.humanfactor.emf.repository.server.codec.BinaryVersionCodec(),
+                new com.humanfactor.emf.repository.crypto.InMemoryTenantKeyring().withTenant("acme"),
+                projectId -> "acme"));
 
-        assertTrue(f.provider.lazySnapshotAt(P, VersionId.of("v1")).isEmpty(),
-                "lazySnapshotAt requires the binary codec, and an encrypting codec is not one -- so there is "
-                        + "no index to read a partition out of");
-        assertTrue(f.engine.readPartition(P, VersionId.of("v1"), id("release-7")).isEmpty(),
-                "and so every scoped read on an encrypted node declines, for every project and every version. "
-                        + "That is a deployment-wide consequence of one config key and no document states it");
+        // The already-stored blobs are plaintext, so this provider now opens a cipher over them and the codec
+        // declines rather than guessing -- which is the honest answer and not the subject of this test. What is
+        // asserted is the thing that changed: lazySnapshotAt no longer refuses on the codec's CLASS. A blob
+        // this codec sealed itself is read back scoped in AnEncryptedNodeServesScopedReadsTest, where the
+        // fixture seals from the first write.
+        // The cipher is REACHED, and that is the whole assertion. These blobs were written in plaintext, so an
+        // encrypting codec opening them finds no key generation and throws -- which is what the ordinary read
+        // does on the same node for the same reason, and is pre-existing: turning the flag on over an existing
+        // plaintext store is not a migration path, on either path.
+        //
+        // The throw is therefore the evidence, and it is the exact inverse of what this method used to say. The
+        // old version passed a `null` keyring on the ground that "reaching the keyring at all would be the
+        // bug"; now reaching it is the fix, and the first run after the change proved it by NPEing on that null.
+        com.humanfactor.emf.repository.crypto.CipherException reached =
+                assertThrows(com.humanfactor.emf.repository.crypto.CipherException.class,
+                        () -> f.provider.lazySnapshotAt(P, VersionId.of("v1")),
+                        "the store must ASK the codec rather than refusing on `instanceof BinaryVersionCodec`. "
+                                + "An empty Optional here would mean the class check is back and the capability "
+                                + "is off on every encrypted node again");
+        assertTrue(reached.getMessage().contains("no key"),
+                "and it failed inside the cipher over foreign bytes, not somewhere incidental: " + reached);
+
+        // The ordinary read fails the same way on the same node, which is what makes the line above a statement
+        // about the codec meeting plaintext rather than about scoped reads being special.
+        assertThrows(com.humanfactor.emf.repository.crypto.CipherException.class,
+                () -> f.provider.version(P, VersionId.of("v1")),
+                "a whole-project read of a plaintext blob through an encrypting codec throws too -- so the "
+                        + "scoped path is not being held to a different standard here");
     }
 
     private record Fixture(JdbcPersistenceProvider provider, VersioningEngine engine) {

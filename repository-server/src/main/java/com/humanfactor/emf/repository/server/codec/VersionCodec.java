@@ -146,6 +146,39 @@ public interface VersionCodec {
     }
 
     /**
+     * The snapshot {@code data} carries, indexed rather than decoded — or empty when this codec cannot produce
+     * one from these bytes.
+     *
+     * <p><b>Why this is on the interface rather than a type check at the store.</b>
+     * {@code JdbcPersistenceProvider.lazySnapshotAt} used to open with
+     * {@code !(codec instanceof BinaryVersionCodec) -> empty}. That is a true statement about which codec holds
+     * the span-walking code and a false one about which codecs can answer: {@link EncryptingVersionCodec}
+     * decrypts and delegates, so it can answer perfectly well, and the type check made partition-scoped reads
+     * **unavailable on every node with {@code vellum.encryption-at-rest}** — silently, for every project, at
+     * every snapshot interval. The write path was encryption-aware throughout (the assignment reaches the
+     * encoder through that decorator's {@code sizeOf}/{@code encodeTo}), so the feature looked supported from
+     * the only side anyone had documented.
+     *
+     * <p>Asking the codec is the same probe idiom {@code PartitionScopedReads} and {@code LazySnapshotReads}
+     * use at the layer above: a capability is declared by whoever has it, not inferred from a class name.
+     *
+     * <p><b>The default is empty, and that is a trap this interface now has a guard for.</b> A decorator that
+     * forgets to override this compiles and answers "cannot", which is exactly the silent, total,
+     * whole-deployment failure described above — so {@code EncryptingCodecDelegationTest} refuses any
+     * {@code VersionCodec} method the encrypting decorator does not declare. The default exists for codecs that
+     * genuinely cannot: a Java-serialized blob is an object graph with no field order to point spans at.
+     *
+     * <p>A caller holding the result holds {@code data} with it, which is the trade {@code BlobBackedProject}
+     * exists to make. On an encrypting codec what it holds is <b>plaintext</b>, and that is not a new exposure:
+     * {@link #decode} on such a codec already decrypts and returns the same blob-backed project, so an ordinary
+     * resolve has always left this plaintext in the same heap, in a larger form. This reads less of it.
+     */
+    default java.util.Optional<com.humanfactor.emf.repository.version.Snapshot> lazySnapshot(
+            String projectId, byte[] data) {
+        return java.util.Optional.empty();
+    }
+
+    /**
      * The branch {@code data}'s version was committed on, without building the {@link Version}.
      *
      * <p>For callers that need one field of a version's identity and nothing else. The default decodes the

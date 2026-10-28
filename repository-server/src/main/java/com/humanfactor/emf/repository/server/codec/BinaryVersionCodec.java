@@ -621,6 +621,7 @@ public final class BinaryVersionCodec implements VersionCodec {
      * {@link CurrentWork} — so nothing between the client and this line carries a progress argument. The
      * elements walked here are the ones the index is built over, which is the work the wait is made of.
      */
+    @Override
     public java.util.Optional<Snapshot> lazySnapshot(String projectId, byte[] data) {
         if (!(data.length >= 3 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1)) {
             return java.util.Optional.empty(); // an older Java-serialized blob has no spans to point at
