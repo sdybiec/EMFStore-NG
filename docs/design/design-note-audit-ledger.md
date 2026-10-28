@@ -24126,3 +24126,57 @@ execute.
 retirements two entries ago were each grounded in an observed replay of that row.
 
 **Windows is unchanged** — last green `01067c3`, 4 ledger entries ago.
+
+## 2026-10-28 — which torture class covers the changed line, measured instead of hedged
+
+The previous entry ended on a caveat: *"the suite exercises the store class that changed … it does not follow
+that these 18 gated methods execute the changed lines"*, and left it there. **It is a question with an
+experiment**, so this entry runs it: inject a throw into `JdbcPersistenceProvider.lazySnapshotAt` and see which
+gated classes notice.
+
+### The prediction, written first, and the result
+
+`lazySnapshotAt` has exactly **one** production caller outside the providers —
+`VersioningEngine.baseStateOf`, reached from `resolve`, which is the hottest path in the system — and lazy
+reads are on by default. But only one file in the whole `it.torture` package builds a JDBC store:
+`JdbcTortureRunner`. So the prediction was **`JdbcTortureTest` reddens and nothing else does**.
+
+That is exactly what happened. `JdbcTortureTest` **3 failures and 5 errors of 9**; `TierATortureTest`,
+`PowerCutTortureTest`, `HttpTortureTest`, `LostAnswerTortureTest`, `HessianTortureTest` and
+`TortureContentionTest` all green.
+
+### So the previous entry's caveat was right as a principle and too conservative as applied
+
+"The changed class is under torture" and "the changed code is under torture" really are different claims. Here
+**both are true**, and the second is true through exactly one of the seven classes. Hedging was the correct
+move with the evidence then available; leaving the hedge in place when one run could settle it would not have
+been. **A caveat is a promise to find out, not a way of not finding out.**
+
+The durable half is a fact about what the gate means for any future change here: a torture green over
+`JdbcPersistenceProvider` or over `VersionCodec.lazySnapshot` rests on `JdbcTortureTest` alone. Six of the
+seven classes say nothing about either, whatever the totals are.
+
+### And the probe cost a second run to a glob
+
+`-Dtest='*TortureTest'` selects **six** of the seven: `TortureContentionTest` ends in `ContentionTest`. The
+first probe therefore reported 38 tests where the seven classes hold 44 — a green build over a subset, which is
+the failure mode the class-name paragraph in `CLAUDE.md` is already about, met from a new direction. It is
+recorded there now, with the arithmetic to check it by.
+
+Worth noting what caught it: not the glob and not the build, but **the test total not matching the 44 this
+project had already written down**. The count existed precisely so that a wrong subset would show up, and it
+did its job on the first occasion it could.
+
+### What this cannot say
+
+**Nothing about whether `JdbcTortureTest`'s coverage is *good***. It reaches the line; whether it reaches the
+concurrent interleavings that matter is a different question and this probe is silent on it.
+
+**Nothing about the codec change beyond the same line.** `EncryptingVersionCodec.lazySnapshot` is unreachable
+from any torture class, since none configures encryption at rest — already recorded in the previous entry and
+unchanged by this one.
+
+**Nothing new about the sweep**, which covered all of it at `4e0ce1d3` and is unaffected: no production code
+changed here, only the instrument used to interrogate it.
+
+**Windows is unchanged** — last green `01067c3`, 5 ledger entries ago.
