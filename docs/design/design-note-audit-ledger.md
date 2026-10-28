@@ -24301,3 +24301,72 @@ A rate of N where the test did fewer than N accesses would be flaky, and that is
 cache × encryption × Postgres triple, both still deliberately open.
 
 **Windows is unchanged** — last green `01067c3`, 7 ledger entries ago.
+
+## 2026-10-28 — the speculation flag, found by counting keys rather than by intuition; and a first draft that was vacuous
+
+`SpeculationFlagWiringTest` **1 of 1**, integration tests **1,426 / 0 / 59**, docs-tagged 126/0. The third wire
+found by the same question in two days, and the first found **mechanically**.
+
+### Counting the keys instead of guessing which one to look at
+
+The previous two findings — the crypto-shred reaching the snapshot cache, the reuse profiler reaching the
+metrics — came from reading a class and asking where something reached. That does not scale and does not say
+what is left. So the question was asked of the whole surface: of the **76** keys in `VellumConfigKeys`, which
+are referenced by **no test at all**?
+
+**Nine.** And one of the nine mounts an entire push channel.
+
+**The first count was 20 and it was wrong**, by matching only whole quoted tokens; a spot-check of four found
+two false positives, and matching the key as a substring and its `VELLUM_*` environment form brought it to 9.
+Worth recording because the inflated number was about to be put in front of someone as the basis for a
+decision — the measurement was corrected before it was quoted, which is the only reason it is a footnote here
+rather than a withdrawal three entries later.
+
+### The gap, and what survives it
+
+Eight test classes cover speculation — codec, registry, shadow, manager, two transport conformance suites, and
+`SpeculationOverJettyTest`, which drives a real Jetty WebSocket end to end. **Not one launches a
+`ServerLauncher.Node`**: the Jetty test calls `.withSpeculation(hub, …)` on the builder, so it proves the
+channel works *when wired* and says nothing about whether the flag wires it.
+
+Deleting the launcher's `if (config.tuning().speculationEnabled())`:
+
+| | under the injection |
+|---|---|
+| 20 integration + 30 clientkit speculation tests | **all green** |
+| `SpeculationFlagWiringTest` | **fails** |
+
+So an operator who opted into the speculative-shadow channel would get no channel and no error, with fifty
+tests green.
+
+### The first draft of the test was vacuous, and the control is what said so
+
+It asserted **"not 404"** when the flag was on. Nothing answers 404 on that path: unmounted, the repository
+router answers **400** for a path it does not recognise. So both halves passed for the same wrong reason, and
+the flag-off control — written only because five vacuous assertions have been caught this session — is what
+exposed it on the first run.
+
+The codes were then **measured rather than assumed**: mounted, the Jetty WebSocket servlet answers **405** to
+a GET carrying no upgrade headers; unmounted, **400**. Both are asserted exactly, with the meaning of each in
+the failure message, so a future change to either answer fails loudly rather than silently widening the test.
+
+**That is the second time in this session that a control caught the assertion it was written to support**, and
+both times the control cost one line. The habit is cheap enough that it should not need the reminder it keeps
+getting.
+
+### What this cannot say
+
+**Nothing about the channel working.** It asserts something is mounted, not that a handshake succeeds —
+`SpeculationOverJettyTest` owns that, and conflating the two would make this test fail for reasons that are
+not about wiring.
+
+**Nothing about the other eight unreferenced keys**, which remain unreferenced: `auth.local.pepper`,
+`governance.region`, `governance.tenant-regions`, `hessian.tls.keystore`, `hessian.tls.password`,
+`presence.relay`, `request.max-bytes`, `retention.interval`. Some are secrets or TLS paths that may be
+untestable in this shape; none has been examined. **A guard that failed on them is a decision**, not a fix,
+because it would gate the build on nine pieces of work — raised rather than taken.
+
+**Nothing about the jdk http provider.** The test pins `vellum.http.provider=jetty`, which the key's own
+documentation requires for this channel; what the flag does without Jetty is untested here.
+
+**Windows is unchanged** — last green `01067c3`, 8 ledger entries ago.
