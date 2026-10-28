@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.server;
 
 import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.api.PartitionCheckout;
 import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.codec.ProjectHistoryBundle;
@@ -344,6 +345,39 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         return root;
     }
 
+    /**
+     * Publishes both halves of this project's partitioning declaration — the containment features and which of
+     * them cut — as one change.
+     *
+     * <h2>The write that made the read reachable</h2>
+     *
+     * All four steps of {@code docs/design/partition-scoped-reads.md} were built, tested and <b>dormant</b>:
+     * {@code declarationFingerprint} requires both halves, nothing outside a test ever published the
+     * fragmenting one, so on a running server it was always empty — every store declined every scoped read
+     * before loading anything, and every snapshot was stamped "no declaration". The feature worked and could
+     * not be reached. This is the call that reaches it.
+     *
+     * <p>It is one call rather than two deliberately; {@code PersistenceProvider.setDeclaration} gives the
+     * reason at length. Both halves or neither, and {@code null} in either position retracts the declaration —
+     * after which new snapshots carry no partitioning again and scoped reads decline, which is the documented
+     * behaviour for a project that never declared one.
+     *
+     * <p><b>It does not re-partition history.</b> An assignment is computed where a snapshot is stored, so a
+     * declaration published now applies to snapshots written after it. Versions already stored keep whatever
+     * they were stamped with — "no declaration" for anything written before this call — and a scoped read of
+     * one of those still declines. That is the same property the fingerprint gate has always had, seen from
+     * the publishing side.
+     */
+    public void setDeclaration(String projectId, String containmentFeatures, String fragmentingFeatures) {
+        engine.provider().setDeclaration(projectId, containmentFeatures, fragmentingFeatures);
+    }
+
+    /** Both halves of the project's declaration, or empty unless both were published. */
+    public java.util.Optional<com.humanfactor.emf.repository.server.persistence.PersistenceProvider.Declaration>
+            declaration(String projectId) {
+        return engine.provider().declaration(projectId);
+    }
+
     /** The project's published containment features (spec §8.5), or empty when none were published. */
     public java.util.Optional<String> containment(String projectId) {
         return engine.provider().containment(projectId);
@@ -425,6 +459,62 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
             span.attribute("project", projectId).attribute("branch", branchName);
             Branch branch = engine.requireBranch(projectId, branchName);
             return new CheckoutResult(engine.resolve(projectId, branch.head()), branch.head(), branchName);
+        }
+    }
+
+    /**
+     * Checks out <b>one partition</b> of the named branch's head, or empty when a scoped checkout cannot be
+     * served — step 3 of {@code docs/design/partition-scoped-reads.md}.
+     *
+     * <h2>Empty means "check out the whole project", and this does not do it for you</h2>
+     *
+     * The five reasons are {@code PartitionScopedReads}': no declaration, no snapshot, a pre-FORMAT_5 blob, a
+     * partitioning computed under a declaration that has since moved, or an element the snapshot does not hold.
+     * They are one answer because the caller's response to all five is the same.
+     *
+     * <p>It does not fall back, for the reason step 2 recorded and this layer inherits: a read that quietly
+     * returned the whole project would make the feature <em>unobservable</em>. Every call would succeed, and
+     * nothing — no counter, no log, no test — could say whether any call had been scoped. The fallback is the
+     * caller's, and the HTTP client counts it.
+     *
+     * <h2>The existing verbs are untouched</h2>
+     *
+     * {@link #checkout(String, String)} and {@link #checkoutVersion} are unchanged, which is the note's
+     * requirement that "small projects must not pay for this": a project that declared no cut takes exactly the
+     * path it always did, and this method is the only thing that knows partitions exist.
+     *
+     * @param member any element of the wanted partition; the result names the partition's real root
+     */
+    public java.util.Optional<PartitionCheckout> checkoutPartition(
+            String projectId, String branchName, ModelElementId member) {
+        try (Span span = tracer.start("checkoutPartition")) {
+            span.attribute("project", projectId).attribute("branch", branchName);
+            Branch branch = engine.requireBranch(projectId, branchName);
+            return engine.readPartition(projectId, branch.head(), member)
+                    .map(read -> new PartitionCheckout(read, branch.head(), branchName));
+        }
+    }
+
+    /**
+     * Checks out one partition at a <b>specific version</b> — the form a proxy resolve needs, and the one the
+     * branch-addressed method above cannot stand in for.
+     *
+     * <h2>Why this exists, found by wiring a client through all four steps</h2>
+     *
+     * A partition proxy carries the version it was created at, so that following a reference cannot mix a
+     * fragment from version N with a neighbour from the present. The fetch behind that resolve therefore has to
+     * be addressed by version. Only {@link #checkoutPartition} existed, which resolves a branch head — so the
+     * one caller the proxy layer was built for could not honour the pinning the proxy URI promises.
+     *
+     * <p>Mirrors {@link #checkoutVersion} against {@link #checkout(String, String)}, including the convention
+     * that the result's branch is {@code null} when the checkout was addressed by version.
+     */
+    public java.util.Optional<PartitionCheckout> checkoutPartitionAt(
+            String projectId, VersionId version, ModelElementId member) {
+        try (Span span = tracer.start("checkoutPartition")) {
+            span.attribute("project", projectId).attribute("version", version.value());
+            return engine.readPartition(projectId, version, member)
+                    .map(read -> new PartitionCheckout(read, version, null));
         }
     }
 

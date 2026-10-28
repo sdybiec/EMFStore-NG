@@ -5,16 +5,23 @@ has already produced a wrong result or a wasted run.
 
 ## A container you have not used before
 
-**Compare `HEAD` against the remote before anything else.** A fresh clone has twice come up behind the branch
-head — once by nine commits, once by one — and the nine-commit case was only noticed because the head did not
-match what had just been pushed. One commit behind looks like nothing. `git fetch && git rev-parse HEAD
-origin/<branch>` costs a second and is the only thing that makes any later result about the tree you think you
-are testing.
+**Compare `HEAD` against the remote before anything else.** A fresh clone has three times come up behind the
+branch head — by nine commits, by one, and by **seventeen** — and the nine-commit case was only noticed because
+the head did not match what had just been pushed. One commit behind looks like nothing. `git fetch && git
+rev-parse HEAD origin/<branch>` costs a second and is the only thing that makes any later result about the tree
+you think you are testing.
 
 **The instruction file you were handed is part of the clone.** A stale `CLAUDE.md` describes a stale project: the
 nine-commit clone's copy had no `mvn -Pbump` section and still led with the `versions:set` trap, so following it
 would have walked into a trap this file had already removed. If `HEAD` was behind, re-read this file after
 fast-forwarding.
+
+That was written as a prediction and the seventeen-commit clone confirmed it, three ways at once. Its copy of
+the provisioning block below named *svelte and vue* and no react build — the omission the dist guard was added
+to catch, so following it would have reproduced the bug the current text exists to prevent. Its Timing section
+still carried a span claim a later run had withdrawn, in a run that then made a per-class observation. And it
+had no dist-guard section at all, so its reader would have concluded that decision was still open. **The
+container was fine; what it handed over was a month old.**
 
 **Then provision, or the sweep reports the container and not the code.** Each line below produced failures that
 read exactly like a defect:
@@ -22,8 +29,9 @@ read exactly like a defect:
 ```
 mvn -B -ntp install -DskipTests                      # ~/.m2 + every module's target/classes
 mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package -DskipTests
+mvn -pl repository-dist -am package -DskipTests       # the SERVER dist — a second freshness guard
 npm --prefix vellum-client-web/e2e ci                # NOT vellum-client-web — see below
-npm --prefix vellum-svelte-web run build             # and vellum-vue-web
+for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run build; done   # in THAT order
 ```
 
 - **No `~/.m2/toolchains.xml`** → both Tycho tiers fail at 10–80 s with `No toolchain found for type jdk`. The
@@ -32,14 +40,83 @@ npm --prefix vellum-svelte-web run build             # and vellum-vue-web
 - **`playwright` missing** → eight browser tiers fail in under a second. `vellum-client-web/e2e` has its **own**
   `package.json` and is the one that declares playwright; installing in the parent directory succeeds and fixes
   nothing. Never run `playwright install` — the browsers are already at `/opt/pw-browsers`.
-- **`vellum-svelte-web/dist` / `vellum-vue-web/dist` unbuilt** → the two example SPAs and the starter-template
-  verify fail on `Cannot find module '@vellum/svelte'`. The adapters' own typecheck and test pass regardless,
-  because only their *consumers* need the built output. Built, not only installed.
+- **…and the browser's path inside `/opt/pw-browsers` is not stable across images.** An image bump renamed
+  `chromium_headless_shell-*/chrome-linux/headless_shell` to
+  `chrome-headless-shell-linux64/chrome-headless-shell` and moved the build from 1234 to 1243. All fifteen
+  browser tiers then died in four to seven seconds with `executable doesn't exist at …/chromium-1234/…` — a
+  path **nobody configured**: the harness's own lookup failed `existsSync` and fell through to
+  `chromium.executablePath()`, which names the build the installed Playwright expects. Two numbers in one
+  message, and the message puts neither beside the other. The harness now searches for the binary instead of
+  naming its path, so this should not recur; if it does, `ls /opt/pw-browsers/*/` is the whole diagnosis and
+  `node -e 'import("./vellum-client-web/e2e/harness.mjs").then(h=>console.log(h.resolveHeadlessShell()))'`
+  is the check. **Nothing in that chain is a defect in the code under test.**
+- **Postgres up is not Postgres ready.** Eight entries record the cluster down on arrival with a stale pid
+  file, and `pg_ctlcluster 16 main start` is the fix for that one. A ninth container had the cluster
+  **already running** and the tier still failed — `FATAL: password authentication failed for user "vellum"`,
+  because the role and database were absent from that data directory. So check both, and they are one command
+  each:
+
+  ```
+  pg_isready -h 127.0.0.1 -p 5432 || pg_ctlcluster 16 main start
+  PGPASSWORD=vellum psql -h 127.0.0.1 -U vellum -d vellum -tAc 'select 1' \
+    || { su postgres -c "psql -c \"CREATE ROLE vellum LOGIN PASSWORD 'vellum' SUPERUSER\""; \
+         su postgres -c 'psql -c "CREATE DATABASE vellum OWNER vellum"'; }
+  ```
+
+  The credentials are `supply-chain.yml`'s (`vellum`/`vellum`/`vellum`); the runner supplies a matching default
+  URL, so nothing needs exporting by hand. And `--list`'s skip count does **not** catch this one: the port
+  probe passes, which is the ci-tiers comment's own warning that a probe and an in-process gate check
+  different things.
+- **A `dist/` unbuilt** → its consumers fail on `Cannot find module '@vellum/svelte'`. The adapters' own
+  typecheck and test pass regardless, because only their *consumers* need the built output. Built, not only
+  installed — and the five builds are ordered, because each links the one before it.
+- **…and a STALE dist, which used to be the trap the other guards did not have.** Every package above depends
+  on `@vellum/client` as `file:../vellum-client-web` and resolves it through `dist`, so **any change under
+  `vellum-client-web/src` leaves every dist downstream of it describing the previous version**. There was only
+  the *missing*-build failure above, which is loud; a stale-but-present dist let every check that reads one pass
+  against yesterday's client and say nothing. **There is now a third freshness guard** and it refuses them,
+  naming the source file that aged each dist and the one command that fixes it, deepest dependency first:
+
+  ```
+  STALE: @vellum/react's dist is older than its sources
+         newer: vellum-client-web/src/endpoint.ts
+         rebuild: npm --prefix vellum-react-web run build
+  ```
+
+  It covers every check whose working directory links a package by `file:` (sixteen npm tiers), the five
+  `run-spa-*` tiers, and the starter-template verify. Derived from the `file:` specs, not listed, so a new
+  adapter or example app is covered by existing. Two things about it are worth knowing. It checks what a
+  package **links**, never the dist that package builds for itself — otherwise `vellum-client-web`'s own two
+  tiers and the `run-spa-*` tiers, which rebuild what they read, would refuse on an edit they handle
+  correctly. And staleness **propagates along the links**: one touch of a client source ages the client's dist
+  and every adapter's, which is both what CI produces by construction and why one refusal lists every rebuild
+  instead of surfacing them a container round at a time.
+
+  It found a real one on its first run: `vellum-react-web/dist` was a month behind, because the provisioning
+  line here said *svelte and vue* and no more, and `vellum-example-spa`'s two checks had been green against it
+  throughout. Do not set `VELLUM_SKIP_FRESHNESS=1`, for the reason the engine-bundle section gives.
+- **A stale `repository-dist`** → **fourteen** browser tiers refuse in under a second with `STALE: the server
+  dist is older than its sources`, naming the file that aged it. This is a **second** freshness guard, separate
+  from the engine bundle's, and it bites a different change: the bundle guard watches
+  `repository-core`/`repository-client`, this one watches whatever the server dist is built from — so editing
+  `repository-server` leaves the bundle fresh and the dist stale. Fourteen red tiers over one edited Java file
+  read exactly like a defect in that file. `mvn -pl repository-dist -am package -DskipTests`, and **never**
+  `VELLUM_SKIP_FRESHNESS=1`, for the reason the engine-bundle section gives.
 
 ## Running the checks
 
-CI is 50 checks across 6 gate workflows (`release.yml` is a seventh file and is not a gate). Do not maintain a list of them by hand; it was wrong in both
-directions when it was hand-maintained. The runner derives the list from the workflow YAML:
+CI is **6 gate workflows** (`release.yml` is a seventh file and is not a gate), and the number of checks in them
+is whatever `--list` says — **52 at `2dcf8a6`**, from 51, from 50 for most of this branch's life. Do not maintain a
+list of them by hand; it was wrong in both directions when it was hand-maintained. Treat the 52 as a dated
+observation and `--list` as the authority, for the same reason the torture totals below are dated: this
+paragraph said 50 while the tree held 51, because a tier was added (`run-parity-conformance.mjs`, in `8d9fe69`)
+and the sentence warning against hand-maintained lists was itself a hand-maintained count. **It then did it
+again, smaller and faster:** the commit that added `run-declaration.mjs` moved the headline to 52 and left
+"treat the 51" standing two lines below, so for one commit this paragraph disagreed with itself about its own
+subject. Change both halves or neither. The workflow count is the stable half
+— a new *workflow* is a change to what the gate is, a new check inside one is Tuesday.
+
+The runner derives the list from the workflow YAML:
 
 ```
 node vellum-client-web/run-ci-tiers.mjs --list
@@ -186,6 +263,122 @@ shape exactly (neighbours held) and it is not a signal. One sweep had `run-parit
 tiers at 0.80, 0.99 and 1.12. The cheap discriminator is the *later sibling of the same kind*, not the
 neighbour in the list.
 
+**And a fourth, which is about the control rather than the suspect: "neighbours held" means nothing unless
+the neighbours are sensitive to what you are controlling for.** A tier dominated by *fixed waits* holds
+through a CPU slowdown — the first reading above says so in passing — so a wait-bound tier is not evidence
+the machine is steady, and using one as the control makes the first reading fire on every slow container.
+The two biggest torture classes are exactly this trap: `TortureContentionTest` (~211 s) and
+`HttpTortureTest` (~176 s) are 44% of that run and barely move whatever happens, and two ledger entries
+reasoned from their flatness that a moving total "is the machine" — the right conclusion by an argument
+that could not have reached a different one. On the run that caught it, those two sat at 1.01 and 1.02
+while every CPU-bound class rose 1.09–1.18 together, and four identical reactor builds across the same day
+went 7:19 → 7:23 → 7:59 → 8:11. **The control has to be a tier that would have moved.** Better still,
+when the question is whether a *commit* caused it: check whether the rise is largest in the tiers the
+change cannot reach. On that run the one class touching the changed code rose least of all the movers.
+
+**A ratio on a sub-second tier is noise wearing a decimal point.** One sweep's most dramatic number was
+`check-split-packages.py` at **6.00×** — 0.4 s to 2.4 s, two seconds absolute, on a tier short enough that
+whatever else the container was doing dominates it. Read the absolute before the ratio, and ignore both
+below a second or so.
+
+**And compute the spread before saying "everything moved".** The same sweep was reported as uniformly
+slower from its three slowest tiers; across the 50 tiers it shared with its predecessor the median ratio was
+1.07 with **28 slower, 16 flat and 6 faster**, and every large ratio was a first-of-kind tier with a flat or
+faster later sibling. Two commands — a per-tier ratio table and a run-order lookup — separate the third
+reading from a real regression, and eyeballing the top of the list does not.
+
+**A fifth reading, and the only one that interrogates the suspect instead of a proxy: when a tier prints its
+own timing, compare that, not the runner's wall clock.** Two sweeps whose entire interval was two markdown
+files — provably zero signal, so all 52 tiers are controls — came out at median **1.000** and 1.017× in total,
+with `vellum-testkit-web: test` at **2.24×** (4.6 s → 10.3 s) at the top of the list. Its vitest run printed a
+duration both times: **3.12 s → 2.98 s**, i.e. **0.955×**, on identical work — 14 files, 175 tests, and the
+suite's slowest test within two milliseconds of itself. **The measured work got faster while the wall clock
+more than doubled**; all 5.7 s was process spawn and module resolution, which the runner's clock includes and
+vitest's does not. The later-sibling check also passed here (`vellum-client-web: test` held at 6.3 → 6.2 s),
+but a sibling is a proxy and the internal timer is the suspect's own statement. It covers nearly the whole
+gate — every vitest tier prints a `Duration`, every Maven tier prints per-class surefire times — and it is one
+`grep` of a log the runner already saved under `/tmp/vellum-tiers-*`.
+
+Read that 2.24× as an **existence claim and not a floor**: a ratio that large has been *observed* on a
+few-second tier with no possible cause, which licenses "a 2.24× on a 5-second tier is not evidence" and does
+not license any statement about where the noise floor sits. One sample cannot establish a bound — that is what
+the withdrawn `~1.20×` and the three salvaged spans were all made of — and the ~7% below is a figure about one
+40-second class at that length, never a gate-wide constant.
+
+**The noise floor here is about 7%, and it is monotone — which is why none of the above can be settled from
+one sample per run.** Measured, finally, instead of assumed: `PowerCutTortureTest` three times back to back
+in one container, nothing changing, gave **37.4 s → 39.0 s → 39.9 s**. Two things follow and both matter.
+A **step-to-step ratio below ~1.15 in a per-run series is uninformative**, which covers nearly every ratio
+this file and the ledger have discussed. And a **monotone rise is not evidence of a trend**: that series
+climbed every step inside three minutes with no commit, which is the exact shape that got
+`PowerCutTortureTest` flagged across four runs (26.6 → 29.2 → 30.2 → 35.6) as "the one number not to wave
+through" before three repeats retired it. If a single tier's ratio looks like a finding, **run it three
+times before saying so**; it costs two minutes and it is the only thing that distinguishes the two.
+
+**The *span* of a per-class series is no better than its steps, which took a sixth sample to establish.**
+This paragraph used to end by salvaging the series — "worth keeping for its span, PowerCut's five-point
+1.37× does exceed the floor" — and that was the same error one level up. The sixth run came back down:
+`PowerCutTortureTest` 26.6 → 29.2 → 30.2 → 35.6 → 36.4 → **28.5**, a six-point range of ±20% with the
+latest value within 7% of the lowest. `TierATortureTest`, `JdbcTortureTest` and `LostAnswerTortureTest` all
+fell with it, in the same run whose ungated baseline went 7:56 → 7:18 and whose total went 17:38 → 15:30.
+
+**So the model that fits all seven runs is: container speed wanders, CPU-bound tiers track it, wait-bound
+tiers do not.** `TortureContentionTest` has stayed inside **209.2–213.5 s** across seven runs (a **1.02×**
+spread) and `HttpTortureTest` inside **174.2–180.3 s** (**1.035×**) — two bands, because one band cannot
+describe both classes and this sentence stated only the first for both until a run had to re-derive the
+second to use it. That pair is the only durable observation the series has produced.
+`PowerCutTortureTest` over the same seven ran **24.2–36.4 s**, a **1.50×** spread, with no change to that
+class in any of them. The seventh run came in at its series minimum and the whole run at 14:25, its fastest.
+
+**And the pair held on a machine that had never run them.** An eighth run, in a different container, put
+`TortureContentionTest` at 211.9 s and `HttpTortureTest` at 176.1 s — inside both bands above. That is the
+model's one real prediction checked across machines instead of within one. The CPU-bound classes also landed
+inside their ranges in that run and it means nothing: those bands are 1.20× to 1.55× wide. **Do not add an
+eighth column to the per-class series** — it was declared finished as an instrument, and a number from
+another container is not the next point in it.
+
+**A thirteenth sample then crossed one band's floor, which is the band's problem and not the model's.**
+`TortureContentionTest` read **208.7 s** — 0.5 s, **0.24%**, under the 209.2 above — on a commit whose diff the
+suite cannot reach, in the second container's sixth run. Nothing in the model is withdrawn: flat to ~1–2%
+across two machines and thirteen samples is precisely what it claims, and `HttpTortureTest` sat at 175.3 s,
+inside its band. What is withdrawn is **quoting the pair as endpoints**. An interval restated from a series
+that was declared finished is a hand-maintained number like any other, and this branch has had three of those
+drift and four timing claims withdrawn; the endpoints invite a future run to report a 0.24% miss as news. Read
+the two bands as *these two classes hold to ~1–2% while CPU-bound classes move 1.2–1.5×*, and treat neither
+endpoint as a floor a later run can fail. The same run also grew `PowerCutTortureTest`'s second-container
+range from 1.28× to **1.35×** on its sixth point, which is the withdrawn threshold being confirmed rather than
+merely unrefuted — the rule two paragraphs down was right to refuse the 1.28×.
+
+**The ~1.15 step threshold above is too low for `PowerCutTortureTest`, and that is now provable from a diff
+rather than argued.** A ninth run, same container, twenty minutes after the eighth, stepped it 30.4 s → 35.4 s
+(**1.16×**) on a commit whose diff is two documents, seven `.mjs` runners and one `.ts` test — **zero `.java`**,
+so the suite cannot reach anything that changed. Everything else moved 1.01–1.10 and the wait-bound pair sat at
+1.01. The durable half of that reading is the cheap first move: **check the diff before the stopwatch**, because
+a commit the suite cannot reach needs no repeats — there is no hypothesis for them to test.
+
+**The other half was a number, and the number did not survive.** That entry put this class's uninformative-step
+bound at ~1.20×, called it "measured, not estimated", and derived it from a three-point range of 1.16× over
+documents-only intervals. The fourth sample came in at **27.6 s**, making the four-point range
+**27.6–35.4 s = 1.28×** — larger than the threshold the three points produced. 1.16× from three, 1.28× from
+four, and nothing suggesting five would stop. **So the threshold is withdrawn, not raised**, which is the
+fourth timing claim withdrawn here; the rule two paragraphs below already covers the case and a per-class
+number was in tension with it from the moment it was written. Quote no per-class threshold.
+
+**What the fourth run did confirm**, in the same table: `TierATortureTest` read 56.7 → 59.7 → 61.8 and was
+recorded as monotone-but-not-a-finding; the fourth point is **50.0 s**, below its first-ever sample, so the
+shape broke in one run rather than three. And `TortureContentionTest`/`HttpTortureTest` sat at 0.98 and 1.00
+while every CPU-bound class fell 9–19% together — the model holding over four runs, which remains the only
+thing in this series worth predicting.
+
+**No cross-run comparison of a CPU-bound tier is informative at one sample per run — not a step, not a span,
+not a trend.** A 1.5× spread swallows any regression anyone would plausibly be looking for. **Four** timing
+claims in this project have been withdrawn on this point. Three were spans or trends that a later sample
+exceeded — the clearest a 1.37× "span" that the full seven-point range then overtook. The fourth was a
+*threshold* derived from a short range, which is the same error wearing a more respectable hat: a bound of
+~1.20× computed from three points, exceeded by the fourth at 1.28×. The cheap habit that would have prevented
+all four is repeats before words; the cheaper one is not minting a number from a series this paragraph already
+says is uninformative.
+
 ## Don't disturb a running build
 
 No edits and no `mvn install` while a reactor build or a measurement is in flight. Both read the tree as
@@ -204,6 +397,15 @@ guarded in its own test and recorded in the ledger rather than added as a row.
 `docs/design/design-note-audit-ledger.md` is append-only and carries the reasoning, including the wrong
 turns. Record what a run **cannot** say as well as what it can — a table of passes under a commit message
 about something those checks never reach invites exactly the wrong inference.
+
+**Each entry closes with the Windows status line, and its count is derived — don't type one.**
+`WindowsGapIsDerivedTest` computes it from this document (entries since the one headed *"Windows green at
+`10a013e`"*) and fails until the newest line agrees, so write the line and let the guard tell you the number.
+The form it replaced — *"for the Nth entry running"* — was typed, restarted at eleventh after fourteenth, and
+ran four low for eight entries while forty-eight other docs guards stayed green. That is the **third**
+hand-maintained count on this branch to drift, after the 51 checks and the `it/torture/` file count, and the
+one that took longest to notice precisely because no check was looking. The sixteen wrong lines stay as
+written: this file is append-only and a wrong number that has been explained beats a silently corrected one.
 
 ## Infrastructure defects found in passing
 

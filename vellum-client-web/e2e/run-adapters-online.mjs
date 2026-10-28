@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { startServer, SKIP } from "./harness.mjs";
+import { SKIP, resolveHeadlessShell, startServer } from "./harness.mjs";
 import { VellumClient } from "../dist/index.js";
 import { assertDeclaredCount } from "../declared-count.mjs";
 
@@ -66,19 +66,8 @@ function BASE() {
   };
 }
 
-const headShell = () => {
-  const root = process.env.PLAYWRIGHT_BROWSERS_PATH;
-  if (root && existsSync(root)) {
-    const shell = readdirSync(root).find((d) => d.startsWith("chromium_headless_shell"));
-    if (shell) {
-      const bin = join(root, shell, "chrome-linux", "headless_shell");
-      if (existsSync(bin)) return bin;
-    }
-  }
-  return chromium.executablePath();
-};
 
-const browser = await chromium.launch({ executablePath: headShell(), args: ["--no-sandbox"] });
+const browser = await chromium.launch({ executablePath: resolveHeadlessShell(), args: ["--no-sandbox"] });
 const result = {};
 try {
   const page = await browser.newPage();

@@ -43,8 +43,15 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
             Collections.synchronizedMap(new LinkedHashMap<>()); // projectId → metamodel id (ADR 0008)
     private final Map<String, String> contentTypes =
             Collections.synchronizedMap(new LinkedHashMap<>()); // projectId → content-type (ADR 0014)
+    // The two halves of a declaration, and the lock that makes them one. Each map is individually synchronized
+    // like its neighbours, which is not enough here: `declaration` and `setDeclaration` span both, so they take
+    // `declarationLock` and so does every writer of either half. (`fragmenting` was a ConcurrentHashMap, alone
+    // among these fields and against the comment above them; nothing needed it to be.)
+    private final Map<String, String> fragmenting =
+            Collections.synchronizedMap(new LinkedHashMap<>()); // projectId → the features that cut
     private final Map<String, String> containment =
             Collections.synchronizedMap(new LinkedHashMap<>()); // projectId → published policy (§8.5)
+    private final Object declarationLock = new Object();
     private final Map<String, byte[]> metamodelContents =
             Collections.synchronizedMap(new LinkedHashMap<>()); // projectId → .ecore bytes (B(i))
     // projectId → [versionId, proof]: the state proven conformant and what proved it (ADR 0019 slice 4).
@@ -102,6 +109,7 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
         metamodels.remove(projectId);
         contentTypes.remove(projectId);
         containment.remove(projectId);
+        fragmenting.remove(projectId);
         metamodelContents.remove(projectId);
         conformanceWatermarks.remove(projectId);
     }
@@ -136,11 +144,70 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
 
     @Override
     public void setContainment(String projectId, String containmentFeatures) {
-        if (containmentFeatures == null) {
-            containment.remove(projectId);
-        } else {
-            containment.put(projectId, containmentFeatures);
+        // Containment only. This used to clear `fragmenting` as well, in the null branch and mis-indented,
+        // which no JDBC store does — a store-parity divergence nothing tested because nothing clears a
+        // declaration. Clearing one half is enough to retract it: `declaration` needs both.
+        synchronized (declarationLock) {
+            if (containmentFeatures == null) {
+                containment.remove(projectId);
+            } else {
+                containment.put(projectId, containmentFeatures);
+            }
         }
+    }
+
+    @Override
+    public void setFragmenting(String projectId, String fragmentingFeatures) {
+        synchronized (declarationLock) {
+            if (fragmentingFeatures == null) {
+                fragmenting.remove(projectId);
+            } else {
+                fragmenting.put(projectId, fragmentingFeatures);
+            }
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Under one lock, which is this store's version of the JDBC store's single {@code UPDATE}: per-map
+     * atomicity is not enough when the invariant spans two maps.
+     */
+    @Override
+    public void setDeclaration(String projectId, String containmentFeatures, String fragmentingFeatures) {
+        synchronized (declarationLock) {
+            if (containmentFeatures == null) {
+                containment.remove(projectId);
+            } else {
+                containment.put(projectId, containmentFeatures);
+            }
+            if (fragmentingFeatures == null) {
+                fragmenting.remove(projectId);
+            } else {
+                fragmenting.put(projectId, fragmentingFeatures);
+            }
+        }
+    }
+
+    /** {@inheritDoc} <p>The same lock, so a reader never sees one half of a publish. */
+    @Override
+    public java.util.Optional<Declaration> declaration(String projectId) {
+        synchronized (declarationLock) {
+            String containmentFeatures = blankToNull(containment.get(projectId));
+            String fragmentingFeatures = blankToNull(fragmenting.get(projectId));
+            return containmentFeatures == null || fragmentingFeatures == null
+                    ? java.util.Optional.empty()
+                    : java.util.Optional.of(new Declaration(containmentFeatures, fragmentingFeatures));
+        }
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+
+    @Override
+    public java.util.Optional<String> fragmenting(String projectId) {
+        return java.util.Optional.ofNullable(fragmenting.get(projectId));
     }
 
     @Override

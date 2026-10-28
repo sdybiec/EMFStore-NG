@@ -474,7 +474,78 @@ public final class EmfModelMapper {
      * containment here, and wiring it re-parents the object. Deciding from the source's containment features instead
      * would call such an object a root as well and leave it in two places at once.
      */
+    /**
+     * What to do with a reference whose target the project does not hold.
+     *
+     * <p>{@link #DROPPED} is what this mapper has always done and remains the default, because on a
+     * whole-project checkout an absent target is an anomaly the validator refuses rather than a shape to
+     * represent. On a <b>partition fragment</b> it is the ordinary case, and dropping loses the edge — see
+     * {@link PartitionProxies}.
+     */
+    public interface AbsentTargets {
+
+        /** The historical behaviour: the reference is not wired and nothing is recorded. */
+        AbsentTargets DROPPED = (reference, target) -> java.util.Optional.empty();
+
+        /** A stand-in for {@code target}, or empty to drop as {@link #DROPPED} does. */
+        java.util.Optional<EObject> standInFor(EReference reference, ModelElementId target);
+
+        /**
+         * Proxies into {@code projectId} at {@code version} — the partition-fragment policy. A reference whose
+         * declared type cannot be instantiated still drops; {@link #toResourceWithProxies} counts those.
+         */
+        static AbsentTargets proxiedInto(String projectId,
+                                         com.humanfactor.emf.repository.version.VersionId version) {
+            return (reference, target) -> PartitionProxies.proxyFor(reference, projectId, version, target);
+        }
+    }
+
+    /** What a fragment's materialisation did with the edges leaving it. */
+    public record FragmentResult(XMIResource resource, int proxied, int unproxyable) {
+
+        /**
+         * Edges that left the fragment and could not be represented, because their declared reference type is
+         * abstract. Non-zero means the model is missing edges it knows about — which is still strictly better
+         * than the silent drop, and is the number to look at before trusting a fragment.
+         */
+        public boolean complete() {
+            return unproxyable == 0;
+        }
+    }
+
+    /**
+     * Materializes a <b>partition fragment</b>, turning every reference that leaves it into an EMF proxy that
+     * resolves by fetching the partition holding its target — step 4 of
+     * {@code docs/design/partition-scoped-reads.md}.
+     *
+     * <p>A separate entry point rather than a flag on {@link #toResource(Project, EPackage, XMIResource)},
+     * because the two callers want opposite things from the same situation and the note's rule for step 3
+     * applies here too: the whole-project path must not change. An absent target in a full checkout is an
+     * anomaly; in a fragment it is the point.
+     *
+     * @param projectId the project to resolve proxies against
+     * @param version   the version to resolve them at — carried in each proxy URI, never taken from the head
+     *                  later, because a resolve is a second call and resolving against "now" would tear the read
+     */
+    public FragmentResult toResourceWithProxies(Project fragment, EPackage metamodel, XMIResource resource,
+                                                String projectId,
+                                                com.humanfactor.emf.repository.version.VersionId version) {
+        int[] counts = new int[2]; // [proxied, unproxyable]
+        AbsentTargets proxies = AbsentTargets.proxiedInto(projectId, version);
+        XMIResource filled = toResource(fragment, metamodel, resource, (reference, target) -> {
+            java.util.Optional<EObject> proxy = proxies.standInFor(reference, target);
+            counts[proxy.isPresent() ? 0 : 1]++;
+            return proxy;
+        });
+        return new FragmentResult(filled, counts[0], counts[1]);
+    }
+
     public XMIResource toResource(Project project, EPackage metamodel, XMIResource resource) {
+        return toResource(project, metamodel, resource, AbsentTargets.DROPPED);
+    }
+
+    private XMIResource toResource(Project project, EPackage metamodel, XMIResource resource,
+                                   AbsentTargets absent) {
         ResourceSet resourceSet = resource.getResourceSet();
         Map<ModelElementId, EObject> objects = new LinkedHashMap<>();
 
@@ -534,6 +605,11 @@ public final class EmfModelMapper {
                 }
                 for (ModelElementId targetId : ref.getValue()) {
                     EObject target = objects.get(targetId);
+                    if (target == null) {
+                        // The fragment does not hold the target. Historically this dropped the edge in silence;
+                        // a partition fragment asks for a proxy instead. See AbsentTargets.
+                        target = absent.standInFor(reference, targetId).orElse(null);
+                    }
                     if (target == null) {
                         continue;
                     }

@@ -13,9 +13,9 @@ import http from "node:http";
 import net from "node:net";
 import { spawn, execSync } from "node:child_process";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { OVERRIDE, describe, engineBundleStaleness, lenient, newestOf, newestUnder }
+import { OVERRIDE, dependencyDistStaleness, describe, engineBundleStaleness, lenient, newestOf, newestUnder }
   from "../../vellum-engine-mergecore/parity/freshness.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -39,8 +39,14 @@ export const SKIP = 2;
  * start. Sharing the module rather than the logic keeps one implementation: a second copy is a thing to keep in
  * step, not a proof.
  */
-function staleArtifacts() {
+function staleArtifacts(reads) {
   const stale = [];
+
+  // The third surface: the `file:`-linked package dists. Only the tiers that name an app they do not build
+  // themselves pay for this — `reads` is a list of package directories, and what is checked is what each one
+  // *links* (see `dependencyDistStaleness`). The harnesses that run `tsc` in `vellum-client-web` during
+  // `buildAssets` pass nothing, because they rebuild the only dist they read.
+  for (const s of dependencyDistStaleness(reads.map((d) => relative(REPO, resolve(REPO, d))))) stale.push(s);
 
   const libDir = join(SERVER_DIST, "lib");
   const distInputs = readdirSync(libDir)
@@ -70,8 +76,12 @@ function staleArtifacts() {
  *
  * `VELLUM_SKIP_FRESHNESS=1` downgrades it to a warning, for the case where you are deliberately testing an old
  * server against a new client.
+ *
+ * `reads` names package directories whose `file:`-linked dists this tier consumes without building — the five
+ * `run-spa-*` tiers pass the example SPA, whose `vite build` they run but whose `@vellum/client` and
+ * `@vellum/react` dists they cannot produce. Default empty, so a harness that builds what it reads is unaffected.
  */
-export function requirePrereqs() {
+export function requirePrereqs({ reads = [] } = {}) {
   const need = (path, hint) => {
     if (!existsSync(path)) {
       console.log(`SKIP: missing ${path}\n      build it: ${hint}`);
@@ -87,7 +97,7 @@ export function requirePrereqs() {
     process.exit(SKIP);
   }
 
-  const stale = staleArtifacts();
+  const stale = staleArtifacts(reads);
   if (stale.length > 0) {
     const relaxed = lenient();
     for (const s of stale) console.log(describe(s, relaxed ? "WARN" : "STALE"));
@@ -109,23 +119,65 @@ export const freePort = () =>
   });
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Prefer Playwright's `chromium_headless_shell` (this Chromium build removed the old `--headless` mode). */
 /**
  * The pre-installed Chromium this environment provides, since `playwright install` is unavailable here.
  *
- * Exported because a tier may need to launch its own browser rather than go through {@link runHarness} — the
+ * <p>Prefer Playwright's `chromium_headless_shell` — recent Chromium builds removed the old `--headless` mode,
+ * and the shell is the build those tiers were written against. The full `chromium` build is the fallback, and
+ * `chromium.executablePath()` is the last resort: it names the build the *installed* Playwright expects, which
+ * is only on disk if the two were provisioned together.
+ *
+ * <h2>Why this searches instead of naming a path</h2>
+ *
+ * It named one: <code>&lt;root&gt;/chromium_headless_shell-*&#47;chrome-linux/headless_shell</code>. A container
+ * image bump moved it to <code>chrome-headless-shell-linux64/chrome-headless-shell</code>, and because the old
+ * path merely failed `existsSync`, this fell through to `chromium.executablePath()` — which pointed at
+ * `chromium-1234`, the build the e2e package's Playwright 1.62.1 wants, while the image shipped 1243. **All
+ * fifteen browser tiers died in four to seven seconds with `executable doesn't exist`**, which reads like a
+ * Playwright installation problem and is a layout rename.
+ *
+ * <p>So the layout is discovered rather than asserted: each candidate directory is searched for a known
+ * executable name, a few levels down. A future rename of the *directory* breaks this again; a rename of the
+ * path inside it does not, and that is the one that moved.
+ *
+ * <p>Exported because a tier may need to launch its own browser rather than go through {@link runHarness} — the
  * realtime contract does, and has the server serve its page directly (`VELLUM_UI_DIR`) so nothing is proxied.
  */
 export function resolveHeadlessShell() {
   const root = process.env.PLAYWRIGHT_BROWSERS_PATH;
   if (root && existsSync(root)) {
-    const shell = readdirSync(root).find((d) => d.startsWith("chromium_headless_shell"));
-    if (shell) {
-      const bin = join(root, shell, "chrome-linux", "headless_shell");
-      if (existsSync(bin)) return bin;
+    // Shell first, then the full build; within each, whatever the image calls the binary.
+    for (const [prefix, names] of [
+      ["chromium_headless_shell", ["chrome-headless-shell", "headless_shell"]],
+      ["chromium", ["chrome", "chrome-linux"]],
+    ]) {
+      for (const dir of readdirSync(root).filter((d) => d.startsWith(prefix)).sort().reverse()) {
+        const found = findExecutable(join(root, dir), names, 3);
+        if (found) return found;
+      }
     }
   }
   return chromium.executablePath();
+}
+
+/** The first file under `dir` (depth-limited) whose basename is one of `names`, preferring earlier names. */
+function findExecutable(dir, names, depth) {
+  if (depth < 0 || !existsSync(dir)) return null;
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  for (const name of names) {
+    const hit = entries.find((e) => e.name === name && e.isFile());
+    if (hit) return join(dir, name);
+  }
+  for (const entry of entries.filter((e) => e.isDirectory())) {
+    const found = findExecutable(join(dir, entry.name), names, depth - 1);
+    if (found) return found;
+  }
+  return null;
 }
 
 function rank(f) {

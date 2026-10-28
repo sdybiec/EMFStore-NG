@@ -180,6 +180,103 @@ public interface PersistenceProvider {
         return java.util.Optional.empty();
     }
 
+    /**
+     * Records which of this project's containment features <b>fragment</b> — start a new partition rather than
+     * continuing their owner's — comma-separated, in the same syntax as {@link #setContainment}.
+     *
+     * <h2>The other half of a declaration the server already half-had</h2>
+     * {@link #setContainment} exists because the server cannot ask a metamodel which references are containment:
+     * the metamodel is opaque bytes by design, so the client derives the set and publishes it. Partitioning needs
+     * one more fact from the same place — which of those features cut — and it needs it for the same reason and
+     * on the same terms. `TesseraPartitioningStrategy` already derives it client-side from Ecore annotations.
+     *
+     * <p>With both, the server can build a {@code ContainmentFragmentingStrategy} without knowing what a
+     * metamodel is, which is what lets an assignment be computed where a snapshot is stored.
+     *
+     * <p>Stored opaquely, split on commas where the policy is built and never interpreted otherwise. {@code null}
+     * clears it. Default: a no-op, so a provider that does not store declarations simply never offers one and the
+     * snapshot is written with no partitioning rather than a wrong one.
+     */
+    default void setFragmenting(String projectId, String fragmentingFeatures) {
+    }
+
+    /** The project's published fragmenting features, or empty when none were published. */
+    default java.util.Optional<String> fragmenting(String projectId) {
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * Both halves of a project's declaration, as one value — so that a reader cannot hold a containment set from
+     * after a publish beside a fragmenting set from before it.
+     *
+     * @param containmentFeatures the features holding parent→child edges, comma-separated, never blank
+     * @param fragmentingFeatures which of those features cut, comma-separated, never blank
+     */
+    record Declaration(String containmentFeatures, String fragmentingFeatures) {
+    }
+
+    /**
+     * Publishes <b>both</b> halves of the declaration, as one change — the write side of partition-scoped reads
+     * and the only way to publish the fragmenting half.
+     *
+     * <h2>Why this exists rather than two calls</h2>
+     *
+     * {@link #setContainment} and {@link #setFragmenting} are separate writes, and a declaration is not: a
+     * reader between them observes a pair that was never published. The consequence is not a wrong answer but a
+     * <b>permanent silent one</b> — {@code assignmentFor} stamps a new snapshot with a fingerprint of whatever
+     * pair it read, so a torn commit stores membership under a fingerprint no reader can ever match, and every
+     * scoped read of that version declines for the life of the version with nothing to distinguish it from a
+     * project that declared no cut.
+     *
+     * <p>So the tear is removed rather than tested. A store that can write both columns at once overrides this
+     * and does; the default below is two calls, for a provider that has no way to be atomic, and is honest about
+     * being the unsafe shape rather than pretending otherwise.
+     *
+     * <p>Either half may be {@code null} to clear it, and clearing either clears the declaration as far as
+     * {@link #declaration} is concerned — one half cannot name a cut.
+     */
+    default void setDeclaration(String projectId, String containmentFeatures, String fragmentingFeatures) {
+        setContainment(projectId, containmentFeatures);
+        setFragmenting(projectId, fragmentingFeatures);
+    }
+
+    /**
+     * This project's declaration, or empty unless it has published <b>both</b> halves — read as one value for
+     * {@link #setDeclaration}'s reason, from the other side.
+     *
+     * <p>Both halves or none, because one half cannot name a cut: containment alone says what holds a partition
+     * together and nothing about where one ends.
+     *
+     * <p>The default composes the two accessors and is therefore the torn shape; a store that can read both
+     * columns in one statement overrides it. An atomic write alone does not make a reader safe — two reads still
+     * straddle the commit.
+     */
+    default java.util.Optional<Declaration> declaration(String projectId) {
+        String containmentFeatures = containment(projectId).filter(v -> !v.isBlank()).orElse(null);
+        String fragmentingFeatures = fragmenting(projectId).filter(v -> !v.isBlank()).orElse(null);
+        return containmentFeatures == null || fragmentingFeatures == null
+                ? java.util.Optional.empty()
+                : java.util.Optional.of(new Declaration(containmentFeatures, fragmentingFeatures));
+    }
+
+    /**
+     * This project's current declaration as a fingerprint, or empty unless it has published <b>both</b> halves —
+     * the value a reader passes to {@code SnapshotIndex.partitioningUnder} to decide whether a stored
+     * partitioning still means anything.
+     *
+     * <p>Derived here rather than by each caller, and through {@code CurrentPartitioning.fingerprintOf} rather
+     * than spelled, for the reason that method gives: a second spelling would match no stored fingerprint, so
+     * every snapshot would read as stale and every partition-scoped read would silently fall back to a
+     * whole-project one with nothing failing.
+     *
+     * <p>Over {@link #declaration} and not over the two accessors, so that the fingerprint a reader compares is
+     * assembled from one observation of the project.
+     */
+    default java.util.Optional<String> declarationFingerprint(String projectId) {
+        return declaration(projectId).map(d -> com.humanfactor.emf.repository.server.codec.CurrentPartitioning
+                .fingerprintOf(d.containmentFeatures(), d.fragmentingFeatures()));
+    }
+
     /** The project's recorded content-type (ADR 0014), or empty when none was recorded (legacy / EMF-only projects). */
     default java.util.Optional<String> contentType(String projectId) {
         return java.util.Optional.empty();

@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 104 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 101 design notes that leaves, **all 101 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
+what is still owed · **Coverage:** `docs/design/` holds 105 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 102 design notes that leaves, **all 102 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
 OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
@@ -18838,3 +18838,4232 @@ promoted where one was resident — and the file was restored byte-identically a
 note says so: the consumer's 25-seconds-of-35 figure is theirs, this repository has re-measured none
 of it, and a project whose partitions are mostly one large partition would save nothing. Step 1 of the
 four is not designed, only stated.
+
+## 2026-10-25 — the two measurements `partition-scoped-reads.md` was waiting on, and what they moved
+
+That note ends with a list of what it does not claim: step 1 is not designed because choosing between its two
+candidate storage shapes "wants a measurement of the index's size", and nothing says a partition-scoped read would
+be fast enough to matter because the asking consumer's shape "has not been measured for skew". Both figures are now
+taken, by `WhatAPartitionScopedReadWouldSaveTest` and `WhatCarryingAPartitionWouldCostTheIndexTest`. Neither
+justifies the feature, and each one changed the question it was asked.
+
+### The skew measurement found the right statistic, which is not the partition count
+
+A partition-scoped read loads the partition holding the element asked for, so the saving is a property of the
+*spread*: with shares `p1 … pn`, an element drawn uniformly sits in partition `i` with probability `pi` and loading
+it costs `pi`, making the expected fraction loaded `Σ pi²` — the Herfindahl index, whose reciprocal is the
+**effective number of partitions** and the ceiling on the speed-up.
+
+Choosing it mattered more than measuring it. A partition **count** was the obvious instrument and it cannot
+distinguish the two rows that decide this feature: the shape Sonoteca describes has 12 partitions and an effective
+1.33, while 21 near-equal ones have an effective 20.0. One of those is worth building for and the other is not, and
+counting partitions calls them 12 and 21.
+
+The headline is a split verdict, which is why the note now carries both halves:
+
+* **the real corpus says build it** — `gutenberg.library`, which the fixture's own note describes as carrying
+  real author→book skew, lands at 5.7% loaded on its natural cut: **17.7× effective**, with its largest partition
+  at 23.8%;
+* **the shape the asking consumer describes says do not** — one dominant release holding 86.4% of the library gives
+  **75% loaded, 1.33× effective**. A quarter saved, not an order of magnitude. That is the note's own warning with
+  a number on it, and it is now the most likely reason the four steps are not worth building.
+
+A third row is worth keeping for the opposite failure: fragmenting on `writers` yields 29,770 partitions of 1.7%
+and an effective 3,025 — a cut so fine that step 4's inter-partition proxies would become the entire cost of
+navigating the model. "More partitions is better" is false at both ends.
+
+**What it cannot say** is the thing that settles it: Sonoteca's metamodel is not in this repository (ADR 0018 §10's
+limit again), so their row is *the shape they described* at sizes this test chose. The one number owed is their
+largest partition as a fraction of their project, and the table is the rule for turning it into a saving.
+
+### The index measurement does not answer the question it was asked
+
+| | bytes/element | at 250,935 | at 503,497 |
+|---|---|---|---|
+| the index as it stands (four `int[]`, no objects) | 16.0 | 3.8 MB | 7.7 MB |
+| + a fifth `int[]` carrying the partition | +4.0 | +1.0 MB | +1.9 MB |
+| a slot-keyed catalog beside the snapshot | 4.0 | 1.0 MB | 1.9 MB |
+| an id-keyed catalog beside the snapshot (36-byte ids) | 40.0 | 9.6 MB | 19.2 MB |
+
+The note expected the index's size to choose between "the index carries it" and "a catalog beside the snapshot".
+**It cannot**: a fifth array and a slot-keyed catalog hold the same four bytes an element. What actually separates
+them is that a catalog needs its own row and migration and that a slot-keyed one is meaningless without the index
+it parallels — so the question is whether the partition must be readable *without* the index. A measurement that
+returns "this does not discriminate" is a result, and it is the kind this ledger exists to keep.
+
+Only the id-keyed form costs materially more — 10× the slot-keyed one and 2.5× the whole index — by the ids and
+exactly the ids, which is `SnapshotIndex`'s own ~56 MB → 8 MB finding reappearing one layer out.
+
+### The wrong turn, which was mine and was caught by the measurement failing
+
+The id-keyed arm first ran against a fixture whose ids were `e0`, `e1`, `e2` — averaging 5.8 bytes. It reported an
+id-keyed catalog at 2.2× the slot-keyed one, and my assertion that it would exceed 4× failed. The assertion was
+arbitrary, but it was the thing that exposed a measurement describing its own fixture: the consumer's ids are
+UUID-shaped, where the same design costs 40.0 B/element rather than 9.8. The test now measures both id shapes, and
+the arithmetic assertion is the exact one — an id-keyed catalog is a slot-keyed one plus the ids — with the
+magnitude left to the table, where it belongs, because it is a property of the id shape and not of the design.
+
+The same failure in the skew test was less interesting and worth one line: the "uniform" arm has 21 partitions, not
+20, because the catalogue is a root of its own. Its effective count is 20.00, so a partition holding one element in
+ten thousand contributes nothing — which is the count-versus-spread point again, arriving uninvited.
+
+### What these runs cannot say
+
+**No step of the note has been built**, and neither measurement is an argument for building one. The skew figure is
+a bound on *how much is loaded*, which the consumer's own profile says dominates (53–72% of samples in the decode);
+it is not a wall-clock prediction, and the partitioning walk is still O(project) until step 1 exists.
+
+**Nothing was re-measured of the consumer's 25-seconds-in-one-checkout figure**, which remains the only timing
+anywhere in this story and is still theirs.
+
+**Windows is unchanged** — last green `10a013e`. Neither test is platform-specific, which is an argument and not a
+result, for the sixth entry running.
+
+## 2026-10-25 — the partitioning feature, settled as a rule rather than a verdict
+
+The ask was to settle partition-scoped reads using Sonoteca's largest partition as a fraction of their project.
+**That number is not in this repository and cannot be derived from anything that is.** Their metamodel, their
+library and their requirement records are all outside this tree; what is quoted here are figures they reported —
+250,935 elements, a 44,400-file library, 25 s of a 35 s launch inside one checkout, 53–72% of samples in the
+decode, 26–45% in EMF materialisation — and the partition shares are not among them. Searched for rather than
+assumed: nothing matching `*sonoteca*` exists on disk, and no document here states a partition size.
+
+So the feature is settled the only way it can be from here: **as a rule that is complete for every value of the
+missing number**, which removes the wait rather than guessing the number.
+
+### The cap, which is why one number is enough
+
+A dominant partition of share `s` contributes `s²` to `Σ pi²` by itself, so no cut of the remainder — however fine
+— can take the expected fraction loaded below `s²`. **The speed-up is capped at `1/s²` whatever else is done.**
+Measured rather than derived: each row builds a project at that share, runs the real
+`ContainmentFragmentingStrategy` over it, and the 4-vs-64 pairs show the cap approached and never crossed.
+
+| largest | others | E[loaded] | effective | cap `1/s²` | implied launch saving |
+|---|---|---|---|---|---|
+| 86.4% | 4 | 75.1% | 1.33× | 1.34× | 6.2 s of 35 |
+| 86.4% | 64 | 74.7% | 1.34× | 1.34× | 6.3 s of 35 |
+| 75.0% | 64 | 56.3% | 1.78× | 1.78× | 10.9 s of 35 |
+| 50.0% | 64 | 25.4% | 3.94× | 4.00× | 18.7 s of 35 |
+| 25.0% | 64 | 7.1% | 14.0× | 16.0× | 23.2 s of 35 |
+| 10.0% | 64 | 2.3% | 44.2× | 100× | 24.4 s of 35 |
+
+The verdict as a function of `s`: **above ~70%, do not build it** (under 2×, under 7 s off a 35 s launch, against
+addressable membership plus a server read plus a wire verb plus EMF proxies); **around 50%**, about 4× and worth
+it only if that launch is the deciding product problem; **at 25% or below, build it** — which is where the real
+Gutenberg corpus sits, at 23.8% and 17.7×.
+
+**What settles it in practice is that the instrument is already theirs.** The share is computable on their side
+with what ships today — `TesseraPartitioningStrategy` over their metamodel and library, largest partition's member
+count over the project's element count, the same four lines the test runs. What is missing here is their data, not
+a capability, so nothing in this repository is blocking and no further measurement here would help.
+
+### What this entry must not be read as saying
+
+**The 1.33× row is this test's construction, not their measurement.** It is the shape they *described* — one
+partition per release plus a catalogue and a files partition — at sizes chosen here. It is the strongest available
+hint that the answer is "do not build it", and it is not evidence. Collapsing those two is precisely what the rule
+above exists to prevent, which is why the note now states the distinction twice.
+
+**The launch-saving column is arithmetic, not a timing.** It scales their reported 25 s by the fraction of elements
+not loaded, an assumption their profile supports and nothing here tests. It is also a saving *in the checkout*: it
+says nothing about whether the remaining 10 s of their launch would then dominate.
+
+### A sweep row that was labelled by intent and measured by fact
+
+The first run swept a 10% dominant share against only 4 other partitions. Each "other" then held 22.5%, so the
+row's dominant partition was not its largest, and a table about a cap set by the largest partition carried a row
+where that was false. The assertion survived — it computes the cap from the *measured* largest share — so nothing
+failed, which is the part worth recording: the row was wrong and green. Now any `(share, others)` pair with
+`share ≤ 1/(others+1)` is skipped rather than renamed, because a row whose dominant partition is not the largest
+says nothing about this cap.
+
+### What these runs cannot say
+
+**Still no step of the note is built**, and this entry is not an argument for building one — it is the argument for
+not starting until one number arrives from outside.
+
+**Nothing of their 25-seconds figure has been re-measured**, and `partition(..)` still has no production caller, so
+the whole mechanism remains correct, configured and inert.
+
+**Windows is unchanged** — last green `10a013e`, for the seventh entry running.
+
+## 2026-10-25 — the sweep at `54ea41d`: 5 of 51 red, one cause, and it was not a flake
+
+**51 checks across 6 gate workflows now, not 50** — `8d9fe69` added `run-parity-conformance.mjs` to the
+transpiled-engine workflow. CLAUDE.md's "Running the checks" paragraph still said 50, two clauses before its own
+warning not to maintain the list by hand; corrected in `54ea41d`, with 51 framed as a dated observation and
+`--list` named as the authority, because the count is the same trap one level down from the list.
+
+### The five failures were one defect wearing five faces
+
+`run-endpoint-contract`, `run-gateway-contract`, `run-blob-contract`, `run-realtime-contract` and the
+`@vellum/testkit` typecheck. Read as a verdict that would be badly wrong: four independent *conformance* tiers
+failing looks like the conformance work itself.
+
+It was a missing interface member. `8d9fe69` added `validateJson` to `MergeCoreBundle` — the browser running the
+server's own `SchemaModelValidator` rather than a second implementation of the schema rules — and
+`MemoryMergeCoreBundle` in `vellum-testkit-web` did not gain it, so the testkit stopped typechecking. The four
+contract tiers run `tsc` over `vellum-client-web/e2e`, which pulls the testkit in, so each failed with the same
+three TypeScript errors. **One cause, four misleading symptoms, and the symptom that named the cause was the
+fifth and least dramatic.** Worth remembering the next time a cluster of tiers in one workflow goes red together:
+the shared dependency is the first place to look, not the thing they are each named after.
+
+Fixed in `03d08fb` by having the double **refuse** rather than answer, which is not a shortcut but the rule
+already written in that file: `digestJson` and `canonicalFormJson` already throw, and `drift.test`'s fault bundle
+delegates to them with the reason recorded — "writing a plausible digest in to satisfy the compiler would make
+the fault bundle better behaved than the double it is impersonating."
+
+For `validateJson` the argument is stronger than for either, and the member's own javadoc makes it: the point of
+it is that it is the server's validator rather than a second implementation, so **a double that answered would be
+exactly that second implementation.** And the plausible stand-in is the worst one available — `{"violations":[]}`
+reports every project conformant and passes every test written to catch a violation.
+
+### What else the sweep says
+
+The other 46 passed, including both Tycho tiers, `mvn -B -e verify` at 531 s, the Postgres tier (checked both
+ways again, the sixth run: `Skipped: 0` in the tier and `Skipped: 5` under plain `verify`) and the release gate
+with its self-test. The engine bundle was rebuilt before the run — 30 commits of `repository-core` /
+`repository-client` had landed in this container since it was last built, which is squarely inside the freshness
+guard's scan, and CLAUDE.md prices the over-refusal at one rebuild against 21 tiers reporting on code that is not
+in the tree.
+
+Postgres was down on arrival for the fifth consecutive container; stale pid file removed, `vellum` role and
+database intact again.
+
+### The design that came out of the measurements
+
+[`addressable-partition-membership.md`](addressable-partition-membership.md) is new: step 1 of
+[`partition-scoped-reads.md`](partition-scoped-reads.md), which that note said was undesigned. It is **a design
+for unbuilt work**, so "audited" in this ledger's arithmetic means accounted for rather than verified against
+code — there is no code to verify it against, which is the point of writing it before building.
+
+Two things in it are worth surfacing here because they came from the measurements rather than from the note.
+The index-size figure **did not discriminate** between the note's two candidate designs, so the question became
+"must membership be readable without the index?" — it must not, and that settles it for the index. And the
+architectural objection I expected to be fatal dissolved on reading the tree: `PersistenceProvider.setContainment`
+*already* has the client publish its containment feature names at share, opaquely, with precisely the "the server
+cannot ask, so the client publishes" rationale in its javadoc. The missing half is a symmetric `setFragmenting`,
+not a new principle.
+
+### What this cannot say
+
+**The design is not a decision to build.** The cap measurement puts the whole feature at `1/s²`, and 1.33× on the
+shape the asking consumer describes. Writing the design down costs a document; the four steps cost a storage
+format, a server read, a wire verb and EMF proxies.
+
+**The re-run after the fix was the browser-e2e workflow and the testkit, not the full 51.** Those are the tiers
+that failed, and they pass; a full sweep at the fixed head has not been run as this entry is written.
+
+**Windows is unchanged** — last green `10a013e`, for the eighth entry running.
+
+## 2026-10-25 — the re-run at `a9375e8`: 51 of 51, which closes the entry above
+
+The entry above ends by saying a full sweep at the fixed head had not been run. It has now: **all 51 checks
+across all 6 gate workflows pass, 0 skipped.** Recorded as its own entry rather than by editing that sentence,
+because this ledger is append-only and a "what this cannot say" that quietly became false is worse than one
+answered a few hours later.
+
+What the re-run adds beyond confirming the fix:
+
+* **The one-cause reading holds.** `03d08fb` touched only `vellum-testkit-web`, and all five previously-red
+  checks pass with nothing else moving — so the four contract tiers really were failing on the testkit's
+  typecheck and not on four things of their own.
+* **The Postgres tier, both halves, for the sixth run.** The tier itself at `Tests run: 5, … Skipped: 0`, and
+  the plain `mvn -B -e verify` correctly not activating it at `Skipped: 5`. Checked rather than read off the
+  verdict line, as every entry in this series has.
+* **`mvn -B -e verify` reports 1,389 / 59** at this head. The number has moved three times today for reasons
+  that are all accounted for — the 30 commits pulled into this container, the two measurement tests, and the
+  guard added for stale ADR index rows — and the skip count has not moved with it, which is what it should do:
+  nothing added today is gated.
+* **`mvn -B -e verify` ran 562.5 s against 531.0 s in the red sweep** (1.06), with the Tycho tiers at 122.2 s
+  against 144.4 s (0.85). Moving in opposite directions by small amounts, over a diff of one TypeScript method
+  and three documents, is a datacentre and not a signal — and neither is the first-of-its-kind cold-start
+  pattern the previous entry recorded, because this container is now warm.
+
+### What this still cannot say
+
+**Nothing about the design committed alongside it.** `addressable-partition-membership.md` describes unbuilt
+work; a green sweep says the tree is healthy, not that a design is right. The feature it designs is still capped
+at `1/s²` by the measurement two entries up, and still waiting on a number from outside this repository.
+
+**Windows is unchanged** — last green `10a013e`, for the ninth entry running. Neither today's fix nor today's
+documents are platform-specific, which is an argument and not a result.
+
+## 2026-10-25 — the consumer's number arrived, and it overturns this repository's worst row
+
+Two entries up, `partition-scoped-reads.md` recorded a decision rule for partition-scoped reading and said
+plainly what it could not supply: **the consumer's largest partition as a fraction of their project.** The
+entry above it closed with "still waiting on a number from outside this repository". That number is in, and
+this entry records it as a correction rather than as a confirmation.
+
+**Reported figures** (Sonoteca's, measured over their metamodel's declared cuts at four library sizes; at
+100,000 tracks): 627,941 elements, 21,829 partitions, largest partition **181 elements = 0.029%**,
+`E[loaded] = Σpᵢ² = 0.0090%`, **effective partitions 11,090**. The largest partition went 133 → 181 elements
+while the project grew 100×.
+
+* **The row this repository built was wrong by three orders of magnitude.** The table's worst case — "the
+  shape Sonoteca describes", one release holding 86%, worth `1.33×` — was this test's construction from their
+  prose, and the note said so. It was still the row most likely to kill the feature. The measurement says the
+  shape cannot occur in that metamodel at any size, because the cuts are per release and per artist and the
+  largest release does not grow with the library.
+* **The rule caught the right thing in the unexpected direction.** It was written to stop a partition *count*
+  being read as a saving. What it actually caught was a *description* being read as a measurement — its own
+  description, in its own table. Both documents now carry the distinction with the number beside it.
+* **`1/s²` was the wrong statistic to lead with.** The cap at 0.029% is millions-fold and says nothing; the
+  figure that decides is `1/Σpᵢ²`, which the table already carried as "effective". The amended section leads
+  with 11,090 against Gutenberg's 15–18 rather than with the cap.
+* **The question moved to step 4.** At 28.7 elements a partition this metamodel is nearer the `writers` row
+  (a cut so fine that navigation is the whole cost) than the near-uniform one, so inter-partition proxies are
+  the expensive half. The next owed number is theirs again: how many distinct partitions one of their views
+  touches, out of 21,829.
+
+### What this still cannot say
+
+**It is their synthetic generator, not a user's library.** They put it at 6.3 objects a track against the 11.5
+their real library reports, so density is understated by ~1.8× and where the extra elements land is unmeasured.
+Their own stated bar for skew mattering after that — eight in ten elements in one partition — is three orders
+from what they measured, which is an argument and not a measurement of the real corpus.
+
+**Nothing is built, and nothing here was re-measured.** This entry changes two documents; the four steps are
+still unbuilt, and no test in this tree ran against their model. Docs-only, so the docs-tagged tests are the
+gate rather than a full sweep.
+
+**Windows is unchanged** — last green `10a013e`, for the tenth entry running.
+
+## 2026-10-25 — the second consumer number: a median of 3, and one partition that points at all of them
+
+The entry above recorded the skew figure and said the question had moved to step 4. The consumer measured
+that too, the same day and the same way — every partition's members' references, counted by distinct target
+partitions — and `partition-scoped-reads.md` now carries both their table and what it asks of step 4's
+design.
+
+**Reported figures** (theirs; at 100,000 tracks, 21,829 partitions): 537,800 crossing references; fan-out
+mean 4.82, **median 3**, p95 14, **max 22**, flat across a 93× growth in partition count. Excluding one
+partition: the model root's, which reaches **21,828 of 21,829**.
+
+* **The good half is the one step 4 needed.** A reference costs a fetch or two, so a scoped read of ~57
+  elements stays a read of tens rather than becoming a transitive load. On the `Σ pi²` reading two entries up,
+  that is the case for building steps 1–4 holding together.
+* **The hub is structural, not a defect.** The root's containment features *are* the fragmenting edges, so
+  under step 4 the root partition holds one proxy per partition in the project. This note's step 4 is one
+  sentence; it now carries the sentence it was missing — resolving one member must not resolve the list, which
+  EMF's resolving lists already do, so it is a property to keep rather than build.
+* **And iteration defeats it, from the client side, and nothing here can stop that.** The consumer reports 58
+  production call sites that iterate their root's fragmenting containments, under a build rule that counts
+  them. Their earlier `getAllContents` figure — one walk loading all 6,339 partitions — is the same event
+  before the cut existed. Both halves now stand in the same paragraph: worth building, easy to defeat.
+
+### What this still cannot say
+
+**Nothing about their real library, again.** Same generator, same 6.3-objects-a-track caveat as the entry
+above. A corpus of boxed sets with thirty credited performers each would raise the per-release fan-out; it
+would not touch the hub, which follows from the cut rather than from the data.
+
+**And it measures a reference graph, not a view.** The consumer says so explicitly: the graph permits three
+partitions from a release where their earlier residency measurement found two resident. The graph bounds the
+worst case and does not predict the typical one, which is the same distinction this note's own table had to be
+corrected for.
+
+**Nothing is built, and nothing here was re-measured.** One document and this entry. Docs-only, so the
+docs-tagged tests are the gate.
+
+**Windows is unchanged** — last green `10a013e`, for the eleventh entry running.
+
+## 2026-10-25 — a correction to the entry above, from counting the edges by feature
+
+The entry above says every release partition reaches the model root's, and left the mechanism to the reader's
+assumption — which the consumer then checked. Their first explanation, that a release reaches its container,
+was wrong, and the measured one changes how alarming the two-hop reachability is.
+
+**Counting the crossings by feature rather than by partition**, exactly one feature enters the root's
+partition from anywhere else: a file binding's reference to its media root, one per file, 100,000 at their
+largest size. The target is one of four containments their design leaves unfragmented on purpose, so it has no
+partition and sits in the root's. And they had already measured the root partition **resident cold** —
+nothing is opened yet and it is loaded, because a session starts there. So resolving that reference fetches a
+partition that is already in hand.
+
+* **The hazard is the second hop and only the second hop.** Not "two hops reach the project", which is true
+  and reads like an alarm; "iterating one of the root's four fragmenting lists reaches the project", which is
+  the same fact with the trigger named. Step 4's requirement is unchanged; what changes is that the thing to
+  be careful about is a list iteration in client code, not proxy resolution in general.
+* **Nine crossing features, and three of the four largest are one relationship.** A track's recording, a
+  content's recording, and the inverse between them, at 100,000 each. Proxy traffic under a partitioned read
+  would be dominated by one modelled relationship rather than by breadth — added to step 4's notes, because
+  it argues for a per-target partition cache over a cleverer proxy.
+
+### What this still cannot say
+
+**Whether their four unfragmented containments should stay that way.** Their note records a three-part rule
+for that choice and this measurement does not test it; it only shows that one of the four is referenced from
+every file in the library. That is their decision and their metamodel.
+
+**Nothing is built, nothing re-measured here.** One document and this entry; the amendment is to a section
+committed earlier today, recorded as a new entry because this ledger is append-only.
+
+**Windows is unchanged** — last green `10a013e`, for the twelfth entry running.
+
+## 2026-10-25 — the correction above rested on a retracted number, and the replacement is a better argument
+
+The entry above says the consumer "measured the root partition resident cold". They came back to say that
+figure is one of their own **retracted** ones — their spike's bounded-working-set verdict was computed from a
+partition manager's counter that was 1 at every size by construction, so the check could only ever pass, and
+the retraction sits a few entries later in their own log. The claim it supported survives, on stronger
+ground, and the stronger ground is a finding this note should have had from the start.
+
+**What replaced it in their tree is mechanical rather than measured**: bounded residency needs a root that
+does not enumerate its children, because an href per child in the parent's list is how EMF writes
+cross-document containment — so a root with one href per partition is O(project) resident whatever the
+proxies do. Their re-run after a metamodel change puts a cold open of the largest store at 15.5 MB against a
+349 MB model: far better, still proportional.
+
+* **Step 4 inherits that by construction, and now says so.** "Inter-partition references become EMF proxies"
+  writes exactly those hrefs into the root's resource. The ordered list of steps gained a line above the
+  resolving-list one: the root's resource must not enumerate its children, which is a constraint on the
+  storage shape and not on proxy laziness.
+* **Their four unfragmented containments are why the first hop is cheap.** A binding's media root has no
+  partition of its own and sits in the root's, and the root is what a cold open loads — so resolving it
+  fetches what is already in hand. The reasoning is unchanged; only its support is.
+
+### What this still cannot say
+
+**Whether a root that does not enumerate its children is reachable in this design at all.** Their spike
+concluded no granularity of EMF cross-document containment satisfies it, which is a finding about EMF and a
+warning for step 1's storage format, not a result about this repository's own index. Nobody here has tried it.
+
+**Nothing is built, nothing re-measured.** One section amended, one line added to the step list, and this
+entry. Docs-only.
+
+**Windows is unchanged** — last green `10a013e`, for the thirteenth entry running.
+
+## 2026-10-25 — one more of their numbers withdrawn, and this one was load-bearing in this note
+
+Two entries up, the step-4 paragraph cited a figure of the consumer's for the client-side hazard: one tree
+walk loading every partition. They have withdrawn it, and the reason is worth recording because it is the
+same shape as the retraction in the entry before: **the walk was measured with a resolving traversal flag
+their production code does not use**, and with the flag it does use the walk loads no partitions at all. The
+spike that produced it also measured a cold state that was not cold.
+
+**The point it supported stands on better evidence**, which arrived in the same exchange: the fan-out table
+in the amended section. That is this cut, measured directly, rather than a traversal measured under a flag
+nobody runs — and the hazard it names is sharper, because it names the trigger (iterating one of the root's
+fragmenting containments) rather than "a walk".
+
+* **What this note had done wrong is quote a consumer's number without its date.** Both withdrawn figures
+  came from one spike, and both retractions were already in their log when this note cited them. A number in
+  someone else's decision log is a fact as of its entry; citing it means reading it in place, with whatever
+  came after it.
+* **Three of their figures have now moved under this note in one day** — the 86% shape (ours, not theirs),
+  the resident-cold claim, and this walk. Every correction has made the case for steps 1–4 *stronger*, not
+  weaker, which is worth stating plainly: the feature was never in doubt on the evidence, only on the
+  evidence we each had wrong.
+
+### What this still cannot say
+
+**Nothing new.** No measurement here changed; one bullet's support was replaced with a better one from the
+same source. The four steps remain unbuilt.
+
+**Windows is unchanged** — last green `10a013e`, for the fourteenth entry running.
+
+## 2026-10-25 — FORMAT_5 is readable, which closes "nothing is built" two entries up
+
+The skew entry above ends with *"Nothing is built, and nothing here was re-measured."* The second half still
+holds. The first does not: phase 1 of
+[`addressable-partition-membership.md`](addressable-partition-membership.md) is built (`fbe1900`), so step 1 of
+[`partition-scoped-reads.md`](partition-scoped-reads.md)'s four is no longer a design. Appended rather than
+edited into that entry, for the reason this ledger keeps repeating: a "what this cannot say" that has quietly
+become false is worse than one answered an hour later.
+
+**What phase 1 is** — every reader understands FORMAT_5; nothing writes it. That is the format-migration note's
+order and it is not a preference: teach the readers first, flip the default write in a separate commit, so no
+node can write a blob another cannot read. `encode` still stamps FORMAT_4, and a test asserts that rather than
+the comment claiming it.
+
+`SnapshotIndex` carries a fifth parallel `int[]` in blob order holding the **slot of the partition root** — the
+root's slot and not a dense ordinal, so `idAt` recovers the partition's name and no side table exists to keep in
+step with the blob or to migrate. Co-residency is equality of two entries, which is the only predicate a scoped
+read needs. `footprint()` reports 20 bytes an element against 16, which is the +4 the cost measurement predicted
+and is now measured rather than projected.
+
+### The design was wrong twice, and the second one is the interesting one
+
+Both corrections are in the note's own "What the building changed" section; recorded here because the *reasons*
+are reusable and the note's are specific to it.
+
+**The varint became an `int`.** A byte an element against a body that runs 372 bytes an element is a fraction of
+a percent of the blob, for a new primitive in a format whose every field is explicit. A design choice made on an
+unexamined instinct that smaller is better, corrected by doing the arithmetic once.
+
+**"One array is enough" was right about the wrong project.** The argument was that collecting a partition is a
+scan of `n` ints, three orders of magnitude below the decode it saves — and that ratio was computed *before* the
+consumer's skew was known. Their largest partition is 0.029% of the project, so a scoped read decodes ~57
+elements while the scan walks 627,941 ints (2.5 MB), and the scan becomes comparable to the work it exists to
+avoid. **The measurement that justified the feature invalidated an argument inside its own design**, four days
+after the design cited it — which is the cost of designing against a number that has not arrived yet, and the
+reason the design said so where it used it.
+
+The correction is not a second stored array: the partition-ordered view is derived in memory on first use, so it
+costs the format nothing and needs no migration. That shape only became obvious once the reason for wanting it
+was a scan rather than a seek — the right answer was available the whole time and the wrong framing hid it.
+
+### The defect the design would have shipped
+
+`shouldReencode` sniffed `data[2] == FORMAT_4` — "not the format we write". With FORMAT_5 readable but not
+written, that calls a FORMAT_5 blob *old*, and a read-triggered migration would have re-encoded it as FORMAT_4:
+**a partitioned blob rewritten without its partitioning, counted as an upgrade forward.** Nothing would have
+complained. The blob still decodes, and a missing array reads as `ABSENT`, which is exactly what a project that
+never had one reads as.
+
+Why the design missed it is the part worth keeping. It reasoned carefully about what a reader must understand
+and what a writer must emit, and said nothing about the third thing that touches a format byte — the migration
+path that decides a blob is behind. **Both earlier bumps in this codec had the newest readable format and the
+newest written format as the same number**, so the distinction had never had to exist, and a document written
+from the shape of those two bumps could not see it. The first phase that separates the two numbers is the first
+one that could expose it, which is an argument for the two-commit order beyond the one the migration note gives.
+
+### What this cannot say
+
+**Nothing about an assignment being correct.** No production path computes one, so the fixtures declare
+partitions rather than deriving them. `partition(..)` still has no production caller; the strategy remains
+correct, configured and inert, and proving a derived assignment is phase 2's.
+
+**The fingerprint is carried, not enforced.** `SnapshotIndex` exposes what the blob recorded and cannot compare
+it to the project's current declaration, because it has no idea what that is. Until a caller holds both and
+refuses a mismatch, a stale assignment is *representable* — the guard the design names exists in the format and
+not yet in a flow.
+
+**Steps 2, 3 and 4 are untouched**, and step 4 is where the consumer's own figures say the cost now sits: at 28.7
+elements a partition their metamodel is nearer this repository's `writers` row than its near-uniform one, and a
+root holding one href per partition is O(project) resident whatever the proxies do.
+
+**Verified at `fbe1900`/`977b885`, and no further**: both affected modules green (1,389 / 0 / 59), the four
+existing golden locks still passing with a fifth format in the dispatch (`BinaryVersionCodecTest` 22/22), and the
+docs guards green. **No 51-check sweep has been run at this head.**
+
+**Windows is unchanged** — last green `10a013e`, for the eleventh entry running.
+
+## 2026-10-25 — the sweep at `2ae49be`: 51 of 51, and the first full gate over a fifth format
+
+**All 51 checks across all 6 gate workflows pass, 0 skipped.** First attempt. This closes the previous entry's
+"No 51-check sweep has been run at this head", which is the third closing entry of this kind today — see the
+note at the end, because three is a pattern rather than a coincidence.
+
+### What it newly says
+
+The module runs behind `fbe1900` already covered the codec's own tests. What they could not cover is everything
+that reads a stored blob without going through those tests, and this is the first run of it since FORMAT_5
+entered the decode dispatch:
+
+* **The five parity harnesses pass.** They drive the *transpiled* engine against the Java goldens, which is the
+  one place a persistence change could surface somewhere nobody was looking — a different implementation of the
+  same reads, compared byte for byte.
+* **Both Tycho tiers pass**, so a fifth format in the dispatch has not disturbed the RCP's resolve or its
+  workbench tests.
+* **The format locks ran inside the sweep**, not only in the targeted run: `BinaryVersionCodecTest` 22/22 (the
+  four older goldens plus legacy) and `Format5PartitionMembershipTest` 9/9. A format bump that broke an older
+  golden is the failure those fixtures exist for, and now the whole gate has said so rather than one module.
+* **`mvn -B -e verify` reports 1,389 / 59**, identical to the direct module run at this same code — so the
+  arithmetic is a within-head measurement and not a cross-head inference.
+
+### The Postgres tier, both halves, for the seventh run
+
+The tier itself at `Tests run: 5, … Skipped: 0`, and plain `mvn -B -e verify` correctly not activating it at
+`Skipped: 5`. Checked rather than read off the verdict line, as every entry in this series has. Postgres was
+down on arrival again — stale pid removed, `vellum` role and database intact — which is six consecutive
+containers with the identical failure mode: the cluster never survives, the data always does.
+
+### Timing: the cold-start reading again, and nothing to bisect
+
+| tier | position | previous green sweep | this sweep | ratio |
+|---|---|---|---|---|
+| Tycho `-DskipTests` | **first Maven/p2 tier** | 47.4 s | 76.0 s | **1.60** |
+| xvfb Tycho verify | later Maven | 122.2 s | 133.8 s | 1.09 |
+| `mvn -B -e verify` | later Maven | 562.5 s | 461.4 s | **0.82** |
+| `ReleaseGate --self-test` | later Java | 23.4 s | 27.0 s | 1.15 |
+
+The one tier that moved sharply is again the first of its kind in run order, and the later Maven tiers moved in
+*opposite* directions — one up 9%, one down 18%. By the first reading that 1.60 is a signal; by the third
+reading it is a cold p2 cache, and the 0.82 next to it settles it, because no regression makes the longest
+Maven tier 18% faster. Recorded as the third reading being used rather than as a finding.
+
+### The bundle was not rebuilt, and that was checked rather than assumed
+
+The freshness guard scans the whole `repository-core` / `repository-client` source roots, and
+`git diff 21a6338..HEAD` over those roots is empty: everything since the last rebuild has been
+`repository-server`, `vellum-testkit-web` and documents. That is the one case where skipping the ~30-second
+rebuild is a measurement rather than optimism, and the guard agreed — all eight transpiled-engine tiers ran.
+
+### A practice note: three closing entries in one day
+
+Today has three entries whose job was to close a previous entry's "no sweep at this head": at `54ea41d`, at
+`a9375e8`, and this one. Each was honest and each cost a commit to retire an hour later. The cause is that the
+entries were written when the work landed and the sweep was run afterwards, so the claim was true at writing
+and stale by the next command.
+
+The fix is ordering, not wording. When a sweep is going to be run anyway, the entry recording the work should
+wait for it and say 51 of 51 in the first place; the "cannot say" belongs in an entry only when the sweep
+genuinely is not going to be run. Nothing in this ledger's rules asks for it — *record what a run cannot say*
+is about the run, not about the schedule — so this is a note to the next writer and not a change to the method.
+
+### What this still cannot say
+
+**Phase 1 of the partition design is still read-only, and no assignment is computed.** A green gate says the
+tree is healthy with a fifth format in it. It says nothing about an assignment being correct, because nothing
+produces one; `partition(..)` still has no production caller.
+
+**The gated torture tiers are not part of `--all`** and have not run since `0618199`, which is now well behind.
+Nothing in FORMAT_5 touches a gated class, which is an argument and not a result.
+
+**Windows is unchanged** — last green `10a013e`, for the twelfth entry running.
+
+## 2026-10-25 — the torture tiers at `0a2a02a`, and the first per-class comparison this suite has had
+
+**1,389 tests / 0 failures / 41 skipped, in 15:38.** All seven gated classes ran. Its own entry rather than
+folded into the sweep's, which the practice note one entry up would otherwise ask for: the sweep was already
+recorded before this run was asked for, so there was nothing left to fold into.
+
+### The arithmetic, with nothing inferred on either side
+
+18 gated methods across 7 classes, counted before the run. The flag turned **59 skips into 41 — exactly 18.**
+
+Both halves are now within-head and that has stopped being worth remarking on separately: `0a2a02a` is
+ledger-only over `2ae49be`, where the sweep's own `mvn -B -e verify` measured 1,389 / 59, so the two numbers
+describe byte-identical code. Earlier entries in this series each had to state a precision about a baseline
+taken from a neighbouring commit; the last three have not needed one, because recording the sweep's
+`verify` total made the without-flag half a measurement instead of an inference.
+
+| gated class | tests | skipped | time |
+|---|---|---|---|
+| `TierATortureTest` | 10 | 0 | 55.8 s |
+| `JdbcTortureTest` | 9 | 0 | 21.9 s |
+| `TortureContentionTest` | 6 | 0 | **211.4 s** |
+| `HessianTortureTest` | 5 | 0 | 4.2 s |
+| `PowerCutTortureTest` | 5 | 0 | 29.2 s |
+| `LostAnswerTortureTest` | 5 | 0 | 15.9 s |
+| `HttpTortureTest` | 4 | 0 | **176.6 s** |
+
+44 tests across the seven, 26 of them ungated. The ungated neighbours in the same package ran as they do in the
+ordinary pass: `EmfDrivenConvergenceTest` 3, `OrderedListConvergenceTest` 1, `SameValueAddConvergenceTest` 1,
+`TortureShrinkerTest` 4.
+
+### The comparison the previous entry made possible
+
+That entry recorded per-class times for the first time, noting there was nothing to compare its 210.4 s against.
+There is now:
+
+| class | `0618199` | `0a2a02a` | ratio |
+|---|---|---|---|
+| `TortureContentionTest` | 210.4 s | 211.4 s | **1.00** |
+| `HttpTortureTest` | 176.8 s | 176.6 s | **1.00** |
+| `JdbcTortureTest` | 21.9 s | 21.9 s | 1.00 |
+| `PowerCutTortureTest` | 26.6 s | 29.2 s | 1.10 |
+| `TierATortureTest` | 46.0 s | 55.8 s | **1.21** |
+| whole run | 14:42 | 15:38 | 1.06 |
+
+**The two dominant classes are flat to within a fifth of a percent**, which is the useful half: they are 44% of
+the run and the ones a concurrency or durability regression would show in. A total that moved 6% over classes
+that did not is the machine.
+
+**`TierATortureTest` at 1.21 is the one number not to wave through.** Its neighbours held, which by the timing
+rule's first reading makes it a signal rather than a datacentre — and it is a single sample of a 56-second tier,
+which is not enough to act on. Recorded as the thing to look at on the next run, which is exactly what per-class
+times were started for, and deliberately not as a finding.
+
+### What this run cannot say
+
+**Nothing about FORMAT_5.** No gated class goes near the codec's format dispatch, so a green here is a
+regression check on the concurrency, durability, lost-answer and power-cut paths — not coverage of the new
+format. That was the sweep's five parity harnesses and the codec's own five golden locks, recorded two entries
+up.
+
+**Nothing about partitioning at all.** `partition(..)` still has no production caller, phase 1 is read-only, and
+no assignment is computed anywhere — so no torture test exercises a partition, and none could.
+
+**Windows is unchanged** — last green `10a013e`, for the thirteenth entry running.
+
+## 2026-10-25 — FORMAT_5 is the write format, and the design's weakest sentence was about the code, not the bytes
+
+Phase 2 of [`addressable-partition-membership.md`](addressable-partition-membership.md): `encodeTo` stamps
+FORMAT_5, `shouldReencode` means "older than FORMAT_5" so FORMAT_4 blobs upgrade on read, and the golden family
+moved as it has at every previous bump — FORMAT_4's lock kept its decode half and lost its write assertion.
+Verified at `cab9b71`: `repository-server` 1,067 / 0 / 6 and `repository-integration-tests` 1,389 / 0 / 59.
+
+### The finding: "computed at encode time" is not a moment, it is six call sites
+
+The design said the assignment is *"computed at encode time, on the snapshot being written, by the encoder that
+is already walking it."* Building the flip showed that wrong. `encode` has **six call sites** in
+`repository-server`, and two of them — `JdbcPersistenceProvider`'s eager migration and its stale-blob rewrite —
+re-encode a **decoded historical version**. An encoder that computed an assignment would compute one there too,
+under *today's* declaration, for a snapshot written under another: the stale-declaration hazard the design
+names, arriving from the other side, where the fingerprint would record today's answer and leave the blob
+looking freshly correct.
+
+So the default write carries both fields saying *no declaration* — a null fingerprint and a count of `-1` — and
+`encodeFormat5` remains the assignment-carrying entry point for a caller that knows it is storing a new
+snapshot. The format is now universal, which is what makes a later assignment safe to add; what phase 2 settled
+is that the assignment is **not the encoder's to compute**.
+
+**And the shape of the mistake is the same one that produced the `shouldReencode` defect a phase earlier**,
+which is why it is worth stating as a pattern rather than twice as an incident: that document reasoned carefully
+about the bytes and barely at all about the code around them. Its readers, writers, fields and migration
+semantics are all argued for; who *calls* the encoder, how many of them there are, and which are re-encoding
+something historical appear nowhere — and both defects live exactly there. **A format design that stops at the
+format reads as complete and is not.**
+
+### Four guards, three modules, and the useful one was written for something else
+
+| guard | what it was for |
+|---|---|
+| `BinaryVersionCodecTest.theFormatIsSelfDescribing` | the written format byte |
+| `Format5PartitionMembershipTest` (phase 1's own) | that nothing wrote FORMAT_5 *yet* |
+| `JdbcPersistenceProviderTest` ×2 | re-encode-on-read upgrades a row |
+| `TunableSettingsWiringTest` | that a **setting** reaches the store |
+
+The last is the interesting one. Its message reads *"the blob is still in the old format after a read:
+`vellum.store.reencode-on-read` does not reach the store, so a format rollout converges on nothing"* — written
+to catch a configuration key that fails to wire through, and it caught a write-format flip correctly without
+modification, needing only its literal updated. For a change that alters the bytes of every blob this server
+will ever store, four is the right number of guards; one would have been the worrying answer.
+
+### Two mistakes of mine, which cost three commits on a correct change
+
+Worth recording because neither was in the code.
+
+**I reported a per-class result as a module result.** `984ad88` went out with "33 of 33 on the two codec
+classes" while the module run was still in flight — after a message in which I had myself named the migration
+paths as the thing only a full pass could speak to. The full pass then failed on exactly those paths. Saying
+what a run will be able to tell you and then not waiting for it to tell you is worse than not saying it.
+
+**I claimed a sweep I had done by grep shape rather than by concept.** After fixing the first two, I said I had
+swept for every assertion pinning a write format; I had grepped `assertEquals(4, …[2])`. A fourth assertion
+expressed the same belief through a helper — `formatByte(ds, "aged")` — and was invisible to that pattern while
+being the same defect. The claim is what stopped anyone looking. The sweep is now by concept and is clean: seven
+assertions say 5 (the write format) and eight say 1–4, every one a read lock on a golden or a planted fixture.
+
+### What this still cannot say
+
+**No assignment is computed anywhere**, so partition membership is addressable in the format and absent in every
+blob the server writes. `partition(..)` still has no production caller.
+
+**The second whole-project walk has never been priced.** Computing an assignment means partitioning the snapshot
+at encode time — a second walk over a project the encode already walks once. The design asserted the cost was
+acceptable; nobody has measured it, and it should be measured *before* a caller is wired, not after.
+
+**No sweep at this head.** Both affected modules are green; the 51-check gate has not run since `2ae49be`.
+
+**Windows is unchanged** — last green `10a013e`, for the fourteenth entry running.
+
+## 2026-10-25 — the sweep at `0c17486`: 51 of 51, and the parity harnesses are what verify a write format
+
+**All 51 checks across all 6 gate workflows pass, 0 skipped.** First attempt. This closes the previous entry's
+"No sweep at this head" — the fourth such closing today, which the practice note four entries up already
+diagnosed and which this entry does not re-argue.
+
+### Why this sweep, and not the module runs, is what settles phase 2
+
+`984ad88` changed the write format for **every blob this server will ever store**, and the module runs reach
+`repository-server` and `repository-integration-tests` — code that agrees with itself about what the bytes mean.
+Three tiers in the gate do not:
+
+* **The five parity harnesses: 32/32 fixtures each.** They drive the **transpiled** engine against the Java
+  goldens — a different implementation reading the same bytes. For a format change this is the strongest
+  evidence available anywhere in this repository, because every other check is the writer and the reader built
+  from one source. Nothing else in the gate can fail in the way a format bump fails.
+* **Both Tycho tiers**, so the RCP resolves and runs against a store whose write format moved underneath it.
+* **`scripts/verify.mjs` 12/12** and the release gate with its self-test, which read version-stamped surfaces
+  across the tree rather than through the codec.
+
+`mvn -B -e verify` reports **1,389 / 59**, identical to the direct module run at this code, so the arithmetic is
+a within-head measurement.
+
+### The Postgres tier, both halves, for the eighth run
+
+Tier at `Tests run: 5, … Skipped: 0`; plain `mvn -B -e verify` correctly not activating it at `Skipped: 5`.
+Postgres was down on arrival for the seventh consecutive container — stale pid removed, `vellum` role and
+database intact. The failure mode has not varied once.
+
+### Timing: nothing, and the first-of-kind tier was faster
+
+| tier | previous sweep | this sweep | ratio |
+|---|---|---|---|
+| `mvn -B -e verify` | 461.4 s | 452.8 s | 0.98 |
+| xvfb Tycho verify | 133.8 s | 131.9 s | 0.99 |
+| Tycho `-DskipTests` (first Maven/p2) | 76.0 s | 61.8 s | 0.81 |
+
+Everything inside a few percent, and the tier that has been this entry series' recurring cold-start riser came
+in **faster** — a container that is now warm, which is the same reading from the other side.
+
+### What the sweep does not say, and it is the same sentence as last time
+
+**No assignment is computed anywhere.** Partition membership is addressable in the format and absent in every
+blob the server writes; `partition(..)` still has no production caller. A green gate over FORMAT_5 means the
+format is right, not that the feature exists.
+
+**The second whole-project walk is still unpriced.** Computing an assignment partitions the snapshot at encode
+time, a second walk over a project the encode already walks once. The design asserted that cost acceptable and
+nobody has measured it. **It should be measured before a caller is wired**, and this is the third entry to say
+so, which is a reason to treat it as the next piece of work rather than a caveat.
+
+**The gated torture tiers are not in `--all`** and last ran at `0a2a02a`, before the write flip. Nothing in
+FORMAT_5 touches a gated class, which is an argument and not a result.
+
+**Windows is unchanged** — last green `10a013e`, for the fifteenth entry running.
+
+## 2026-10-25 — the second walk, priced: cheap where an assignment belongs, 2.13× where it does not
+
+Three entries recorded this figure as unpriced and the last one said that was a reason to treat it as the next
+piece of work rather than a caveat to restate. Taken, by
+`WhatPartitioningAtEncodeTimeCostsTest`. Over a 20,301-element catalogue in Sonoteca's shape (701 partitions,
+~29 elements each), a 1.69 MB blob, encode at 26.2 ms:
+
+| the second walk runs over | partition | × the encode | µs/element | resident after |
+|---|---|---|---|---|
+| **eager** `InMemoryProject` — the commit path | 10.7 ms | **0.41×** | 0.53 | n/a |
+| **lazy** `BlobBackedProject` — a re-encode of a stored version | 55.9 ms | **2.13×** | 2.75 | **0** |
+
+### The measurement agrees with phase 2's call-site finding, from a different direction
+
+Phase 2 found that two of `encode`'s six call sites re-encode a *decoded historical version*, where computing a
+fresh assignment would apply today's declaration to a snapshot written under another — wrong rather than
+missing. This says those same two call sites are also **the expensive ones**: 2.13× the encode, which would
+roughly triple a migration pass, at 5.2× the eager arm's per-element cost.
+
+So *compute on the commit path only* is not a compromise between a correctness argument and a cost argument. It
+is what both arguments independently say, and the design now records them side by side. On that path the walk is
+**41% of an encode that is already happening** — a third of the write it rides along with, which is a figure
+rather than the assertion the design shipped with.
+
+### What the gap in the original argument was
+
+The design said the walk was acceptable because the partitioner reads through `elementForReading` and so does
+not materialise a lazy project. That is true and is confirmed here exactly — **0 elements promoted**, asserted
+rather than reported. But it answers the *residency* question and the cost question is a different one:
+**not materialising a project is not the same as not decoding it.** Every `elementForReading` against a
+blob-backed project decodes an element out of the blob, and 20,301 of those are 55.9 ms where the same walk over
+a resident map is 10.7. A residency argument standing in for a cost argument is the shape of the mistake, and it
+is the third time this design has been wrong in the space between the bytes and the code that moves them.
+
+### What this measurement cannot say
+
+**It is one machine, one shape, one blob's element sizes**, and the ratios are what travel — not the
+milliseconds. The eager/lazy ratio in particular is a property of how much work a decode is relative to a map
+lookup for *these* elements; wider elements would widen it.
+
+**It is not Sonoteca's library.** 20,301 elements in their described shape, which is 31× smaller than the
+627,941 their 100,000-track measurement reports. The walk is linear in elements on both arms (0.53 and 2.75
+µs/element), so the extrapolation is arithmetic rather than a guess — but it is still arithmetic.
+
+**Nothing is wired.** The measurement says where an assignment should be computed; no caller computes one, and
+`setFragmenting` still does not exist. What it removes is the reason to wait before building that.
+
+**Windows is unchanged** — last green `10a013e`, for the sixteenth entry running.
+
+## 2026-10-25 — step 1 is complete, and a guard I did not know about caught the half I got wrong
+
+`9687685` wires the commit-path caller: `setFragmenting` joins `setContainment`,
+`JdbcPersistenceProvider.insertVersion` partitions the snapshot it is about to write, and
+`CurrentPartitioning` carries the assignment to the encoder. With it, **step 1 of
+[`partition-scoped-reads.md`](partition-scoped-reads.md) is complete** — membership is computed, stored and
+readable without decoding an element. Steps 2 to 4 are untouched.
+
+### Ambient, and the scope is the guard rather than a condition
+
+`sizeOf` and `encodeTo` are the two methods a store calls, `EncryptingVersionCodec` decorates both, and the
+insert sizes a buffer from the first and refuses one that is not exactly full after the second. Threading an
+assignment through would widen the interface every codec implements and every decorator forwards, to carry
+something one format has and one caller can supply — so it arrives the way the progress counter does, with one
+scope around both calls.
+
+A re-encode writes no partitioning **because it never enters a scope**, not because the encoder tests a flag.
+The remaining mistake is visible at a call site rather than buried in a condition, and the two findings that put
+it there arrived independently: phase 2's call-site analysis and the cost measurement single out the same two
+re-encode sites.
+
+### Two things the building found that no amount of reading would have
+
+**The root version never carries a partitioning.** `RepositoryService.share` calls `engine.share(…)` — which
+creates the project and writes v0 — and publishes the declaration afterwards, because publishing is an `UPDATE`
+against a row that must exist first. My first positive test failed on exactly that. Harmless, since a scoped
+read reads a head rather than a root, and now asserted in its own test with the rule that matters more than the
+fact: **it must not be back-filled**, because a declaration published after v0 is not what v0 would have been
+partitioned under.
+
+**I added the column to one of the two places a schema comes from.** `SchemaSourceOfTruthTest` failed with
+*"these columns exist in a schema the stores built and not in one the migrations built, so a deployment on the
+`vellum.db.migrate=verify` path would not have them: [projects.fragmenting]"*. I had put the `ALTER` in the list
+stores build from and not in `MIGRATIONS`, so a fresh store would have the column and a migrated deployment
+would not — and nothing in the feature's own tests could see it, because they all build fresh stores. Fixed as
+**V15**, a new numbered migration, never an applied one, which is what the failure message told me to do.
+
+That guard is the most valuable thing in this entry. It exists because this schema has had the same split
+before — its own javadoc records `MIGRATIONS` once describing "eight fewer tables" than the stores built — and
+it caught a stranger making the identical mistake eleven migrations later.
+
+### What this still cannot say
+
+**No partition-scoped read exists.** Membership is addressable; nothing reads one partition. Steps 2 (a server
+read), 3 (a wire verb) and 4 (EMF proxies) are the remaining work, and step 4 is where the consumer's own
+figures put the cost.
+
+**The fingerprint is carried and still not enforced.** `SnapshotIndex` exposes it; no reader compares it to the
+project's current declaration yet, so a stale assignment is representable. The guard is in the format and not
+yet in a flow.
+
+**Verified at the module level and not at the gate.** `repository-server` and `repository-integration-tests`
+green after the V15 fix; the 51-check sweep has not run since `0c17486`, before any of this.
+
+**Windows is unchanged** — last green `10a013e`, for the seventeenth entry running.
+
+## 2026-10-25 — two sweeps at `e6f15c4`: 14 red, then 51 of 51, and the red one is the useful entry
+
+Recorded together because they are one event. The first sweep after the commit-path wiring came back **14 of 51
+red**; the second, after one rebuild and no code change, **51 of 51, 0 skipped**. Nothing about the change moved
+between them.
+
+### The red sweep is this ledger's best illustration of its own first rule
+
+Every one of the fourteen failures carried the same line:
+
+> `STALE: the server dist is older than its sources` — newer:
+> `repository-server/.../persistence/VellumSchema.java` — rebuild: `mvn -pl repository-dist -am package -DskipTests`
+
+Fourteen red browser tiers over one edited Java file. The change was correct; the container was stale. CLAUDE.md
+opens with *"Then provision, or the sweep reports the container and not the code"*, and a green sweep can never
+demonstrate that sentence — this is what it looks like when it is true.
+
+**What made it hard to read is the part worth keeping: there are two freshness guards, and they watch different
+source roots.** The engine-bundle guard watches `repository-core` / `repository-client`. The dist guard watches
+what the server dist is built from. Twice today this session checked that the first pair was untouched,
+concluded "no rebuild needed", and was right about the bundle and wrong about the tree — because editing
+`repository-server` leaves one fresh and the other stale, and nothing said a second guard existed.
+`VELLUM_SKIP_FRESHNESS=1` was not set, for the reason the engine-bundle section gives. CLAUDE.md's provisioning
+block now carries the command and, more usefully, which root each guard watches (`6496369`).
+
+### The green sweep, and what it verified that the modules could not
+
+**51 of 51, 0 skipped.** The tiers that matter for this change:
+
+* **The five parity harnesses, 32/32 fixtures each** — the transpiled engine against the Java goldens. An
+  independent implementation reading blobs that now carry a partitioning, which is the only check in this
+  repository that is not a writer and reader built from one source.
+* **`PartitionsAreAssignedAtCommitTest` 5/5 inside the gate**, so the commit-path assignment is exercised by the
+  gate and not only by a targeted run.
+* **Both Tycho tiers**, the release gate and its self-test, and `scripts/verify.mjs` 12/12 — all against a
+  schema with a new column and a store that partitions what it writes.
+* **`mvn -B -e verify` at 1,390 / 59**, matching the module run at this code.
+* **Postgres both halves for the ninth run** — `Skipped: 0` in the tier, `Skipped: 5` under plain `verify`.
+
+### Step 1 is complete and verified
+
+`partition-scoped-reads.md` step 1 — addressable partition membership — is built across `fbe1900` (readable),
+`984ad88` (written), `9687685` (assigned on the commit path) and `e6f15c4` (V15, the migration the column also
+had to reach), and now green at the gate. Membership is computed where a new snapshot is stored, carried in the
+blob, and readable without decoding an element.
+
+### Every defect in this design has been in the code around the format
+
+Worth stating once, because it is now four for four and the pattern is the finding:
+
+| what broke | where it was |
+|---|---|
+| `shouldReencode` read "not FORMAT_4" as "old" | who decides a blob is behind |
+| "computed at encode time" | who calls the encoder — six sites, two historical |
+| v0 carries no partitioning | when the declaration arrives relative to the root write |
+| the column reached stores but not `MIGRATIONS` | which of two places a schema comes from |
+
+The bytes were right every time. The design argued carefully about readers, writers, fields and migration
+semantics, and each defect lived in the code that moves those bytes rather than in the bytes — which is why
+`addressable-partition-membership.md` now says so in its own voice rather than leaving it to four separate
+incident notes.
+
+### What these runs still cannot say
+
+**No partition-scoped read exists.** Steps 2, 3 and 4 of that note are untouched: a server read that answers one
+partition, a wire verb, and the EMF proxies the consumer's own figures say are the real cost.
+
+**The fingerprint is carried and not enforced.** No reader compares it to the project's current declaration, so
+a stale assignment is representable. The guard is in the format and not yet in a flow, and that is the next
+correctness gap rather than the next feature.
+
+**The gated torture tiers have not run since `0a2a02a`**, which predates the write flip, the commit-path wiring
+and V15. Nothing in any of them touches a gated class, which is an argument and not a result.
+
+**Windows is unchanged** — last green `10a013e`, for the eighteenth entry running.
+
+## 2026-10-25 — the torture tiers at `162d75f`, where the FORMAT_5 question finally gets a number instead of a disclaimer
+
+**1,390 tests / 0 failures / 41 skipped with the flag, in 15:17. 1,390 / 0 / 59 without, in 06:35.** Both
+`BUILD SUCCESS`. This closes the open statement the entry before last left: *"the gated torture tiers have not
+run since `0a2a02a`, which predates the write flip, the commit-path wiring and V15 — nothing in any of them
+touches a gated class, which is an argument and not a result."* It is a result now, and the argument was
+right but for a reason narrower than it claimed.
+
+### The arithmetic, with both arms from one container and one head
+
+18 gated methods across 7 classes, counted before the run. The flag turned **59 skips into 41 — exactly 18.**
+
+The new thing here is procedural: **both arms were run back to back on the same head**, rather than taking the
+without-flag half from a neighbouring commit's sweep. Every previous entry in this series either stated a
+precision about a baseline measured elsewhere or, for the last three, leaned on the sweep's own `mvn verify`
+total to make that half a measurement. This one needs neither — `1,390 / 59` and `1,390 / 41` are the same
+reactor, the same container, twenty minutes apart.
+
+**And the delta localises.** The global 18 is the weaker form of the check: 18 skips becoming runs anywhere in
+a 1,390-test module would satisfy it. Per class, the without-flag skips of the seven gated classes are
+2 + 4 + 4 + 3 + 3 + 1 + 1 = **18**, and all seven are at 0 skipped with the flag. So every one of the 18 is
+where the annotation count says it should be, and none of the delta came from somewhere else.
+
+| gated class | tests | skipped (on / off) | time |
+|---|---|---|---|
+| `TierATortureTest` | 10 | 0 / 3 | 53.3 s |
+| `JdbcTortureTest` | 9 | 0 / 4 | 22.5 s |
+| `TortureContentionTest` | 6 | 0 / 2 | **210.7 s** |
+| `HessianTortureTest` | 5 | 0 / 4 | 4.0 s |
+| `PowerCutTortureTest` | 5 | 0 / 1 | 30.2 s |
+| `LostAnswerTortureTest` | 5 | 0 / 1 | 16.9 s |
+| `HttpTortureTest` | 4 | 0 / 3 | **175.1 s** |
+
+### The per-class series, now three runs long
+
+| class | `0618199` | `0a2a02a` | `162d75f` |
+|---|---|---|---|
+| `TortureContentionTest` | 210.4 s | 211.4 s | **210.7 s** |
+| `HttpTortureTest` | 176.8 s | 176.6 s | **175.1 s** |
+| `JdbcTortureTest` | 21.9 s | 21.9 s | 22.5 s |
+| `PowerCutTortureTest` | 26.6 s | 29.2 s | 30.2 s |
+| `TierATortureTest` | 46.0 s | 55.8 s | **53.3 s** |
+| whole run | 14:42 | 15:38 | 15:17 |
+
+**The two dominant classes have now held within 0.8% across three runs and two containers.** They are 44% of
+the run and the ones a concurrency or durability regression would surface in, so this is the half that makes a
+green here mean anything at all.
+
+**`TierATortureTest` was the one number the previous entry flagged rather than waved through**, at 1.21 over
+`0618199` with its neighbours flat — the timing rule's first reading, which makes it a signal and not a
+datacentre. The next sample moved the other way: 46.0 → 55.8 → 53.3. Three samples of a ~52-second tier with
+no monotone shape, so this does not confirm a regression and does not retire one either. What it does settle
+is that the previous entry was right to record it and wrong to have been able to do more: a single sample was
+not enough to act on, and the second sample's only contribution is to say the first was not the start of a
+trend. It stays on the list.
+
+### What a gated green now covers, which is one class of the seven and not zero
+
+The previous entry's two disclaimers were **"nothing about FORMAT_5"** and **"nothing about partitioning at
+all — `partition(..)` still has no production caller."** Both premises are now false and the conclusion is only
+partly so, which is worth more than repeating either sentence.
+
+`insertVersion` opens a `CurrentPartitioning` scope on every commit and `encodeTo` stamps FORMAT_5
+unconditionally, so any gated class that stores a snapshot through the real store now exercises both. Checking
+which do, rather than assuming the suite is uniform:
+
+| runner the gated classes drive | provider it builds | encodes? |
+|---|---|---|
+| `TortureHarness` (`TierA`, `PowerCut`, `LostAnswer`) | `InMemoryPersistenceProvider` | no |
+| `BarrierRunner` (`TortureContention`) | `InMemoryPersistenceProvider` | no |
+| `HttpTortureRunner`, `HessianTortureRunner` | `InMemoryPersistenceProvider` | no |
+| `JdbcTortureRunner` (`JdbcTortureTest`) | `JdbcPersistenceProvider` | **yes** |
+
+**Six of the seven never encode anything**, so they write no FORMAT_5 blob and enter no scope; their green is
+a statement about the concurrency, lost-answer and power-cut paths and nothing else, exactly as before. The
+seventh — `JdbcTortureTest`, 9 tests, 22.5 s — is the one whose commits go through `encodeTo` and the scope.
+That is the number this entry adds: the FORMAT_5 write path has gated coverage in **one of seven** gated
+classes, which is neither the "nothing" the last entry claimed nor the whole suite.
+
+**And only the scope's null arm.** No file under `it/torture/` calls `setContainment` or `setFragmenting` — the
+only caller anywhere in the tree is `PartitionsAreAssignedAtCommitTest` — so what `JdbcTortureTest` exercises
+is `assignmentFor` returning null and the blob recording *no declaration*. The branch that computes a real
+assignment has exactly the five tests written for it and gains nothing here.
+
+### What this run cannot say
+
+**Nothing about a real assignment under stress.** The positive arm has no gated coverage at all: an assignment
+computed while a commit races another, or while a node dies mid-write, is untested, and testing it needs a
+gated class that publishes a declaration — which none does. A green torture run is not evidence about it, and
+the table above exists so that this entry cannot be read as though it were.
+
+**The five FORMAT_5 and partition tests that ran inside this pass are a re-run, not new information.**
+`Format5PartitionMembershipTest` 10, `PartitionsAreAssignedAtCommitTest` 5, `WhatPartitioningAtEncodeTimeCosts`
+1, `WhatAPartitionScopedReadWouldSave` 2, `WhatCarryingAPartitionWouldCostTheIndex` 1 — all ungated, all
+already covered by the ordinary module pass and by the sweep recorded one entry up.
+
+**Nothing about the fingerprint being honoured.** It is written and no reader compares it to the project's
+current declaration, so a stale assignment is still representable; no test here or anywhere else refuses one.
+
+**Windows is unchanged** — last green `10a013e`. Deliberately without the running ordinal, because that
+ordinal is wrong: it reads ...12, 13, 14 and then **restarts at 11**, so four entries re-use 11–14 and
+everything after is four low. The previous entry's "eighteenth" is the twenty-second; this would be the
+twenty-third. It is the third hand-maintained count in this project to drift — after the 51 checks and the
+`it/torture/` file count, both corrected in CLAUDE.md this week — and the same lesson applies: cite the commit,
+which is checkable, rather than a tally, which is not. The 28 existing occurrences stand as written; this
+document is append-only and a wrong number that has been explained is worth more than a silently corrected one.
+
+## 2026-10-26 — the Windows tally is derived now, and the number it becomes is a different number
+
+The entry above closed by explaining why its Windows line carried no ordinal: the running tally reads ...twelfth,
+thirteenth, fourteenth and then **restarts at eleventh**, so four entries re-use 11–14 and every line after is
+four low. Fixing it forward turned out to be less obvious than resuming the sequence, and the reason is the
+interesting part.
+
+### The seed is not recoverable, so resuming the count was not available
+
+The obvious repair is to write the right ordinal and carry on. That needs to know what the count counts, and the
+document does not say. The first tally reads **"seventh"** against the **sixth** Windows status line, in the
+**nineteenth** entry after the green was recorded. So:
+
+| candidate derivation | value at the first tally | matches "seventh"? |
+|---|---|---|
+| Windows status lines, counted | 6 | no |
+| Windows status lines, plus one | 7 | yes |
+| ledger entries since the green was recorded | 19 | no |
+| ledger entries since some unwritten start | 7 by construction | yes, vacuously |
+
+Two of the four fit, and nothing distinguishes them, because they diverge only across a three-entry stretch with
+no Windows line — and that stretch is *before* the first tally. **A number whose derivation cannot be checked is
+the `it/torture/` failure exactly**, the one CLAUDE.md calls the worse half: that file's count of files in
+`it/torture/` was right and its stated derivation was wrong, in a paragraph whose entire job was to say which
+count answers which question. Resuming the ordinal would have meant picking one of the two fits and asserting it
+as though it were derived.
+
+### So the quantity changed to one with both ends in the document
+
+The ledger records the last green in its own entry — `## 2026-10-02 — Windows green at 10a013e, the first to
+reach the leak fix, V10 and two releases` — and the honest reading of *"unchanged for N entries running"* is the
+number of entries since that one. Both ends are in this file, so it is derivable, and it is what the sentence
+already claimed to mean.
+
+**The number therefore jumps from 18 to 36, and that is a change of definition, not a correction of the drift.**
+The drift was four. The remaining 14 is the distance between "entries since someone started counting" and
+"entries since the green was recorded", which was always there and was never visible, because the old form had
+nothing to compare itself to. Recorded here in full because a line that silently went from 18 to 36 invites
+exactly the inference that the gap had been under-reported by seventeen.
+
+### The guard
+
+`WindowsGapIsDerivedTest` (`@Tag("docs")`) recomputes it: it finds the entry whose heading contains
+`Windows green at 10a013e`, counts headings from there to the entry holding the newest status line, and asserts
+the line says that. Two deliberate choices:
+
+* **Only the newest line.** This document is append-only, so the sixteen drifted lines stand with their
+  explanation one entry up. Checking the newest is enough to make the count *checked* rather than merely
+  checkable — it is the line whoever is writing an entry has just typed, and every line was once the newest.
+* **The retired form is pinned by population, not position.** Sixteen lines carry a word ordinal and a
+  seventeenth fails. The habit arrived one entry at a time and that is the only way it can come back.
+
+A missing anchor throws rather than deriving zero, which is this package's standing rule after the Windows
+path-separator bug: a scan that finds nothing must fail, not pass.
+
+`WindowsGapGuardDriftTest` replays it — the four-low reset in its arithmetic form, a count copied forward into a
+longer ledger, a dropped count not reading as compliance, a revived word ordinal failing both assertions, and a
+reworded anchor throwing. Untagged and file-free, like `AdrIndexGuardDriftTest`, because the derivation is a pure
+function over lines; a guard over an append-only document cannot be falsified by injecting into it, which is also
+why this takes a self-test rather than a falsification-manifest row.
+
+**And the case it cannot catch, pinned as a test rather than left to be discovered:** a wrong count in an older
+entry stays wrong forever. Only the newest number in this document has ever been checked, which is the price of
+append-only and worth stating next to a guard whose green could otherwise be read as a statement about the
+history.
+
+### What this does not do
+
+**It does not make Windows any less red**, and no count of entries is a substitute for a run. The gap is still
+`10a013e`, still unverified on the platform, and the only thing that changes today is that the sentence saying so
+can no longer be wrong without a test failing. **It also does not fix the two counts that drifted before it** —
+the 51 CI checks and the `it/torture/` file count are corrected in CLAUDE.md as dated observations with `--list`
+and a directory listing as their authorities, which is the same remedy by hand rather than by guard.
+
+**Windows is unchanged** — last green `10a013e`, 36 ledger entries ago.
+
+## 2026-10-26 — the module run the ordinal commit owed, and the join the speculation contract never waited for
+
+Two commits' worth of verification, recorded together because the second exists only because of the first: the
+module pass owed by `a358e40` (the derived Windows gap) came back **red on something else entirely**, and
+chasing it found a race in a contract this branch wrote.
+
+**Both are now green: `repository-clientkit-testkit` + `repository-integration-tests -am`, 1,400 / 0 / 59.**
+That is the figure `a358e40` was pushed without and this entry closes. The test count moved 1,390 → 1,400 on the
+ordinal guard's ten.
+
+### The failure, and why its shape was the whole diagnosis
+
+> `WebSocketSpeculationTransportConformanceTest` —
+> `a_users_own_second_editor_is_excluded_so_two_streams_cannot_share_one_name`
+> — *the peer never observed the expected events* — `expected: <[ana#1:D]> but was: <[]>`
+
+**The receiver saw nothing, not something wrong.** An exclusion bug, a numbering bug or a routing bug all put a
+*different* event in that list. An empty list says the broadcast happened and this subscriber was not in the set.
+
+Two facts then settled it without guessing:
+
+* **Nine of the ten contract tests open the receiver first and the sender last.** They therefore pay for the
+  sender's entire handshake before anything is speculated. Exactly two depart from that, and the one that failed
+  is one of the two. The race was not absent from the other nine; its window was just much wider.
+* **An instrumented run observed it.** The hub reported **0 of 1** connections joined at the moment `open()`
+  returned. Not a deduction about threads — the number, printed, once in roughly twenty opens.
+
+The mechanism: `openSpeculationChannel` connects synchronously, so a `Watcher`'s constructor returns when the
+WebSocket handshake completes; the server joins the hub in `SpeculationEndpoint.onOpen`, which Jetty runs *after*
+the handshake on its own thread. A `speculate` in the next statement can be broadcast to a subscriber set the
+receiver has not entered.
+
+### The fix is a handshake, and deliberately not a wait
+
+`SpeculationTransportContract` gains `protected void awaitJoined(int live)`, called from `Watcher`'s constructor —
+not from the tests, because a precondition every test needs should not be a line every test has to remember. It
+defaults to a **no-op**, which is correct for a transport whose `open` joins before it returns, and the WebSocket
+suite overrides it by polling `SpeculationHub.connections`, the server's own answer to who is joined and
+documented for precisely this. Nothing sleeps a fixed interval and hopes.
+
+**No assertion changed**, which is what makes this a fix to apply rather than a decision to raise. And it
+*strengthens* the suite in one place worth naming: an `awaitNothing` on a channel that had not joined yet passes
+for the wrong reason, and such a pass is indistinguishable from a real one. Three contract tests end in an
+`awaitNothing`.
+
+**It is not a production defect.** A preview missed at the instant of joining is indistinguishable from one sent
+before joining, which this protocol already permits — previews are transient and a gap drops them. The race is
+fatal only to a test that expects determinism, so the test-level handshake is the correct repair and not a
+workaround for a protocol gap. Recorded explicitly because "intermittent failure in a transport conformance
+suite" reads like a wire bug and this one is not.
+
+### What these runs cannot say
+
+**Eight consecutive greens on the suite are weak evidence and are not the argument here.** It passed 5 of 5 in
+isolation *before* the fix, and failed once in four module runs. For a load-dependent race, a tally of passes is
+close to uninformative; the observation of `0 of 1` and a wait that now covers it is what carries the claim.
+
+**Nothing about heavier load than this container produces.** The window is a Jetty thread handoff, so a busier or
+slower machine widens it. The hook has a deadline and fails with the count it saw, which turns a future
+recurrence into a legible failure rather than the same empty list.
+
+**The hook covers channels opened through `Watcher` and nothing else.** A test that opens a transport directly
+would race exactly as before, and no guard prevents one.
+
+**And the no-op default is unexercised.** The in-memory transport joins inside `open`, so its override is the
+absence of one; nothing proves a future transport that merely *claims* to join synchronously would be caught.
+
+### The ordinal guard's first real use
+
+`WindowsGapIsDerivedTest` forced this entry's closing figure from 36 to **37**, because appending an entry moves
+the count — which is the whole of what it was written for, arriving one entry after it was written.
+
+**Windows is unchanged** — last green `10a013e`, 37 ledger entries ago.
+
+## 2026-10-26 — the sweep at `5befe6a`: 51 of 51, and the skip count was the thing worth reading
+
+**All 51 checks pass, 0 skipped, exit 0.** Provisioned first per the rule two entries up — `install`, then
+`repository-dist` because this branch had changed source under `repository-clientkit-testkit` and the dist guard
+over-refuses by design. The engine bundle was left alone: nothing newer in `repository-core`/`repository-client`.
+
+### `--list` said **1 skipped** before it said 51, and that is the entry
+
+The runner's first answer was *"51 check(s) across 6 workflow(s); 1 skipped — probed for, not found"*, where
+every sweep earlier today ran all 51. The missing one was the Postgres tier, and the probe was right: the cluster
+had **died leaving a stale pid file**, the container having been recycled between this morning's runs and this
+one. `pg_ctlcluster 16 main start`, re-probe, `0 skipped`.
+
+**This is the probe rule paying off in the direction it is usually not tested in.** Its standing justification is
+that three checks were once skipped by *reasoning* about the machine and two of the three were wrong — a probe
+stops a check being skipped for no reason. Here the probe stopped a check being *run* for a good one, and the
+remedy was to provision the machine rather than to argue with it.
+
+**The cost of not reading that line would have been a 50-of-51 run reported as a sweep**, with the only tier that
+touches a real database silently absent and nothing in the verdict saying so. The runner's own design note says
+the rule is that "a skipped check and an absent check must not look alike"; it held up its end, and the figure
+was there to be read.
+
+### Verified by half rather than by the verdict line
+
+| what | result |
+|---|---|
+| `run-parity`, `-worker`, `-session`, `-store` | **32/32 fixtures** each, against the Java goldens |
+| `run-parity-conflicts` | 18/18 pass |
+| `mvn -B -e verify` | **1,400 / 0 / 59** — the same figure as the module run two entries up |
+| Postgres tier (`-Ppostgres-it`) | `PostgresStoreIntegrationTest` 5 run, **0 skipped** — a real database |
+| Postgres in plain `verify` | 5 run, **5 skipped** — correctly gated off, so the tier is the only thing that ran it |
+| `WindowsGapIsDerivedTest` / its drift replay | 2/2 and 8/8, **inside the gate** |
+| `WebSocketSpeculationTransportConformanceTest` | 11/11, inside the gate |
+
+Both Postgres halves are recorded because one without the other proves nothing: the tier's green says a real
+store works, and the plain run's five skips say the tier is what exercised it rather than some ambient profile.
+
+### What this sweep cannot say
+
+**It is not evidence about the join race.** The speculation suite's eleventh consecutive green is one more green,
+and greens were never the argument — that suite passed 5 of 5 *before* the fix and failed once in four module
+runs. A load-dependent race is not retired by a sweep; the `0 of 1` observation one entry up is what carries it,
+and a future recurrence will now fail with the count it saw rather than an empty list.
+
+**Nothing about the gated torture tiers**, which last ran at `162d75f`. The three commits since are a docs guard,
+a ledger entry and a test-only contract precondition, and no gated class reaches any of them — which is an
+argument for why the gap is small and not a result.
+
+**Nothing about a partition-scoped read**, because none exists: FORMAT_5 carries membership and the commit path
+fills it in, and no reader uses it for its purpose yet. **And the fingerprint is still carried without being
+enforced** — no reader compares it to the project's current declaration, so a stale assignment remains
+representable. That is the standing next correctness gap, ahead of the next feature, for the fourth entry in
+which it has been named.
+
+**Windows is unchanged** — last green `10a013e`, 38 ledger entries ago.
+
+## 2026-10-26 — the fingerprint is enforced, and the design note's prescription was the weaker of the two options
+
+The gap named as the next correctness item in the four entries before this one: FORMAT_5 has carried a
+declaration fingerprint since `fbe1900` and nothing compared it to anything, so a stale assignment was
+representable. Closed in `66498fb`.
+
+### What it was, which was worse than "unenforced"
+
+`addressable-partition-membership.md` prescribed the fix: *"`partitionRootOf` must answer `ABSENT` when the
+stored fingerprint differs from the project's current one."* The code was weaker than even that — the accessors
+answered unconditionally, and `partitioningFingerprint()` sat beside them carrying the rule **in its javadoc**:
+
+> *"Exposed rather than checked here. A caller holding the project's current containment/fragmenting declaration
+> compares the two and treats a mismatch as no partitioning."*
+
+A correctness rule written where a reader of the *call site* cannot see it. And the note's own prescription is
+only a little better: a condition inside an accessor is still a thing someone has to be correct about, which is
+the shape the **write** side had already rejected — `CurrentPartitioning`'s scope exists precisely because "the
+rule is enforced by where a scope is opened rather than by a condition the encoder evaluates."
+
+### So membership moved behind a door
+
+```java
+Optional<Partitioning> partitioningUnder(String declarationFingerprint)
+```
+
+The comparison is the only way in, and the returned handle's **existence** is the proof the declaration agreed.
+`rootOf`, `of`, `membersOf` and `count` moved onto it; the ungated accessors are gone. The read side now has the
+same shape as the write side, which is the symmetry the design should have had from the start and did not.
+
+**Done before the first reader, and that was the whole opportunity.** Every caller of these accessors was a test
+— there was no production victim yet — and a stale assignment is the *internally consistent* kind of wrong: ids
+resolve, partitions are disjoint and covering, the blob is not corrupt, and only the cut it records is out of
+date. A partition-scoped read over it returns a confidently wrong subset, and a subset is exactly what a scoped
+read is supposed to return, so nothing downstream could have caught it. The cheap moment to make that
+unreachable is before anything depends on the loose version; after would have meant migrating callers that had
+already got it wrong.
+
+### Stale is not absent
+
+Both reach a caller as an empty optional and they are different conditions: *absent* means the project never
+declared a cut, *stale* means its declaration moved and its snapshots still carry the old one — a project owed a
+re-partition. `partitioningIsStaleUnder` separates them, because a fallback that cannot tell them apart is how a
+feature turns itself off while continuing to return correct answers slowly.
+
+### Enforcement by string equality creates a worse hazard than the one it closes
+
+A reader that normalised the two feature lists even slightly differently — another separator, unsorted, a kept
+blank — would compute a fingerprint equal to no stored one. **Every** snapshot would read as stale, **every**
+scoped read would fall back to a whole-project read, and nothing would fail: no red test, no log line, a feature
+silently off while still correct. That is strictly worse than the stale read it replaces, which at least
+produces a wrong answer someone might notice.
+
+So `CurrentPartitioning.fingerprintOf` is the only builder — the provider's private copy and its `splitFeatures`
+are deleted, and `declarationFingerprint(projectId)` is how a reader asks — and
+`TheDeclarationFingerprintHasOneSpellingTest` scans every main source for the fingerprint's syntax and fails on
+a second occurrence. **Falsified by reintroducing exactly that regression** in
+`JdbcPersistenceProvider`: it failed naming both files and saying to call the shared method. Order-insensitivity
+and blank-tolerance are asserted from the *reader's* side as well, since a false mismatch is the direction that
+costs the feature everything and reports nothing.
+
+**No falsification-manifest row, as a decision rather than an omission.** That file's own criterion is that a row
+earns its seconds when the test could stop catching its defect *silently*, and it names a population floor as
+what reduces a row to reassurance. This guard asserts the offending filenames directly and carries a
+>500-source floor, so a row would spend budget to re-prove what the assertion already states.
+
+**And it removes public methods**, which would ordinarily be a decision to raise rather than a fix to apply. The
+assertions are unchanged — the same memberships, through the gate — and enforcement that leaves a bypass is not
+enforcement. Recorded because it is an API change and not only an internal one.
+
+### Verified
+
+`repository-server` **1,078 / 0 / 6** and `repository-integration-tests` **1,401 / 0 / 59**, all fourteen
+reactor modules green. `AStaleAssignmentIsRefusedTest` 6/6; the migrated suites 10/10 and 5/5, with the
+commit-path test now reaching membership through `provider.declarationFingerprint(P)` so that the write side and
+the read side are asserted to agree on one string end to end rather than on two spellings that happen to match.
+
+### What this does not close
+
+**The other silent failure mode is still a comment.** The design note named *two*, "both silent, both needing a
+guard rather than a comment", and this closes one. The second is ADR 0017's copy-forward reusing an unchanged
+element's bytes without carrying its `partitionRoot`, because an element whose bytes did not change can still
+have moved partition. It appears correct by construction — `assignmentFor` computes over the whole snapshot, not
+per element, so byte-level reuse cannot carry a stale entry forward — but **that is an argument and no test
+asserts it**, which is the thing the note explicitly asked not to settle with an argument.
+
+**No partition-scoped read exists.** This hardens step 1 rather than advancing it; steps 2 to 4 of
+`partition-scoped-reads.md` — a server read answering one partition, the wire verb, EMF proxies — are untouched.
+The format carries membership, the commit path fills it, nothing can now read it under the wrong declaration,
+and nothing reads it for its purpose.
+
+**The gated torture tiers have not run since `162d75f`, and this is the first commit since where that matters.**
+The earlier gap was covered by an argument — no gated class reached the changed code. That argument no longer
+holds: `JdbcTortureTest` is the one gated class that drives `JdbcPersistenceProvider` and therefore `encodeTo`,
+and this commit changes both. The sweep has not run here either.
+
+**Windows is unchanged** — last green `10a013e`, 39 ledger entries ago.
+
+## 2026-10-26 — the torture tiers at `1361d81`, the first run with a stake in the commit before it, and a control that was never a control
+
+**1,401 / 0 / 41 with the flag in 16:55; 1,401 / 0 / 59 without in 08:11.** Both `BUILD SUCCESS`, 26 reactor
+modules installed first. The flag turned **59 skips into 41 — exactly 18**, and per class the off-arm skips of
+the seven gated classes are 3 + 4 + 2 + 4 + 1 + 1 + 3 = **18**, all seven at 0 with the flag. Both arms from one
+head in one container, twenty minutes apart.
+
+### This is the first of these runs that could have found something
+
+The three previous torture gaps were excused by an argument: no gated class reached the changed code. **That
+argument expired with `66498fb`.** `JdbcTortureTest` is the one gated class that drives
+`JdbcPersistenceProvider` and therefore `encodeTo`, and that commit changed both — `assignmentFor` now routes
+through `CurrentPartitioning.featuresOf` and the provider's own `splitFeatures` is deleted. Its **9/9 green** is
+the first torture coverage the fingerprint work has, and it covers the path's "no declaration" arm, since
+nothing under `it/torture/` publishes one.
+
+### The timings, and the correction they force
+
+| class | `162d75f` | `1361d81` | ratio | touches the changed code |
+|---|---|---|---|---|
+| `TortureContentionTest` | 210.7 s | 212.4 s | 1.01 | no — `InMemory` only |
+| `HttpTortureTest` | 175.1 s | 177.8 s | 1.02 | no — `InMemory` only |
+| `JdbcTortureTest` | 22.5 s | 23.2 s | **1.03** | **yes** |
+| `TierATortureTest` | 53.3 s | 58.3 s | 1.09 | no — `InMemory` only |
+| `HessianTortureTest` | 4.0 s | 4.5 s | 1.13 | no — `InMemory` only |
+| `LostAnswerTortureTest` | 16.9 s | 19.6 s | 1.16 | no — `InMemory` only |
+| `PowerCutTortureTest` | 30.2 s | 35.6 s | 1.18 | no — `InMemory` only |
+| whole run | 15:17 | 16:55 | 1.11 | |
+
+Five classes up 9–18% with the two biggest flat is, by the timing rule's **first** reading, the shape of a
+signal: a tier that moves while its neighbours hold. It is not one, and the reason matters more than the verdict.
+
+**The two "flat" classes are wait-bound, so they were never a control.** `TortureContentionTest` and
+`HttpTortureTest` are 44% of the run and dominated by fixed waits; CLAUDE.md's own timing note says in passing
+that "every tier dominated by fixed waits had not moved" when a container turned slower. A tier that holds
+through a CPU slowdown cannot report one. **Two entries in this series reasoned from their flatness anyway** —
+the `0a2a02a` entry concluded "a total that moved 6% over classes that did not is the machine", which was the
+right answer reached by an argument that could not have produced a different one.
+
+Two things settle it properly here:
+
+* **Four identical reactor builds across today went 7:19 → 7:23 → 7:59 → 8:11.** Same command, same tree depth,
+  chronological: the container lost about 12%, which is the band the CPU-bound classes moved in.
+* **The rise is largest where the change cannot reach and smallest in the one class that touches it.**
+  `JdbcTortureTest` at 1.03 is the *least* of the five movers, and the 1.18 and 1.16 are classes running
+  entirely over `InMemoryPersistenceProvider`, which `66498fb` does not touch. A commit-caused slowdown would
+  have the opposite shape.
+
+That second discriminator is the useful one and is now in CLAUDE.md as a fourth reading: a control has to be a
+tier that *would* have moved, and when the question is whether a commit caused it, check whether the rise is
+largest in the tiers the change cannot reach.
+
+**`PowerCutTortureTest` is the one number not to wave through**, at 1.18 and on a four-run trend —
+26.6 → 29.2 → 30.2 → 35.6. Every step is small and every step is upward, which is a different shape from
+`TierATortureTest`'s 46.0 → 55.8 → 53.3 → 58.3 wobble. Recorded as the thing to look at next, deliberately not
+as a finding: it is wholly inside `InMemoryPersistenceProvider`, where nothing this branch has done recently
+lands, and a monotone four-point rise over a container that demonstrably slowed is exactly what that looks like.
+
+### What this run cannot say
+
+**Nothing about the enforcement's positive arm.** No file under `it/torture/` calls `setContainment` or
+`setFragmenting`, so no gated class ever holds a declaration — the fingerprint comparison is exercised only
+where there is nothing to compare. A stale assignment under concurrency or a power cut has no torture coverage
+and would need a gated class that publishes a declaration.
+
+**Nothing about the copy-forward failure mode**, which is still the open half of the two the design note named.
+It remains an argument — the assignment is computed over the whole snapshot rather than per element — with no
+test asserting it.
+
+**Nothing about a partition-scoped read**, because there is still none. And the 51-check sweep has not run at
+this commit; the last was `5befe6a`, before the enforcement.
+
+**Windows is unchanged** — last green `10a013e`, 40 ledger entries ago.
+
+## 2026-10-26 — the sweep at `d226293`: 51 of 51 over the enforcement, and a timing read I got wrong one entry after writing the rule
+
+**All 51 checks pass, 0 skipped, exit 0.** The first gate pass over the fingerprint enforcement (`66498fb`) and
+over the torture entry's CLAUDE.md addition.
+
+### Provisioning, where two of three mattered
+
+* **Postgres was down again, with another stale pid file** — the second recycle today. `--list` said 1 skipped
+  before it said 51, exactly as it did at `5befe6a`, so this is a standing condition of this container and not
+  the one-off that entry took it for. Restarted; 0 skipped.
+* **The dist genuinely needed rebuilding.** `66498fb` changed `repository-server`, which *is* in
+  `repository-dist`'s closure, so without it fourteen browser tiers would have refused with `STALE` and read
+  like a defect in the enforcement work. This is the second time that guard's lesson has applied and the first
+  time it was anticipated rather than discovered.
+* **The engine bundle was verified, not assumed** — nothing newer under `repository-core`/`repository-client`,
+  the only pair it watches.
+
+### Verified by half
+
+| what | result |
+|---|---|
+| `run-parity`, `-worker`, `-session`, `-store` | **32/32 fixtures** each |
+| `run-parity-conflicts` | 18/18 |
+| `mvn -B -e verify` | **1,401 / 0 / 59** |
+| Postgres tier (`-Ppostgres-it`) | 5 run, **0 skipped** — a real database |
+| Postgres in plain `verify` | 5 run, **5 skipped** — so the tier is what exercised it |
+| `AStaleAssignmentIsRefusedTest` | 6/6, inside the gate |
+| `TheDeclarationFingerprintHasOneSpellingTest` | 1/1, inside the gate |
+| `Format5PartitionMembershipTest`, commit path | 10/10 and 5/5, inside the gate |
+
+The parity harnesses are the part that counts for this commit: an independently transpiled engine reading
+FORMAT_5 blobs, unaffected by the gate placed in front of the Java accessors.
+
+### The timing read, which I got wrong in the first telling
+
+Reporting this run, I said it was slower "across the board" and that "everything moved, which is the unambiguous
+case" — citing the three slowest tiers at 453→594 s, 131→146 s, 79→98 s. **That is not what the data says.**
+Across the 50 tiers both sweeps share: **median ratio 1.07, with 28 slower, 16 flat and 6 faster.** Sixteen flat
+and six faster is not everything moving.
+
+What it actually is, is the **third** reading — cold start per *kind* of work — in almost pure form:
+
+| tier | `5befe6a` | `d226293` | ratio | position |
+|---|---|---|---|---|
+| `run-parity.mjs` | 1.1 s | 2.5 s | **2.27** | **1st tier of the run** |
+| `run-parity-worker.mjs` | 0.5 s | 0.4 s | 0.80 | 2nd — its own later sibling |
+| `run-browser-storage --soak` | 13.2 s | 24.9 s | 1.89 | 9th, first Chromium |
+| first Tycho tier | 68.7 s | 97.7 s | 1.42 | 45th, first p2 resolve |
+| second Tycho tier | 130.6 s | 146.4 s | 1.12 | 46th |
+
+Every large ratio is the first tier of its kind and every one has a later sibling that is flat or faster — which
+is precisely the shape that section says "looks the most like a finding of the three" and is not one. The real
+container slowdown is the median 1.07 and the 28-to-6 split, corroborated independently by four identical
+reactor builds across the day at 7:19 → 7:23 → 7:59 → 8:11.
+
+**And one ratio is simply not a measurement.** `check-split-packages.py` at **6.00×** is 0.4 s → 2.4 s: two
+seconds absolute on a sub-second tier, where whatever else the container was doing dominates. The denominator
+makes it the most dramatic number in the sweep and the least informative. Worth a rule: **a ratio on a
+sub-second tier is noise wearing a decimal point.**
+
+The entry before this one added a fourth timing reading to CLAUDE.md about choosing a control that would
+actually have moved. Mis-reading the very next run is the useful part of recording this: the rules are in that
+file because they are easy to get wrong, including by whoever just wrote them down, and the figures that
+corrected me here were two commands — a per-tier ratio table and a position lookup — neither of which I ran
+before speaking.
+
+### What this run cannot say
+
+**Nothing about a partition-scoped read**, because there still is none; the enforcement protects a membership
+nothing reads for its purpose yet.
+
+**Nothing about the enforcement under concurrency.** The comparison is exercised where a declaration is absent,
+and in unit tests where one is deliberately mismatched. No gated or concurrent path holds a declaration —
+`it/torture/` publishes none, as the entry before this one recorded.
+
+**Nothing about the copy-forward failure mode**, the second of the two the design note named. Still an argument
+— the assignment is computed over the whole snapshot rather than per element — with no test asserting it. It is
+now the oldest open item in this design.
+
+**Windows is unchanged** — last green `10a013e`, 41 ledger entries ago.
+
+## 2026-10-26 — the copy-forward mode closed, and a guard for a defect that does not exist is a different problem
+
+`e8e0c1e`. The second of the two silent failure modes `addressable-partition-membership.md` named — *"both
+silent, both needing a guard rather than a comment"* — and the one that outlasted the first by four entries.
+**Both are now guards.** Verified: `repository-server` **1,081 / 0 / 6** (from 1,078 — the three new tests) and
+`repository-integration-tests` **1,401 / 0 / 59**, fourteen reactor modules green.
+
+### What was being carried as reasoning
+
+Four entries said some version of: the assignment is computed over the whole snapshot by
+`ContainmentFragmentingStrategy` rather than per element, so byte-level reuse cannot reach it. That is true and
+it was never a guard. Nothing stopped a later optimisation from carrying entries forward for exactly the
+elements whose bytes were reused — the change the design note itself calls "wrong for exactly the case
+partitioning exists for, and the one place a wrong answer would be both silent and plausible".
+
+### The case, made concrete
+
+**A track moved between releases.** The two releases' reference lists change; the track's own bytes do not,
+because containment is recorded on the parent. So the track is simultaneously the element copy-forward reuses
+verbatim and the element whose partition root has moved. One fixture holds both halves of the hazard.
+
+`APartitionIsNotCarriedForwardWithReusedBytesTest` builds it over a real `BlobBackedProject` and asserts the
+outcome — stored root is `release-1`, `release-1`'s membership holds the track, `release-0`'s does not. Before
+that it asserts the two things that stop a green from being vacuous:
+
+* the moved track **is** `unchangedFromBase` while both releases are not, so the copy-forward branch applies to
+  the element in question rather than to some bystander;
+* the track's bytes come out of the new blob **byte-identical** to the base's, which *observes* the reuse
+  instead of inferring it from the flag.
+
+### The part worth generalising: this guard had no defect to inject
+
+**Falsified by injecting the tempting optimisation** — re-encoding with the base's assignment instead of a fresh
+one, which is precisely what carrying entries forward produces. It failed with `expected: <release-1> but was:
+<release-0>`.
+
+That step mattered more here than in the usual case, and the reason is a category this ledger has not recorded
+before. **The production code contains no defect to inject.** Every other falsification in this repository
+breaks a named guard by editing the production line it watches; here there is no such line — the guard exists to
+stop a change nobody has made yet. So the only way to tell this test from one that passes unconditionally is to
+simulate the hazard *in the test's own input*, and until that is done a green says nothing at all.
+
+**Which is also why it gets no falsification-manifest row**, and this is a cleaner reason than the last one.
+The manifest's replay injects into production source and expects a named test to break. There is no production
+source to injure. An injection into the test's own fixture, replayed against that same test, is circular — it
+would record that the test is sensitive to its own input, which is true of every test. Recorded here instead,
+which is what CLAUDE.md's manifest section prescribes for a falsification a row cannot express.
+
+### Found in passing
+
+A second leak, not named anywhere before: a copy-forward encode supplying **no** assignment must not inherit the
+base blob's. The base carries one, the default write does not, and the reused bytes travel from a blob whose
+index has a partitioning — so an implementation that reused the base's index alongside its bytes would emit a
+blob claiming a partitioning nobody computed. Tested; a partitioning nobody computed is worse than none.
+
+### The production half, and what it cannot say
+
+`PartitionsAreAssignedAtCommitTest` gained a real change package — two `MultiReferenceOperation`s moving the
+track — read back from the stored blob under the project's own declaration. **Whether the copy-forward branch
+fired on that path is not observable from outside**, since it depends on the engine handing `insertVersion` a
+byte-backed snapshot. So the codec-level test pins the interaction and the commit-path test pins the outcome the
+production path owes either way. Written into that test's javadoc rather than left to be assumed from its name.
+
+### The wrong turn
+
+My first member counts were 3 for `release-1` and 1 for `release-0`, and the run said 4 and 2. **A release is a
+member of its own partition** — the class's existing test says so in as many words, "a release and its two
+tracks" asserting 3. The code was right and the arithmetic was mine. Recorded because a count asserted from a
+mental model rather than read off the structure is the same failure as the four hand-maintained counts earlier
+in this file, at a smaller scale.
+
+### What is still open
+
+**No partition-scoped read exists**, so steps 2 to 4 of `partition-scoped-reads.md` remain the whole of the
+remaining feature: a server read answering one partition, a wire verb, EMF proxies.
+
+**The fingerprint comparison has never run under concurrency.** Nothing gated or concurrent publishes a
+declaration, so the enforcement is exercised where a declaration is absent and in unit tests where one is
+deliberately mismatched. That is now the oldest open *correctness* item in this design, the copy-forward mode
+having been the previous holder.
+
+**Neither the sweep nor the torture tiers have run at this commit** — last at `d226293` and `1361d81`
+respectively, both before these three tests existed.
+
+**Windows is unchanged** — last green `10a013e`, 42 ledger entries ago.
+
+## 2026-10-26 — the sweep at `46dd3e4`, and what a test-only commit does not owe
+
+**All 51 checks pass, 0 skipped, exit 0.** The gate over both copy-forward guards and the fingerprint
+enforcement together.
+
+| what | result |
+|---|---|
+| `run-parity`, `-worker`, `-session`, `-store` | **32/32 fixtures** each |
+| `run-parity-conflicts` | 18/18 |
+| `mvn -B -e verify` — server | **1,081 / 0 / 6** |
+| `mvn -B -e verify` — integration tests | **1,401 / 0 / 59** |
+| Postgres tier (`-Ppostgres-it`) | 5 run, **0 skipped** — a real database |
+| Postgres in plain `verify` | 5 run, **5 skipped** — so the tier is what exercised it |
+| `AStaleAssignmentIsRefusedTest` | 6/6, inside the gate |
+| `APartitionIsNotCarriedForwardWithReusedBytesTest` | 2/2, inside the gate |
+| `PartitionsAreAssignedAtCommitTest` | 6/6, inside the gate |
+
+The server module's 1,081 matches the standalone module pass exactly, which is the cross-check worth having:
+the same tests under a different invocation, not the same number reported twice.
+
+### A test-only change does not age the server dist
+
+Everything between `d226293` and here is test source and documents — one new test file, one modified test file,
+the design note and this ledger. No main source at all. CLAUDE.md says the dist guard watches "whatever the
+server dist is built from", which does not say whether test sources count, and the answer decides whether a
+test-only commit owes the fourteen-tier rebuild.
+
+**Measured rather than read off the guard**, and from both sides:
+
+* one browser tier (`run-endpoint-contract.mjs`) run **before** any provisioning, against the un-rebuilt dist —
+  passed, 4/4, no refusal;
+* and **zero occurrences of `STALE` anywhere in the 51-tier sweep** that followed.
+
+So the rebuild is owed for main-source changes and not for adding a test. The cost of establishing that was one
+tier and about five seconds — **but only because the probe ran before provisioning.** Afterwards the question is
+unanswerable for the rest of the day, which is the part worth remembering: the cheap experiment and the correct
+habit point in opposite directions, and the experiment has to go first or not at all.
+
+### The container, third time
+
+Postgres was down again with the same stale pid file — the third today. Three occurrences in one day is a
+standing property of this container between runs, not three incidents, and the `5befe6a` entry's reading of it
+as a one-off is now definitely wrong. `--list`'s skip count is the thing that catches it, every time, before the
+sweep starts.
+
+### What this entry deliberately does not contain
+
+**No timing comparison.** The entry two above got that read wrong — reporting a sweep as uniformly slower from
+its three slowest tiers when the median ratio was 1.07 with sixteen tiers flat and six faster — and the
+container has drifted measurably all day. A fresh ratio table over a machine that is no longer the same machine
+would add a number without adding a finding, and the honest thing after getting one wrong is not to offer
+another where it is not the question.
+
+### What this run cannot say
+
+**Nothing about the gated torture tiers**, last run at `1361d81`, and this time the gap is not covered by an
+argument. Three of the four previous torture entries excused staleness on the grounds that no gated class
+reached the changed code; `JdbcTortureTest` drives `JdbcPersistenceProvider` and `encodeTo`, which is precisely
+the encode path the three new tests surround. The sweep does not cover them and nothing here substitutes.
+
+**Nothing about a partition-scoped read**, because none exists: steps 2 to 4 of `partition-scoped-reads.md` are
+the entire remaining feature.
+
+**Nothing about the fingerprint comparison under concurrency** — the oldest open correctness item in this
+design. Nothing gated or concurrent publishes a declaration, so the comparison runs only where one is absent or
+is deliberately mismatched in a unit test. Closing it needs a gated class that publishes a declaration, which
+changes what the torture suite asserts and is therefore a decision to raise rather than a fix to apply.
+
+**Windows is unchanged** — last green `10a013e`, 43 ledger entries ago.
+
+## 2026-10-26 — the torture tiers at `dbd3e6c`: green, covering nothing new, and finally measuring the noise
+
+**1,401 / 0 / 41 with the flag in 17:38; 1,401 / 0 / 59 without in 07:56.** Both `BUILD SUCCESS`, 26 reactor
+modules installed first. The flag turned **59 skips into 41 — exactly 18**, localised per class
+(3 + 4 + 2 + 4 + 1 + 1 + 3), all seven at 0 on-arm.
+
+### First, a correction to the entry two above
+
+That entry said the torture gap "is not covered by an argument", on the grounds that `JdbcTortureTest` drives
+`JdbcPersistenceProvider` and `encodeTo` — "precisely the encode path the three new tests surround".
+
+**`git diff --stat 1361d81..HEAD -- '*/src/main/*'` is empty.** There are **no main-source changes at all**
+since the last torture run. The encode path last moved in `66498fb`, and the `1361d81` torture run came *after*
+it, so that run already covered it; everything since is test-only and documents. I conflated *"the new tests
+surround that path"* with *"that path changed"* — the tests surround it, the code did not move. The excuse I
+declared expired was in fact the correct reading, and this run's value is a re-run rather than new coverage.
+
+### And the measurement that should have come four entries ago
+
+`PowerCutTortureTest` was flagged twice here as "the one number not to wave through", on a monotone four-run
+rise: 26.6 → 29.2 → 30.2 → 35.6, and 36.4 this run. So it was finally run **three times back to back in one
+container, with nothing changing**:
+
+**37.42 s → 39.04 s → 39.91 s**
+
+A **6.6% spread between consecutive identical runs, and the noise is itself monotone.** Two conclusions, and
+the second is the uncomfortable one:
+
+* **Every step ratio this series has been used to discuss is at or below the noise floor.** 1.02, 1.05, 1.09,
+  1.13, 1.18 — all of them inside what three repeats produce from nothing.
+* **A monotone rise is not evidence of a trend.** The shape that made PowerCut look like a signal across four
+  runs and a day reproduced inside three minutes with no commit. The flag is withdrawn — not by changing my
+  mind, but by the only measurement that could have settled it.
+
+The series is worth keeping for its **span** and not its steps: PowerCut's five-point 1.37× does exceed the
+floor, as do `TierATortureTest`'s 1.33× and `LostAnswerTortureTest`'s 1.31×, while the two wait-bound classes
+are flat across all five. That pattern — CPU-bound up a third, wait-bound flat — is real; which run contributed
+which part of it is not recoverable from one sample each.
+
+| class | `0618199` | `0a2a02a` | `162d75f` | `1361d81` | `dbd3e6c` | span |
+|---|---|---|---|---|---|---|
+| `TortureContentionTest` | 210.4 s | 211.4 s | 210.7 s | 212.4 s | 213.5 s | 1.01 |
+| `HttpTortureTest` | 176.8 s | 176.6 s | 175.1 s | 177.8 s | 180.3 s | 1.02 |
+| `JdbcTortureTest` | 21.9 s | 21.9 s | 22.5 s | 23.2 s | 24.3 s | 1.11 |
+| `LostAnswerTortureTest` | — | 15.9 s | 16.9 s | 19.6 s | 20.9 s | 1.31 |
+| `TierATortureTest` | 46.0 s | 55.8 s | 53.3 s | 58.3 s | 61.4 s | 1.33 |
+| `PowerCutTortureTest` | 26.6 s | 29.2 s | 30.2 s | 35.6 s | 36.4 s | 1.37 |
+
+**And the previous entry's container explanation does not fit this run.** It attributed the rises to a container
+that had lost ~12% across four identical reactor builds (7:19 → 7:23 → 7:59 → 8:11). This run's baseline arm,
+the same command again, came in at **7:56 — slightly faster** — while every CPU-bound class rose again. So that
+explanation was adequate for its own run and is not a general one, which is what a noise floor of this size
+predicts: with one sample per class per run, the story fits whichever way the sample fell.
+
+CLAUDE.md's timing section now carries the floor, the "monotone is not a trend" case, and the instruction to run
+a suspicious tier three times before calling it anything — two minutes, and the only thing that separates the
+two readings.
+
+### What this run cannot say
+
+**Nothing new about production code**, as above: no main source has changed since the last torture run, so a
+green here re-confirms rather than extends. `JdbcTortureTest` 9/9 still covers the encode path the fingerprint
+work changed, which is worth having on a re-run, and is not new information.
+
+**Nothing about the fingerprint comparison under concurrency**, still the oldest open correctness item. Nothing
+under `it/torture/` publishes a declaration, so the gated classes exercise the path only where there is nothing
+to compare. Closing it needs a gated class that publishes one, which changes what the torture suite asserts and
+is a decision to raise rather than a fix to apply.
+
+**Nothing about a partition-scoped read**, because none exists.
+
+**Windows is unchanged** — last green `10a013e`, 44 ledger entries ago.
+
+## 2026-10-26 — step 2 of partition-scoped reads, three departures from the note, and two assertions that were not assertions
+
+`87fa91a`, with `d9e0ecc` fixing what the module pass found. **`repository-server` 1,090 / 0 / 6** (from 1,081)
+and **`repository-integration-tests` 1,401 / 0 / 59**, fourteen reactor modules green.
+
+A server read that answers one partition: `PartitionScopedReads.readPartition(projectId, version, member)` →
+`Optional<PartitionRead>`, `VersioningEngine.readPartition` probing for it, one algorithm in `PartitionReads`,
+implemented on the JDBC store **and** the caching decorator — the second because a node runs the cache in front
+of the store, so a capability living only on the store would answer empty in every real deployment and be
+exercised only by tests.
+
+### Three departures from what the note specified
+
+**A probe interface, not a method on `PersistenceProvider`.** The note says both gain a read. This repository
+had already settled the identical question: `LazySnapshotReads` is a separate interface and writes down why — a
+capability some providers and some blobs cannot serve belongs behind a probe, because a provider answering a
+read it cannot serve "would hand back a project that answers absent for every element". A scoped read needs
+strictly more than a lazy one: a declaration, a FORMAT_5 blob, *and* a partitioning that is still current.
+
+**Addressed by any member, not by the root — and that was a defect, not a preference.** The first
+implementation took a root; `Partitioning.rootOf` answers for *any* element, so asking for a track returned its
+release's partition while `PartitionRead.root()` echoed back the track. The result misdescribed itself. The fix
+is to widen rather than refuse, because **step 4 requires exactly this**: it resolves an inter-partition
+reference "by fetching the partition that holds the target", and a proxy holds a target id without knowing
+whether it is a root. Requiring one would make step 4 look it up first, from an index it does not have.
+
+**It never falls back.** All five refusal reasons return empty and the caller reads the whole project. Falling
+back inside the read would make the feature **unobservable** — every call would succeed and nothing would say
+whether it had been scoped, which is how a performance feature comes to be believed without having worked. The
+fallback belongs in step 3's verb, where it can be counted.
+
+### `PartitionRead` is not a `Project`, by construction
+
+A partition's members are a fragment. A fragment used as a commit base states that every element outside the
+partition was deleted: a clean commit, a valid blob, a silently destroyed project — the most expensive failure
+in this design. The members leave only through `members()`, no signature here accepts a `PartitionRead` where a
+project is expected, and a test pins that it must never become one.
+
+### Two assertions that were not assertions
+
+**The residency check — the one that separates this from a filter — was vacuous, and only an injection showed
+it.** It took its own `lazySnapshotAt` and inspected that project after calling the read through the engine. It
+passed. It *also* passed with `elementForReading` deliberately swapped for `element`, which promotes every
+member into the overlay — precisely the mistake it existed to catch. The read builds its own lazy project
+internally, so the instance under observation was never the instance touched.
+
+Moved to the seam, where `PartitionReads.of` takes a snapshot the test holds, the same injection fails with
+`expected: <0> but was: <26>`. **The lesson is about where to observe, not whether to assert**: a test that
+watches state reached through the same public entry point the code under test calls separately is watching a
+different object, and nothing about the green distinguishes that from success.
+
+**And one test asserted a case its own fixture could not produce.** `a_version_with_no_snapshot_is_declined`
+was written against a fixture that snapshots every version, so the v2 it queried carried one. It failed
+correctly; the premise was wrong, not the code. It now builds its own interval-5 fixture.
+
+### What the module pass caught that the targeted runs could not
+
+`d9e0ecc`. `declarationFingerprint` moved onto `PersistenceProvider` as a default and
+`CachingPersistenceProvider` did not override it. `CachingProviderDelegationTest` refused that:
+
+> *If a method is `default`, the omission compiles and the decorator silently answers the interface's empty
+> default instead of the store's real value — which is how this class lost the metamodel catalog.*
+
+**The omission would have worked.** The default computes from `containment` and `fragmenting`, both of which the
+decorator delegates, so the inherited version reaches the store today. The guard refuses it anyway and is right
+to: its rule is categorical because the failure is silent, and a derived method that happens to reach delegating
+accessors is one refactor away from not doing so with nothing to say when it stops. Delegated explicitly, with
+the reasoning in the override so it is not simplified back out.
+
+**It was pushed before the check that found it.** `87fa91a` went out verified against the five partition suites,
+33 of 33 — none of which is this guard. CLAUDE.md's rule is that a commit touching source owes the module, and
+this is the second time today the owed run arrived after the push rather than before it. The cost was one
+follow-up commit on a correct change; the pattern is worth more attention than the cost.
+
+### What this does not do
+
+**No wire verb and no client API** — step 3. Nothing outside this process can ask for a partition.
+
+**No proxies** — step 4. A caller holding one partition cannot navigate out of it, and `PartitionRead`'s
+contract says so rather than letting it be discovered.
+
+**Nothing is measured in time.** The container's noise floor is ~7% and monotone, larger than any saving this
+fixture could show, so the read reports the snapshot's element count beside the partition's — 26 of 1,041 here,
+97.5% not read — and the ratio comes from the read itself rather than from a clock.
+
+**Nothing about concurrency.** The fingerprint comparison this read depends on has still never run under
+concurrent load, which remains the oldest open correctness item in the design.
+
+**Windows is unchanged** — last green `10a013e`, 45 ledger entries ago.
+
+## 2026-10-26 — the sweep at `0db8b1e`: 51 of 51 over step 2, and the dist rule used in anger
+
+**All 51 checks pass, 0 skipped, exit 0**, with **zero `STALE` mentions** anywhere in the run. The first gate
+pass over step 2 of `partition-scoped-reads.md`.
+
+| what | result |
+|---|---|
+| `run-parity`, `-worker`, `-session`, `-store` | **32/32 fixtures** each |
+| `run-parity-conflicts` | 18/18 |
+| `mvn -B -e verify` — server | **1,090 / 0 / 6** — the standalone module run's figure exactly |
+| `mvn -B -e verify` — integration tests | **1,401 / 0 / 59** |
+| Postgres tier (`-Ppostgres-it`) | 5 run, **0 skipped** — a real database |
+| Postgres in plain `verify` | 5 run, **5 skipped** — so the tier is what exercised it |
+| `AServerReadAnswersOnePartitionTest` | 9/9, inside the gate |
+| `CachingProviderDelegationTest` | 2/2, inside the gate |
+
+The parity harnesses carry the most weight for this commit: an independently transpiled engine reading FORMAT_5
+blobs, untouched by the Java-side probe and membership gate step 2 added. The server module's 1,090 matching the
+standalone run is the other cross-check — the same tests under a different invocation rather than one number
+reported twice.
+
+### The dist rule, applied before it bit rather than after
+
+Two sweeps ago the diff since the previous one was test-only, a probe established that such a change **does not**
+age the server dist, and the rebuild was skipped. This time `git diff --stat -- '*/src/main/*'` names
+`JdbcPersistenceProvider`, `PersistenceProvider` and three new `partition/` classes — main sources inside
+`repository-dist`'s closure — so the rebuild was owed and was done first.
+
+**That contrast is what makes the earlier finding usable.** The guard tracks main sources, so the question to
+ask is *what the diff touched*, not whether anything changed; and both answers have now been seen, one with a
+probe and one with a diff. Zero `STALE` in a run whose predecessor would have produced fourteen is the
+confirmation.
+
+**Postgres was down a fourth time**, same stale pid file. Four occurrences in one day, and `--list`'s skip count
+has caught every one before the sweep started. It is a property of the container, and the only reason it has
+never cost a run is that the count is read every time.
+
+### Deliberately absent
+
+**No timing comparison.** The floor is ~7% and monotone — measured one entry ago — and nothing in this run's
+structure suggests looking. Two of the last three sweeps' largest ratios turned out to be first-of-kind cold
+starts, and a third was two seconds on a sub-second tier.
+
+### What this run cannot say
+
+**Nothing outside this process can ask for a partition.** Step 2 is a server-side read; step 3's wire verb and
+client API do not exist, so the only callers are the engine and its tests. A green gate over a capability with
+no external caller is a statement about the capability, not about anyone using it.
+
+**Nothing about navigating out of a partition** — step 4. `PartitionRead`'s contract says so rather than letting
+it be discovered.
+
+**Nothing about the gated torture tiers**, and this time the gap is real rather than argued. Everything since
+`dbd3e6c` is step 2's main-source change, and `JdbcTortureTest` is the one gated class that drives
+`JdbcPersistenceProvider` — which step 2 edited. Unlike the last two torture entries, the "no gated class
+reaches the change" excuse does not apply.
+
+**Nothing about concurrency.** The fingerprint comparison that step 2's read depends on has still never run
+under concurrent load, which remains the oldest open correctness item in this design.
+
+**Windows is unchanged** — last green `10a013e`, 46 ledger entries ago.
+
+## 2026-10-26 — the torture tiers at `676d513`: the coverage step 2 owed, and the span claim retired by one more sample
+
+**1,401 / 0 / 41 with the flag in 15:30; 1,401 / 0 / 59 without in 07:18.** Both `BUILD SUCCESS`, 26 reactor
+modules installed first. The flag turned **59 skips into 41 — exactly 18**, localised per class
+(3 + 4 + 2 + 4 + 1 + 1 + 3), all seven at 0 on-arm.
+
+### The gap this closes was real, unlike the previous two
+
+Three earlier torture entries excused staleness because no gated class reached the changed code, and the entry
+before last had to withdraw a claim that the excuse had expired when it had not. **Here it genuinely does not
+apply.** Everything since `dbd3e6c` is step 2's main-source change: `PersistenceProvider` gained the
+`declarationFingerprint` default that `assignmentFor` now routes through, and the caching decorator gained a
+delegation on the same path — so every snapshot write on the commit path touches new code.
+`JdbcTortureTest` is the one gated class driving `JdbcPersistenceProvider`, and its **9/9** exercises
+`insertVersion` under dying-datasource and power-cut conditions, which is where the `CurrentPartitioning` scope
+wraps both `sizeOf` and `encodeTo`.
+
+### And the sixth sample retires the claim the fifth one was used to make
+
+| class | `0618199` | `0a2a02a` | `162d75f` | `1361d81` | `dbd3e6c` | `676d513` |
+|---|---|---|---|---|---|---|
+| `TortureContentionTest` | 210.4 s | 211.4 s | 210.7 s | 212.4 s | 213.5 s | **211.6 s** |
+| `HttpTortureTest` | 176.8 s | 176.6 s | 175.1 s | 177.8 s | 180.3 s | **177.3 s** |
+| `JdbcTortureTest` | 21.9 s | 21.9 s | 22.5 s | 23.2 s | 24.3 s | **21.6 s** |
+| `TierATortureTest` | 46.0 s | 55.8 s | 53.3 s | 58.3 s | 61.4 s | **52.2 s** |
+| `PowerCutTortureTest` | 26.6 s | 29.2 s | 30.2 s | 35.6 s | 36.4 s | **28.5 s** |
+| `LostAnswerTortureTest` | — | 15.9 s | 16.9 s | 19.6 s | 20.9 s | **17.6 s** |
+
+The entry before this one retired the *step* reading by measuring the floor at ~7%, and then salvaged the series
+with: *"worth keeping for its span — PowerCut's five-point 1.37× does exceed the floor... That pattern —
+CPU-bound up a third, wait-bound flat — is real."*
+
+**It is not.** PowerCut came back to 28.5 — a six-point range of ±20% with the newest value within 7% of the
+lowest — and `TierATortureTest` (0.85×), `LostAnswerTortureTest` (0.84×) and `JdbcTortureTest` (0.89×) fell with
+it. The span was the same noise over a longer window, and retiring the step reading only to make the identical
+claim one level up is the more instructive half of this.
+
+**The model that fits all six runs:** container speed wanders ±20% across a day, CPU-bound tiers track it,
+wait-bound tiers do not. Corroborated inside this run — the ungated baseline went 7:56 → **7:18** and the total
+17:38 → **15:30**, so the machine is simply faster and everything CPU-bound fell together. The only durable
+observation six runs have produced is that `TortureContentionTest` and `HttpTortureTest` are flat to ~1%.
+
+**Three timing claims have now been withdrawn in this ledger** — "uniformly slower" from three slowest tiers,
+PowerCut's monotone rise, and now the span. Each was withdrawn by a measurement that cost two minutes and could
+have been taken before the claim instead of after. CLAUDE.md's timing section now says so in those terms, and
+the sentence it used to end on has been replaced rather than left standing.
+
+### What this run cannot say
+
+**Nothing about the fingerprint comparison under concurrency**, which remains the oldest open correctness item.
+`JdbcTortureTest` now covers the commit path's *write* under failure, but no gated class publishes a
+declaration, so the comparison still runs only where there is nothing to compare.
+
+**Nothing about step 2's read**, which has no gated coverage at all: the torture classes commit, they do not
+perform partition-scoped reads, and `PartitionScopedReads` has no caller outside the engine and its tests.
+
+**Nothing about steps 3 and 4** — a wire verb and EMF proxies, neither of which exists.
+
+**Windows is unchanged** — last green `10a013e`, 47 ledger entries ago.
+
+## 2026-10-26 — step 3 of partition-scoped reads, a limitation found by a failing test, and four guards that refused the commit
+
+`07815ec` and `aa9b231`. **Core 376 / 0 / 0, client 252 / 0 / 0, `repository-server` 1,091 / 0 / 6,
+`repository-integration-tests` 1,407 / 0 / 59**, fourteen reactor modules green.
+
+`GET /projects/{id}/checkout-partition?branch=…&member=…` → `RepositoryService.checkoutPartition` →
+`VersioningEngine.readPartition`, with `RepositoryHttpClient.checkoutPartition` returning
+`Optional<PartitionCheckout>`. Gated on **READ, the same permission as `checkout`**, because this returns a
+subset of what `checkout` returns and anything weaker would be a hole in that gate reachable by asking for every
+partition in turn. The unscoped verbs are untouched, asserted **on the same fixture** as the scoped one — a route
+that narrowed the old one would pass every test of itself.
+
+### The negative is a 200, and that is a decision
+
+"This project cannot serve a scoped read" is a normal answer. Every tempting status says something false: a
+**404** claims absence and is indistinguishable from a mistyped project id; a **409** or **412** claims a
+conflict the caller could fix, when the correct next action is simply a different call. So `200` with
+`scoped: false`, and the client switches on the flag — which also makes the fallback *countable* rather than
+inferred from a status it would share with real failures. `scopedCheckoutFallbacks()` is the counter step 2
+deferred to this layer, paying that debt.
+
+### The limitation this step discovered, which no amount of design review had surfaced
+
+**`VersioningEngine`'s default snapshot interval is 5. A partition-scoped read is index-based and only snapshots
+carry an index. So four branch heads in five answer the negative.**
+
+Found by the HTTP test failing on its first run: one commit against a service built the ordinary way returned
+`scoped: false`. The fixture now pins interval 1 so the tests are about the verb, and a *separate* test walks
+v1–v4 answering empty and v5 answering present, so the limitation is pinned rather than papered over.
+
+Three things follow. It is a property of the feature as built, not of a fixture. It **retroactively justifies
+step 2's refusal to fall back silently** — a deployment at the default interval would otherwise be
+indistinguishable from one where partitioning works. And closing it is not a transport problem: answering a delta
+head means applying the operations since the last snapshot to a scoped base, which requires knowing which deltas
+touch the partition. That is a design question this note has never posed.
+
+### Four guards refused this commit, and none of them was step 3's own tests
+
+Step 3's suites were green throughout — 10/10 on the server read, 6/6 end to end over HTTP. What the module pass
+caught:
+
+| guard | what it wanted |
+|---|---|
+| `HessianSurfaceParityTest` | a decision about the Hessian port, not silence |
+| `OpenApiCoverageTest` | the route in `deploy/api/openapi.yaml`, the published contract |
+| `ClientRouteParityTest` | the **browser** client wired, or a recorded decision |
+| `CachingProviderDelegationTest` | *(step 2's, same pattern — the decorator's missing override)* |
+
+Each is the same shape: **a new surface owes several registries, and the one you remember is the one you were
+thinking about.** Wiring the Java client felt like finishing the client API; there are two clients. Adding a
+route felt like finishing the transport; the contract is a separate artefact someone outside this repository
+generates code from.
+
+**Two of the three were recorded as debt rather than non-applicability**, and the reasoning is the same both
+times: `checkout` is served over Hessian, and a memory-constrained browser wants a scoped read *more* than a
+rich client does, so "not applicable" would be a rationalisation in both cases. The Hessian reason is that
+`checkout` reaches that port through the snapshot-stream servlet, so a partition variant extends
+`SnapshotStreamProtocol`'s wire format and carries its own compatibility question. The browser reason is better:
+**the gap is not transport at all.** A client holding one partition holds dangling references out of it, and the
+fault-in layer that resolves them is step 4, which exists on neither client. Wiring the call first would ship a
+checkout whose result cannot be navigated — so that entry names its blocker rather than its excuse.
+
+### A structural correction step 3 forced
+
+`PartitionRead` moved from `repository-server`'s `partition` package to `repository-core`'s `api` package, beside
+`CheckoutResult`, and `PartitionCheckout` was created there. Step 2 had placed the first **by its only consumer
+rather than by what it is**: `repository-client` depends on core alone, so a client API was impossible until it
+moved. `PartitionReads` and `PartitionScopedReads`, which touch `SnapshotIndex`, stayed.
+
+The scripted rewrite also broke `PartitionReads`'s own import, because `PartitionRead` is a prefix of it. The
+compiler caught that immediately, which is the cheapest possible failure and worth contrasting with everything
+above: the defects that cost time here were all in registries no compiler reads.
+
+### The process note, third occurrence
+
+**This is the third step in a row pushed before its owed module run finished, and the second where that run came
+back red.** Step 2 cost one follow-up commit, step 3 cost two. The rule in CLAUDE.md is that a commit touching
+source owes the module; the run takes about seven minutes, and nothing in this session has needed the commit
+sooner. Recorded as a pattern rather than as three incidents, because that is what it is.
+
+### What this does not do
+
+**No proxies** — step 4, now the only remaining step, and the named blocker for the browser client.
+
+**A caller holding one partition cannot navigate out of it.** `PartitionCheckout`'s contract says so rather than
+leaving it to be discovered.
+
+**Nothing about concurrency.** The fingerprint comparison the whole read path depends on has still never run
+under concurrent load — the oldest open correctness item in this design, now outlasting three steps.
+
+**Windows is unchanged** — last green `10a013e`, 48 ledger entries ago.
+
+## 2026-10-26 — the sweep at `efe9464`: 51 of 51 over step 3, and the first run where both freshness guards were owed
+
+**All 51 checks pass, 0 skipped, exit 0**, zero `STALE` anywhere in the run.
+
+| what | result |
+|---|---|
+| `run-parity`, `-worker`, `-session`, `-store` | **32/32 fixtures** each, against a freshly rebuilt bundle |
+| `run-parity-conflicts` | 18/18 |
+| `mvn -B -e verify` — core / client | 376 / 252 |
+| `mvn -B -e verify` — server | **1,091 / 0 / 6** |
+| `mvn -B -e verify` — integration tests | **1,407 / 0 / 59** |
+| Postgres tier (`-Ppostgres-it`) | 5 run, **0 skipped** — a real database |
+| Postgres in plain `verify` | 5 run, **5 skipped** — so the tier is what exercised it |
+| `AServerReadAnswersOnePartitionTest` / `OnePartitionOverHttpTest` | 10/10 and 6/6, inside the gate |
+| `OpenApiCoverageTest` / `ClientRouteParityTest` | 3/3 and 5/5 — the two guards that refused step 3 |
+
+Every module figure matches the standalone four-module run exactly: the same tests under a different invocation,
+not one number reported twice.
+
+### The parity harnesses carry more weight here than in any previous sweep
+
+Step 3 moved `PartitionRead` and `PartitionCheckout` into **`repository-core`**, which is inside the transpile
+closure the engine bundle is built from. These five harnesses are the only thing in the gate that would notice
+if that move had disturbed the transpiled engine, and they ran against a bundle rebuilt from today's core.
+32/32 on each of the four fixture harnesses.
+
+### Both freshness guards were owed, for the first time this session
+
+CLAUDE.md insists they are two guards watching different roots, and until now every change on this branch has
+been server-only and tripped exactly one. Step 3 trips both:
+
+* the **engine bundle** guard, because `repository-core` and `repository-client` changed — the pair it watches;
+* the **dist** guard, because `RepositoryHttpServer` (+40 lines) and both providers changed.
+
+**Checking which rather than rebuilding on reflex is what showed it.** A change tripping one guard and a change
+tripping both look identical from outside, and the earlier entries' finding — that the question is *what the
+diff touched* — is what made that check a habit. Three sweeps have now exercised three different answers: a
+test-only diff owing neither, a server-only diff owing the dist, and this one owing both.
+
+**Postgres was down a fifth time**, same stale pid file, caught by `--list`'s skip count before the sweep began,
+as on every previous occasion.
+
+### Deliberately absent
+
+**No timing comparison.** The entry two above established that at one sample per run nothing about a CPU-bound
+tier is informative across runs — not a step, not a span — and nothing in this run's pass structure suggests
+looking.
+
+### What this run cannot say
+
+**Step 4 does not exist**, and it is now the last step as well as the named blocker for the browser client's
+recorded gap. A caller holding one partition still holds dangling references out of it.
+
+**A scoped checkout only answers on snapshot-bearing heads** — one in five at the default interval. The gate
+covers the verb, not its availability: every test that exercises it pins the interval at 1 precisely because
+the default would answer the negative.
+
+**Nothing about concurrency.** The fingerprint comparison the whole read path depends on has still never run
+under concurrent load. It has now outlasted three steps and is the oldest open correctness item in this design.
+
+**Nothing about the gated torture tiers** at this commit; the last was `676d513`, before step 3.
+
+**Windows is unchanged** — last green `10a013e`, 49 ledger entries ago.
+
+## 2026-10-26 — step 4, the last one: a partition becomes navigable, and the gap was worse than the note said
+
+`a977899`. **Client-kit EMF layer 302 / 0 / 0** (from 296) and **`repository-integration-tests` 1,407 / 0 / 59**,
+green with no follow-up — the first of the four steps whose owed module run came back clean first time.
+
+`PartitionProxies` makes the proxy, `EmfModelMapper.toResourceWithProxies` installs them, and
+`PartitionProxyResolver` resolves one by fetching the partition holding its target. **All four steps of
+`partition-scoped-reads.md` are now built.**
+
+### The gap was worse than four years of this note claimed
+
+The note says a client that asks for one partition "gets a model it cannot navigate out of". The mapper was
+harsher than that. `toResource` wired references with
+
+```java
+EObject target = objects.get(targetId); if (target == null) continue;
+```
+
+so an edge whose target the project did not hold was **silently dropped**. A fragment arrived *looking
+complete*, with its outbound edges simply absent — which is strictly harder to notice than a model that admits
+it has edges it cannot follow. Reading the note, the expected work was "add proxies"; the actual work was "stop
+losing edges, then add proxies".
+
+### Navigation needs no new API, which a failing test established
+
+The second test asserted `eIsProxy()` after a plain `eGet` and got **false**: EMF resolves proxies on access.
+So a caller follows an inter-partition reference with the same call it would have made anyway, knowing nothing
+about partitioning — which is the best possible answer to "a model it cannot navigate out of" and was not
+designed, it was discovered by the assertion being wrong. It is now pinned by its own test, with
+`eGet(feature, false)` where a test has to observe the unresolved state before something follows it.
+
+### One fetch per partition, and the EMF detail that forced the URI shape
+
+A proxy URI is `vellum-partition:/<project>/<version>/<element>#<element>`. The element appears **twice**, and
+that is a constraint rather than redundancy: `EcoreUtil.resolve` strips the fragment before asking the resource
+set for a resource, so a resource cannot see which element was wanted — and a scoped fetch needs one. Any member
+addresses the partition, which is exactly what step 2's widening was for; **this is the caller it was widened
+for**, two steps later.
+
+The cost is that two proxies into one partition by different targets name different resources. After the first
+fetch the resolver installs a URI-map entry for **every member** of the partition it just loaded, pointing each
+member's resource URI at the resource already holding it. Three edges into one neighbour then cost **one** fetch
+and yield one `EObject` per element — asserted with a counting fetcher, not assumed.
+
+**The version is in the URI** and never read from the branch head at resolution time. A resolve is a second
+server call, later; resolving against "now" would mix a fragment from version N with a neighbour from the
+present, which is a torn read no later check could spot.
+
+### Opt-in, so the whole-project path is untouched
+
+`toResourceWithProxies` is a separate entry point rather than a flag, because the two callers want opposite
+things from the same situation: in a full checkout an absent target is an anomaly the validator refuses, in a
+fragment it is the point. Step 3's rule applies to the mapper too, and a test asserts the old entry point still
+drops.
+
+### The limitation that cannot be designed away
+
+An **abstract or interface reference type cannot be instantiated**, so no proxy can stand in for it. Guessing a
+concrete subtype would put a type on the wire that resolution later replaces — harmless once resolved, and a lie
+before, to anyone inspecting `eClass()`. Those edges still drop, but `FragmentResult.unproxyable()` counts them
+and `complete()` says whether any were lost. **Reporting one unproxyable edge is not the same as dropping it
+without a word**, which is the whole distance this step travels.
+
+Falsified by injecting the historical silent drop: five of the six tests failed, the first with
+`expected: <1> but was: <0>` on the proxy count.
+
+### What all four steps together still do not do
+
+**No shipped client uses them end to end.** `PartitionProxyResolver.Fetcher` is the seam and a real caller would
+back it with `RepositoryHttpClient.checkoutPartition`, but nothing is wired on either client. The browser
+client's recorded gap in `ClientRouteParityTest` named step 4 as its blocker — and **step 4 existing does not
+close that entry**, which still needs the call wired on that side. Four steps built, zero clients using them.
+
+**A scoped checkout still only answers on snapshot-bearing heads** — one in five at the default interval, the
+limitation step 3 found. Nothing in step 4 touches that.
+
+**A fragment is still not writable**, and assembling a navigable model from one does not make it so.
+
+**Nothing about concurrency.** The fingerprint comparison the whole read path depends on has never run under
+concurrent load. It has now outlasted all four steps and is the oldest open correctness item in this design.
+
+### The process note, fourth occurrence
+
+**This step was also pushed before its owed module run finished** — the fourth in a row. The run came back green
+this time, so it cost nothing, which is the least useful possible outcome for learning: three of the four pushes
+were fine and the two that were not each cost a follow-up commit. The stop-hook asks for a commit and the rule
+asks for a verified one; those pull in opposite directions on every step, and the resolution used here was to
+push with the verification state stated exactly in the message rather than to imply one that did not exist.
+
+**Windows is unchanged** — last green `10a013e`, 50 ledger entries ago.
+
+## 2026-10-26 — the sweep at `7d5370e`: 51 of 51 over all four steps, and a fourth answer to the provisioning question
+
+**All 51 checks pass, 0 skipped, exit 0**, zero `STALE` anywhere. The first gate pass with every step of
+`partition-scoped-reads.md` in the tree.
+
+| what | result |
+|---|---|
+| `run-parity`, `-worker`, `-session`, `-store` | **32/32 fixtures** each |
+| `run-parity-conflicts` | 18/18 |
+| `mvn -B -e verify` — core / client | 376 / 252 |
+| `mvn -B -e verify` — server | **1,091 / 0 / 6** |
+| `mvn -B -e verify` — client-kit EMF layer | **302 / 0 / 0** |
+| `mvn -B -e verify` — integration tests | **1,407 / 0 / 59** |
+| Postgres tier (`-Ppostgres-it`) | 5 run, **0 skipped** — a real database |
+| Postgres in plain `verify` | 5 run, **5 skipped** — so the tier is what exercised it |
+| `APartitionIsNavigableThroughProxiesTest` | 6/6, inside the gate |
+
+Every figure matches its standalone module run.
+
+### A fourth answer to "which freshness guard does this diff owe?"
+
+Step 4's main-source changes are confined to `repository-clientkit-emf`. The bundle guard is fresh —
+`repository-core`/`repository-client` untouched, checked by mtime rather than inferred — and whether a
+**clientkit** change ages the *server dist* was a question this branch had not answered. One browser tier run
+**before** provisioning, against the un-rebuilt dist: 4/4, no refusal. It does not.
+
+Four sweeps have now produced four distinct answers to the same question:
+
+| diff touched | bundle | dist |
+|---|---|---|
+| tests and documents only | no | no |
+| `repository-server` | no | **yes** |
+| `repository-core` + `repository-client` + `repository-server` | **yes** | **yes** |
+| `repository-clientkit-emf` | no | no |
+
+**Each answer was only obtainable before provisioning**, which is why the probe goes first or not at all — and
+the confirming half is in the table above: zero `STALE` across all 51 tiers. The habit this came from is worth
+naming: *ask what the diff touched*, not whether anything changed.
+
+**Postgres was down a sixth time**, same stale pid file, caught by `--list`'s skip count before the run began.
+Six for six.
+
+### What this run cannot say, and it is the important half now
+
+**All four steps are built and no shipped client uses them.** The gate covers the server read, the wire verb,
+the Java client call and the EMF proxy layer — each in isolation. Nothing in these 51 checks exercises a client
+performing a partition-scoped checkout and navigating out of the result, because no client does it:
+`PartitionProxyResolver.Fetcher` has no production implementation, and the browser client's recorded gap still
+names step 4 as its blocker even though step 4 now exists. **A green gate over four steps is not evidence that
+the feature works end to end.**
+
+**A scoped checkout still answers only on snapshot-bearing heads** — one in five at the default interval. Every
+test that exercises it pins the interval at 1, so the gate says the verb is correct and says nothing about how
+often it is available.
+
+**Nothing about concurrency.** The fingerprint comparison the whole read path depends on has never run under
+concurrent load. It has outlasted all four steps and is now the oldest open correctness item in this design by a
+wide margin.
+
+**Nothing about the gated torture tiers** at this commit; the last was `676d513`, three steps ago.
+
+**Windows is unchanged** — last green `10a013e`, 51 ledger entries ago.
+
+## 2026-10-26 — a client through all four steps, and the gap that only joining them up could show
+
+`d56e75b`. **Core 376, client 252, `repository-server` 1,091 / 0 / 6, client-kit EMF layer 302 / 0 / 0,
+`repository-integration-tests` 1,410 / 0 / 59** — all five modules green **before the push**, which is the first
+time in five steps that sentence has been true in that order.
+
+`PartitionedCheckout.open` asks the server for one partition, materialises it with proxies on every outbound
+edge, and installs a resolver backed by the same client. One call, four steps, and the first caller to join them
+up. The entry before last recorded the gap as *"a green gate over four separated surfaces is not evidence that
+the path through them works"*; this is the evidence, and it found a defect on the way.
+
+### The defect: four green steps whose path could not honour its own guarantee
+
+A partition proxy carries the **version** it was created at, and `PartitionProxies`' own javadoc explains why at
+length — resolving against a branch head later would mix a fragment from version N with a neighbour from the
+present, a torn read nothing downstream could detect.
+
+**Only the branch-addressed `checkoutPartition` existed.** So the fetch behind a proxy could ask for "the head
+of branch B" and nothing else. Every one of the four steps was green; the guarantee the fourth one documents was
+unreachable through the third.
+
+**No isolated test could have found this.** Step 3's tests exercise the verb and step 4's use a local fetcher
+that honours whatever version it is handed; only a caller holding both ends at once has the problem. That is the
+general lesson and it is worth more than the fix: **a seam tested from both sides can still be unusable from
+end to end**, and the four-step gate said nothing about it.
+
+### The fix, and one decision inside it
+
+`RepositoryService.checkoutPartitionAt`, its secured wrapper on the same READ gate, and
+`RepositoryHttpClient.checkoutPartitionAt`.
+
+**A `version` parameter on the existing route rather than a second route.** This is where it departs from
+`checkout`/`checkoutVersion`, which *are* two routes. A new route would owe the OpenAPI contract, the
+client-parity table and the Hessian parity map a second time over — the four registries step 3 learned about the
+hard way — for a verb that differs only in how its subject is named. One route, one contract entry gaining a
+parameter, three registries untouched.
+
+**And `PartitionCheckout` required a non-null branch**, which a version-addressed checkout does not have.
+`CheckoutResult` has carried `null` there since it existed; requiring one was an error in step 3 that only this
+wiring surfaced.
+
+### Tested rather than asserted
+
+Read a fragment at v1, advance the branch so the neighbour's title changes, then follow the proxy: the neighbour
+must still come from v1. **Falsified by injecting a branch-addressed fetch**, which failed with
+`expected: <release four> but was: <RENAMED>` — two versions in one model, caught by the assertion written for
+exactly that.
+
+The end-to-end test also pins what the four steps are *for*: one partition of twelve over the wire, 7 of 91
+elements, 92% of the snapshot not read, then a plain `eGet` triggering a second HTTP fetch — with
+`scopedCheckoutFallbacks()` at 0, so neither call quietly became a whole-project checkout.
+
+### The process note, finally the other way
+
+Every one of the previous four steps was pushed before its owed module run finished; two came back red. This one
+waited: five modules green, then the commit. It cost about six minutes and no follow-up commit, against two
+follow-ups across the earlier four. Recorded because the pattern was recorded four times going the other way,
+and a correction that is not written down is indistinguishable from luck.
+
+### What is still open
+
+**The browser client is still unwired**, so its recorded gap in `ClientRouteParityTest` stands — and it is now
+the only consumer-side gap, since the Java path works end to end. The entry names step 4 as its blocker, which
+is satisfied; what remains is the wiring itself.
+
+**A scoped checkout answers only on snapshot-bearing heads** — one in five at the default interval.
+
+**A fragment is still not writable.** Navigable is not committable, and nothing here changes the second.
+
+**Nothing about concurrency.** The fingerprint comparison the whole read path depends on has never run under
+concurrent load — unchanged across all four steps and this wiring, and now the only correctness item in this
+design with no test of any kind behind it.
+
+**Windows is unchanged** — last green `10a013e`, 52 ledger entries ago.
+
+## 2026-10-27 — the sweep at `b439617`: 51 of 51 with the end-to-end path inside the gate
+
+**All 51 checks pass, 0 skipped, exit 0**, zero `STALE` anywhere.
+
+| what | result |
+|---|---|
+| `run-parity`, `-worker`, `-session`, `-store` | **32/32 fixtures** each, against a freshly rebuilt bundle |
+| `run-parity-conflicts` | 18/18 |
+| `mvn -B -e verify` — core / client | 376 / 252 |
+| `mvn -B -e verify` — server | **1,091 / 0 / 6** |
+| `mvn -B -e verify` — client-kit EMF layer | **302 / 0 / 0** |
+| `mvn -B -e verify` — integration tests | **1,410 / 0 / 59** |
+| Postgres tier (`-Ppostgres-it`) | 5 run, **0 skipped** — a real database |
+| Postgres in plain `verify` | 5 run, **5 skipped** — so the tier is what exercised it |
+| `APartitionIsCheckedOutAndNavigatedOverHttpTest` | 3/3, **inside the gate** |
+
+Every figure matches its standalone module run.
+
+### What is different about this one
+
+**The end-to-end path is now a gate check rather than something run by hand.** The entry two above recorded the
+gap as "a green gate over four separated surfaces is not evidence that the path through them works". That
+sentence no longer applies: the suite that drives a real client through a real server — one partition of twelve
+over the wire, then a plain `eGet` triggering a second HTTP fetch at the pinned version — runs on every sweep
+from here.
+
+It is three tests out of 1,410. The proportion is the point: the four steps' own coverage is large and was
+never the thing in doubt.
+
+### Both freshness guards owed, for the second time
+
+`PartitionCheckout` (core) and `RepositoryHttpClient` (client) age the engine bundle; `RepositoryService`,
+`SecuredRepositoryService` and `RepositoryHttpServer` age the dist. **Both occurrences of the "both" case have
+been changes that span the client/server boundary**, which is now an observation rather than a coincidence —
+end-to-end wiring necessarily touches every layer, so it necessarily owes both. The parity harnesses therefore
+matter again here: core changed, and they ran against a bundle rebuilt from today's transpile.
+
+### A pattern broke, and reading the count is why that was visible
+
+**Postgres was already running**, after six consecutive sweeps of finding it dead with a stale pid file. The
+container was evidently not recycled this time. `--list` still reported 0 skipped before the run started, which
+is the whole argument for reading the number rather than acting on the habit: the habit would have said "restart
+it", and only the count says whether that mattered. Six-for-six is now six-of-seven, and the probe was right
+every time.
+
+### What this run cannot say
+
+**The browser client is still unwired** — the only consumer-side gap left, and its recorded blocker in
+`ClientRouteParityTest` (step 4) is satisfied. What remains is the wiring itself, and no check here touches it.
+
+**A scoped checkout still answers only on snapshot-bearing heads** — one in five at the default interval. The
+gate says the path is correct, not that it is usually available.
+
+**A fragment is navigable and not committable.** Nothing in this sweep exercises a commit from one, because
+nothing should.
+
+**Nothing about concurrency.** The fingerprint comparison the whole read path depends on has never run under
+concurrent load — unchanged across four steps, the end-to-end wiring, and seven sweeps. It is the only
+correctness item in this design with no test of any kind behind it, and the reason is that closing it changes
+what the torture suite asserts, which is a decision to raise rather than a fix to apply.
+
+**Nothing about the gated torture tiers** at this commit; the last was `676d513`, four commits of production
+change ago.
+
+**Windows is unchanged** — last green `10a013e`, 53 ledger entries ago.
+
+## 2026-10-27 — the torture tiers at `5d02e59`: a confirming run, said so in advance, and the last word on the per-class series
+
+**1,410 / 0 / 41 with the flag in 14:25; 1,410 / 0 / 59 without in 06:25.** Both `BUILD SUCCESS`, 26 reactor
+modules installed first. The flag turned **59 skips into 41 — exactly 18**, localised per class
+(3 + 4 + 2 + 4 + 1 + 1 + 3), all seven at 0 on-arm. `JdbcTortureTest` 9/9.
+
+### Called a confirming run before it ran, which is the point
+
+The fifteen files of production change since `676d513` reach the gated classes through **two lines**: the
+`PartitionReads` import in `JdbcPersistenceProvider` after the type move. Everything else is
+`RepositoryHttpServer`, the service layer, the client and the EMF mapper, and no gated class touches any of
+them. So this was stated in advance as a confirming run rather than a discovering one — the same shape as the
+two earlier runs whose stake this ledger overstated, and the difference is that the claim was made from the
+diff beforehand instead of from the result afterwards.
+
+### Seven runs, and the series is finished as an instrument
+
+| class | `0618199` | `0a2a02a` | `162d75f` | `1361d81` | `dbd3e6c` | `676d513` | `5d02e59` |
+|---|---|---|---|---|---|---|---|
+| `TortureContentionTest` | 210.4 s | 211.4 s | 210.7 s | 212.4 s | 213.5 s | 211.6 s | **209.2 s** |
+| `HttpTortureTest` | 176.8 s | 176.6 s | 175.1 s | 177.8 s | 180.3 s | 177.3 s | **174.2 s** |
+| `JdbcTortureTest` | 21.9 s | 21.9 s | 22.5 s | 23.2 s | 24.3 s | 21.6 s | **20.2 s** |
+| `LostAnswerTortureTest` | — | 15.9 s | 16.9 s | 19.6 s | 20.9 s | 17.6 s | **13.5 s** |
+| `TierATortureTest` | 46.0 s | 55.8 s | 53.3 s | 58.3 s | 61.4 s | 52.2 s | **44.6 s** |
+| `PowerCutTortureTest` | 26.6 s | 29.2 s | 30.2 s | 35.6 s | 36.4 s | 28.5 s | **24.2 s** |
+| whole run | 14:42 | 15:38 | 15:17 | 16:55 | 17:38 | 15:30 | **14:25** |
+
+**Every CPU-bound class is now at or below its first-ever sample**, and the whole run is the fastest of the
+seven. `PowerCutTortureTest`'s seven-point range is **24.2–36.4 s, a 1.50× spread**, with no change to that
+class in any of it.
+
+That settles the claim this ledger made and withdrew twice. The fifth entry called the five-point **1.37×** span
+"real"; the sixth withdrew the span reading on the strength of a sixth sample; the seventh puts the spread at
+**1.50×** — wider than the number that was once offered as evidence of a trend. **A 1.5× spread swallows any
+regression anyone would plausibly be looking for**, so the per-class series is finished as a drift instrument,
+and CLAUDE.md now carries the range rather than a percentage.
+
+The two wait-bound classes stayed inside **209.2–213.5 s** across all seven — a **1.02×** spread. That remains
+the only durable observation the series ever produced, and it is durable precisely because those two are
+insensitive to the thing that moves everything else.
+
+### What this run cannot say
+
+**Nothing about the fingerprint comparison under concurrency.** No file under `it/torture/` publishes a
+declaration, so the gated classes exercise the comparison only where there is nothing to compare. Unchanged
+across four steps, the end-to-end wiring, seven sweeps and five torture runs; still the only correctness item in
+this design with no test of any kind behind it, because closing it changes what the torture suite asserts.
+
+**Nothing about step 2's read.** The torture classes commit; they do not perform partition-scoped reads, and
+`PartitionScopedReads` has no gated caller.
+
+**Nothing about the end-to-end path.** That is `APartitionIsCheckedOutAndNavigatedOverHttpTest`, which is in the
+ordinary pass and the sweep, not here.
+
+**Windows is unchanged** — last green `10a013e`, 54 ledger entries ago.
+
+## 2026-10-27 — the browser client wired, and a blocker this ledger named wrongly
+
+`ec36c70`. **Browser suite 35 files / 472 tests** with a clean typecheck, the three parity guards 14/14, and
+`repository-integration-tests` **1,410 / 0 / 59** — all before the push, the second step in a row that way.
+
+`RepositoryEndpoint.checkoutPartition(projectId, {branch|version}, member)` returning
+`PartitionCheckoutResult`, with `scoped: false` as a normal answer. `ClientRouteParityTest`'s recorded gap for
+this client is **closed and its entry removed**.
+
+### The correction, which is the substance
+
+The gap entry read: *"neither client has the fault-in layer that resolves them (step 4 of
+partition-scoped-reads.md, which does not exist on either side). Wiring the call before that layer would ship a
+checkout whose result cannot be navigated, so this waits on step 4."*
+
+**Step 4 landed and did not unblock this client.** Step 4 is the *EMF* proxy layer; this client has no EMF. Its
+project is an opaque `WireCodec` value the transpiled engine opens a workspace from, so nothing in TypeScript
+ever sees an element lookup to intercept. The blocker was misdiagnosed, and it took wiring the client to find
+out — the entry was written two steps earlier, satisfied one step earlier, and still applied.
+
+### What the browser can and cannot do
+
+**Can:** read one partition without the server materialising the project, with `snapshotElementCount` beside the
+fragment's own size reporting what it did not receive.
+
+**Can:** fetch the partition holding an id it could not resolve, by calling the same method again with that id
+and the same `version`. **The fetch is the resolution** — pinned by a test, including that the second call
+carries the version and not the branch, because a moved head would mix two versions into one model.
+
+**Cannot:** resolve a reference automatically. The equivalent fault-in belongs **inside the transpiled engine**,
+not in hand-written TypeScript: the engine is generated from `repository-core`/`repository-client` and is held to
+the Java implementation by five parity harnesses, so a TS-only layer would sit outside the thing that keeps the
+two honest. That is the real blocker, it is larger than this note has scoped, and naming it correctly is the
+only thing this entry can claim to have fixed about it.
+
+### The lesson, which generalises past this feature
+
+A debt entry that names its blocker beats one that offers an excuse — that was the explicit reasoning when the
+entry was written, and it still holds. But **a named blocker can be the wrong one, and then satisfying it looks
+like progress and is not.** Step 4 closing read as "the browser is now unblocked" in two separate entries of
+this ledger. Nothing checked that causal claim until the work was attempted.
+
+**A blocker is a claim about causation and deserves the scepticism a measurement gets.** This project already
+demands repeats before a timing claim; the equivalent for a blocker is to say which line of code would change
+when it clears, and the entry said nothing a test or a diff could have checked.
+
+### One thing this trade made worse, recorded rather than left implicit
+
+The route-parity entry is gone because the route is now named — correctly, since that guard measures routes and
+not capabilities. The capability limitation moved to the design note. **It is therefore no longer enforced by
+anything**: no check fails if someone writes browser code that assumes a fragment is navigable. The previous
+arrangement had the limitation in a guard for the wrong reason; the new one has it in the right place with no
+teeth. That is a net improvement in accuracy and a net loss in enforcement, and saying so is cheaper than
+pretending the move was free.
+
+### What is still open
+
+**Nothing about concurrency.** The fingerprint comparison has never run under concurrent load — unchanged across
+four steps, two client wirings, seven sweeps and five torture runs. Still the only correctness item in this
+design with no test of any kind behind it.
+
+**A scoped checkout still answers only on snapshot-bearing heads** — one in five at the default interval.
+
+**A fragment is still not writable**, on either client.
+
+**Windows is unchanged** — last green `10a013e`, 55 ledger entries ago.
+
+## 2026-10-27 — the sweep at `004d8f1`, and a third freshness surface with no guard (a decision, raised)
+
+**All 51 checks pass, 0 skipped, exit 0**, zero `STALE`. Four parity harnesses at 32/32 fixtures; `verify` at
+core 376, client 252, server **1,091 / 0 / 6**, client-kit EMF layer **302 / 0 / 0**, integration tests
+**1,410 / 0 / 59**; both Postgres halves (0 skipped in the tier, 5 in the plain run).
+
+### The finding: seventeen tiers passed, and that proves nothing about freshness
+
+The only main source changed since the last sweep is `vellum-client-web/src/endpoint.ts`. Both Java freshness
+guards are correctly fresh. But **both SPA adapters depend on `@vellum/client` as
+`file:../vellum-client-web`**, so their built `dist/` directories were produced from the *previous* version of
+that file.
+
+**Nothing checks that.** The engine bundle and the server dist each refuse loudly, naming the file that aged
+them — fourteen red tiers over one edited Java file, which is why that lesson was learnable. This third surface
+has only a *missing*-build failure (`Cannot find module '@vellum/svelte'`); a stale-but-present dist is
+indistinguishable from a current one.
+
+The dists were rebuilt before this run, so these seventeen tiers tested today's client:
+`run-adapters-live` 10/10, `run-spa-live` 2/2, `run-spa-server-ui` 4/4, `run-spa-two-client` 5/5,
+`run-spa-conflict` 5/5, `run-spa-presence` 4/4, the ten adapter and example typecheck/test tiers, and
+`scripts/verify.mjs` 12/12. **Had they not been, every one would have passed identically.** That is the whole
+finding: the green is correct and carries no information about the thing it looks like it covers.
+
+Fifth answer to the provisioning question, and the first where the right action was invisible from outside:
+
+| diff touched | engine bundle | server dist | SPA dists |
+|---|---|---|---|
+| tests and documents only | no | no | no |
+| `repository-server` | no | **yes** | no |
+| core + client + server | **yes** | **yes** | no |
+| `repository-clientkit-emf` | no | no | no |
+| `vellum-client-web/src` | no | no | **yes, unguarded** |
+
+CLAUDE.md's provisioning block now carries the rebuild and the reason.
+
+### Raised, not applied: a freshness guard on the SPA dists
+
+**The decision.** Add a staleness check to the tiers that consume `vellum-svelte-web/dist` and
+`vellum-vue-web/dist`, refusing when either is older than `vellum-client-web/src`, in the shape the engine
+bundle and server dist guards already have.
+
+**Why it is a decision and not a fix.** It changes what seventeen checks assert: today they say "the built SPA
+behaves correctly", afterwards they would say "the built SPA is current *and* behaves correctly". That is the
+rule's exact case, so it is raised here rather than committed.
+
+**What it buys.** The same thing the other two guards buy, stated in their own terms: a green tier against a
+stale artefact is a result about code that is not in the tree. Two of three surfaces are already protected on
+that argument; the third is exposed for no recorded reason, which is the asymmetry worth deciding about rather
+than the risk level.
+
+**What it costs.** Seventeen tiers refuse until a rebuild — about the cost of the `npm run build` pair,
+seconds, far below the engine bundle's ~18 s. The engine-bundle guard deliberately over-refuses on files that
+are not transpiled at all, and the recorded judgement there was that over-refusing is cheap; the same judgement
+applies here with a smaller bill.
+
+**What argues against it.** The exposure is narrower than it looks. The adapters are thin bindings over
+`@vellum/client`, so a change to the client that the adapters do not surface — like today's additive method —
+cannot make a stale dist wrong. A guard would refuse on every such change, which is most of them. That is a
+real argument for leaving it, and it is the one the engine-bundle guard's note explicitly rejected for itself;
+whether the same answer holds here is the actual question.
+
+**Not recorded as debt.** It is not a gap in the feature, it is a choice about a check's strictness, and filing
+it as debt would make a decision look like an oversight — which is the failure the route-parity and Hessian
+parity maps exist to prevent.
+
+### What this run cannot say
+
+**Nothing about SPA-dist staleness**, by construction — see above. Today's green is about today's dists because
+they were rebuilt by hand, not because anything verified them.
+
+**Nothing about concurrency.** The fingerprint comparison has never run under concurrent load — unchanged
+across four steps, two client wirings, eight sweeps and five torture runs.
+
+**A scoped checkout still answers only on snapshot-bearing heads** — one in five at the default interval.
+
+**Nothing about the browser's navigation limit**, which since `ec36c70` lives in the design note and is enforced
+by nothing. Recorded there as a net gain in accuracy and a net loss in enforcement; this sweep is the first that
+could have caught a regression against it and cannot.
+
+**Windows is unchanged** — last green `10a013e`, 56 ledger entries ago.
+
+## 2026-10-27 — the third freshness guard, built; and it found a month-old dist on its first run
+
+The decision raised in the previous entry, applied. The `file:`-linked JavaScript dists now refuse a check that
+would read one built before the sources behind it, which is what the engine bundle and the server dist have
+always done.
+
+### What was built, and how it differs from what was raised
+
+The raised decision was narrow: *refuse when `vellum-svelte-web/dist` or `vellum-vue-web/dist` is older than
+`vellum-client-web/src`.* What is committed is the same rule over the graph those two are an instance of, because
+writing the narrow version meant writing the general one and then throwing information away.
+
+`linkedPackages` reads every directory with a `package.json` and records its `file:` specs as edges — derived
+from the specs, not listed, which is the server dist's choice of deriving its inputs from the jars it packages
+rather than a hand-kept list. `staleLinkedDists` is pure over `{links, source, distAt}`, for `selectBundles`'
+reason: the rule can then be proven against a described graph in milliseconds instead of only by whatever state
+a container happens to be in.
+
+Three differences from the raised shape are worth naming:
+
+**It is five dists, not two.** `@vellum/client`, `@vellum/react`, `@vellum/svelte`, `@vellum/vue` and
+`@vellum/testkit` all publish one and all link one. Naming two of them was an artefact of which two had bitten.
+
+**Staleness propagates along the links.** A package's effective source time is the newest of its own sources and
+its dependencies' *source* times, not their build times. One touch of `vellum-client-web/src/endpoint.ts`
+therefore ages the client's dist and every adapter's in one pass, and the refusal lists every rebuild in
+dependency order. The alternative — per-package comparison — surfaces the same work one container round at a
+time, because rebuilding the client is what makes the adapters stale. It is also the ordering CI produces by
+construction: each package is built in the step before the one that links it, in one job, which is why **CI's
+dists cannot be stale and a working tree's can**, and why nothing in a workflow file was ever going to catch
+this.
+
+**It checks what a package links, never the dist that package builds for itself.** This was not in the raised
+decision and is the thing that makes the guard usable. `vellum-client-web`'s own typecheck and test compile from
+`src` and never read `dist`; the five `run-spa-*` tiers run `vite build` on `vellum-example-spa` themselves. A
+guard on a dependant's own dist would refuse all seven of those on an edit they handle correctly — the kind of
+false refusal that gets a guard switched off rather than fixed.
+
+### Where it is enforced, and the count the raised decision got wrong
+
+| surface | checks | how it knows what they read |
+|---|---|---|
+| `run-ci-tiers.mjs`, per tier | 16 | the `file:` links of the tier's own working directory |
+| `requirePrereqs({ reads })` | 5 | the SPA directory each `run-spa-*` tier already names |
+| `vellum-create-app/scripts/verify.mjs` | 1 | `FRAMEWORKS`' `exampleDir`, whose `node_modules` it borrows |
+
+Twenty-two, not the seventeen raised — and the earlier list was wrong in both directions. It omitted
+`@vellum/testkit`'s and `@vellum/desktop`'s four checks, and it named `run-adapters-live`, which imports the
+adapters from `../../vellum-svelte-web/src/workspace.js`. **That tier reads adapter source, not adapter dist,
+and a dist guard does not apply to it.** Treat the twenty-two as derived and re-derivable (tiers whose `cwd`
+links a package, plus the two declared sites) rather than as a number to maintain, for the reason the 51 and the
+`it/torture/` count both gave.
+
+The runner is the enforcement point for the npm tiers because it is the only place a check and the artefact it
+reads meet without a build in between. It checks at the tier's turn rather than once up front, which matters:
+the browser harnesses run `tsc` in `vellum-client-web` while building their page assets, and browser-e2e runs
+before web-ci — so a dist can be freshened *during* a sweep, and a tier that reads the freshened one is reading
+current output. A refusal computed up front would have been a refusal about the tree twenty minutes earlier.
+
+### It found one immediately, and the finding is about the eight sweeps before it
+
+First run against an untouched tree: **`vellum-react-web/dist` was built 2026-09-26 17:33:54, twelve seconds
+after this container's clone, and `vellum-client-web/src` has moved many times since.** The runner refused
+`@vellum/example-rubric-spa`'s two checks and nothing else.
+
+The cause is in this file's own provisioning block, which said *svelte and vue* and no more — because those are
+the two that produced a visible failure once. React's dist existed from container setup, so it never produced
+the missing-module error, and `vellum-example-spa`'s typecheck and test have been green against a month-old
+adapter through all eight sweeps recorded here. Every one of those greens is correct about what it ran and says
+nothing about the adapter in the tree, which is the exposure the previous entry described in the abstract while
+an instance of it sat in the container the entry was written in.
+
+CLAUDE.md's provisioning line is now all five builds in dependency order.
+
+### Falsified, six ways
+
+- **15 pure-rule tests** (`vellum-client-web/test/freshness.test.ts`): the fresh case, the named rebuild
+  command, propagation through a two-link chain in rebuild order, one report per dist however many paths reach
+  it, an absent dist left alone, a package outside the asked-for closure left alone, a `file:` cycle broken
+  rather than recursed, a dangling `file:` spec not read as fresh-at-zero, and the own-dist exclusion both ways.
+  The browser suite is 36 files / 487 tests with them, from 35 / 472.
+- Three of those tests read the real checkout, and one is a drift guard rather than a unit: **every `file:` spec
+  in the tree resolves to a package the reader knows.** A spec naming something it does not treat as a package
+  would be an edge the guard cannot follow, and the dist behind it would go unchecked with nothing saying so.
+  The engine bundle's over-refusal is deliberate; an under-refusal here would not be.
+- **By hand, on the real tree:** `touch vellum-client-web/src/endpoint.ts` → the client's dist and each adapter's
+  reported in rebuild order, `vellum-client-web`'s own closure still clean.
+- **Through the runner:** two checks refused in 0.0 s with `STALE: @vellum/react's dist is older than its
+  sources`, and exactly those two — including `@vellum/react`'s own typecheck and test, which read their own
+  `src` and are correctly left alone by a guard on the dist they publish.
+- **Through the harness:** `run-spa-live.mjs` refused before launching anything, naming the client's and
+  react's dists.
+- **Through verify:** `verify.mjs` exited 1 naming four dists, before scaffolding.
+- **The override:** `VELLUM_SKIP_FRESHNESS=1` downgrades each to `WARN` and proceeds. Recorded because it is
+  the behaviour the other two guards have, not because it should be used.
+
+**No falsification-manifest row.** The replayer runs a JUnit subject in a Maven module; this guard's subject is
+a vitest file. That is the same treatment the engine-bundle and server-dist guards get — neither has a row
+either — and it is a gap in the manifest's reach, not a judgement that these are proven differently.
+
+### What this run cannot say
+
+**It does not say the react staleness was a defect.** The guard asserts the build ordering CI produces, not that
+a stale dist is observably wrong. An adapter is a thin binding whose emitted `.d.ts` mostly *references*
+`@vellum/client` rather than inlining it, so most stale dists are harmless — the argument the previous entry
+recorded against building this at all. That argument still stands, and it was overridden on the engine bundle's
+recorded grounds: deciding which `.d.ts` inlined an inferred type from upstream cannot be done from mtimes, so
+the choice is between over-refusing for one `npm run build` and under-refusing silently. **Over-refusal is the
+accepted cost here, stated rather than discovered later.**
+
+**It does not cover a direct invocation.** `npm --prefix vellum-example-spa test`, run by hand, reads whatever
+dist is there. The guard lives at the runner, the harness and verify because that is where the checks are
+driven; a tier run outside all three is unguarded, exactly as a parity harness loaded by something other than
+`load-bundle.mjs` would be. In CI it does not matter, because CI builds in the same job.
+
+**Nothing about concurrency.** The fingerprint comparison has still never run under concurrent load — unchanged
+across four steps, two client wirings, eight sweeps and five torture runs.
+
+**No sweep at this commit yet.** What ran here is the web-ci workflow twice — 16 of 19 the first time (the two
+refusals above, plus `@vellum/client`'s typecheck on a misplaced `@ts-expect-error` in the new test file, the
+directive sitting above a two-line import and so covering neither line that erred) and 19 of 19 after the
+rebuild and the fix — the new test file, and the by-hand falsifications. No Java
+changed, so the integration module is not owed; the docs-tagged pass is, and ran: **126 tests, 0 failures**
+(11 + 7 + 108 across the three modules), `WindowsGapIsDerivedTest` and `BrowserTierCountsTest` among them.
+
+**Windows is unchanged** — last green `10a013e`, 57 ledger entries ago.
+
+## 2026-10-27 — the sweep at `cc92808`: 50 of 51, and the one red is a skip count I read past
+
+First sweep with the third freshness guard inside the gate. `--all`, so nothing was skipped for want of a
+probe — and that is why the run came back **50 of 51** instead of 51 of 51.
+
+| workflow | checks | result |
+|---|---|---|
+| transpiled-engine | 8 | 8 pass — five parity harnesses 32/32 or 18/18, engine-soak 79/79, shrink self-test PASS |
+| browser-e2e | 15 | 15 pass — storage 55/55, multi-process 22/22, the four contract tiers, live-loop 19/19, tags 7/7, adapters 10/10 and 6/6, the five SPA tiers |
+| web-ci | 19 | 19 pass |
+| starter-template | 1 | `scripts/verify.mjs` 12/12 |
+| rcp-resolve | 3 | 3 pass, including the SWTBot tier under `xvfb-run` at 130.8 s |
+| supply-chain | 5 | **4 pass, 1 FAIL** — the Postgres tier; 5 of 5 on the re-run below |
+
+Reactor figures from the `mvn -B -e verify` tier, unchanged from the previous sweep: core **376 / 0 / 0**,
+client **252 / 0 / 0**, server **1,091 / 0 / 6**, client-kit **477**, TCK **162**, JSON-LD **255**, EMF layer
+**302 / 0 / 0**, integration tests **1,410 / 0 / 59**. The browser suite is 36 files / 487 tests.
+
+### The red, and whose mistake it was
+
+`Connection to localhost:5432 refused`. The cluster was down with the same stale pid file as the six times
+before it — **the seventh occurrence**, and by now a standing property of this container between runs rather
+than an incident.
+
+What is new is where the failure actually came from. `--list` printed `1 skipped — probed for, not found`
+**before** the sweep started, which is precisely the signal four previous entries record as the thing that
+catches this every time. I read it and ran `--all`, which by design runs even what the probe says is absent, so
+the dead cluster arrived as a FAIL twelve minutes later instead of as a SKIP in the first second. The mechanism
+is not the gap any more; the reader was. Worth writing down because the previous six entries all end by
+recommending a habit, and a habit that is recommended six times and skipped on the seventh is evidence about
+the habit's form, not about the container.
+
+`pg_ctlcluster 16 main start` — "Removed stale pid file" — then `--list` reported `0 skipped`, and the
+**supply-chain workflow re-ran 5 of 5**, the Postgres tier among them at 5.0 s (5 tests, 0 failures, 0 skipped).
+Re-run through the runner rather than by hand, deliberately: the first fix attempt was a direct `mvn` with
+`POSTGRES_URL` exported, which proves the database and not the check — the runner supplies its own default URL,
+and it is the runner's invocation that the sweep makes. So the gate is **51 of 51 at this commit**, across two
+passes, with the 50 of 51 above standing as what the container gave on the first.
+
+| half | with the cluster down | with it up |
+|---|---|---|
+| Postgres tier (`-Ppostgres-it`) | **5 errors** — `Connection refused` | 5 run, **0 skipped** — a real database |
+| Postgres in plain `verify` | 5 run, **5 skipped** | 5 run, **5 skipped** |
+
+The right-hand column is the two-row table every recent sweep carries. The left-hand one is new and is the
+point of including it: **the plain-verify half reads the same either way**, because those five are gated on
+`@EnabledIfEnvironmentVariable(POSTGRES_URL)` and not on the port. It is not evidence about the cluster and
+never was — the gate and the probe check different things, which is what `ci-tiers.mjs` says in the comment
+above the probe and what the 498-second `verify` tier demonstrated by passing while the database was dead.
+
+### What the guard's green does and does not mean
+
+All twenty-two of the new guard's enforcement points ran and passed: the sixteen npm checks, the five
+`run-spa-*` tiers, and `scripts/verify.mjs` at 12/12. **That is a statement about the tree, not about the
+guard.** Every dist was current because the previous commit rebuilt all five, so a guard that did nothing at
+all would have produced this identical table. The guard's evidence is the six falsifications in the previous
+entry; this sweep adds only that it does not refuse a correct tree — which is worth having, since an
+over-refusing freshness guard would have shown up here as up to twenty-two reds, and showed up as none.
+
+### What this run cannot say
+
+**Nothing about timing.** One sample per run on a container whose CPU-bound tiers have a 1.50× spread across
+seven measurements. The rule in CLAUDE.md is repeats before words, and a ratio table here would be a number
+without a finding. The one back-to-back pair this run happens to hold makes the point rather than breaking it:
+`mvn -B -e verify` ran 498.0 s and then 479.1 s, an hour apart, nothing changed between them — **0.96×**, which
+is inside the noise floor and says only that the floor is where it was measured.
+
+**Nothing about the gated torture tiers**, which `--all` does not cover. Last run at `5d02e59`; two commits
+have landed since, both JavaScript and documents, neither reachable from a torture class.
+
+**Nothing about concurrency.** The fingerprint comparison has still never run under concurrent load — unchanged
+across four steps, two client wirings, nine sweeps and five torture runs.
+
+**Nothing about a dist read outside the runner, the harness or verify.** The guard's one acknowledged gap, and
+this sweep drives all three of those surfaces, so it could not have exercised the gap either way.
+
+**A scoped checkout still answers only on snapshot-bearing heads** — one in five at the default interval.
+
+**Nothing about the browser's navigation limit**, which lives in the design note and is enforced by nothing.
+
+**Windows is unchanged** — last green `10a013e`, 58 ledger entries ago.
+
+## 2026-10-27 — the torture tiers at `07578c0`, in a container that arrived 17 commits behind
+
+Both halves green, the gate demonstrably open, and the run's most useful finding happened before any test
+started.
+
+### The clone was 17 commits behind, and the handed `CLAUDE.md` was the stale one
+
+A new container. `git fetch && git rev-parse HEAD origin/<branch>` disagreed: `676d513` against `07578c0`,
+**17 commits** — the largest gap this branch has seen, after a nine and a one. The first rule in `CLAUDE.md`
+caught it in a second, before anything was built or measured.
+
+The second half of that rule is the part that had never been tested. It was written from the nine-commit case
+as a *prediction* — "a stale `CLAUDE.md` describes a stale project… if `HEAD` was behind, re-read this file
+after fast-forwarding" — and this run is the first time it earned itself. Three concrete things the handed copy
+would have caused:
+
+- Its provisioning block said `npm --prefix vellum-svelte-web run build  # and vellum-vue-web`, **with no react
+  build** — the exact omission that left `vellum-react-web/dist` a month stale and that the guard committed two
+  commits ago exists to catch. Following the stale instructions would have reproduced the bug the current
+  instructions were rewritten to prevent.
+- Its Timing section still ended with *"a per-class series is worth keeping for its span — PowerCut's five-point
+  1.37× does exceed the floor"*, a claim the sixth sample retired and the current file replaces. This run makes
+  a per-class observation below, so citing the withdrawn sentence as current was not hypothetical.
+- It had no third-freshness-guard section at all, so a reader would have concluded the SPA dists are unguarded
+  and that the decision about them was still open.
+
+**Nothing was wrong with the container. Everything was wrong with what it was handed**, and the only reason
+that is a paragraph rather than a wasted run is two commands at the top of a file that says to run them first.
+
+### Provisioning, and why the install was not optional here
+
+`*/target/classes` was absent — a genuinely fresh tree, which is the case `CLAUDE.md` says makes
+`SerialVersionUidPinnedTest` fail on its own floor rather than on a defect. `mvn -B -ntp install -DskipTests`
+built 26 modules; 18 carry compiled output against the test's floor of `>= 15`, so the `it.build` scans were
+looking in the right place and their clean result means something. It passed, as did everything else in
+`it.build`.
+
+### The two runs
+
+| | tests | failures | skipped | module | reactor |
+|---|---|---|---|---|---|
+| ungated | 1,410 | 0 | **59** | 5:49 | 6:54 |
+| `-Dvellum.torture=true` | 1,410 | 0 | **41** | 15:03 | 16:06 |
+
+**Delta exactly 18**, which is the invariant and the only thing that says the gate opened. The annotation count
+in the tree is 18 (`grep -rc`), checked before the runs rather than inferred from them.
+
+The 18 also decomposes correctly per class, which is a stronger check than the total and costs nothing: the
+ungated run's skips were `TierATortureTest` 3, `HttpTortureTest` 3, `JdbcTortureTest` 4, `HessianTortureTest` 4,
+`TortureContentionTest` 2, `PowerCutTortureTest` 1, `LostAnswerTortureTest` 1 — the **seven** gated classes and
+no others, summing to 18, every one of them zero in the gated run.
+
+Every other module identical across the two: core **376 / 0 / 0**, client **252 / 0 / 0**, server
+**1,091 / 0 / 6**, client-kit **477**, TCK **162**, JSON-LD **255**, EMF layer **302 / 0 / 0**.
+
+### The one timing statement this run is entitled to
+
+| class | seven-run range (other machine) | spread | this run |
+|---|---|---|---|
+| `TortureContentionTest` | 209.2–213.5 s | 1.02× | **211.9 s** |
+| `HttpTortureTest` | 174.2–180.3 s | 1.035× | **176.1 s** |
+| `TierATortureTest` | 44.6–61.4 s | 1.38× | 56.7 s |
+| `PowerCutTortureTest` | 24.2–36.4 s | 1.50× | 30.4 s |
+| `JdbcTortureTest` | 20.2–24.3 s | 1.20× | 22.1 s |
+| `LostAnswerTortureTest` | 13.5–20.9 s | 1.55× | 17.0 s |
+| whole run | 14:25–17:38 | 1.22× | 16:06 |
+
+**This is a different container, so the series is not extended by these numbers — not by a step, not by a
+span.** The series was declared finished as an instrument at `5d02e59` and nothing here reopens it.
+
+What the numbers can do is test the *model* the series produced, and only two rows carry any weight for that.
+**The wait-bound pair landed inside bands 1.02× and 1.035× wide, on a machine that has never run them before.**
+That is the model's actual prediction — "container speed wanders, CPU-bound tiers track it, wait-bound tiers do
+not" — observed for the first time across machines rather than within one. Every CPU-bound row also landed
+inside its range, and that says close to nothing: those bands are 1.20× to 1.55× wide and would have swallowed
+any plausible result, which is the point three withdrawn timing claims were withdrawn over.
+
+**A correction to `CLAUDE.md`, found while writing that table.** Its Timing section said
+*"`TortureContentionTest` and `HttpTortureTest` have stayed inside **209.2–213.5 s** across seven runs — a
+**1.02×** spread"*, attaching one band to both classes. It cannot describe both: the same paragraph puts
+`HttpTortureTest` at ~176 s, and its seven samples are 174.2–180.3 s. The claim behind the sentence is right —
+each is flat to within a few percent — but a band that is wrong by 35 seconds for one of its two subjects is a
+number a later run would have to re-derive to use, which is exactly what this run had to do. Fixed in place:
+the two bands are now stated separately.
+
+### What this run cannot say
+
+**Nothing about the new freshness guard.** It is JavaScript, no torture class reaches it, and the gated suite
+does not load a dist. The guard's evidence remains the six falsifications recorded two entries ago.
+
+**Nothing about concurrency.** The fingerprint comparison has still never run under concurrent load — unchanged
+across four steps, two client wirings, nine sweeps and six torture runs. Six runs of saying so is itself the
+finding: this is the only correctness item in the partitioning design with no test of any kind, and the reason
+it stays open is that closing it changes what the torture suite asserts, which is a decision and not a fix.
+
+**Nothing the sweep covers.** `--all` and the gated suite are disjoint by construction; the 51 at `cc92808` is
+the other half of this commit's evidence, recorded in the previous entry.
+
+**Windows is unchanged** — last green `10a013e`, 59 ledger entries ago.
+
+## 2026-10-27 — the sweep at `5110fc3`: two container faults, a copied rule, and a fix that verified itself too early
+
+Three runs to get one sweep, and the interesting half is why.
+
+| run | commit | result |
+|---|---|---|
+| sweep, `--all` | `b6069fe` | **35 pass / 16 FAIL** — fifteen browser tiers, plus Postgres |
+| browser-e2e only | `acb3f98` | **9 pass / 6 FAIL** — the resolver fixed, the copies not |
+| browser-e2e, then sweep | `5110fc3` | 15 of 15, then **51 of 51** |
+
+Both faults were the container. Neither read like it.
+
+Reactor figures from the passing sweep's `verify` tier, unchanged: core **376 / 0 / 0**, client **252 / 0 / 0**,
+server **1,091 / 0 / 6**, client-kit **477**, TCK **162**, JSON-LD **255**, EMF layer **302 / 0 / 0**,
+integration tests **1,410 / 0 / 59**. Both Postgres halves as they should be — **5 skipped** in the plain
+`verify`, **0 skipped** in the tier. The browser suite is 37 files / 492 tests with the new guard.
+
+### Provisioning a container that had never run this, and checking rather than assuming
+
+The torture entry's container, fast-forwarded. Missing: `~/.m2/toolchains.xml`, `vellum-client-web/e2e`'s
+`node_modules`, the engine bundle, and — less obviously — **every one of the five package dists**, which existed
+from the image and so predated seventeen commits of client source. The server dist existed too and was built
+from the pre-fast-forward tree.
+
+Two things were verified before the sweep instead of after it. The dist guard committed two commits ago reported
+`(every dist current)` once the five were rebuilt in order — **its first use was confirming provisioning, not
+refusing a check**, which is a use its own design note did not anticipate. And `--list` reported `0 skipped`,
+which is the thing the previous sweep's entry says was read past. Both cost a second.
+
+### A renamed path, and why fifteen reds read like a defect
+
+Every browser tier died in four to seven seconds:
+
+```
+browserType.launch: Failed to launch chromium because executable doesn't exist at
+  /opt/pw-browsers/chromium-1234/chrome-linux64/chrome
+```
+
+**The whole diagnosis is in two numbers that the message does not put side by side.** The image ships Chromium
+build **1243**; `1234` is the build the e2e package's Playwright 1.62.1 expects. The harness never intended to
+ask Playwright — `resolveHeadlessShell` exists precisely because `playwright install` is unavailable here — but
+it named one path, `chromium_headless_shell-*/chrome-linux/headless_shell`, and this image renamed it to
+`chrome-headless-shell-linux64/chrome-headless-shell`. The old path merely failed `existsSync`, so the function
+fell through to its last-resort `chromium.executablePath()` and reported a path nobody chose.
+
+A silent fallthrough is what turned a renamed directory entry into fifteen red tiers naming neither the rename
+nor the fallback. The fix discovers the layout — search each candidate directory a few levels deep for a known
+binary name — so a future rename *inside* the directory does not break it, which is the rename that happened.
+
+### The copied rule, which is this entry's actual finding
+
+The fix went in and **nine tiers went green while six failed again in the same run with the identical message.**
+
+Six tiers carried a verbatim copy of the resolver, inlined as `const headShell = () => {…}`: the same nine
+lines, the same named path, six times. `run-realtime-contract.mjs` is the only tier that launches its own browser
+*and* imports the export — it survived the rename. The repair and the defect sat in one directory and the
+workflow still came back red.
+
+`harness.mjs` argues against exactly this, two paragraphs above the function that was copied, about its own
+freshness rule: sharing the module rather than the logic "keeps one implementation: **a second copy is a thing
+to keep in step, not a proof**." The engine-bundle guard was moved beside the loader for this reason and the
+reasoning was recorded; the resolver two screens below it was copied anyway. **A lesson written down in the same
+file is not a lesson enforced.**
+
+So it is enforced now, by `vellum-client-web/test/browser-resolution.test.ts` (5 tests): `PLAYWRIGHT_BROWSERS_PATH`
+and `executablePath()` may each be named in one file, and every `chromium.launch` must take its path from the
+harness. That last clause is the positive half and it is not decoration — a launch with **no** `executablePath`
+fails identically and would pass a purely negative check. Falsified three ways: a private resolver injected into
+a runner trips the first two, a bare launch trips the third, and the floor test fails if the sweep finds no
+runners at all. Net −2 lines.
+
+### The fix that verified itself too early
+
+`acb3f98` claimed verification from "the two tiers that failed first now passing 55/55 and 22/22". That was
+true, and it was evidence about the *resolver* rather than about the *workflow* — the run it did not wait for
+then found six more failures of the same kind.
+
+This branch has recorded committing before an owed run finished, four steps in a row, with the runs coming back
+red. This is the sharper version: the partial evidence was **positive and specific**, which is more persuasive
+than no evidence and bounded the same way. Two passing tiers of fifteen cannot speak for the other thirteen, and
+the message said so only because the message was written carefully, not because the number knew its own limits.
+
+### The second container fault, and a failure mode the ledger had not recorded
+
+The Postgres tier failed with the cluster **up**: `FATAL: password authentication failed for user "vellum"`. The
+role and the database did not exist in this cluster's data directory. Created to match `supply-chain.yml`
+(`vellum`/`vellum`/`vellum`) and the tier passes.
+
+Seven previous entries record Postgres down on arrival, every one of them the same stale pid file, and this
+container's cluster was running from the start. **"Postgres is not available" has at least two causes and the
+ledger had recorded one**, which is why the `pg_ctlcluster` habit those entries recommend reported "Cluster is
+already running" and left the tier still red. CLAUDE.md now says to check the role as well as the port, and both
+checks are one command.
+
+### The one timing reading, and this time the discriminator could be checked twice
+
+The first Tycho tier ran **219.6 s** in the first sweep against 78.3 s in the previous container — 2.8×, the
+largest ratio anywhere in either run, and the third reading in CLAUDE.md rather than a signal. Two checks, not
+one:
+
+- **The later sibling of the same kind held.** The second Tycho tier was 139.0 s against 130.8 s.
+- **And the same tier came back down on the same machine.** Three runs later it was **54.4 s** — below the other
+  container's 78.3 s — with the second at 128.6 s. 219.6 → 54.4 with no change to anything it builds.
+
+A first-of-kind cold p2 resolve on a container that has never resolved one is exactly what that paragraph
+describes, and this is the cleanest instance of it the branch has recorded: the suspect quartered itself while
+its sibling moved 1%. No other ratio is offered — this is a different machine from the seven-run series.
+
+### What this run cannot say
+
+**The 50-of-51 at `b6069fe` is not a result about that commit's code.** Sixteen reds, sixteen container faults.
+The only code finding in the whole episode is one the sweep could not have produced: that six tiers had copied a
+rule, which was invisible for as long as the old path existed.
+
+**So no previous green says anything about the duplication.** Every sweep since those copies were written passed
+all fifteen browser tiers, because the layout they named was present. The guard is the first thing that would
+have failed on the copy rather than on its consequence.
+
+**The new guard reads source text, not behaviour.** A seventh copy spelled differently — a resolver that reaches
+the same wrong path without naming `PLAYWRIGHT_BROWSERS_PATH` — passes it. It catches the copy that has actually
+been made six times, and claims nothing beyond that.
+
+**Nothing about the gated torture tiers**, which `--all` does not cover; last run at `07578c0`, two commits of
+JavaScript and documents ago, none of it reachable from a torture class.
+
+**Nothing about concurrency.** The fingerprint comparison has still never run under concurrent load — unchanged
+across four steps, two client wirings, ten sweeps and six torture runs.
+
+**A scoped checkout still answers only on snapshot-bearing heads** — one in five at the default interval.
+
+**Windows is unchanged** — last green `10a013e`, 60 ledger entries ago.
+
+## 2026-10-27 — the torture tiers at `65ef112`: a run that cannot have a finding, which is what makes it useful
+
+| | tests | failures | skipped | module | wall |
+|---|---|---|---|---|---|
+| ungated | 1,410 | 0 | **59** | 6:24 | 7:35 |
+| `-Dvellum.torture=true` | 1,410 | 0 | **41** | 15:34 | 16:40 |
+
+**Delta exactly 18**, the annotation counted in the tree beforehand, and the same per-class decomposition as
+last time: TierA 3, Http 3, Jdbc 4, Hessian 4, Contention 2, PowerCut 1, LostAnswer 1 — the seven gated classes
+and no others, all zero with the flag. Every other module unchanged: core **376 / 0 / 0**, client
+**252 / 0 / 0**, server **1,091 / 0 / 6**, client-kit **477**, TCK **162**, JSON-LD **255**, EMF layer
+**302 / 0 / 0**.
+
+### Why this is a negative control and not a measurement
+
+`git diff --name-only 07578c0..HEAD` is ten files: two documents, seven `.mjs` runners, one `.ts` test.
+**Zero `.java`.** The torture suite cannot reach any of it — the gated classes exercise the Java server under
+induced faults, and the three commits since the previous torture run touched the browser resolver, a vitest
+guard, `CLAUDE.md` and the ledger.
+
+So this is the first torture run on this branch where a per-class regression is **impossible by construction**,
+which makes it the cleanest null the timing model has been offered. It is also the same container as the
+previous run, so for once a cross-run per-class comparison is within one machine:
+
+| class | `07578c0` | `65ef112` | step |
+|---|---|---|---|
+| `TortureContentionTest` | 211.9 s | 213.8 s | 1.01 |
+| `HttpTortureTest` | 176.1 s | 178.4 s | 1.01 |
+| `TierATortureTest` | 56.7 s | 59.7 s | 1.05 |
+| `JdbcTortureTest` | 22.1 s | 23.1 s | 1.05 |
+| `LostAnswerTortureTest` | 17.0 s | 17.8 s | 1.05 |
+| `HessianTortureTest` | 4.2 s | 4.6 s | 1.10 |
+| `PowerCutTortureTest` | 30.4 s | **35.4 s** | **1.16** |
+| whole run | 16:06 | 16:40 | 1.04 |
+| ungated baseline | 6:54 | 7:35 | 1.10 |
+
+**`PowerCutTortureTest` stepped 1.16× on a commit that changed no Java.** That is just over the ~1.15 threshold
+this file calls the limit of an uninformative step, and it is the same class, with the same shape, that was
+flagged across four runs as "the one number not to wave through" before three repeats retired it and a sixth
+sample retired its span too.
+
+No repeats were run this time, and the reason is not thrift: **there is no hypothesis to test.** The documented
+habit — run it three times before calling a single tier's ratio a finding — exists to separate a regression from
+the machine. Here the diff cannot reach the class, so the alternative to "the machine" is nothing at all. What
+the number does is measure the floor again, from a direction the three back-to-back repeats could not: a 1.16
+step across two runs twenty minutes apart with the code under test byte-identical. **The floor is not
+7% on this class; on this evidence it is at least 16%**, which is the fifth time PowerCut has produced a
+plausible-looking step with no cause and the first time the absence of a cause is provable from the diff rather
+than argued.
+
+Everything else moved 1.01–1.10 with the wait-bound pair at 1.01, exactly as the model says.
+
+### What this run cannot say
+
+**Nothing about the three commits it ran at.** They are a browser-resolver fix, a source-text guard and two
+documents; the Java suite is blind to all of it. The evidence for those is the sweep at `5110fc3` recorded in
+the previous entry, and nothing here adds to or subtracts from it.
+
+**Nothing about concurrency.** The fingerprint comparison has still never run under concurrent load — now
+unchanged across four steps, two client wirings, ten sweeps and **seven** torture runs. The reason it stays
+open has not changed either: closing it needs a gated class that publishes a declaration, which changes what
+the torture suite asserts, and that is a decision to raise rather than a fix to apply.
+
+**Nothing the sweep covers**, `--all` and the gated suite being disjoint by construction.
+
+**No claim that PowerCut is slower.** The step above is offered as a floor measurement, not a trend, and a
+sixth sample of this class has already demolished one span claim in this file.
+
+**Windows is unchanged** — last green `10a013e`, 61 ledger entries ago.
+
+## 2026-10-27 — the sweep at `b19ed87`: 51 of 51 in one run, because the pre-flight checks were run
+
+51 of 51, 0 skipped, nothing re-run. The first sweep in this container that needed only one attempt, and the
+reason is four commands that cost a second each.
+
+| surface | checked with | result |
+|---|---|---|
+| engine bundle | `engineBundleStaleness()` | fresh |
+| the five linked dists | `dependencyDistStaleness()` | all current |
+| the browser binary | `resolveHeadlessShell()` | resolved, exists |
+| Postgres port | `pg_isready` | **down — stale pid file** |
+| Postgres role | `psql … select 1` | present |
+| the check list | `--list` | 51, **0 skipped** |
+
+Reactor figures from the `verify` tier, unchanged: core **376 / 0 / 0**, client **252 / 0 / 0**, server
+**1,091 / 0 / 6**, client-kit **477**, TCK **162**, JSON-LD **255**, EMF layer **302 / 0 / 0**, integration
+tests **1,410 / 0 / 59**. Both Postgres halves correct — **5 skipped** in the plain `verify`, **0 skipped** in
+the tier.
+
+### The container produced both Postgres failure modes in one day, one per visit
+
+This morning it handed over a cluster that was **running** with no `vellum` role — the ninth container, and the
+failure mode eight previous entries had not recorded. This afternoon, same container, the cluster was **down
+with a stale pid file**, which is the mode those eight entries did record. **The role and database created this
+morning survived**, so `pg_ctlcluster 16 main start` was the whole fix the second time.
+
+That is "the cluster never survives, the data always does" observed from both sides within one container, and
+it is the argument for the two-command check that went into `CLAUDE.md` an hour before this sweep: either check
+alone passes in one of the two cases. The port probe passes when the role is missing; the role query cannot run
+when the port is dead. Running both is why this sweep did not spend a twelve-minute run discovering it.
+
+### Three samples of one first-of-kind tier, and the ratio is still not a finding
+
+| tier | `b6069fe` | `5110fc3` | `b19ed87` |
+|---|---|---|---|
+| first Tycho (`-DskipTests -Ptycho`) | 219.6 s | 54.4 s | **81.5 s** |
+| second Tycho (`xvfb-run`, full) | 139.0 s | 128.6 s | **143.7 s** |
+| `mvn -B -e verify` | 524.8 s | 535.0 s | 493.3 s |
+
+**54.4–219.6 s on one machine, with nothing changed underneath it**, against its later sibling's 128.6–143.7 s
+— a 4.0× spread beside a 1.12× one. The cold p2/Maven resolve is the only difference between those three
+numbers, and the third reading in `CLAUDE.md` says the discriminator is the later sibling of the same kind, not
+the neighbour in the list. Three samples make that case better than any pair: had only the 219.6 and the 81.5
+been seen, 2.7× would have looked like a slow container; the 54.4 in between says it is cache state.
+
+No ratio here is offered as a finding, and the per-class torture series is not touched.
+
+### What this run cannot say
+
+**Nothing about the two commits since the last sweep** beyond that they do not break the gate — they are the
+torture entry and the timing correction in `CLAUDE.md`, both documents. The sweep's green is the same green it
+gave at `5110fc3`, which is what a documents-only interval should produce.
+
+**Nothing about the gated torture tiers**, `--all` and the gated suite being disjoint; last run at `65ef112`,
+one documents commit ago.
+
+**Nothing about concurrency.** The fingerprint comparison has still never run under concurrent load —
+unchanged across four steps, two client wirings, **eleven** sweeps and seven torture runs.
+
+**Nothing about the resolver guard's reach.** `browser-resolution.test.ts` passed inside the sweep, as it did
+at `5110fc3`, and a source-text guard passing says only that no copy exists in the text it reads. The copy it
+was written for cannot come back silently; a differently-spelled one still can.
+
+**A scoped checkout still answers only on snapshot-bearing heads** — one in five at the default interval.
+
+**Windows is unchanged** — last green `10a013e`, 62 ledger entries ago.
+
+## 2026-10-27 — the torture tiers at `b70efdc`: the 1.16× step came back down, on a tree that could not have moved
+
+| | tests | failures | skipped | module | wall |
+|---|---|---|---|---|---|
+| ungated | 1,410 | 0 | **59** | 6:24 | 7:33 |
+| `-Dvellum.torture=true` | 1,410 | 0 | **41** | 15:15 | 16:22 |
+
+**Delta exactly 18**, same per-class decomposition as the last two runs, every other module unchanged: core
+**376 / 0 / 0**, client **252 / 0 / 0**, server **1,091 / 0 / 6**, client-kit **477**, TCK **162**, JSON-LD
+**255**, EMF layer **302 / 0 / 0**.
+
+### A stronger negative control than the last one
+
+The previous entry called its run a negative control because the diff was JavaScript and documents. This one is
+**two documents and nothing else** — `CLAUDE.md` and this ledger. Nothing executable changed in the tree
+between the two runs, so the third sample is as controlled as a cross-run comparison in this project can be.
+
+### Three samples, one machine, an unchanged tree
+
+| class | `07578c0` | `65ef112` | `b70efdc` | range |
+|---|---|---|---|---|
+| `TortureContentionTest` | 211.9 s | 213.8 s | 213.5 s | **1.01×** |
+| `HttpTortureTest` | 176.1 s | 178.4 s | 176.5 s | **1.01×** |
+| `JdbcTortureTest` | 22.1 s | 23.1 s | 23.0 s | 1.05× |
+| `LostAnswerTortureTest` | 17.0 s | 17.8 s | 17.9 s | 1.05× |
+| `HessianTortureTest` | 4.2 s | 4.6 s | 4.3 s | 1.10× |
+| `TierATortureTest` | 56.7 s | 59.7 s | **61.8 s** | 1.09× |
+| `PowerCutTortureTest` | 30.4 s | **35.4 s** | 31.5 s | 1.16× |
+| whole run | 16:06 | 16:40 | 16:22 | 1.04× |
+| ungated baseline | 6:54 | 7:35 | 7:33 | 1.10× |
+
+**`PowerCutTortureTest`'s 1.16× step is retired, and this time by the habit rather than by argument.** The
+previous entry recorded it as a floor measurement and declined to run repeats because the diff could not reach
+the class; the next run supplied the third point for free and it came back to 31.5 s, inside 4% of the first.
+The three-point range on a tree that did not change is **1.16×** — which is exactly the number that looked
+like a step, so the ~1.20× threshold written into `CLAUDE.md` one run ago is now measured rather than
+estimated.
+
+**And `TierATortureTest` is monotone across all three: 56.7 → 59.7 → 61.8.** That is the shape the Timing
+section warns about twice, and it is *provably* causeless here — two of the three intervals are documents-only
+commits. It is the third independent demonstration that a monotone rise in this project means nothing, after
+`PowerCutTortureTest`'s four-run climb and the three back-to-back repeats that first measured the floor. **No
+claim is made that TierA is drifting.** If it still looks monotone in three more runs it will still not be a
+finding without a diff that could cause it.
+
+The wait-bound pair at **1.01× across three runs** is the only thing here that would have been worth predicting,
+and it was predicted.
+
+### What this run cannot say
+
+**Nothing at all about the code**, which is the point: the interval it spans is two documents. Its entire
+contribution is the third timing sample and the confirmation that the gate still opens to exactly 18.
+
+**Nothing about the gated classes' coverage**, which has not changed. Seven gated classes, 18 gated methods,
+44 tests living in those classes.
+
+**Nothing about concurrency.** The fingerprint comparison has still never run under concurrent load —
+unchanged across four steps, two client wirings, eleven sweeps and **eight** torture runs. Eight repetitions
+of one sentence is the clearest signal in this ledger that the item needs a decision rather than another run:
+it wants a gated class that publishes a declaration, which changes what the torture suite asserts.
+
+**Nothing the sweep covers**, `--all` and the gated suite being disjoint; the sweep at `b19ed87` is the other
+half and is one documents commit behind this.
+
+**Windows is unchanged** — last green `10a013e`, 63 ledger entries ago.
+
+## 2026-10-27 — the fingerprint under concurrency, written up as a decision; the write-up found the prior gap
+
+Nine entries have closed with "the fingerprint comparison has never run under concurrent load." Asked to turn
+that into a decision, the first thing the decision needed was the code, and the code says the question is
+downstream of a bigger one.
+
+### Nothing on a running server publishes a declaration, so nothing can serve a scoped read
+
+`setFragmenting` has **eighteen references in the repository and not one production caller.** The interface
+default, the caching decorator's delegation, the two store implementations — and fourteen calls from seven test
+classes. `setContainment` has exactly one production caller, `RepositoryService.share`, and the HTTP share route
+passes `body.get("containment")` and nothing else.
+
+`declarationFingerprint` requires **both halves or none**, for the reason it states: "one half cannot name a
+cut: containment alone says what holds a partition together and nothing about where one ends." So on a running
+server it always returns empty. Both stores then decline before they load anything:
+
+```java
+String fingerprint = declarationFingerprint(projectId).orElse(null);
+if (fingerprint == null) {
+    return java.util.Optional.empty();
+}
+```
+
+And the write side needs both halves too — `assignmentFor` returns null unless each is non-blank, so
+**FORMAT_5 stamps "no declaration" on every snapshot a production server writes.**
+
+**The feature is dormant end to end.** Nothing stamps a partitioning; nothing could match one if it did. All
+four steps work and are tested, and every one of the seven test classes reaches past the service into the
+provider to call `setFragmenting` directly — which is exactly why the tests pass and the server cannot do it.
+
+### What that does to the concurrency item
+
+The two tears are real in the code, and worth stating precisely because they are what a test would target.
+**The reader's:** `declarationFingerprint` reads the halves through two separate provider calls, two separate
+connections in JDBC. **The writer's:** `setContainment` and `setFragmenting` are separate auto-commit `UPDATE`s
+on separate connections, with nothing transacting the pair. Either side can therefore assemble
+`fingerprintOf(newContainment, oldFragmenting)` — a fingerprint that was never published.
+
+The consequences, worked through rather than asserted:
+
+- **Reader tear: a transient spurious decline.** The torn fingerprint matches no stored stamp, `partitioningUnder`
+  returns empty, the scoped read declines and the caller falls back — counted by `scopedCheckoutFallbacks()`.
+  Fail-safe, and over as soon as the publish completes.
+- **Writer tear: a permanent silent one, and this is the case worth a test.** `assignmentFor` stamps the
+  snapshot with a fingerprint of the same torn pair it computed the assignment from, so the stamp is internally
+  consistent and describes a declaration that was never published. **No reader will ever match it.** That
+  snapshot's membership is dead weight for the life of the version: every scoped read of it declines, silently,
+  with nothing distinguishing it from a project that declared no cut.
+- **One incorrect-answer path, and it needs oscillation.** If a torn pair happens to equal a pair that *was*
+  published earlier, the gate matches and serves membership genuinely computed under the fingerprint it was
+  given. The gate's contract holds; the caller's intent does not, because it named a declaration the project has
+  abandoned.
+- **No corruption path.** Nothing writes a stamp that disagrees with the assignment beside it.
+
+**But none of it is reachable while no publish path exists.** The item is not untested, it is **unreachable** —
+and nine entries recorded it as a hole in the gate rather than as a hole in the feature's wiring.
+
+### Two claims this ledger carried forward and should not have
+
+**"The only correctness item in this design with no test of any kind" — five times.** Wrong. Seven classes and
+**41 tests** exercise the comparison: `AStaleAssignmentIsRefusedTest` (6) exists for the mismatch specifically,
+`Format5PartitionMembershipTest` (10), `AServerReadAnswersOnePartitionTest` (10),
+`PartitionsAreAssignedAtCommitTest` (6), `OnePartitionOverHttpTest` (6), `APartitionIsNotCarriedForwardWith
+ReusedBytesTest` (2), `TheDeclarationFingerprintHasOneSpellingTest` (1). One entry even says the mismatch "is
+deliberately mismatched in a unit test" — two hundred lines from an entry that denies any test exists. The
+accurate claim was always the narrow one: no test **under concurrency**.
+
+**"Closing it needs a gated class that publishes a declaration" — five times.** Asserted once and copied
+forward. A gate is needed for a *soak*; a bounded test needs none. That sentence is the whole reason the item
+was filed as a decision rather than a fix, and it was never checked.
+
+Neither is a drifted count, so neither extends the tally `CLAUDE.md` keeps for those. They are something else:
+**a claim that was true enough to repeat and never re-read.** The repetition is what made them look settled.
+
+### The decision
+
+**1. Wire a publish path, and remove the writer tear instead of testing it.** A
+`setDeclaration(projectId, containment, fragmenting)` on the service and a route, written as one statement or
+one transaction, makes a torn stamp impossible by construction and makes the feature reachable at the same time.
+Known cost: a new provider method means `CachingProviderDelegationTest` demands an explicit delegation — the
+`d9e0ecc` lesson, where the decorator's default would have worked and the guard is categorical.
+
+**2. Record the feature as dormant by design, and retire the concurrency line.** Cheapest and most honest if
+the feature is not meant to be reachable yet. It stops a tenth repetition of a gap nobody can reach.
+
+**3. A bounded, ungated concurrency test now.** Barrier, a publish racing scoped reads, a few seconds, no gate
+and no invariant change — so **not a decision but a fix**, available whenever wanted. Today it guards a path
+production cannot enter; after option 1 it guards the reader tear.
+
+**4. A gated soak.** The only option that is a decision on the original terms, because it turns the **18** into
+**19** and invalidates the invariant every torture entry has used to prove its run was real. Recommend against
+until option 1 exists, and even then prefer option 3.
+
+**Recommendation: 2 now, 1 when the feature is meant to be reachable, 3 alongside it, 4 not at all.** A test of
+an unreachable race guards nothing, and the honest ledger line today is "dormant", not "untested".
+
+### What this write-up cannot say
+
+**Nothing was built and nothing was tested.** No code changed; this is the decision, not its resolution.
+
+**The dormancy is read from the code, not observed on a running server.** It rests on a `grep` for callers, the
+`declarationFingerprint` contract and two `readPartition` bodies. Code readings in this ledger have looked this
+solid and been wrong — the residency assertion that inspected its own fixture, and the browser blocker this
+ledger named as step 4 when step 4 was not involved. **The cheap confirmation has not been written:** a
+server-level test asserting `checkout-partition` answers `scoped:false` for a project shared through the
+ordinary route, which would pin the dormancy as a fact rather than an inference, and would fail the day option 1
+lands — which is exactly when someone wants to know.
+
+**Whether the feature is supposed to be reachable yet is not this entry's call.** It is worth noting why the
+question went unasked for four steps: `partition-scoped-reads.md` still closes with "No step above has been
+built", three "as built" sections after that stopped being true. A note whose status line contradicts its body
+invites exactly this. Corrected in that file, with a pointer to this entry.
+
+**Windows is unchanged** — last green `10a013e`, 64 ledger entries ago.
+
+## 2026-10-27 — the publish path: the feature stopped being dormant, and the dormancy was confirmed on the way out
+
+The previous entry wrote the concurrency item up as a decision and found a prior one: nothing on a running
+server could publish the fragmenting half of a declaration, so the whole of partition-scoped reads was
+unreachable. Option 1 was to wire the publish path and remove the writer tear by construction rather than test
+it. Taken.
+
+The owed module run is green at the third attempt: core **376 / 0 / 0**, client **252 / 0 / 0**, server
+**1,097 / 0 / 6** (up 6, the new atomicity tests), client-kit **477**, TCK **162**, JSON-LD **255**, EMF layer
+**302 / 0 / 0**, integration tests **1,414 / 0 / 59** (up 4, the new end-to-end tests). The gated count is
+**still 18**, because everything added here is ungated. The browser suite is 38 files / 497 tests.
+
+### What was built
+
+`POST`/`GET /projects/{id}/declaration`, on both clients and over Hessian
+(`MetamodelEndpoint.declarationOf` / `setDeclaration`), gated **ADMINISTER** on `uploadMetamodel`'s reasoning:
+publishing containment *at share time* is a fact the sharer is already stating, but re-declaring a project that
+exists changes how every later snapshot is cut.
+
+**Both tears are closed, and closing one would not have been enough.** The writer's — `setContainment` and
+`setFragmenting` as separate auto-commit `UPDATE`s — and the reader's — `declarationFingerprint` assembling the
+halves through two accessors. An atomic write alone leaves a reader straddling the commit, so the JDBC store
+now does one `UPDATE` and one `SELECT`, the in-memory store takes one lock across both maps, and
+`declarationFingerprint` derives from a single observation. `CachingPersistenceProvider` delegates both
+explicitly; inheriting the interface defaults would have routed an atomic publish back through the torn shape
+while the decorator looked correct, which is the `d9e0ecc` lesson arriving where it was predicted to.
+
+Served over Hessian rather than recorded as debt because the work was two methods on an interface with one
+implementor. `checkout-partition`'s debt entry stands unchanged — that one needs the snapshot-stream wire format
+extended, which is the distinction the map exists to preserve. `declarationOf` returns
+`[containment, fragmenting]` as **one** call, since two accessors would have reintroduced the tear on the port
+whose clients hold the largest projects.
+
+### The code reading held, and the test that says so is the one the last entry said was missing
+
+The previous entry recorded its own dormancy finding as **read, not observed**, and named the confirmation it
+had not written: "a server-level test asserting `checkout-partition` answers `scoped: false` for a project
+shared through the ordinary route". That is now the **first assertion** of
+`APublishedDeclarationMakesScopedReadsReachableTest`, and it passed as written: a project shared through
+`/share`, committed, and asked for one partition answers `scoped: false` — before the publish, through the real
+routes. **The inference was correct.** Worth stating plainly, because the same entry listed two prior code
+readings on this feature that looked equally solid and were wrong, and a correct one deserves the same
+treatment as those did.
+
+### The tear, observed for the first time
+
+Nine entries asserted the tear from the code. The bounded race test — three readers against a publisher
+flipping between two declarations — reports it directly when either store is allowed to inherit the two-call
+default: `[tracks,holds/releases, releases,contains/tracks]`, **both** mixed pairs, in under two seconds. The
+test is ungated and bounded, as the decision recommended, so the **18** gated methods are still 18 and no
+torture entry's invariant moves.
+
+### The fixture that reached around the gap it covered
+
+Every test of steps 2–4 published through the provider, past the service. `OnePartitionOverHttpTest` said so in
+a comment — *"Published through the provider: the declaration has no wire route, being ADR 0018's surface"* —
+and that was true, and it was the dormancy, written down and accepted as a fixture detail. **That is how four
+steps shipped unreachable: the tests could do the thing no server could, and the comment explaining why was
+read as an explanation rather than as a finding.** All four of its call sites now publish through the route.
+
+### A chain of four guards, of which I predicted three
+
+I predicted three would fire — client parity, Hessian surface parity, OpenAPI coverage — ran all three, fixed
+what they asked for, and all three went green. That read as completeness, and the commit was pushed with the
+owed module run still going. It then found a **fourth and a fifth, in sequence**:
+
+1. **Predicted.** `ClientRouteParityTest` — two clients had to name the route. Wired both.
+2. **Predicted.** `HessianSurfaceParityTest` — serve it or record the absence. Served: two methods on an
+   interface with one implementor.
+3. **Predicted.** `OpenApiCoverageTest` — document the route. Documented.
+4. **Not predicted.** `HessianRouteCoverageTest` — a *third* Hessian map, in `docs/deployment.md`, whose rows
+   must name every method of the interface a path mounts. A path there is only a mount — one skeleton, one
+   interface — so the operations **are** the methods and a prose summary cannot be checked against a reflected
+   list. Fixed by naming the two new calls in that row.
+5. **Caused by the fix for 4.** `FalsificationManifestTest` — **two manifest rows anchor on the exact text of
+   the line step 4 made me edit**, so repairing one guard decayed two falsifications. Both anchors updated and
+   both rows **replayed by hand** to re-establish them: deleting the route-table row fails
+   `everyMountedRouteIsInTheDocumentedTable` with "the port mounts [/rpc/metamodels] and the route table never
+   mentions it", and eliding `uploadMetamodel` fails `everyCallOnEveryServedInterfaceIsNamedInItsRow` with
+   "serves uploadMetamodel(), the table's row does not name it". Anchors resolving is not the claim a row
+   makes; watching it fail is, so both dates move to today.
+
+**The lesson is sharper than the two earlier instances of this.** Both of those came back red on code I had
+changed and could have re-checked. This one came back red on a map I did not know existed, and then on a
+consequence of fixing it — a chain no amount of care in *predicting* would have walked, because step 5 does not
+exist until step 4's fix is written. **A predicted-guard sweep is not the owed run**, and the reason is now
+concrete: guards here are coupled to each other's artefacts, so satisfying one can decay another.
+
+### Two defects fixed in passing
+
+Both from `9687685`, the commit that added `setFragmenting`. `InMemoryPersistenceProvider.setContainment`
+also cleared the *fragmenting* map, mis-indented, inside its null branch — a store-parity divergence from every
+JDBC store that nothing tested because nothing clears a declaration. And its `fragmenting` map was a
+`ConcurrentHashMap`, alone among its neighbours and against the comment directly above them explaining why they
+are `synchronizedMap`. Neither was load-bearing; both are now consistent, and the maps are under one lock
+because the invariant spans them.
+
+### What this cannot say
+
+**Reachable is not used.** The dormancy line retires and its honest successor is narrower: both clients now
+*have* the call and no shipped caller makes it. Nothing publishes a declaration on its own.
+
+**And a client must still write both feature lists by hand**, which is the next gap and is worth naming
+precisely because the derivations exist. Containment is derivable — `EmfModelMapper.containmentFeatures`
+returns exactly the set this route wants. The fragmenting half is computed inside
+`TesseraPartitioningStrategy.partition` as a **local variable** and never exposed as names, and that class
+lives in `repository-emf`, the server-side facade, which is the wrong side for a client to call — the same
+Maven-cycle story the containment scan already went through twice, recorded in
+`EcoreContainmentPolicy`'s own note. So the publish path is reachable by hand and not yet by derivation.
+
+**The race test is bounded.** A few thousand interleavings on one machine establish that the window is closed
+under that load, not that no interleaving exists. What it does guarantee is the regression direction: it fails
+loudly against the two-call shape, which is the shape a future edit would reintroduce.
+
+**No sweep at this commit.** The module run is the broad check here; the gate's other fifty checks have not run
+against this change. Given that the module found two guards the targeted runs did not, that gap is worth
+naming rather than assuming benign.
+
+**And the manifest's budget is unchanged.** Two rows were repaired, none added, so the wall-clock ceiling
+`FalsificationManifestTest` holds is untouched — the race test went in as an ordinary ungated test rather than
+as a row, for the reason the manifest's own header gives about what a row costs forever.
+
+**Windows is unchanged** — last green `10a013e`, 65 ledger entries ago.
+
+## 2026-10-27 — the sweep at `54000e6`: 50 of 51, and both misses were mine
+
+**50 of 51**, and the one red was my own test file: `@vellum/client`'s typecheck on four
+`Object is possibly 'undefined'` errors in `test/declaration.test.ts`. 19 of 19 after the fix, so the gate is
+51 of 51 at this tree across the two passes.
+
+**The miss has a shape and it is the second instance of it.** `tsconfig.json` sets
+`noUncheckedIndexedAccess`, so `seen[0].method` is an error that **vitest does not see** — I ran
+`npx vitest run` on the new file and it passed five of five. I had run `npm run typecheck` earlier in the same
+piece of work, *before* writing that file, and did not run it again after. The previous sweep caught the same
+thing in the same way: a misplaced `@ts-expect-error` in `test/freshness.test.ts`, also green under vitest,
+also a typecheck I had run before adding the file rather than after. **Two sweeps, two reds, one habit:
+`npm run typecheck` belongs after the last test file is written, not before the first.** The project's idiom
+for this is `seen[0]!`, used in four existing test files.
+
+### Pre-flight, five checks, two needed action
+
+| surface | result |
+|---|---|
+| engine bundle | **STALE**, aged by `repository-core/.../MetamodelEndpoint.java` |
+| server dist | **stale**, from the `repository-server` edits — rebuilt |
+| the five linked dists | all current (rebuilt with the publish-path commit) |
+| browser binary | resolved, exists |
+| Postgres port | **down, stale pid file** — third time in this container |
+| Postgres role | present; the role created this morning survived again |
+| `--list` | 51, **0 skipped** |
+
+Both staleness cases were predictable from the diff rather than discovered twelve minutes into a run, which is
+the entire value of the four one-second commands: the commit touched `repository-core` and
+`repository-client` (the bundle's inputs) and `repository-server` (the dist's), so both guards were owed a
+rebuild before anything ran.
+
+Reactor figures from the `verify` tier: core **376 / 0 / 0**, client **252 / 0 / 0**, server
+**1,097 / 0 / 6**, integration tests **1,414 / 0 / 59**. Both Postgres halves correct — **5 skipped** in the
+plain `verify`, **0 skipped** in the tier, which is the publish path's first pass against a real database.
+
+### The other miss: a guard I excused, and should not have
+
+On seeing the bundle refusal I said it was the guard's **documented over-refusal** — the deliberate kind,
+`MetamodelEndpoint` being an interface that surely is not transpiled. **That was wrong.** The pom includes
+`com/humanfactor/emf/repository/api/*.java` wholesale, `MetamodelEndpoint.java` carries no exclude (only
+`ProjectManagementEndpoint.java` does), and `declarationOf` is in the rebuilt bundle. The guard refused
+correctly: editing that interface genuinely ages the transpiled engine.
+
+**The failure mode is worth more than the fact.** The over-refusal is real, it is documented two paragraphs
+from the guard, and it was the *available* explanation — so it got reached for instead of the include list,
+which is one `grep` away. An explanation that a document has pre-approved is the easiest kind to apply to a
+case it does not cover. It also would have understated the change: the browser's transpiled engine now carries
+the declaration surface, which the over-refusal reading implicitly denied.
+
+### What this sweep adds to the module run, and what it does not
+
+The owed module run was the broad check on the publish path. The sweep adds what the module cannot: the five
+`run-spa-*` tiers and the four contract tiers against a **rebuilt server dist that contains the new route**,
+the parity and release gates, and the browser suite with its five new declaration tests.
+
+**It does not exercise the new route against a live server from a browser.** No e2e harness publishes a
+declaration — the browser coverage is wire-shape tests against a mock, and the live coverage is Java. So the
+route's browser half is proven in shape and not in traffic, and the natural next piece of work is an e2e tier
+that publishes a declaration and then scopes a read in Chromium. Named here because "51 of 51 over the publish
+path" would otherwise read as more than it is.
+
+### What this run cannot say
+
+**Nothing about whether anyone publishes a declaration.** Unchanged from the previous entry and still the
+honest successor to the dormancy line: both clients have the call, no shipped caller makes it, and a client
+must still write both feature lists by hand because the fragmenting derivation is a local variable in a
+server-side class.
+
+**Nothing about the gated torture tiers**, which `--all` does not cover; last run at `b70efdc`, before the
+publish path existed. **This is the first sweep in a while where that gap has real content** — the commit
+changed `repository-server` and both stores, which is exactly the surface the torture classes exercise under
+induced faults. The two halves of this commit's evidence are not both in yet.
+
+**No timing reading.** The bundle and dist were rebuilt immediately before the run, so the first tier of
+several kinds pays a cold cost that has nothing to do with the change, and this container has already produced
+a 4.0× spread on one first-of-kind tier with nothing underneath it.
+
+**Windows is unchanged** — last green `10a013e`, 66 ledger entries ago.
+
+## 2026-10-27 — the torture tiers at `5ce2775`: the publish path under induced faults, and a threshold I set one run ago is already wrong
+
+| | tests | failures | skipped | module | wall |
+|---|---|---|---|---|---|
+| ungated | 1,414 | 0 | **59** | 5:46 | 6:54 |
+| `-Dvellum.torture=true` | 1,414 | 0 | **41** | 13:57 | 14:57 |
+
+**Delta exactly 18**, same per-class decomposition, every other module unchanged: core **376 / 0 / 0**, client
+**252 / 0 / 0**, server **1,097 / 0 / 6**, client-kit **477**, TCK **162**, JSON-LD **255**, EMF layer
+**302 / 0 / 0**.
+
+### The first torture run in three that could have found something
+
+The previous two were negative controls — documents-only diffs the Java suite cannot reach. This interval is
+**14 Java files**, among them `JdbcPersistenceProvider`, `InMemoryPersistenceProvider`,
+`SecuredRepositoryService` and `RepositoryHttpServer`: the stores and the server, which is precisely what the
+gated classes drive under induced faults. `JdbcTortureTest` and `PowerCutTortureTest` exercise the store the
+publish path changed, and the in-memory store gained a `synchronized (declarationLock)` on both halves of a
+declaration write.
+
+**Nothing failed.** That is the result the publish-path work owed and had not had: the sweep's fifty checks and
+the module run both pass on a quiet tree, and this is the first evidence that the atomic publish and the
+single-statement read hold up with faults injected around them.
+
+### The ~1.20× threshold I added one run ago is exceeded by the next sample
+
+Every class came down together:
+
+| class | `07578c0` | `65ef112` | `b70efdc` | `5ce2775` | step |
+|---|---|---|---|---|---|
+| `TortureContentionTest` | 211.9 s | 213.8 s | 213.5 s | **209.3 s** | 0.98 |
+| `HttpTortureTest` | 176.1 s | 178.4 s | 176.5 s | **176.3 s** | 1.00 |
+| `TierATortureTest` | 56.7 s | 59.7 s | 61.8 s | **50.0 s** | **0.81** |
+| `LostAnswerTortureTest` | 17.0 s | 17.8 s | 17.9 s | **15.1 s** | 0.84 |
+| `PowerCutTortureTest` | 30.4 s | 35.4 s | 31.5 s | **27.6 s** | 0.88 |
+| `HessianTortureTest` | 4.2 s | 4.6 s | 4.3 s | **3.8 s** | 0.88 |
+| `JdbcTortureTest` | 22.1 s | 23.1 s | 23.0 s | **20.9 s** | 0.91 |
+| whole run | 16:06 | 16:40 | 16:22 | **14:57** | 0.91 |
+
+**The model fits again and the threshold does not.** The wait-bound pair sat at 0.98 and 1.00 while every
+CPU-bound class fell 9–19% together — container speed, exactly as described, and the change caused none of it.
+
+But the previous entry wrote **~1.20×** into `CLAUDE.md` as this class's uninformative-step bound, called it
+"measured, not estimated", and derived it from a three-point range of 1.16×. **`PowerCutTortureTest`'s
+four-point range is now 27.6–35.4 s, which is 1.28×** — larger than the threshold set from the shorter series.
+A number derived from three samples was exceeded by the fourth.
+
+**So the threshold is withdrawn rather than raised**, because raising it would be the same error a third time:
+1.16× from three points, 1.28× from four, and no reason to believe five points stop there. The file already
+carries the rule that covers this — *no cross-run comparison of a CPU-bound tier is informative at one sample
+per run, not a step, not a span, not a trend* — and a per-class threshold sitting two paragraphs above it was
+in tension with it from the moment it was written. **This is the fourth timing claim withdrawn in this
+project**, and the first one I made myself and then retired with the next sample rather than leaving for
+someone else to trip over.
+
+### And `TierATortureTest`'s monotone rise broke, as predicted
+
+It read 56.7 → 59.7 → 61.8 last run and the entry recorded it as "the third causeless instance of the shape
+this section warns about… **explicitly not a finding.** If it still looks monotone in three more runs it will
+still not be a finding without a diff that could cause it." The fourth point is **50.0 s** — a 0.81 step, below
+its first-ever sample. One run, not three, and the shape is gone. Recorded because declining to call it a trend
+was the right call and this is what makes that checkable rather than merely cautious.
+
+### What this run cannot say
+
+**Nothing about the browser half of the publish path**, which no Java suite reaches. The route is proven in
+shape by five mock tests and in traffic only from Java; the e2e tier that publishes a declaration and scopes a
+read in Chromium is still the named next piece.
+
+**Nothing about concurrency on the *fingerprint* beyond what the publish path's own tests say.** The bounded
+race test lives in `repository-server`'s suite and ran here as an ordinary test; the gated classes do not
+publish declarations, so the torture suite still does not race a declaration against commits. That was option 4
+in the decision and remains not taken: it would turn the 18 into 19.
+
+**No claim that the container is faster for a reason.** Four runs, one machine, nothing controlled.
+
+**Windows is unchanged** — last green `10a013e`, 67 ledger entries ago.
+
+## 2026-10-27 — the declaration tier: 10 of 10 in a browser, and a second dormancy underneath the first
+
+The previous two entries both closed by naming the same owed piece: the publish route's browser half was proven
+**in shape and not in traffic** — five wire-shape tests against a mock, every live assertion in Java. Built:
+`e2e/run-declaration.mjs`, real Chromium against the real server dist, **10 of 10**. The gate goes 51 → 52.
+
+### The ordering is the exercise, not any single call
+
+Any one of these answers can be made to look right alone. The sequence cannot: unscoped before the publish,
+scoped after a commit under it, and **the pre-declaration version still unscoped**, because an assignment is
+computed where a snapshot is stored and publishing does not reach back. A server that served scoped reads by
+walking the project would pass the middle check and fail that one. Then a retraction, and later commits stop
+scoping.
+
+### The second dormancy: a declaration is not enough, the store has to be able to scope
+
+The tier's first run published a declaration successfully, read both halves back, and still answered
+`scoped: false`. The banner said why: **`standalone, in-memory`.**
+
+`PartitionScopedReads` is a probe so that a provider which cannot serve a scoped read declines rather than
+guessing, and its docstring states the case outright — *"an in-memory provider holding decoded versions can
+satisfy none of it."* The capability needs a FORMAT_5 blob carrying a stored partitioning; the in-memory store
+holds decoded versions. So **the standalone default server cannot serve a scoped read however it is
+declared.**
+
+That is a narrower dormancy sitting underneath the one the publish path fixed, and it had the same shape: true,
+written down in a docstring, and stated nowhere as a deployment fact. Two entries ago the finding was "nothing
+can publish a declaration"; this one is "publishing is not sufficient — reachable needs a database". **Both were
+discoverable only by driving the thing end to end**, and in both cases the code said so to anyone who went
+looking for the sentence afterwards.
+
+A second condition came with it: **snapshot interval 1**. A scoped read is index-based and only a snapshot has
+an index, so at the shipped default of 5 the branch head is a delta four times in five. That limitation is
+recorded in the design note as a step-3 property; what the tier adds is that it bites a *live server* exactly as
+it bites a unit fixture. Both conditions are removed in the tier, because the tier is about the verb, and both
+are now written in the design note — a deployment that declares a cut and reads nothing back has no error to go
+on, and these are the first two things to check.
+
+### The positive checks were watched failing twice, which beats an injection
+
+The three checks that assert a *successful* scoped read failed for two distinct real reasons before passing:
+once because the store could not scope, once because the head carried no snapshot. **That is better evidence
+they are not vacuous than any planted fault would have given**, because neither failure was arranged — and this
+project has a recorded case of an assertion that looked like its strongest and was inspecting its own fixture.
+No manifest row was added: the tier needs a Chromium launch and a server start, which is the expensive class
+the manifest's header says to guard in its own test and record here instead.
+
+### The count chain fired again, exactly as the previous entry described it
+
+That entry's closing claim was that guards here are coupled to each other's artefacts, so satisfying one can
+decay another. One new tier, and the published total moved 219 → 229, which has **three** dependents:
+
+1. `BrowserTierCountsTest` sums the rows in Java with its own workflow parser.
+2. `ci-tiers.test.ts` sums the same number in TypeScript with a different parser — two independent readers of
+   one published figure, deliberately, so that a drifting parser turns one of them red.
+3. A falsification row anchored on the **text of the sum itself** (`142 + 77 torture = 219`).
+
+All three updated; the row's anchor repaired, replayed by hand until it failed with its expected message, and
+its date moved — a resolving anchor is not the claim a row makes. **The second reader is the part worth
+noticing**: it is not duplication, it is the thing that makes two readers of one file survivable, and it earned
+itself here by failing independently of the Java guard.
+
+### What this run cannot say
+
+**Nothing about the default deployment.** The tier proves the arc on a node with a JDBC store and interval 1.
+A standalone in-memory node still cannot scope, and that is now a documented condition rather than a surprise —
+but it is also **untested as a negative**: nothing asserts that an in-memory node answers `scoped: false`
+cleanly rather than failing some other way. That assertion would be cheap and is not written.
+
+**Nothing about Postgres.** H2 in memory is a JDBC store and satisfies the probe; whether the Postgres dialect
+stamps and reads partitionings identically is covered only by the gated Postgres tier's five tests, which do not
+touch partitioning.
+
+**No sweep or torture run at this commit.** The tier itself, the browser suite, the client typecheck and the
+docs-tagged pass are what ran. The sweep this tier now belongs to has not been run with it in.
+
+**Windows is unchanged** — last green `10a013e`, 68 ledger entries ago.
+
+## 2026-10-27 — the sweep at `4d5cd56`: 52 of 52 in one run, with the new tier inside the gate
+
+**52 of 52, 0 skipped, nothing re-run** — the second sweep in this container to need only one attempt, and the
+first to include `run-declaration.mjs`, which passed its 10 of 10 *inside* the gate at 4.6 s rather than only
+by hand. That is the thing a new tier actually owes: a tier that passes when its author runs it and has never
+run in the sweep is a tier whose place in the gate is untested.
+
+Reactor figures from the `verify` tier, unchanged: core **376 / 0 / 0**, client **252 / 0 / 0**, server
+**1,097 / 0 / 6**, integration tests **1,414 / 0 / 59**. Both Postgres halves correct — **5 skipped** in the
+plain `verify`, **0 skipped** in the tier.
+
+### Pre-flight, and the one surface that needed it
+
+Five checks, four clean: engine bundle fresh, all dists current, the browser resolver finding build 1243, and
+`--list` at 52 / 0 skipped. The fifth was Postgres, **down with a stale pid file for the fourth time in this
+container** — and this time `pg_ctlcluster` took long enough to be moved to the background mid-command, which
+is new. The role and database created this morning survived again.
+
+Nothing in that needed thought, which is the point of writing the checks down as commands: the diff since the
+last sweep is JavaScript and documents, so the two Maven-built artefacts were predictably fresh and the only
+question was the database.
+
+### The count-paragraph drift, fixed in the same breath as being caused
+
+`CLAUDE.md`'s check-count paragraph exists to say that hand-maintained counts drift and `--list` is the
+authority. The commit that added the tier moved its headline to 52 and **left "treat the 51 as a dated
+observation" standing two lines below**, so for exactly one commit the paragraph about numbers drifting
+disagreed with itself about its own subject.
+
+Noticed during this sweep's pre-flight, fixed before the run, and worth recording for its *scale* rather than
+its content: the three earlier instances this file lists took a tier addition and weeks, or sixteen ledger
+entries, to be caught. This one took one commit and two lines — and it was caused by the same hand that had
+just finished writing about the previous one. The remedy added is a sentence anyone can follow without
+understanding the history: **change both halves or neither.**
+
+### What this run cannot say
+
+**Nothing about the gated torture tiers**, which `--all` does not cover. They last ran at `5ce2775`, and the
+interval since is the declaration tier plus documents — JavaScript and markdown, nothing a torture class can
+reach. So unlike the previous sweep's entry, **that gap has no content this time**, and saying so is the
+distinction the two entries are for.
+
+**Nothing about an in-memory node answering the negative cleanly.** The tier proves the arc on a JDBC store
+with interval 1, and the previous entry named the missing negative: nothing asserts that a standalone
+in-memory node answers `scoped: false` rather than failing some other way. Still unwritten, still cheap.
+
+**Nothing about Postgres and partitioning.** The Postgres tier's five tests pass and none of them touch a
+declaration or a scoped read. H2 satisfies the probe; whether the Postgres dialect stamps and reads
+partitionings identically is untested, and that is now the oldest unexamined corner of this feature.
+
+**No timing reading.** The first Tycho tier ran 71.0 s against this container's earlier 219.6 / 54.4 / 81.5,
+and its later sibling 125.0 s against 139.0 / 128.6 / 143.7 — a fourth sample of a first-of-kind tier whose
+four-point range is now 54.4–219.6 s, which is the same lesson the withdrawn per-class threshold taught and
+needs no new number attached to it.
+
+**Windows is unchanged** — last green `10a013e`, 69 ledger entries ago.
+
+## 2026-10-27 — the torture tiers at `fa4e340`: a third negative control, predicted in advance this time
+
+| | tests | failures | skipped | wall |
+|---|---|---|---|---|
+| ungated | 1,414 | 0 | **59** | 7:49 |
+| `-Dvellum.torture=true` | 1,414 | 0 | **41** | 16:02 |
+
+**Delta exactly 18**, same per-class decomposition, every other module unchanged. This entry is short on purpose.
+
+### What is new is that it was called beforehand
+
+Zero Java changed since `5ce2775`: the interval is one workflow file, five documents and three JS/TS files. So
+this is the third consecutive negative control — and the first that was **identified as one before the run
+rather than after it.** The previous sweep's entry said the torture gap "has NO content this time, the interval
+being JavaScript and markdown that no torture class can reach", and this run is that sentence being checked
+rather than assumed. The difference is small and worth having: two entries ago the control status was a reading
+of the diff after the fact; here it was a prediction, stated, and then confirmed.
+
+**And the honest note about value: a third null is worth less than the first.** The first established that a
+causeless step can appear; the second supplied the point that retired a threshold; this one confirms the gate
+still opens to 18 and nothing more. Periodic confirmation is not worthless — the 18 is the only thing that says
+a torture run was real — but it is twenty-three minutes for one bit.
+
+### The fifth per-class sample, with no number minted from it
+
+| class | five samples | range |
+|---|---|---|
+| `TortureContentionTest` | 211.9, 213.8, 213.5, 209.3, **211.6** | 1.02× |
+| `HttpTortureTest` | 176.1, 178.4, 176.5, 176.3, **176.3** | 1.013× |
+| `PowerCutTortureTest` | 30.4, 35.4, 31.5, 27.6, **29.9** | 1.28× |
+| `TierATortureTest` | 56.7, 59.7, 61.8, 50.0, **53.4** | 1.24× |
+| `JdbcTortureTest` | 22.1, 23.1, 23.0, 20.9, **21.4** | 1.10× |
+| `LostAnswerTortureTest` | 17.0, 17.8, 17.9, 15.1, **15.3** | 1.19× |
+| whole run | 16:06, 16:40, 16:22, 14:57, **16:02** | 1.11× |
+
+`PowerCutTortureTest`'s fifth point landed **inside** the four-point range, which did not grow. **That is not
+evidence the range is 1.28×**, and the previous entry's lesson is exactly why it must not be written as one: a
+bound that survives one more sample is a bound that has survived one more sample. `CLAUDE.md` now says to quote
+no per-class threshold, and this run is the first chance to honour that rather than restate it.
+
+The wait-bound pair at **1.02× and 1.013× over five samples** remains the only thing in this series worth
+predicting, and the whole run going 14:57 → 16:02 while that pair held is container speed for the fifth time.
+
+### What this run cannot say
+
+**Nothing about the four commits since the last one** — a browser-e2e tier, a verification-map total, a
+falsification row and documents. The sweep at `4d5cd56` is their evidence, including the declaration tier's
+10 of 10 inside the gate.
+
+**Nothing about the declaration surface at all**, which is the thing most recently built: the gated classes do
+not publish declarations, and racing one against commits remains option 4 of the decision — not taken, because
+it would turn the 18 into 19.
+
+**Nothing about Postgres and partitioning.** Still the oldest unexamined corner: the gated Postgres tier's five
+tests pass and none touch a declaration or a scoped read.
+
+**Windows is unchanged** — last green `10a013e`, 70 ledger entries ago.
+
+## 2026-10-27 — partitioning on PostgreSQL: the oldest unexamined corner, and two guards about the attempt to examine it
+
+Five entries have closed by naming this gap: every partitioning test ran on H2, and the Postgres tier's five
+tests cover the fleet-shared stores without touching a declaration or a scoped read. Closed.
+`PostgresPartitionedReadIntegrationTest`, **4 of 4 against a real PostgreSQL 16**.
+
+### Why it was a real gap and not a completeness ritual
+
+`VellumSchema` names the reason itself: `versions.data` is *"the ONE column whose storage class has to differ
+by dialect"* — `BYTEA` on PostgreSQL, which TOASTs a large value out of line, against `BLOB` on H2, chosen
+because H2 holds `BYTEA` inline and retained **8–9× one row** on this project's own measurement.
+
+A partition-scoped read is built entirely on reading that column *lazily*. `PartitionReads.of` requires the
+snapshot's state to be a `BlobBackedProject`, and `JdbcPersistenceProvider.lazySnapshotAt` carries its own
+comments about `rs.getBytes` materialising the whole BYTEA where `getBinaryStream` does not. **So "does the
+saving survive on Postgres" had a dialect-specific answer, and the answer was never checked.** It survives:
+`residentElements()` is 0 after a scoped read on BYTEA, exactly as on H2.
+
+The four tests are the declaration's two columns written and read as one; FORMAT_5 stamped at commit into BYTEA
+and read back, answering a non-root member with its real root; the undecoded-snapshot assertion; and the
+stale-declaration refusal.
+
+**The third is the class's reason for existing and it is falsified on this dialect**, with the injection the H2
+test records: `elementForReading` swapped for `element` gives `expected: <0> but was: <7>` — the partition's
+seven members promoted into the overlay. Without it, a buffering driver or pool would leave every other
+assertion passing while the saving was gone, which is precisely the failure a dialect difference would produce.
+
+**No manifest row.** The injection needs a live PostgreSQL, which is environment-dependent rather than merely
+expensive — a worse fit than the Tycho case the manifest's header already keeps out. Recorded here instead,
+which is what that header says to do.
+
+### The tier would have hidden the whole class
+
+The step ran `-Dtest=PostgresStoreIntegrationTest` — **a specific class**. A second class gated the same way
+would have compiled, self-skipped nowhere, and simply never run on the only tier that sets `POSTGRES_URL`. It
+would have looked like coverage and been a file.
+
+The first fix was a glob, `-Dtest=Postgres*IntegrationTest`. The owed module run then produced two guards.
+
+### `EnvGatedSuitesAreWiredTest` suspected its own scan, and was right
+
+Its message says: *"no workflow was found running any self-disabling suite, so this check verified nothing —
+and with nothing reported unwired above, the `-Dtest=` scan or the annotation scan has drifted rather than CI
+having changed."* It had. The pattern is `-Dtest=([A-Za-z0-9_$]+)`, which matched up to the `*`, resolved to no
+class, and dropped the step's suites entirely.
+
+**A guard that names its own instrument as a candidate is a guard worth having**, and this is the first time in
+this ledger one has done so and been correct about it. The alternative reading — "CI changed" — was available
+and wrong.
+
+So the step names both classes and **the scan now reads a comma-separated list**, which closes a hole the glob
+would have papered over instead: the old pattern stopped at the first comma, so a step running two gated suites
+was read as running only the first, and the second was invisible to the wiring check while looking wired to
+anyone reading the YAML. Falsified by removing `POSTGRES_URL` from the step — the guard now names **both**
+classes, where before it could only have named one.
+
+Explicit costs nothing in coverage, which is why it is the right answer rather than merely the compatible one:
+a third class forgotten in that step is caught by the count reconciliation below.
+
+### `InvocationInventoryTest`: the map said 5, the sources gate 9
+
+The second guard. `verification-map.md` is the document whose job is "what is gated and how to enable it", and
+its POSTGRES_URL row still said five. Updated to nine with the split named — five for the fleet-shared stores,
+four for partition-scoped reads against BYTEA — and that reconciliation is what makes the explicit list safe.
+
+### Figures
+
+Module green: core **376 / 0 / 0**, client **252 / 0 / 0**, server **1,101 / 0 / 10**, integration tests
+**1,414 / 0 / 59**. The server module moved from 1,097 / 0 / 6: **+4 tests and +4 skips**, which is the new
+class self-skipping in the default build and running only where the variable is set. The Postgres tier is now
+**9** tests. The **18** gated torture methods are untouched — this class gates on an environment variable, not
+on `vellum.torture`.
+
+### What this cannot say
+
+**Nothing about Postgres under the other dialect-sensitive paths of this feature.** The four tests cover the
+declaration columns, stamping, lazy reading and the stale gate. The commit-path *assignment* walk, the
+snapshot-interval interaction and the caching decorator over a real database are all still H2-only.
+
+**Nothing about an in-memory node answering the negative cleanly** — still the cheap unwritten test, now the
+oldest named gap in this feature's list, since this entry closes the one that held that title.
+
+**No sweep at this commit.** The module run is the broad check; the gate's other fifty-one checks have not run
+against this change.
+
+**Windows is unchanged** — last green `10a013e`, 71 ledger entries ago.
+
+## 2026-10-27 — the in-memory negative, written at last; and a test that would not compile because the language already guaranteed it
+
+The gap three entries named in the same words, each time calling it cheap. **That is exactly the kind of test
+that never gets written**, and the three repetitions are the evidence: an item described as cheap and left
+undone three times is not being deferred on cost. `AnInMemoryNodeDeclinesScopedReadsCleanlyTest`, **4 of 4**,
+and the owed module run green at the first attempt: integration tests **1,418 / 0 / 59**, up exactly 4 from
+1,414 with **no new skips**, which is the right shape for an ungated class.
+
+### What "cleanly" was made to mean
+
+A standalone node cannot serve a partition-scoped read at all — `PartitionScopedReads` is a probe so a provider
+that cannot serve one declines rather than guesses, and an in-memory provider holding decoded versions has no
+FORMAT_5 blob to read a partitioning out of. The unasserted half was that it declines *cleanly*, and a test of
+"it returns empty" would have been nearly worthless, because a mis-built fixture returns empty too.
+
+So **every other precondition is satisfied on purpose**: the declaration is published through the route and
+reads back, a commit lands under it, the interval is 1 so the head carries a snapshot, and the member is a real
+element of a real partition. The only missing thing is the capability, so a 500, a throw, an empty project or a
+short fragment each has one attributable cause. Two further things carry the claim:
+
+- **The 200 is proven indirectly but soundly.** `RepositoryHttpClient` throws on a non-2xx status, so an empty
+  `Optional` from `checkoutPartition` *is* the evidence that the server answered normally. No status assertion
+  was needed, and writing one would have been weaker — it would have passed against a client that swallowed
+  errors.
+- **A companion test reads the whole project on the same node** and finds every element. Without it the first
+  test proves nothing about partitioning: a node that could not serve anything would pass it.
+
+The fallback is also **counted** rather than inferred — `scopedCheckoutFallbacks()` reads 1 after the negative
+and 0 after a whole-project read, which is the instrument that distinguishes a deployment where partitioning
+does nothing from one where it works.
+
+### The assertion that would not compile, which is the entry's finding
+
+The structural test was first written as `new InMemoryPersistenceProvider() instanceof PartitionScopedReads`
+and **javac rejected it**: the class is `final` and does not implement the probe, so the `instanceof` is
+provably false and is a compile error, not a passing assertion.
+
+**That is a stronger guarantee than the test was trying to buy** — the language, not a suite, forbids this
+provider from claiming the capability while it stays final. It is also *invisible*: a guarantee that shows up
+as nothing in a test report is one a future reader cannot find. So the assertion stays, through the
+`PersistenceProvider` type the engine's probe actually sees, and its comment records both halves: the compile
+error is the real guard today, and the assertion is what fails loudly on the day the class gains the interface
+without being able to honour it.
+
+Worth recording because the instinct on hitting that compile error is to delete the test as redundant. It is
+not redundant; it is a different guard with a different trigger, and the class is only `final` until someone
+has a reason.
+
+### Falsified at both layers
+
+Injecting a throw where the engine's probe declines — `UnsupportedOperationException` instead of
+`Optional.empty()` — fails **two** of the four: the engine test directly, and the HTTP test through what would
+have been the 500. The structural test and the whole-project test stayed green, correctly, because neither is
+about that behaviour. A falsification that reddens exactly the tests whose subject moved, and no others, is the
+most one can ask of an injection.
+
+### What this cannot say
+
+**Nothing about the launcher's own wiring.** The test builds the in-memory provider directly, as the standalone
+server does when no `vellum.db.url` is set; it does not assert that `ServerLauncher` chooses that provider in
+that configuration. A change making the launcher default to a JDBC store would leave this test green and
+correct while the deployment it describes no longer existed.
+
+**Nothing about the other store that cannot scope.** `CachingPersistenceProvider` delegates `readPartition`, so
+it scopes when its delegate does — but a caching decorator over an *in-memory* delegate is untested in either
+direction.
+
+**Nothing new about Postgres.** The three H2-only paths the previous entry named — the commit-path assignment
+walk, the snapshot-interval interaction, the caching decorator over a real database — are untouched and are now
+the oldest remaining gaps in this feature.
+
+**No sweep at this commit.** The module run is the broad check.
+
+**Windows is unchanged** — last green `10a013e`, 72 ledger entries ago.
+
+## 2026-10-27 — the sweep at `b0056fe`: 52 of 52, and the Postgres table finally has four cells
+
+**52 of 52, 0 skipped, one run** — the third single-attempt sweep in this container, and the first to cover
+both of the partitioning gaps that five entries had named open.
+
+Reactor figures from the `verify` tier: core **376 / 0 / 0**, client **252 / 0 / 0**, server
+**1,101 / 0 / 10**, integration tests **1,418 / 0 / 59**.
+
+### The Postgres halves, which are now halves of something worth splitting
+
+Every recent entry has carried a two-row table: the tier runs the gated tests, the plain `verify` skips them. It
+was true and it was thin, because both rows described one class. With `PostgresPartitionedReadIntegrationTest`
+in, the same table says something:
+
+| class | in the tier (`POSTGRES_URL` set) | in the plain `verify` |
+|---|---|---|
+| `PostgresStoreIntegrationTest` | 5 run, **0 skipped** | 5 run, **5 skipped** |
+| `PostgresPartitionedReadIntegrationTest` | 4 run, **0 skipped** | 4 run, **4 skipped** |
+
+**Four cells rather than two, and the bottom row is the one that was missing for the whole life of this
+feature.** It also makes the claim checkable in both directions at a glance: nine gated tests, nine skips
+without the variable, zero with it — which is exactly the reconciliation `InvocationInventoryTest` enforces
+against the verification map and the number that map now publishes.
+
+### Pre-flight
+
+Engine bundle fresh, dists current, browser resolver finding build 1243 — all predictable from the diff, which
+was two Java **test** classes, documents and one workflow line, so nothing the two Maven artefacts are built
+from had moved. The one surface needing action was Postgres, **down with a stale pid file for the sixth time in
+this container**; started before the run so the 52nd check would not be the lesson a third time. The role
+persisted, as it has every time since it was created.
+
+### What this run cannot say
+
+**Nothing about the gated torture tiers**, which `--all` does not cover. They last ran at `fa4e340`, and the
+interval since is two Java test classes plus docs — **no production Java at all**, so the gap again has no
+content, which is the second consecutive sweep where that is true and worth saying rather than implying.
+
+**Nothing about the launcher's own wiring**, named by the previous entry: the in-memory test builds that
+provider directly and does not assert `ServerLauncher` selects it when no `vellum.db.url` is set. A launcher
+that defaulted to JDBC would leave every check here green while the deployment the test describes stopped
+existing.
+
+**Nothing about the three H2-only paths** — the commit-path assignment walk, the snapshot-interval interaction
+and the caching decorator over a real database. These are now the oldest open items in this feature, and the
+caching decorator has a sharper form worth recording: it delegates `readPartition`, so a decorator over an
+in-memory delegate is untested in **either** direction — it should decline, and nothing says so.
+
+**No timing reading.** Nothing in the diff could move a tier, and this container has already produced a
+54.4–219.6 s range on one first-of-kind tier with nothing underneath it.
+
+**Windows is unchanged** — last green `10a013e`, 73 ledger entries ago.
+
+## 2026-10-28 — the torture run at `2505b06`: the sixth per-class sample, and the first number this series has *predicted*
+
+**1,418 / 0 / 41** with the flag against the sweep's ungated **1,418 / 0 / 59** — a delta of exactly **18**, so
+the gate opened, which is the only thing that makes the rest of this entry a measurement rather than a story.
+All seven gated classes green, 0 skipped in each, 44 tests across them; 11 surefire reports from `it.torture`.
+Whole run **15:11**, integration module 14:07. The install came first and the `it.build` scans passed, so the
+module-count floor was not the subject.
+
+**The diff was checked before the stopwatch.** The interval since `fa4e340` is documents, one workflow line and
+three Java **test** files — no production Java — so the suite cannot reach anything that changed and no ratio
+below needed repeats to interpret. That is the cheap first move the ninth run's entry established, used here as
+intended rather than rediscovered.
+
+### The sixth sample in this container
+
+| class | six samples | range |
+|---|---|---|
+| `TortureContentionTest` | 211.9, 213.8, 213.5, 209.3, 211.6, **208.7** | 1.024× |
+| `HttpTortureTest` | 176.1, 178.4, 176.5, 176.3, 176.3, **175.3** | 1.018× |
+| `PowerCutTortureTest` | 30.4, 35.4, 31.5, 27.6, 29.9, **26.2** | **1.35×** |
+| `TierATortureTest` | 56.7, 59.7, 61.8, 50.0, 53.4, **50.4** | 1.24× |
+| `JdbcTortureTest` | 22.1, 23.1, 23.0, 20.9, 21.4, **22.0** | 1.10× |
+| `LostAnswerTortureTest` | 17.0, 17.8, 17.9, 15.1, 15.3, **15.2** | 1.19× |
+| whole run | 16:06, 16:40, 16:22, 14:57, 16:02, **15:11** | 1.115× |
+
+### `PowerCutTortureTest`'s range grew, on exactly the sample that was predicted to grow it
+
+This is the entry's finding, and it is the first time this series has confirmed something instead of retiring
+it. The previous entry had five points spanning **1.28×** and refused to mint them as a bound, on the explicit
+ground that *"a bound that survives one more sample is a bound that has survived one more sample"* — the fifth
+point had landed **inside** the four-point range, which is the shape that most invites the error. The
+withdrawal of the ~1.20× threshold two entries before rested on the same prediction in plainer words: *nothing
+suggesting five would stop*.
+
+The sixth point is **26.2 s**, below all five predecessors, and the range is now **1.35×** — wider than the
+number that was refused. **Restraint that pays off one run later is the cheapest possible confirmation**, and
+it is worth recording as a positive result rather than as another absence: four timing claims have been
+withdrawn on this branch and none of the withdrawals had yet been *vindicated* by a later sample. This one is.
+
+### The band's floor was crossed, which is the band's problem and not the model's
+
+`TortureContentionTest` at **208.7 s** is the first sample in thirteen to fall outside the documented
+**209.2–213.5 s** — by 0.5 s, **0.24%**. Nothing in the wait-bound model is in trouble: flat to ~1–2% across
+two containers while CPU-bound classes move 1.2–1.5× is exactly what it claims, and `HttpTortureTest` read
+175.3 s, inside its own band.
+
+**What is in trouble is the habit of quoting the pair as endpoints.** An interval restated from a series that
+was itself declared finished as an instrument is a hand-maintained number like any other, and this branch has
+had three hand-maintained counts drift (the 51 checks, the `it/torture/` files, the typed Windows line) and four
+timing claims withdrawn. Two endpoints are a standing invitation for a future run to report a quarter of one
+percent as news, and the durable claim never needed them. `CLAUDE.md` now carries the tolerance form — *these
+two classes hold to ~1–2%* — beside the historical bands, which stay as written because they are true of the
+seven runs that produced them.
+
+### What this run cannot say
+
+**Nothing about the 52-check sweep.** It ran separately at `b0056fe`; the diff since is this ledger's own text.
+
+**Nothing about Postgres**, because no torture class is gated on `POSTGRES_URL`. The two Postgres classes ran
+in the sweep's tier and are untouched here.
+
+**Nothing about the partitioning feature at all** — and this is the one worth stating plainly, because the last
+several commits were about little else. None of the seven gated classes touches `readPartition`, the
+declaration route or the fingerprint, so a green here is not evidence about that work. The three H2-only paths
+and the caching-decorator-over-in-memory gap stand exactly where the previous entry left them.
+
+**Nothing derived from the file.** The gate count was re-counted by `grep` before the run — 18 methods, 7
+classes — rather than taken from `CLAUDE.md`, which is the practice that paragraph asks for.
+
+**Windows is unchanged** — last green `10a013e`, 74 ledger entries ago.
+
+## 2026-10-28 — the sweep at `c5792ba`: 52 of 52, and a 2.24× tier whose own clock says it got faster
+
+**52 of 52, 0 skipped, one run** — the fourth single-attempt sweep in this container. Reactor figures are
+**identical** to the previous sweep in every module: core **376 / 0 / 0**, client **252 / 0 / 0**, server
+**1,101 / 0 / 10**, integration tests **1,418 / 0 / 59**. That is the right result for an interval whose whole
+diff is this document and `CLAUDE.md`, and it is worth one line rather than a section.
+
+The Postgres table is unchanged and still four cells: `PostgresStoreIntegrationTest` 5 run / 0 skipped in the
+tier against 5 skipped in the plain `verify`, `PostgresPartitionedReadIntegrationTest` 4 / 0 against 4 skipped.
+Nine gated, nine skips without the variable, zero with it.
+
+**Pre-flight: Postgres was down with a stale pid file for the seventh time in this container**, started before
+the run. The role persisted, as every time since it was created. Engine bundle, server dist and all `file:`
+dists fresh, browser resolver on build 1243 — all predictable from a documents-only diff.
+
+### The run's value is as a timing control, because this interval has provably zero signal
+
+Every previous sweep entry has declined a timing reading on the ground that nothing in the diff could move a
+tier. **That is exactly what makes this pair of sweeps the measurement the timing section has never had.** The
+fourth reading says *"neighbours held" means nothing unless the neighbours are sensitive to what you are
+controlling for* and the control has to be a tier that would have moved. Here the question is inverted: with no
+production change at all, **every one of the 52 tiers is a control**, so the spread is pure container noise over
+a known-zero signal, measured across the whole gate rather than one class.
+
+Across the 52 matched tiers: **median 1.000**, total matched wall clock 947.7 s → 963.8 s (**1.017×**), with
+**17 slower, 27 flat and 8 faster** at a ±3% band. Seven tiers are sub-second and ignored per the existing rule.
+
+**And the top of that list, on an interval where nothing changed, reads exactly like a finding:**
+
+| tier | before | after | ratio |
+|---|---|---|---|
+| `vellum-testkit-web: test` | 4.6 s | 10.3 s | **2.24×** |
+| `run-parity-worker.mjs` | 0.4 s | 0.7 s | 1.75× (sub-second) |
+| `run-parity.mjs` | 1.0 s | 1.5 s | 1.50× (first-of-kind) |
+| `vellum-example-spa: typecheck` | 3.3 s | 4.0 s | 1.21× |
+| … | | | |
+| `vellum-svelte-web: test` | 2.4 s | 2.2 s | 0.92× |
+
+Eyeballing that table yields a 2.24× regression in a commit that changed two markdown files. The sweep's own
+median is 1.000.
+
+### The finding: the tier's own clock is a better discriminator than any proxy, and it disagrees by 5×
+
+`vellum-testkit-web: test` is the only tier above a second with a ratio over 1.25×, so it is the one a reader
+would chase. Its vitest run printed its **own** duration both times:
+
+| | before | after | ratio |
+|---|---|---|---|
+| runner's wall clock | 4.6 s | 10.3 s | **2.24×** |
+| vitest's self-reported duration | 3.12 s | **2.98 s** | **0.955×** |
+| test files / tests | 14 / 175 | 14 / 175 | — |
+| slowest test in the suite | 2011 ms | 2009 ms | 0.999× |
+
+**The measured work got marginally faster while the wall clock more than doubled.** Identical file count,
+identical test count, the slowest test inside two milliseconds of itself. The entire 5.7 s lives in what the
+runner's clock includes and vitest's does not — process spawn, module resolution, npm's own startup: overhead
+of ~1.5 s before and ~7.3 s after, on a tier whose actual work is about three seconds.
+
+**So there is a fifth discriminator, and it is both cheaper and sharper than the four already recorded.** The
+third reading's advice is to check the *later sibling of the same kind*; that test also passes here —
+`vellum-client-web: test` runs immediately before and held at 6.3 → 6.2 s. But a sibling is a proxy, and this
+one is a statement about the suspect itself: **when a tier prints its own timing, compare that, not the
+runner's.** It covers almost everything in the gate — every vitest tier prints a `Duration`, and every Maven
+tier prints per-class surefire times — and it is a single `grep` of a log the runner already saved.
+
+The honest form of the number matters here, because this file has withdrawn four timing claims for exactly the
+opposite habit. **2.24× is an existence claim, not a floor**: a ratio that large has now been *observed* on a
+few-second tier over an interval with no possible cause, which licenses "a 2.24× on a 5-second tier is not
+evidence" and does **not** license "the noise floor on short tiers is 2.24×". One sample cannot establish a
+bound — that is the error the `~1.20×` withdrawal and the three salvaged spans were all made of. The ~7% figure
+measured by three repeats of a 40-second class stands as what it is: a figure about that class at that length,
+never a gate-wide constant.
+
+### What this run cannot say
+
+**Nothing about the gated torture tiers.** They ran at `2505b06`, and the interval since is this document and
+`CLAUDE.md` — **no production Java**, so the gap has no content for the **third** consecutive sweep. Three in a
+row is itself worth noting: the recent run of commits has been documents and tests, and a sweep that keeps
+reporting an empty gap is reporting on the commit pattern, not on the suite.
+
+**Nothing about the partitioning feature beyond what the last three entries already said.** The same 52 checks
+passed before the in-memory negative and the Postgres class existed; the four-cell table is the only part of
+this sweep that is about that feature, and it is unchanged by construction.
+
+**Nothing about the three H2-only paths**, nor the caching decorator over an in-memory delegate — the oldest
+open items here, untouched again.
+
+**Nothing about `ServerLauncher`'s provider selection**, named in the two previous entries and still unasserted.
+
+**And nothing about CPU-bound per-class timing**, despite the table above. The 52-tier spread is a statement
+about container noise across one interval; it is not a per-class series and must not be turned into one.
+
+**Windows is unchanged** — last green `10a013e`, 75 ledger entries ago.

@@ -467,6 +467,26 @@ public final class SecuredRepositoryService {
     }
 
     /**
+     * Publishes both halves of the project's partitioning declaration. Requires <b>ADMINISTER</b>, on
+     * {@link #uploadMetamodel}'s reasoning rather than {@code share}'s: publishing containment <em>at share
+     * time</em> is a fact the sharer is already stating about the metamodel, but changing the declaration of a
+     * project that exists changes how every later snapshot is cut, and which reads can be scoped. That is a
+     * project-configuration decision, like the metamodel it is derived from.
+     */
+    public void setDeclaration(SessionId sid, String projectId, String containmentFeatures,
+                               String fragmentingFeatures) {
+        guard(sid, projectId, Action.ADMINISTER);
+        delegate.setDeclaration(projectId, containmentFeatures, fragmentingFeatures);
+    }
+
+    /** Both halves of the project's declaration, or empty unless both were published. Requires READ. */
+    public java.util.Optional<com.humanfactor.emf.repository.server.persistence.PersistenceProvider.Declaration>
+            declaration(SessionId sid, String projectId) {
+        guard(sid, projectId, Action.READ);
+        return delegate.declaration(projectId);
+    }
+
+    /**
      * <b>Would this commit be accepted?</b> — §14.1's pre-flight (ADR 0019 slice 6). Requires <b>WRITE</b>, and
      * is charged against no budget.
      *
@@ -582,6 +602,35 @@ public final class SecuredRepositoryService {
     public CheckoutResult checkout(SessionId sid, String projectId, String branch) {
         guard(sid, projectId, Action.READ);
         return delegate.checkout(projectId, branch);
+    }
+
+    /**
+     * One partition of a branch head, gated on <b>READ — the same permission as checking the project out</b>.
+     *
+     * <p>The same gate and not a weaker one, for the reason that makes it obvious once stated: this returns a
+     * <em>subset</em> of what {@link #checkout(SessionId, String, String)} returns. A caller who may read the
+     * whole project may read part of it, and a caller who may not must not be handed a part — anything less than
+     * READ here would be a hole in the gate above it, reachable by asking for every partition in turn.
+     *
+     * <p>Empty is a normal answer meaning "the scoped read could not be served" and carries no authorization
+     * meaning; a caller without READ is refused by {@code guard} before this can return anything at all.
+     */
+    public java.util.Optional<com.humanfactor.emf.repository.api.PartitionCheckout> checkoutPartition(
+            SessionId sid, String projectId, String branch,
+            com.humanfactor.emf.repository.model.ModelElementId member) {
+        guard(sid, projectId, Action.READ);
+        return delegate.checkoutPartition(projectId, branch, member);
+    }
+
+    /**
+     * One partition at a specific version, gated on READ — the same gate as {@link #checkoutPartition} and for
+     * the same reason: a subset of what a checkout of that version returns.
+     */
+    public java.util.Optional<com.humanfactor.emf.repository.api.PartitionCheckout> checkoutPartitionAt(
+            SessionId sid, String projectId, VersionId version,
+            com.humanfactor.emf.repository.model.ModelElementId member) {
+        guard(sid, projectId, Action.READ);
+        return delegate.checkoutPartitionAt(projectId, version, member);
     }
 
     /**

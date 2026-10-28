@@ -611,7 +611,11 @@
         </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../partition-scoped-reads.md">Partition-scoped reads</a></span><span class="src">partition-scoped-reads.md</span></div>
-          <p>§14.4 against the build: every type partitioning names exists and no read reaches one. What is built, what is not, and the order the four remaining steps have to arrive in.</p>
+          <p>§14.4 against the build: every type partitioning names exists and no read reaches one. What is built, what is not, and the order the four remaining steps have to arrive in — plus the skew and index-cost measurements step 1 was waiting on, the rule that settles the feature from one number — a dominant partition of share <code>s</code> caps the saving at <code>1/s²</code> — and the consumer's answers to it: 0.029% and 11,090 effective partitions, which overturns this note's own worst row, and a fan-out of 3 everywhere but the model root, whose partition points at all 21,828 of the others.</p>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../addressable-partition-membership.md">Addressable partition membership</a></span><span class="src">addressable-partition-membership.md</span></div>
+          <p>The design for step 1 of that note: a fifth <code>int[]</code> in the snapshot index holding each element's partition-root slot, FORMAT_5, and the two ways it would go silently wrong — a stale declaration, and a copy-forward encode reusing bytes for an element whose partition moved because an edge elsewhere did.</p>
         </div>
       </div>
     </section>

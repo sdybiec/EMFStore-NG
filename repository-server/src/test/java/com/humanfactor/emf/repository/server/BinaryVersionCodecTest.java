@@ -100,14 +100,14 @@ class BinaryVersionCodecTest {
         byte[] blob = codec.encode("p", canonical());
         assertEquals('V', blob[0]);
         assertEquals('C', blob[1]);
-        assertEquals(4, blob[2]); // format version — FORMAT_4 is the default write format
+        assertEquals(5, blob[2]); // format version — FORMAT_5 is the default write format
     }
 
     /**
      * The format lock: the checked-in golden blob decodes to the canonical version, AND re-encoding the
      * canonical version reproduces the golden bytes exactly. An accidental change to the wire format (a
      * reordered field, a dropped tag) breaks this and forces a conscious decision — this is the PROD-01
-     * guarantee that history stays readable across releases. FORMAT_2 is now the default write format, so the
+     * guarantee that history stays readable across releases. FORMAT_5 is now the default write format, so the
      * lock is on the FORMAT_3 bytes.
      */
     @Test
@@ -129,22 +129,53 @@ class BinaryVersionCodecTest {
     }
 
     /**
-     * The FORMAT_4 encode lock, and the field that makes it a different format: an unconditional history chain.
+     * The FORMAT_4 <b>read</b> lock, and the field that makes it a different format: an unconditional history
+     * chain.
      *
      * <p>The chain in this golden is a real folded value rather than a literal, so the lock covers the fold as
      * well as the framing. A change to {@code HistoryChain}'s encoding or separator fails here, naming the
      * compatibility surface, instead of silently turning every stored chain into a mismatch against unchanged
      * history.
+     *
+     * <p>The encoder no longer produces this blob — it writes FORMAT_5 — and that assertion moved to the
+     * FORMAT_5 golden below rather than being dropped, which is the same demotion FORMAT_3 took when FORMAT_4
+     * arrived. What this golden still locks is the half that matters for a store full of existing blobs:
+     * FORMAT_4 remains READABLE, exactly as it was written.
      */
     @Test
-    void theFormat4GoldenBlobIsStable() {
+    void theFormat4GoldenBlobStillDecodes() {
         byte[] golden = goldenBytes("/golden/version-format-4.b64");
         assertEquals(4, golden[2]);
         assertVersionEquals(chained(), codec.decode("p", golden));
-        assertArrayEquals(golden, codec.encode("p", chained()));
         assertEquals(chained().historyChain(), codec.decode("p", golden).historyChain(),
                 "the stored chain is the point of FORMAT_4; a golden that round-trips the state and loses the "
                         + "chain would let a history check pass on a version whose chain was never persisted");
+    }
+
+    /**
+     * The FORMAT_5 encode lock — the current write format, and the first one whose added fields can be
+     * <em>empty</em> and still have to be exactly right.
+     *
+     * <p>FORMAT_5 adds a partitioning to the snapshot block, and the default write carries it as "no
+     * declaration": a null fingerprint and a count of {@code -1}. So this golden locks five bytes that say
+     * nothing, which is the easiest thing in a format to get casually wrong — writing the fields only when an
+     * assignment exists would produce two incompatible FORMAT_5 layouts, and nothing but a byte-exact lock
+     * would notice.
+     *
+     * <p>{@code Format5PartitionMembershipTest} locks the other arm, a FORMAT_5 blob that carries a real
+     * assignment, against {@code version-format-5-partitioned.b64}. Both are needed: this one proves the format
+     * a store will be full of, that one proves the format the feature is for.
+     */
+    @Test
+    void theFormat5GoldenBlobIsStable() {
+        byte[] golden = goldenBytes("/golden/version-format-5.b64");
+        assertEquals(5, golden[2]);
+        assertVersionEquals(chained(), codec.decode("p", golden));
+        assertArrayEquals(golden, codec.encode("p", chained()),
+                "an accidental wire change breaks here and forces a conscious decision -- the PROD-01 guarantee");
+        assertEquals(chained().historyChain(), codec.decode("p", golden).historyChain(),
+                "FORMAT_5 keeps everything FORMAT_4 carried; a bump that quietly dropped the chain would pass "
+                        + "every state assertion above it");
     }
 
     /**

@@ -59,12 +59,50 @@ export const wouldBeAccepted = (verdict: ConformanceVerdict): boolean =>
 export const wouldBeFlagged = (verdict: ConformanceVerdict): boolean =>
   verdict.governed && !verdict.enforced && verdict.violations.length > 0;
 
+/**
+ * A project's partitioning declaration, or the server's statement that it has none.
+ *
+ * `declared: false` is a **normal answer** about a project that exists: both halves are required for a
+ * declaration to name a cut, so a project with one or neither has none. It is also the one cause of an unscoped
+ * {@link PartitionCheckoutResult} that a caller can remedy, by publishing one.
+ */
+export type DeclarationResult =
+  | { declared: false }
+  | { declared: true; containment: string; fragmenting: string };
+
 /** The receipt a commit returns: the new version id, its branch, and its sequence number. */
 export interface CommitReceipt {
   version: string;
   branch: string;
   sequence: number;
 }
+
+/**
+ * One partition of a project, or the server's refusal to scope the read.
+ *
+ * `scoped: false` is a **normal answer**, not an error — the project published no containment/fragmenting
+ * declaration, the head carries no snapshot, its snapshot predates the partitioned format, its stored
+ * partitioning was computed under a declaration that has since changed, or the snapshot does not hold `member`.
+ * The remedy in every case is {@link RepositoryEndpoint.checkout}. The server answers 200 either way precisely
+ * so a client switches on this flag rather than on a status code it would share with real failures.
+ *
+ * `project` is a **fragment**: references leaving the partition point at elements it does not contain. See
+ * {@link RepositoryEndpoint.checkoutPartition} for what this browser can and cannot do with that.
+ */
+export type PartitionCheckoutResult =
+  | { scoped: false }
+  | {
+      scoped: true;
+      /** The id naming the partition — its root, which is often not the member that was asked for. */
+      root: string;
+      /** The containment/fragmenting declaration the membership was computed under. */
+      declaration: string;
+      /** How many elements the whole snapshot holds, so a caller can see the size of what it did not receive. */
+      snapshotElementCount: number;
+      project: unknown;
+      version: string;
+      branch: string | null;
+    };
 
 /**
  * A materialized checkout: the full project state at a version, as the server reconstructed it. `project` is an opaque
@@ -305,6 +343,81 @@ export class RepositoryEndpoint {
       { query: { version } },
     );
     return resp.stateDigest ?? null;
+  }
+
+  /**
+   * Materializes **one partition** of the project (`GET /projects/{id}/checkout-partition`) — step 3 of
+   * `docs/design/partition-scoped-reads.md`, from this client.
+   *
+   * Give `branch` to scope at that branch's head, or `version` to scope at a specific version. A caller
+   * resolving references out of the fragment must use `version`: the partition it fetches next has to come from
+   * the same version, or the result mixes two versions into one model.
+   *
+   * `member` may be **any** element of the wanted partition — the server answers with the partition holding it
+   * and names the real root in the response. That is deliberate (step 2 widened the server read for exactly this
+   * reason), so a caller following a reference does not have to know whether its target is a root.
+   *
+   * ## What this browser can and cannot do with the result
+   *
+   * It can **read** one partition without the server materialising the project: that is the whole saving, and
+   * `snapshotElementCount` beside the fragment's own size reports it.
+   *
+   * It cannot yet **navigate out** of one automatically. The Java client resolves an inter-partition reference
+   * through EMF proxies (step 4), and this client has no EMF — its project is an opaque `WireCodec` value the
+   * transpiled engine opens a workspace from, so the equivalent fault-in belongs inside that engine rather than
+   * in TypeScript here. What a caller *can* do is call this method again with the id it could not resolve,
+   * passing the same `version`; the fetch is the resolution, it is simply not automatic.
+   */
+  async checkoutPartition(
+    projectId: string,
+    at: { branch: string } | { version: string },
+    member: string,
+  ): Promise<PartitionCheckoutResult> {
+    return this.transport.request<PartitionCheckoutResult>(
+      "GET",
+      `/projects/${seg(projectId)}/checkout-partition`,
+      { query: { ...at, member } },
+    );
+  }
+
+  /**
+   * The project's partitioning declaration (`GET /projects/{id}/declaration`), or the negative.
+   *
+   * This is the diagnosis for an unscoped {@link checkoutPartition}. `scoped: false` has five causes and
+   * `declared: false` identifies the one a caller can do something about — nothing was published, so no snapshot
+   * in the project carries a partitioning and no member will ever scope. Without this the browser could only
+   * count fallbacks; the Java client's `scopedCheckoutFallbacks` has the same blind spot and the same remedy.
+   *
+   * Requires READ.
+   */
+  async declaration(projectId: string): Promise<DeclarationResult> {
+    return this.transport.request<DeclarationResult>(
+      "GET",
+      `/projects/${seg(projectId)}/declaration`,
+    );
+  }
+
+  /**
+   * Publishes both halves of the declaration (`POST /projects/{id}/declaration`) and returns it as stored.
+   * Requires **ADMINISTER**.
+   *
+   * Both halves in one call, because the server has no route that sets one: a reader observing half a publish
+   * would stamp a snapshot with a fingerprint nothing can ever match, and that snapshot's partitioning would be
+   * unreadable for the life of the version. Passing `null` for either half retracts the declaration.
+   *
+   * **It does not re-partition history.** An assignment is computed where a snapshot is stored, so this governs
+   * commits made after it; a scoped read of an existing version still answers `scoped: false`.
+   */
+  async setDeclaration(
+    projectId: string,
+    containment: string | null,
+    fragmenting: string | null,
+  ): Promise<DeclarationResult> {
+    return this.transport.request<DeclarationResult>(
+      "POST",
+      `/projects/${seg(projectId)}/declaration`,
+      { body: { containment, fragmenting } },
+    );
   }
 
   /**

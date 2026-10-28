@@ -29,6 +29,12 @@
  * <p>It also does not install: `npm ci` is setup too, so a package whose `node_modules` is missing fails here
  * rather than being silently provisioned. That is the honest direction — a gate that installs is a gate that can
  * pass against dependencies CI would never have resolved.
+ *
+ * <p>The same argument says this runner has to be the one to <b>check</b> the built `dist/` of every
+ * `file:`-linked package, which is why {@link #staleDists} is here. CI builds each package in the step before the
+ * one that links it, so CI's dists cannot be stale and nothing in a workflow file looks; the runner is the only
+ * place a tier and the artifact it reads meet without a build in between. See
+ * {@link ../../vellum-engine-mergecore/parity/freshness.mjs} for the rule and why it propagates along the links.
  */
 
 import { spawn } from "node:child_process";
@@ -37,6 +43,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WORKFLOWS, ciTiers, envFor, partitionByAvailability } from "./ci-tiers.mjs";
+import { OVERRIDE, dependencyDistStaleness, describe, lenient }
+  from "../vellum-engine-mergecore/parity/freshness.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -88,7 +96,7 @@ console.log("");
  * squinting at a green run is how the interesting one gets skipped. The conflicts runner says "18/18 pass" and
  * the engine-soak self-test says "…: PASS", neither of which the first version of this matched.
  */
-const VERDICT = /(\d+\/\d+ (?:checks|scenarios|fixtures|pairs|pass)[^\n]*|^FAILED[^\n]*|^[^\n]*: PASS[^\n]*)/gm;
+const VERDICT = /(\d+\/\d+ (?:checks|scenarios|fixtures|pairs|pass)[^\n]*|^FAILED[^\n]*|^STALE:[^\n]*|^[^\n]*: PASS[^\n]*)/gm;
 
 function summarise(output) {
   const found = [...output.matchAll(VERDICT)].map((m) => m[1].trim());
@@ -120,7 +128,40 @@ function bareArgvFor(tier) {
   }
 }
 
+/**
+ * The refusal a tier gets instead of a run, when a `dist/` it reads is older than the sources behind it.
+ *
+ * <p>Checked at the tier's turn rather than once up front, because a dist can be rebuilt *during* a sweep: the
+ * browser harnesses run `tsc` in `vellum-client-web` as part of building their page assets, and browser-e2e comes
+ * before web-ci. A tier that reads a dist a previous tier freshened is reading current output, and refusing it
+ * would be a refusal about the state of the tree twenty minutes ago.
+ *
+ * <p>It fails the tier rather than the run, which is the same treatment the engine-bundle and server-dist
+ * refusals get here: the sweep goes on, and the summary names exactly the checks whose result would have been
+ * about code that is not in the tree.
+ */
+const warnedStale = new Set();
+
+function staleDists(tier) {
+  const stale = dependencyDistStaleness([tier.cwd]);
+  if (stale.length === 0) return null;
+  if (lenient()) {
+    // One warning per stale dist, not per tier that reads it: sixteen copies of the same three lines is how a
+    // warning stops being read.
+    for (const rendered of stale.map((s) => describe(s, "WARN"))) {
+      if (warnedStale.has(rendered)) continue;
+      warnedStale.add(rendered);
+      console.log(rendered);
+    }
+    return null;
+  }
+  return `${stale.map((s) => describe(s)).join("\n")}\n\n`
+    + `(set ${OVERRIDE}=1 to run anyway — this check would not reflect your working tree)`;
+}
+
 function run(tier) {
+  const stale = staleDists(tier);
+  if (stale) return Promise.resolve({ code: 1, output: stale });
   return new Promise((done) => {
     const [bin, argv] = argvFor(tier);
     const child = spawn(bin, argv, {

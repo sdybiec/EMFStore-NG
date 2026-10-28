@@ -17,7 +17,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { requirePrereqs, startServer } from "./harness.mjs";
+import { requirePrereqs, resolveHeadlessShell, startServer } from "./harness.mjs";
 import { VellumClient } from "../dist/index.js";
 import { assertDeclaredCount } from "../declared-count.mjs";
 
@@ -38,7 +38,7 @@ function skip(msg) {
 // Shared with every other live tier: presence of a JDK, the server dist and the transpiled engine — and,
 // the part these runners never had, a FRESHNESS check that fails when an artifact is older than the
 // sources it was built from. Rolling their own existence checks meant a stale dist was used in silence.
-requirePrereqs();
+requirePrereqs({ reads: [SPA] });
 if (!existsSync(join(SPA, "node_modules"))) skip("SPA deps not installed — run `npm --prefix vellum-example-spa install`");
 
 console.log("building the example SPA (vite build)…");
@@ -83,19 +83,8 @@ await seed.login("e2e", "e2epass");
 const shared = await seed.endpoint.share(PROJECT, BASE, { author: "e2e", timestamp: null, message: "init" });
 console.log(`server ${server.serverUrl} serving UI + API (one origin)\nseeded ${PROJECT}@${shared.version}`);
 
-const headShell = () => {
-  const root = process.env.PLAYWRIGHT_BROWSERS_PATH;
-  if (root && existsSync(root)) {
-    const shell = readdirSync(root).find((d) => d.startsWith("chromium_headless_shell"));
-    if (shell) {
-      const bin = join(root, shell, "chrome-linux", "headless_shell");
-      if (existsSync(bin)) return bin;
-    }
-  }
-  return chromium.executablePath();
-};
 
-const browser = await chromium.launch({ executablePath: headShell(), args: ["--no-sandbox"] });
+const browser = await chromium.launch({ executablePath: resolveHeadlessShell(), args: ["--no-sandbox"] });
 const result = {};
 try {
   const page = await browser.newPage();

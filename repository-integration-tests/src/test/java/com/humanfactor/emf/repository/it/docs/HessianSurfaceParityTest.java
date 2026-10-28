@@ -89,6 +89,12 @@ class HessianSurfaceParityTest {
             Map.entry("canonicalForm", "canonicalForm"),
             Map.entry("historyChain", "historyChain"),
             Map.entry("contentType", "contentTypeOf"),
+            // The route has a GET and a POST; `declarationOf` is the half this map checks for, and
+            // `setDeclaration` sits beside it on the same interface. Served rather than recorded as debt
+            // because the work was two methods on an interface with one implementor — unlike
+            // `checkout-partition` below, which needs the snapshot-stream wire format extended. A debt entry
+            // for twenty lines would be the rationalisation this map exists to prevent.
+            Map.entry("declaration", "declarationOf"),
             Map.entry("delete", "deleteProject"),
             Map.entry("exportHistory", "exportHistory"),
             Map.entry("head", "headOf"),
@@ -148,7 +154,16 @@ class HessianSurfaceParityTest {
             "commit-stream", "the deployed dialect marshals one buffered object graph per call, so a large "
                     + "commit is buffered whole on both sides. Not a property of Hessian — HybridRepositoryServer "
                     + "and HessianFrames implement exactly this route's bounded streaming, in this module, "
-                    + "unadopted (see HessianCompositionReachabilityTest). A debt, not a decision");
+                    + "unadopted (see HessianCompositionReachabilityTest). A debt, not a decision",
+            "checkout-partition", "one partition of a branch head, which a Hessian client has as much use for "
+                    + "as a JSON one — more, since the rich clients with the largest projects are the ones on "
+                    + "this port. It is absent because `checkout` reaches this port through the snapshot-stream "
+                    + "servlet rather than as an RPC method, so a partition variant is an extension to "
+                    + "SnapshotStreamProtocol's wire format and not a method added to an interface. That is its "
+                    + "own piece of work with its own compatibility question — an old client meeting a new "
+                    + "header — and doing half of it to satisfy this map would be worse than recording the debt. "
+                    + "Not applicable would be a rationalisation: nothing about this capability is "
+                    + "transport-specific");
 
     // ---- the two surfaces ---------------------------------------------------------------------------------
 

@@ -116,6 +116,9 @@ public final class VellumSchema {
                 "ALTER TABLE projects ADD COLUMN IF NOT EXISTS metamodel VARCHAR",   // ADR 0008
                 "ALTER TABLE projects ADD COLUMN IF NOT EXISTS content_type VARCHAR",  // ADR 0014
                 "ALTER TABLE projects ADD COLUMN IF NOT EXISTS containment VARCHAR",  // published policy, §8.5
+                // The other half of that declaration: which containment features FRAGMENT. Additive and
+                // nullable, so a project shared before this has no partitioning rather than a wrong one.
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS fragmenting VARCHAR",
                 // The conformance watermark (ADR 0019 slice 4): the version proven conformant, and an opaque
                 // token saying what proved it. Two columns rather than one so neither half can be read without
                 // the other; both null means "no watermark", which falls to full validation.
@@ -366,7 +369,21 @@ public final class VellumSchema {
             // thing that changes across the boundary is how often a full validation runs, never its answer.
             Migration.sql(14, "add the projects conformance watermark so a proven base survives a restart",
                     "ALTER TABLE projects ADD COLUMN IF NOT EXISTS conformant_version VARCHAR",
-                    "ALTER TABLE projects ADD COLUMN IF NOT EXISTS conformant_proof VARCHAR"));
+                    "ALTER TABLE projects ADD COLUMN IF NOT EXISTS conformant_proof VARCHAR"),
+            // V15: the fragmenting half of a project's published containment declaration, which is what lets a
+            // snapshot be partitioned where it is stored (FORMAT_5; docs/design/addressable-partition-membership.md).
+            //
+            // `containment` has been here since the soft-conflict policy needed it, published by the client
+            // because the server cannot ask a metamodel which references are containment. Partitioning needs one
+            // more fact from the same place and on the same terms -- which of those features CUT -- and a policy
+            // can be built from the pair without the server knowing what a metamodel is.
+            //
+            // Additive and nullable, so a rolling upgrade is safe both ways and nothing is backfilled: a project
+            // that has not published one stores a snapshot with no partitioning, which is the correct state for
+            // it rather than a degraded one. Back-filling would be worse than leaving it null, because a
+            // declaration published later is not what an existing snapshot was partitioned under.
+            Migration.sql(15, "add projects.fragmenting, the half of the containment declaration that cuts",
+                    "ALTER TABLE projects ADD COLUMN IF NOT EXISTS fragmenting VARCHAR"));
 
     private static Migration baselineV1() {
         List<String> stmts = new ArrayList<>();

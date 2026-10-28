@@ -35,6 +35,9 @@ import com.humanfactor.emf.repository.api.quota.WindowedQuotaExceededException;
 import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.api.PartitionRead;
+import com.humanfactor.emf.repository.api.PartitionCheckout;
 import com.humanfactor.emf.repository.api.ValidationException;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
@@ -335,12 +338,126 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         return out;
     }
 
+    private final java.util.concurrent.atomic.AtomicLong scopedFallbacks =
+            new java.util.concurrent.atomic.AtomicLong();
+
     public CheckoutResult checkout(String projectId, String branch) {
         return decodeCheckout(get("/projects/" + seg(projectId) + "/checkout?branch=" + q(branch)));
     }
 
     public CheckoutResult checkoutVersion(String projectId, VersionId version) {
         return decodeCheckout(get("/projects/" + seg(projectId) + "/checkoutVersion?version=" + q(version.value())));
+    }
+
+    /**
+     * Checks out <b>one partition</b> of a branch head, or empty when the server cannot serve a scoped checkout
+     * — step 3 of {@code docs/design/partition-scoped-reads.md}.
+     *
+     * <h2>Empty is a normal answer, and this client counts it</h2>
+     *
+     * The server answers 200 with {@code scoped: false} rather than an error status, because "this project
+     * cannot serve a scoped read" is not a failure and the tempting statuses all say something untrue — a 404
+     * would be indistinguishable from a mistyped project id. So the flag is the answer, and
+     * {@link #scopedCheckoutFallbacks()} counts the negatives.
+     *
+     * <p><b>The count is the point, not a nicety.</b> Nothing in this design falls back silently, precisely so
+     * that the feature cannot be believed without evidence: a deployment where every call returns empty is
+     * indistinguishable from one where the feature works, unless someone is counting. Falling back is the
+     * caller's to do — with {@link #checkout} — and is deliberately two calls rather than one convenience
+     * method, so that the code says which of the two answers it got.
+     *
+     * <h2>What comes back is a fragment</h2>
+     *
+     * {@link PartitionCheckout} is not a {@link CheckoutResult} and must never be used as a commit base: a
+     * fragment in that position states that every element outside the partition was deleted. Until step 4's
+     * proxies land it is also not navigable — references leaving the partition point at elements it does not
+     * contain.
+     *
+     * @param member any element of the wanted partition; the result names the partition's real root
+     */
+    public java.util.Optional<PartitionCheckout> checkoutPartition(
+            String projectId, String branch, ModelElementId member) {
+        return decodePartitionCheckout(get("/projects/" + seg(projectId) + "/checkout-partition?branch="
+                + q(branch) + "&member=" + q(member.toString())));
+    }
+
+    /** Shared by both addressing forms; a negative counts as a fallback either way. */
+    private java.util.Optional<PartitionCheckout> decodePartitionCheckout(Map<String, Object> resp) {
+        if (!Boolean.TRUE.equals(resp.get("scoped"))) {
+            scopedFallbacks.incrementAndGet();
+            return java.util.Optional.empty();
+        }
+        PartitionRead read = new PartitionRead(
+                ModelElementId.fromString((String) resp.get("root")),
+                (String) resp.get("declaration"),
+                WireCodec.decodeProject(resp.get("project")),
+                ((Number) resp.get("snapshotElementCount")).intValue());
+        return java.util.Optional.of(new PartitionCheckout(
+                read, VersionId.of((String) resp.get("version")), (String) resp.get("branch")));
+    }
+
+    /**
+     * Checks out one partition at a <b>specific version</b> — the form a partition proxy's resolve needs.
+     *
+     * <p>A proxy carries the version it was created at so that following a reference cannot mix a fragment from
+     * that version with a neighbour from the present. Only the branch-addressed form existed until a client was
+     * wired through all four steps, and it could not honour that pinning. Counted in the same tally as the
+     * branch form, because a fallback is a fallback whichever way the subject was named.
+     */
+    public java.util.Optional<PartitionCheckout> checkoutPartitionAt(
+            String projectId, VersionId version, ModelElementId member) {
+        return decodePartitionCheckout(get("/projects/" + seg(projectId) + "/checkout-partition?version="
+                + q(version.value()) + "&member=" + q(member.toString())));
+    }
+
+    /**
+     * How many scoped checkouts this client asked for and could not get — the instrument that makes the
+     * feature's absence visible. A deployment reading this as high as its call count is one where partitioning
+     * is doing nothing, which is otherwise indistinguishable from one where it works.
+     */
+    public long scopedCheckoutFallbacks() {
+        return scopedFallbacks.get();
+    }
+
+    /**
+     * Both halves of a project's partitioning declaration, or empty when it has not published both. Requires
+     * READ.
+     *
+     * <p>This is the answer to "why did my scoped checkout come back unscoped?" — {@code scoped: false} has
+     * five causes and an absent declaration is the one a client can fix. Reading it costs one small request and
+     * is the difference between a counted fallback and a diagnosed one.
+     */
+    public java.util.Optional<Declaration> declaration(String projectId) {
+        Map<String, Object> resp = get("/projects/" + seg(projectId) + "/declaration");
+        return decodeDeclaration(resp);
+    }
+
+    /**
+     * Publishes both halves of the project's declaration, and returns it as stored. Requires <b>ADMINISTER</b>.
+     *
+     * <p>One call, because a declaration is one fact: the server has no route that sets a single half, for the
+     * reason {@code PersistenceProvider.setDeclaration} gives — a reader that saw one half of a publish would
+     * stamp a snapshot with a fingerprint nothing can ever match.
+     *
+     * <p><b>It applies to snapshots written after it.</b> Publishing a declaration does not re-partition
+     * history, so a scoped read of an existing version still comes back unscoped; the first commit after this
+     * call is the first one that can be read by partition.
+     */
+    public java.util.Optional<Declaration> setDeclaration(
+            String projectId, String containmentFeatures, String fragmentingFeatures) {
+        return decodeDeclaration(post("/projects/" + seg(projectId) + "/declaration",
+                Json.obj("containment", containmentFeatures, "fragmenting", fragmentingFeatures)));
+    }
+
+    /** A project's declaration as the server reports it. */
+    public record Declaration(String containmentFeatures, String fragmentingFeatures) {
+    }
+
+    private static java.util.Optional<Declaration> decodeDeclaration(Map<String, Object> resp) {
+        return Boolean.TRUE.equals(resp.get("declared"))
+                ? java.util.Optional.of(new Declaration(
+                        (String) resp.get("containment"), (String) resp.get("fragmenting")))
+                : java.util.Optional.empty();
     }
 
     /**

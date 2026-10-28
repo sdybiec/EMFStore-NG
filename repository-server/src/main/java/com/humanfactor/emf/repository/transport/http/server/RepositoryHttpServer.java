@@ -1061,9 +1061,40 @@ public final class RepositoryHttpServer {
                         return share(sid, projectId, body(ex));
                     }
                     break;
+                case "declaration":
+                    // GET reads it, POST publishes both halves. One route and one verb pair, rather than a
+                    // route per half, because a half is not a declaration: `declarationFingerprint` needs both
+                    // and the server must never observe one without the other. See
+                    // PersistenceProvider.setDeclaration.
+                    if (method.equals("GET")) {
+                        return encodeDeclaration(server.declaration(sid, projectId));
+                    }
+                    if (method.equals("POST")) {
+                        Map<String, Object> body = body(ex);
+                        server.setDeclaration(sid, projectId,
+                                (String) body.get("containment"), (String) body.get("fragmenting"));
+                        return encodeDeclaration(server.declaration(sid, projectId));
+                    }
+                    break;
                 case "checkout":
                     if (method.equals("GET")) {
                         return encodeCheckout(server.checkout(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT)));
+                    }
+                    break;
+                case "checkout-partition":
+                    if (method.equals("GET")) {
+                        // `version` and `branch` are alternatives on ONE route rather than two routes, which is
+                        // where this differs from checkout/checkoutVersion. A proxy resolve is version-addressed
+                        // (see PartitionProxies) and needed the version form; a second route would owe the
+                        // OpenAPI contract, the client-parity table and the Hessian parity map a second time
+                        // over for a verb that differs only in how its subject is named.
+                        com.humanfactor.emf.repository.model.ModelElementId member =
+                                com.humanfactor.emf.repository.model.ModelElementId.fromString(q.get("member"));
+                        return encodePartitionCheckout(q.containsKey("version")
+                                ? server.checkoutPartitionAt(sid, projectId,
+                                        VersionId.of(q.get("version")), member)
+                                : server.checkoutPartition(sid, projectId,
+                                        q.getOrDefault("branch", Branch.DEFAULT), member));
                     }
                     break;
                 case "checkoutVersion":
@@ -1764,6 +1795,63 @@ public final class RepositoryHttpServer {
             out.put(tag.getKey(), tag.getValue().value());
         }
         return Json.obj("tags", out);
+    }
+
+    /**
+     * A partition checkout, or the explicit negative — <b>200 either way</b>, with {@code scoped} saying which.
+     *
+     * <h2>Why a negative is not a 404</h2>
+     *
+     * "This project cannot serve a scoped read" is a normal answer, not an error, and the statuses that look
+     * tempting all say something false. A <b>404</b> claims the resource is absent and is indistinguishable from
+     * a mistyped project id or version — the client would have to guess which. A <b>409</b> or <b>412</b> claims
+     * the request conflicted with state the caller could fix, when in fact the correct next action is simply a
+     * different call. So the route answers 200 with {@code scoped: false} and the client switches on the flag,
+     * which also makes the fallback countable rather than inferred from a status code it shares with real
+     * failures.
+     *
+     * <p>{@code snapshotElementCount} is on the wire beside the members for the reason
+     * {@code PartitionRead} carries it: it is what lets a caller see the size of what it did <em>not</em>
+     * receive, so the saving is reported by the response rather than measured by a stopwatch.
+     */
+    private static Map<String, Object> encodePartitionCheckout(
+            java.util.Optional<com.humanfactor.emf.repository.api.PartitionCheckout> maybe) {
+        if (maybe.isEmpty()) {
+            return Json.obj("scoped", false);
+        }
+        com.humanfactor.emf.repository.api.PartitionCheckout c = maybe.get();
+        return Json.obj(
+                "scoped", true,
+                "root", c.partition().root().toString(),
+                "declaration", c.partition().declarationFingerprint(),
+                "snapshotElementCount", c.partition().snapshotElementCount(),
+                "project", WireCodec.encodeProject(c.partition().members()),
+                "version", c.version().value(),
+                // null for a version-addressed checkout, exactly as encodeCheckout carries it for
+                // checkoutVersion. A client reading it back must not assume a branch.
+                "branch", c.branch());
+    }
+
+    /**
+     * A project's declaration, or the explicit negative — <b>200 either way</b>, with {@code declared} saying
+     * which, on {@link #encodePartitionCheckout}'s reasoning: "this project has not declared a cut" is a normal
+     * answer about a project that exists, and a 404 would be indistinguishable from a mistyped id.
+     *
+     * <p>Both halves are returned, not a fingerprint. The fingerprint is a server-side comparison key with one
+     * spelling ({@code CurrentPartitioning.fingerprintOf}) and no meaning to a client; the two feature lists are
+     * what a client published and what it can diff against its own metamodel.
+     */
+    private static Map<String, Object> encodeDeclaration(
+            java.util.Optional<com.humanfactor.emf.repository.server.persistence
+                    .PersistenceProvider.Declaration> maybe) {
+        if (maybe.isEmpty()) {
+            return Json.obj("declared", false);
+        }
+        com.humanfactor.emf.repository.server.persistence.PersistenceProvider.Declaration d = maybe.get();
+        return Json.obj(
+                "declared", true,
+                "containment", d.containmentFeatures(),
+                "fragmenting", d.fragmentingFeatures());
     }
 
     private static Map<String, Object> encodeCheckout(CheckoutResult r) {

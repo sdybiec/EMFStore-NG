@@ -107,6 +107,35 @@ public final class BinaryVersionCodec implements VersionCodec {
      */
     private static final byte FORMAT_4 = 4;
 
+    /**
+     * {@code FORMAT_5} — {@code FORMAT_4} with two more fields <b>inside</b> the snapshot block, after the
+     * digest: the containment/fragmenting declaration's fingerprint, and one {@code int} per element in blob
+     * order naming the slot of that element's partition root. Addressable partition membership
+     * ({@code docs/design/addressable-partition-membership.md}), which turns "compute the partitions by walking
+     * the project" into a lookup.
+     *
+     * <p><b>The current write format.</b> It arrived read-only one commit earlier — the format-migration note's
+     * order, teach every reader first so no node can write a blob another cannot read — and this is the flip.
+     *
+     * <p><b>What the flip does and does not turn on.</b> Every blob written from here carries the two fields,
+     * and by default they say <em>no declaration</em>: a {@code null} fingerprint and a count of {@code -1}.
+     * That is five bytes an element short of a partitioning, and it is deliberate. Computing an assignment
+     * needs a declaration the codec cannot see, and {@code encode} has six call sites in this module — two of
+     * which re-encode a <em>decoded historical version</em> during a format migration, where computing a fresh
+     * assignment would apply today's declaration to a snapshot written under another one. So the assignment is
+     * supplied by {@link #encodeFormat5} at a call site that knows it is storing a new snapshot, and the
+     * default write carries the field without filling it.
+     *
+     * <p>An {@code int} per element rather than the varint the design sketched. A varint would save about a
+     * byte an element on a body that runs 372 bytes an element, so the whole saving is a fraction of a percent
+     * of the blob in exchange for a new primitive in a format whose every field is explicit. The design note
+     * is corrected rather than followed.
+     *
+     * <p>Inside the snapshot block because the partitioning describes a snapshot's elements and nothing else; a
+     * version with no snapshot has nothing to partition. Same reason FORMAT_3 nested the digest there.
+     */
+    private static final byte FORMAT_5 = 5;
+
     // Operation type tags.
     private static final int OP_ATTR = 1;
     private static final int OP_SINGLE_REF = 2;
@@ -173,14 +202,59 @@ public final class BinaryVersionCodec implements VersionCodec {
         DataOutputStream out = new DataOutputStream(checked);
         out.writeByte(MAGIC_0);
         out.writeByte(MAGIC_1);
-        out.writeByte(FORMAT_4);
-        writeVersion(out, version);
+        out.writeByte(FORMAT_5);
+        writeVersion(out, version, FORMAT_5, null, null);
         out.flush();
         long crc = checked.getChecksum().getValue();
         sink.write((int) (crc >>> 24) & 0xFF);
         sink.write((int) (crc >>> 16) & 0xFF);
         sink.write((int) (crc >>> 8) & 0xFF);
         sink.write((int) crc & 0xFF);
+    }
+
+    /**
+     * Writes {@code version} as {@code FORMAT_5}, with {@code partitionOf} naming each element's partition root.
+     *
+     * <h2>Why a second writer still exists, now that FORMAT_5 is the default</h2>
+     *
+     * It existed first because the readers had to be tested against real FORMAT_5 bytes before anything wrote
+     * them. That reason is spent: {@link #encodeTo} stamps {@code FORMAT_5} now. What it is for from here is the
+     * <b>assignment</b>, which the default write cannot supply — the codec has no view of a project's
+     * containment/fragmenting declaration, and two of {@code encode}'s call sites re-encode decoded historical
+     * versions where a freshly computed assignment would be wrong rather than missing.
+     *
+     * <p>So this stays as the encoder a caller reaches for when it knows it is storing a <em>new</em> snapshot
+     * and can say what the partitions are. Still package-private: a production caller needs a declaration
+     * source that does not exist yet, and acquiring one is the next phase rather than something to leave a door
+     * open for.
+     *
+     * @param partitionOf each element's partition-root id, by element id; an element the map does not name is
+     *                    its own partition's root. {@code null} writes the field as "no declaration" (count
+     *                    {@code -1}), which is how a FORMAT_5 blob says it was encoded without one — a
+     *                    different fact from an older blob having no field, and the same answer from both.
+     * @param fingerprint the declaration the assignment was computed under, carried so a reader can refuse a
+     *                    stale one; ignored when {@code partitionOf} is {@code null}
+     */
+    byte[] encodeFormat5(String projectId, Version version, String fingerprint,
+            java.util.Map<ModelElementId, ModelElementId> partitionOf) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try {
+            CheckedOutputStream checked = new CheckedOutputStream(bytes, new CRC32());
+            DataOutputStream out = new DataOutputStream(checked);
+            out.writeByte(MAGIC_0);
+            out.writeByte(MAGIC_1);
+            out.writeByte(FORMAT_5);
+            writeVersion(out, version, FORMAT_5, fingerprint, partitionOf);
+            out.flush();
+            long crc = checked.getChecksum().getValue();
+            bytes.write((int) (crc >>> 24) & 0xFF);
+            bytes.write((int) (crc >>> 16) & 0xFF);
+            bytes.write((int) (crc >>> 8) & 0xFF);
+            bytes.write((int) crc & 0xFF);
+        } catch (IOException e) {
+            throw new PersistenceException("encode version (binary, FORMAT_5)", e);
+        }
+        return bytes.toByteArray();
     }
 
     /**
@@ -326,7 +400,8 @@ public final class BinaryVersionCodec implements VersionCodec {
             return legacy.decode(projectId, data).branch();
         }
         int format = data[2] & 0xFF;
-        if (format != FORMAT_1 && format != FORMAT_2 && format != FORMAT_3 && format != FORMAT_4) {
+        if (format != FORMAT_1 && format != FORMAT_2 && format != FORMAT_3 && format != FORMAT_4
+                && format != FORMAT_5) {
             throw new PersistenceException("unknown binary version format: " + format, null);
         }
         try (DataInputStream in = new DataInputStream(
@@ -414,7 +489,8 @@ public final class BinaryVersionCodec implements VersionCodec {
         int magic1 = data.read();
         int format = data.read();
         if (magic0 != MAGIC_0 || magic1 != MAGIC_1
-                || !(format == FORMAT_1 || format == FORMAT_2 || format == FORMAT_3 || format == FORMAT_4)) {
+                || !(format == FORMAT_1 || format == FORMAT_2 || format == FORMAT_3 || format == FORMAT_4
+                        || format == FORMAT_5)) {
             return java.util.Optional.empty();
         }
         readStr(in);    // id
@@ -654,6 +730,15 @@ public final class BinaryVersionCodec implements VersionCodec {
             return digest;
         }
 
+        private int[] partitionRoot;
+        private String partitioningFingerprint;
+
+        @Override
+        public void partitioning(String fingerprint, int[] roots) {
+            this.partitioningFingerprint = fingerprint;
+            this.partitionRoot = roots;
+        }
+
         @Override
         public void element(int offset, int length) {
             if (size == offsets.length) {
@@ -683,8 +768,12 @@ public final class BinaryVersionCodec implements VersionCodec {
                 sortedSlots[i] = (int) order[i];
                 sortedHashes[i] = (int) (order[i] >> 32);
             }
+            // A partitioning whose length disagrees with the element count describes a different snapshot, so
+            // it is dropped rather than trusted -- the index would otherwise answer for the wrong slots.
+            int[] partitions = partitionRoot != null && partitionRoot.length == size ? partitionRoot : null;
             return new SnapshotIndex(blob, java.util.Arrays.copyOf(offsets, size),
-                    java.util.Arrays.copyOf(lengths, size), sortedHashes, sortedSlots, sawSnapshot);
+                    java.util.Arrays.copyOf(lengths, size), sortedHashes, sortedSlots, sawSnapshot,
+                    partitions, partitioningFingerprint);
         }
     }
 
@@ -698,8 +787,15 @@ public final class BinaryVersionCodec implements VersionCodec {
         // and not the digest. Recomputing here would look like a free improvement and would be a lie of a
         // different kind: it would digest the state as this build canonicalises it and store it as though it had
         // been computed at capture, which is precisely the claim a drift detector must not make about itself.
+        //
+        // Reads "older than what we write", not "not what we write". Those were the same test until FORMAT_5
+        // existed to be read, and the difference is a downgrade: a FORMAT_5 blob is not FORMAT_4, so the old
+        // test said re-encode it -- and `encode` writes FORMAT_4, so a read-triggered upgrade would have
+        // rewritten a partitioned blob without its partitioning and called that a migration forward. Nothing
+        // would have complained; the blob still decodes, and the partition array it no longer carries reads as
+        // ABSENT, which is indistinguishable from a project that never had one.
         return !(data.length >= 3 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1
-                && data[2] == FORMAT_4);
+                && data[2] >= FORMAT_5);
     }
 
     /** The exclusive end of the version body within {@code data}, per format. */
@@ -710,6 +806,7 @@ public final class BinaryVersionCodec implements VersionCodec {
             case FORMAT_2:
             case FORMAT_3:
             case FORMAT_4:
+            case FORMAT_5:
                 return verifyChecksum(data);           // validates + strips the CRC32 trailer
             default:
                 throw new PersistenceException("unknown binary version format: " + format, null);
@@ -740,6 +837,29 @@ public final class BinaryVersionCodec implements VersionCodec {
     // ---- Version -------------------------------------------------------------
 
     private static void writeVersion(DataOutputStream out, Version v) throws IOException {
+        writeVersion(out, v, FORMAT_5, null, null);
+    }
+
+    /**
+     * {@link #writeVersion(DataOutputStream, Version)} for a named {@code format}, which adds FORMAT_5's two
+     * snapshot fields. The six fields in front are untouched, which is the property every format bump in this
+     * codec has preserved.
+     *
+     * <p>The format is a parameter rather than inferred from the stream, because a writer that guessed which
+     * format it was producing would be a second opinion about the bytes it is in the middle of emitting.
+     */
+    private static void writeVersion(DataOutputStream out, Version v, byte format, String fingerprint,
+            java.util.Map<ModelElementId, ModelElementId> partitionOf) throws IOException {
+        if (partitionOf == null) {
+            // Ambient, when a caller storing a new snapshot has opened a scope. An explicit argument wins, so
+            // encodeFormat5 stays the direct route and this is the default source -- the same arrangement the
+            // work counter has, and the reason neither sizeOf nor encodeTo grew a parameter.
+            CurrentPartitioning.Assignment assignment = CurrentPartitioning.current();
+            if (assignment != null) {
+                fingerprint = assignment.fingerprint();
+                partitionOf = assignment.roots();
+            }
+        }
         writeStr(out, v.id() == null ? null : v.id().value());
         writeStr(out, v.branch());
         out.writeInt(v.sequence());
@@ -764,6 +884,35 @@ public final class BinaryVersionCodec implements VersionCodec {
             // that will mutate, which is why the resolve keeps it (VersioningEngine.baseStateOf).
             writeProject(out, v.snapshot().stateOwned());
             writeStr(out, v.snapshot().stateDigest()); // FORMAT_3; null for a snapshot restored from an older blob
+            if (format >= FORMAT_5 && partitionOf != null) {
+                // FORMAT_5. In blob order, which is writeProject's order -- the same walk, so slot i here is
+                // slot i there. Resolving an id to a slot needs the ids in that order, so they are collected
+                // in one pass and indexed after it rather than searched per element.
+                java.util.List<ModelElementId> inBlobOrder = new java.util.ArrayList<>();
+                for (ModelElementId id : v.snapshot().stateOwned().elementIds()) {
+                    inBlobOrder.add(id);
+                }
+                java.util.Map<ModelElementId, Integer> slotOf = new java.util.HashMap<>();
+                for (int slot = 0; slot < inBlobOrder.size(); slot++) {
+                    slotOf.put(inBlobOrder.get(slot), slot);
+                }
+                writeStr(out, fingerprint);
+                out.writeInt(inBlobOrder.size());
+                for (int slot = 0; slot < inBlobOrder.size(); slot++) {
+                    ModelElementId root = partitionOf.getOrDefault(inBlobOrder.get(slot), inBlobOrder.get(slot));
+                    // An element whose root the snapshot does not hold is its own root -- the same refusal
+                    // ContainmentFragmentingStrategy makes when a fragmenting reference dangles, rather than
+                    // writing a slot that points at nothing.
+                    out.writeInt(slotOf.getOrDefault(root, slot));
+                }
+            } else if (format >= FORMAT_5) {
+                // FORMAT_5 encoded with no declaration: the fields are present and say so. A reader must be
+                // able to tell "this build had nothing to partition by" from "this blob predates the field",
+                // even though both end as no partitioning -- otherwise a missing declaration looks like a
+                // missing format and someone goes looking for a migration that would not help.
+                writeStr(out, null);
+                out.writeInt(-1);
+            }
         }
         writeStr(out, v.historyChain()); // FORMAT_4; unconditional — every version has one, snapshot or not
     }
@@ -796,6 +945,14 @@ public final class BinaryVersionCodec implements VersionCodec {
 
         /** The digest stored beside the snapshot, read after its elements; {@code null} on an older blob. */
         void snapshotDigest(String digest);
+
+        /**
+         * The snapshot's partitioning, as FORMAT_5 recorded it: a fingerprint of the declaration it was computed
+         * under, and the partition-root slot of every element in blob order. Called once, after the elements and
+         * before the body ends; never called for an older format, which is how an index ends up with none.
+         */
+        default void partitioning(String fingerprint, int[] partitionRoot) {
+        }
 
     }
 
@@ -846,6 +1003,22 @@ public final class BinaryVersionCodec implements VersionCodec {
             String digest = format >= FORMAT_3 ? readStr(in) : null;
             if (spans != null) {
                 spans.snapshotDigest(digest);
+            }
+            // FORMAT_5 stores the partitioning. A count of -1 is "encoded under no declaration", which is a
+            // different fact from an older blob having no field at all -- and both end as no partitioning,
+            // because neither can answer which partition an element is in.
+            if (format >= FORMAT_5) {
+                String fingerprint = readStr(in);
+                int entries = in.readInt();
+                if (entries >= 0) {
+                    int[] partitionRoot = new int[entries];
+                    for (int i = 0; i < entries; i++) {
+                        partitionRoot[i] = in.readInt();
+                    }
+                    if (spans != null) {
+                        spans.partitioning(fingerprint, partitionRoot);
+                    }
+                }
             }
             snapshot = state == null ? null : Snapshot.restored(state, digest);
         }

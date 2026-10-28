@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.operation.AttributeOperation;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -63,6 +64,27 @@ public abstract class SpeculationTransportContract {
     /** A transport authenticated as {@code username}. Each call yields an independent client. */
     protected abstract SpeculationTransport transportFor(String username);
 
+    /**
+     * Blocks until the {@code live} channels this test has opened are joined at the far side.
+     *
+     * <p><b>Default no-op</b>, which is right for a transport whose {@code open} joins before it returns. A
+     * transport that completes a handshake <em>before</em> the far side registers the subscriber must override
+     * this, or every test below races a join it silently assumes: a peer's {@code speculate} can be broadcast to
+     * a subscriber set the receiver has not entered yet, and the receiver observes nothing.
+     *
+     * <p>That race cost one intermittent failure in `WebSocketSpeculationTransportConformanceTest` —
+     * {@code expected: <[ana#1:D]> but was: <[]>}, the receiver seeing not the wrong event but no event. It is
+     * called from {@code Watcher}'s constructor rather than from the tests, because a precondition every test
+     * needs is not a line every test should have to remember.
+     *
+     * <p><b>It also makes the quiet cases mean something.</b> An {@code awaitNothing} on a channel that had not
+     * joined yet passes for the wrong reason, and nothing about such a pass looks different from a real one.
+     *
+     * @param live channels opened and not yet closed by this test
+     */
+    protected void awaitJoined(int live) {
+    }
+
     /** The project every case subscribes to. */
     protected String projectId() {
         return "P";
@@ -73,9 +95,13 @@ public abstract class SpeculationTransportContract {
     }
 
     /** A subscriber that records what it was told, as {@code origin#seq:value} and {@code abandoned:origin}. */
+    /** Channels opened and not yet closed, so {@link #awaitJoined} can be told what to wait for. */
+    private final AtomicInteger live = new AtomicInteger();
+
     private final class Watcher implements AutoCloseable {
         private final List<String> events = new CopyOnWriteArrayList<>();
         private final SpeculationChannel channel;
+        private boolean counted = true;
 
         Watcher(String username) {
             this.channel = transportFor(username).open(projectId(), new SpeculationTransport.Sink() {
@@ -95,6 +121,7 @@ public abstract class SpeculationTransportContract {
                     events.add("reset");
                 }
             });
+            awaitJoined(live.incrementAndGet());
         }
 
         void awaitEvents(String... expected) {
@@ -119,9 +146,18 @@ public abstract class SpeculationTransportContract {
             }
         }
 
+        /**
+         * Closes the channel — <b>unconditionally</b>, because {@code closing_is_idempotent} asserts the
+         * transport tolerates a second one. Only the live count is guarded, so a double close does not make the
+         * next {@link #awaitJoined} wait for a channel nobody opened.
+         */
         @Override
         public void close() {
             channel.close();
+            if (counted) {
+                counted = false;
+                live.decrementAndGet();
+            }
         }
     }
 
