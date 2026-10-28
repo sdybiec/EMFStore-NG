@@ -67,6 +67,26 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
   URL, so nothing needs exporting by hand. And `--list`'s skip count does **not** catch this one: the port
   probe passes, which is the ci-tiers comment's own warning that a probe and an in-process gate check
   different things.
+
+  **It is not only an arrival condition — the cluster is killed mid-session, so run the two commands
+  immediately before the Postgres work and not once per container.** Checked rather than assumed: a session
+  that started Postgres for a sweep found it refusing connections an hour later, and
+  `/var/log/postgresql/postgresql-16-main.log` has **no shutdown record at all** — the next line after the
+  last checkpoint is the restart saying *"database system was interrupted; last known up at …"* and *"was not
+  properly shut down"*. So the process is being reaped, and the stale pid file these entries keep mentioning is
+  the *symptom* of that, not a cause. A pre-flight check at the top of a session is worth nothing to a tier
+  that runs forty minutes later.
+
+  (That sentence first read "every one of these **nine** entries", which conflated the eight down-on-arrival
+  containers with the ninth that was *already running* — two different tallies, and the second not about pid
+  files at all. Written into a paragraph whose own subject is a count, in a file that warns three times
+  against hand-maintained ones. The fix is to carry no number, because nothing here needs one.)
+
+  **And by hand the classes need `-Ppostgres-it`, not just the variable.** Without the profile the driver is
+  off the test classpath and all of them fail in the constructor with
+  `SchemaMigrationException … No suitable driver found for jdbc:postgresql://…` — which reads like a schema or
+  server problem and is neither. `docs/design/verification-map.md` already documents this exact failure; it
+  cost a run anyway, because nobody reads the map before a command they think they know.
 - **A `dist/` unbuilt** → its consumers fail on `Cannot find module '@vellum/svelte'`. The adapters' own
   typecheck and test pass regardless, because only their *consumers* need the built output. Built, not only
   installed — and the five builds are ordered, because each links the one before it.
@@ -95,13 +115,29 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
   It found a real one on its first run: `vellum-react-web/dist` was a month behind, because the provisioning
   line here said *svelte and vue* and no more, and `vellum-example-spa`'s two checks had been green against it
   throughout. Do not set `VELLUM_SKIP_FRESHNESS=1`, for the reason the engine-bundle section gives.
-- **A stale `repository-dist`** → **fourteen** browser tiers refuse in under a second with `STALE: the server
-  dist is older than its sources`, naming the file that aged it. This is a **second** freshness guard, separate
-  from the engine bundle's, and it bites a different change: the bundle guard watches
-  `repository-core`/`repository-client`, this one watches whatever the server dist is built from — so editing
-  `repository-server` leaves the bundle fresh and the dist stale. Fourteen red tiers over one edited Java file
-  read exactly like a defect in that file. `mvn -pl repository-dist -am package -DskipTests`, and **never**
-  `VELLUM_SKIP_FRESHNESS=1`, for the reason the engine-bundle section gives.
+- **A stale `repository-dist`** → **every browser tier that reads the server dist** refuses in under a second
+  with `STALE: the server dist is older than its sources`, naming the file that aged it. That was **fourteen**
+  when this line was written and **fifteen** at the sweep that found the paragraph below; the number is
+  whatever `browser-e2e` currently holds minus the one tier that builds what it reads, so don't maintain it —
+  this is the fourth hand-maintained count on this branch to go stale, after the 51 checks, the `it/torture/`
+  files and the typed Windows line. This is a **second** freshness guard, separate from the engine bundle's,
+  and it bites a different change: the bundle guard watches `repository-core`/`repository-client`, this one
+  watches whatever the server dist is built from — so editing `repository-server` leaves the bundle fresh and
+  the dist stale. A screen of red tiers over one edited Java file reads exactly like a defect in that file.
+  `mvn -pl repository-dist -am package -DskipTests`, and **never** `VELLUM_SKIP_FRESHNESS=1`, for the reason
+  the engine-bundle section gives.
+
+  **And it fires after a falsification cycle even when the tree is byte-identical to the commit, because
+  reverting by `cp` updates mtimes.** This cost a full 16-minute sweep: today's injections were reverted from
+  backups, `git status` on `src/main` was empty, and fifteen browser tiers refused naming
+  `VersioningEngine.java` — a file whose content had not changed at all. The guard compares timestamps and
+  cannot tell a content revert from an edit, which is correct and is not going to change. **So rebuild the
+  dist after any inject-and-revert round, before any sweep.** Two further things about that run are worth
+  knowing: the condition **repaired itself mid-sweep**, because the `supply-chain` `verify` tier at position 48
+  rebuilds the reactor while the browser tiers refuse at positions 9–24 — so one sweep held both states, and
+  the refusals were accurate when they happened. And the cheap check beforehand is
+  `node -e 'import("./vellum-client-web/e2e/harness.mjs").then(h=>console.log(h.staleArtifacts([])))'`, which
+  prints `null` when all three surfaces are fresh.
 
 ## Running the checks
 
@@ -348,6 +384,14 @@ the two bands as *these two classes hold to ~1–2% while CPU-bound classes move
 endpoint as a floor a later run can fail. The same run also grew `PowerCutTortureTest`'s second-container
 range from 1.28× to **1.35×** on its sixth point, which is the withdrawn threshold being confirmed rather than
 merely unrefuted — the rule two paragraphs down was right to refuse the 1.28×.
+
+**The next run put that class back inside the band, and that restores nothing.** `TortureContentionTest` read
+**212.9 s** one run after the 208.7 — comfortably within 209.2–213.5. The temptation is to read the excursion
+as noise and the band as vindicated, and it is the same error in the other direction: **a point returning
+inside is exactly as uninformative as the point that fell outside.** Neither sample bears on whether an
+interval drawn from a finished series is a bound, which is why the withdrawal above is of *endpoint-quoting*
+and not of a particular pair of numbers. Quote the tolerance, never the endpoints, whichever way the latest
+sample fell.
 
 **The ~1.15 step threshold above is too low for `PowerCutTortureTest`, and that is now provable from a diff
 rather than argued.** A ninth run, same container, twenty minutes after the eighth, stepped it 30.4 s → 35.4 s

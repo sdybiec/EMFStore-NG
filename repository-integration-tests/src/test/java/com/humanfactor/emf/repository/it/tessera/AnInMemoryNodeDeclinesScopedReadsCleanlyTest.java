@@ -58,6 +58,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * empty {@code Optional} from {@code checkoutPartition} is itself the proof that the server answered normally.
  * That is the shape {@code encodePartitionCheckout} documents — "a normal answer, not an error" — checked on
  * the one deployment where the answer is *always* negative.
+ *
+ * <h2>What this class is NOT about</h2>
+ *
+ * It is about the bare store, assembled by hand. It is <em>not</em> about the standalone deployment, which
+ * wraps that store in the caching decorator because {@code vellum.cache.enabled} defaults to {@code true} —
+ * a decorator that answers the engine's probe differently. That is
+ * {@link TheStandaloneNodeTheLauncherActuallyBuildsTest}, written once reading the launcher showed the gap
+ * three ledger entries had named was not the gap they described.
  */
 class AnInMemoryNodeDeclinesScopedReadsCleanlyTest {
 
@@ -74,9 +82,13 @@ class AnInMemoryNodeDeclinesScopedReadsCleanlyTest {
         SessionManager sessions = new SessionManager(users);
         server = new RepositoryHttpServer(
                 new SecuredRepositoryService(
-                        // The standalone shape: the in-memory provider, which is what `ServerLauncher` uses when
-                        // no `vellum.db.url` is configured. Interval 1 so the head carries a snapshot — removing
-                        // the one other reason a scoped read declines, so that what is left is the capability.
+                        // The bare in-memory provider. NOT the shape `ServerLauncher` builds: this comment used
+                        // to claim it was, and `TheStandaloneNodeTheLauncherActuallyBuildsTest` was written
+                        // after reading the launcher and finding it wraps the store in the caching decorator
+                        // unconditionally, with `vellum.cache.enabled` defaulting to true. This class is the
+                        // store's own behaviour; that one is the deployment's. Interval 1 so the head carries a
+                        // snapshot — removing the one other reason a scoped read declines, so that what is left
+                        // is the capability.
                         new RepositoryService(new VersioningEngine(new InMemoryPersistenceProvider(), 1)),
                         sessions, new AclAuthorizationStrategy()),
                 sessions, 0).start();

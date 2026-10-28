@@ -23067,3 +23067,622 @@ open items here, untouched again.
 about container noise across one interval; it is not a per-class series and must not be turned into one.
 
 **Windows is unchanged** — last green `10a013e`, 75 ledger entries ago.
+
+## 2026-10-28 — the launcher gap, which was not the gap three entries described; and the same error made inside the test written to document it
+
+`TheStandaloneNodeTheLauncherActuallyBuildsTest`, **4 of 4**, with the owed module run green at the first
+attempt: integration tests **1,422 / 0 / 59**, up exactly 4 from 1,418 with **no new skips** and no derived-count
+guard tripped — the first source commit in this stretch not to need a second pass through the guard chain.
+
+### The gap three entries named, and what reading the launcher actually showed
+
+Three consecutive entries closed with the same sentence in nearly the same words: *"the test builds the
+in-memory provider directly and does not assert `ServerLauncher` chooses it"*. Each time it was listed as a
+cheap formality — the wiring assertion behind a behaviour already proven.
+
+**That sentence contains an assumption, and the assumption is false.** `ServerLauncher` does not hand the
+engine a bare in-memory store in any configuration. It builds one and then wraps it, unconditionally, in
+`CachingProviderFactory.assemble(...)` — and `vellum.cache.enabled` defaults to **`true`**, in two places that
+agree (the config schema's `ConfigKey.optional(CACHE_ENABLED, "true", …)` and the factory's
+`settingsFrom(..., true)`). So the shipped standalone deployment runs a `CachingPersistenceProvider` over an
+in-memory delegate.
+
+That is not a wiring detail, because **the two classes answer the engine's probe differently**:
+
+| | claims `PartitionScopedReads`? | the engine's probe |
+|---|---|---|
+| `InMemoryPersistenceProvider` | **no** (does not implement it) | declines before entering the store |
+| `CachingPersistenceProvider` over it | **yes** (implements it unconditionally) | routes the read *in* |
+
+So the previous entry's test — and the comment inside it claiming to build *"what `ServerLauncher` uses when no
+`vellum.db.url` is configured"* — describes a deployment that does not exist. That comment is now corrected in
+place, pointing at this class for the deployment's own behaviour.
+
+### And two entries stated the decorator's mechanism wrongly
+
+The same three entries recorded that `CachingPersistenceProvider` *"delegates `readPartition`, so it scopes when
+its delegate does"*. **It does not delegate it.** It implements the algorithm itself, from
+`declarationFingerprint` (which it does delegate) and `lazySnapshotAt`. The decline over an in-memory delegate
+happens a layer deeper than advertised and for an unrelated reason: `lazySnapshotAt` opens with
+`if (!(delegate instanceof LazySnapshotReads store)) return empty()`, the in-memory provider does not implement
+*that* interface either, and the missing snapshot collapses the scoped read to empty.
+
+**The decorator therefore claims a capability it cannot honour, and is correct only because a second,
+unrelated probe fails first.** No behavioural defect today — the client sees the same ordinary negative the
+browser e2e tier has seen all along, which is exactly why nothing forced the mechanism to be checked. But a
+right answer reached through a wrong mechanism is the thing a test pins and prose does not, so both halves are
+pinned: that the decorator *claims* the interface and that it *still declines*. Pinning only the second would
+let someone make the interface conditional and keep this green; pinning only the first would read as an
+endorsement of an unhonoured claim.
+
+### The finding: the same error, inside the test written to document it
+
+Injection B below was meant to redden the decline assertions. It reddened the HTTP test with a 500 — and left
+`theCachingDecoratorOverAnInMemoryStoreClaimsTheCapabilityAndStillDeclines` **green**, which should have been
+impossible, since that test calls the injected method directly.
+
+The reason is that `readPartition` returns empty *immediately* when `declarationFingerprint` is absent, and the
+test had published no declaration on its bare delegate. **So the assertion was green through the
+no-declaration door while its own message claimed to demonstrate the lazy-snapshot probe** — an outcome
+asserted with the wrong stated cause, which is precisely the error this entry exists to correct in two earlier
+entries. It is attractive enough that I made it in the very test documenting it, one screen below writing the
+words.
+
+Fixed by publishing the declaration and asserting the fingerprint is present *before* asking, so the empty
+answer cannot be the no-declaration case. The injection then reddens both layers, 2 errors rather than 1.
+
+**The durable lesson is about falsification itself: an injection that leaves a test green is as informative as
+one that reddens it, and only if you predicted which.** Both injections were run with a prediction written
+first; the value came entirely from the one that did not match.
+
+### Falsified, both injections, production tree restored and re-verified green
+
+- **Cache default flipped to `false`** → `aStandaloneNodeRunsTheCachingDecoratorByDefault` fails on
+  `cacheStats()` being null, and **the two deployment tests stay green** — correctly, because a bare in-memory
+  node declines too. That is the discrimination the class claims: exactly one assertion is about composition.
+- **The decorator's `readPartition` made to throw** → the HTTP deployment test fails with
+  `Transport server error 500`, the failure mode the sibling class exists to rule out, and (after the fixture
+  correction) the decorator test fails directly. The whole-project read and the composition assertion stay
+  green, correctly: neither is about that behaviour.
+
+`cacheStats()` is the seam both halves rest on, and it was built for this: its javadoc records that the cache's
+first tests asserted parsed config and correct reads and *both stayed green with the assembly bypassed
+entirely*, because a cache is transparent and behaviour alone cannot tell an installed one from an absent one.
+Reusing that seam is why no production code had to change to close this gap.
+
+**The provably-false `instanceof` fired a second time.** Writing `new InMemoryPersistenceProvider() instanceof
+PartitionScopedReads` is a compile error, as the previous entry recorded; this test hit it again by reaching for
+the concrete type anyway. A guard that catches the same reach twice in two tests is a guard, not a curiosity —
+which retires the previous entry's open question about whether that assertion was worth keeping.
+
+### What this cannot say
+
+**Nothing about the caching decorator over a real database**, which remains one of the three H2-only paths and
+is now the *only* untested direction of this decorator: over an in-memory delegate it is pinned in both, over
+JDBC-on-Postgres in neither.
+
+**Nothing about the other two H2-only paths** — the commit-path assignment walk and the snapshot-interval
+interaction. Untouched, and now the oldest open items here by a wider margin.
+
+**Nothing about a node with `vellum.cache.enabled=false`.** That configuration *does* produce the bare
+in-memory provider the sibling test builds, so the pair now covers both shapes — but no test asserts that the
+flag is what selects between them.
+
+**No manifest rows were added.** Both injections are cheap, but the falsification manifest's subject is
+*guards*, and these are behavioural tests; past practice records such injections in the ledger instead. Calling
+that out rather than leaving it implicit, because "a guard whose falsification is not in the manifest is
+unproven" invites the opposite reading.
+
+**No sweep and no torture run at this commit.** The module run is the broad check, and it is what a source
+commit owes.
+
+**Windows is unchanged** — last green `10a013e`, 76 ledger entries ago.
+
+## 2026-10-28 — the cache over a real database, closing the last direction of that decorator; and two assertions that could not have failed
+
+`PostgresCachedPartitionedReadIntegrationTest`, **4 of 4** against a live PostgreSQL 16, the whole Postgres tier
+at **13 / 13**, and the module at **1,105 / 0 / 14** — up exactly 4 with exactly 4 new skips, the right shape
+for a gated class. The previous entry named "the caching decorator over a real database" as the only untested
+direction of that decorator; it is now tested, and the H2-only list is down to two.
+
+### Why this chain had never been exercised on any dialect
+
+Three things were each true separately. `PostgresPartitionedReadIntegrationTest` drives the **bare**
+`JdbcPersistenceProvider`. The H2 tests drive the bare provider too. And `ServerLauncher` wraps every store it
+builds in `CachingProviderFactory.assemble(...)`, default on. So **no test anywhere ran a scoped read through
+the chain a shipped node serves it from**, and the gap was invisible because the cache is transparent: every
+assertion about returned members passes identically with the assembly bypassed.
+
+The claim worth pinning is one the decorator's own javadoc states as a bonus — *"`lazySnapshotAt` may answer
+from a held blob, and the partition is then read out of bytes already resident"*. That rests on something the
+sentence does not say: a cache hit returns `Snapshot.restored(held.state(), …)`, and `state()` is the
+**copying** accessor, so the saving survives only if `BlobBackedProject.copy()` preserves blob-backing instead
+of materialising. It does. But a hit that materialised would return **every correct member** with the saving
+gone, on every node that runs the cache, which is every shipped node.
+
+### Two assertions in this class could not have failed, and both were caught by things other than thought
+
+**The first: a frozen statistics record.** The cache-hit test held `assembly.cache().stats()` in its fixture and
+re-read it. `SnapshotCache.stats()` returns an **immutable record of the counters as they stood**, so the
+fixture's reading never moved: three diagnostic prints taken before, between and after two scoped reads were one
+record printed three times, `h=0 m=1` throughout. The assertion failed, which is the only reason it was found —
+had the fixture happened to capture a reading that satisfied it, the test would have passed forever on a number
+taken before the behaviour it describes. The live thing is the cache;
+`PerformanceMetrics.trackSnapshotCache(() -> cache.stats())` takes a **supplier** for exactly this reason, and
+`Node.cacheStats()` hands out one of these frozen records too — worth knowing for anything that holds one.
+
+**The second: a vacuous overlay test, caught only by an injection that changed nothing.** A test asserted that
+two scoped reads off one cached blob do not show up in each other's overlay. It passed. It also passed with the
+decorator's `held.state()` replaced by `held.stateOwned()` — **the copy removed entirely**, which is the single
+change it was written to catch. The reason: a scoped read populates no overlay at all, since `PartitionReads`
+reads through the index. "Neither reader's residency leaked" was true because neither reader had any.
+
+Rewritten to assert at the thing that differs: two hits must not be the same instance, and `element(id)`
+promotes into the overlay by contract, so one reader touching an element must leave the other's overlay empty.
+Under the injected copy-skip the rewritten test fails on `assertNotSame`. The property is worth holding on its
+own terms — `stateOwned()`'s contract is that the caller only reads, so handing a reader the project the cache
+is holding is the bug the copy prevents, and a copy is the kind of thing an optimisation pass deletes.
+
+**That is three vacuous or mis-caused assertions in two days** — the no-declaration door in the previous entry,
+and these two. The pattern is identical each time: *the outcome was right, so nothing asked whether the test
+could distinguish it from the failure*. The only two instruments that have actually caught any of them are an
+injection with a prediction written first, and an assertion that failed for a reason other than the one
+expected. Neither is reading the test again.
+
+### Falsified
+
+- **The copy skipped** (`held.state()` → `held.stateOwned()`) → the rewritten independence test fails on
+  `assertNotSame`; the three others stay green, correctly, because a shared instance still serves correct
+  members and still avoids decoding.
+- The **first** version of that injection is the finding above: with the original test it reddened **nothing**,
+  which is what exposed the vacuity. An injection that changes no test is a result about the tests.
+
+### Container facts, both of which cost a run
+
+**Postgres is killed mid-session, not merely absent on arrival.** It was started for the sweep and was refusing
+connections an hour later; the log carries **no shutdown record** — the line after the last checkpoint is the
+restart reporting *"database system was interrupted"* and *"was not properly shut down"*. So the process is
+being reaped and the stale pid file nine entries have now mentioned is the symptom rather than the cause. The
+two-command check belongs immediately before the Postgres work; `CLAUDE.md` now says so, because a pre-flight
+at the top of a session is worth nothing to a tier that runs forty minutes later.
+
+**And the classes need `-Ppostgres-it` by hand, not just the variable** — without it the driver is off the test
+classpath and all four die in the constructor with `SchemaMigrationException … No suitable driver found`, which
+reads like a server problem and is not. `verification-map.md` documents this exact failure already, and it cost
+a run anyway: the map was not read before a command that felt known.
+
+### Wired, so it actually runs
+
+Added to `supply-chain.yml`'s `postgres-dialect` job and to the verification map's row, now **13**. Both were
+required rather than optional: `EnvGatedSuitesAreWiredTest` fails on a gated class absent from the tier's
+`-Dtest=` list, and `InvocationInventoryTest` reconciles the map's count against the sources. Worth noting that
+the `-Dtest=` regex widened three commits ago to read comma-separated selections is what let this land in one
+pass — a fix made for a different reason paying for itself.
+
+### What this cannot say
+
+**Nothing about the two remaining H2-only paths** — the commit-path assignment walk and the snapshot-interval
+interaction. They are now the whole remainder of that list.
+
+**Nothing about eviction.** Every test here runs inside a 256 MB default budget against a ~4 KB blob, so the
+hit path is exercised and the *evicted* path is not: a scoped read whose snapshot was evicted between the two
+calls takes the miss branch and reloads from Postgres, and nothing asserts that it still scopes.
+
+**Nothing about concurrency.** The independence test promotes in one view and reads the other on one thread.
+That is enough to catch a shared instance; it is not a claim about two readers racing.
+
+**Nothing about the encrypted store.** `encryptionAtRest` composes a codec into this same chain and no test
+here touches it.
+
+**No sweep and no torture run at this commit.** The module run and the Postgres tier are the broad checks.
+
+**Windows is unchanged** — last green `10a013e`, 77 ledger entries ago.
+
+## 2026-10-28 — the H2-only list reaches zero, and partitioning turns out not to work on an encrypted node
+
+Both remaining H2-only paths now run against a real PostgreSQL, the Postgres tier is **16 / 16**, and
+`repository-server` is **1,109 / 0 / 17**. Three tests were added to
+`PostgresPartitionedReadIntegrationTest` (7 of 7) and one to `AServerReadAnswersOnePartitionTest` (11 of 11).
+**The list of H2-only paths this feature has carried for five entries is empty.**
+
+### The two paths, and the controls each needed
+
+**The snapshot-interval interaction.** At an interval of 5 four heads in five are deltas, carry no index, and
+must decline. Dialect-sensitive in the direction that matters: a delta's `data` is BYTEA here too, and the
+failure to rule out is not an error but *a delta blob mistaken for an indexed one*, which hands back a subset
+indistinguishable from a correct partition. The test's own control is built in — the fifth commit snapshots and
+scopes — so the four declines cannot be passing because the fixture never worked.
+
+**The commit-path assignment walk.** The sibling asks by one track; this asks by the root, the first leaf and
+the last leaf, and requires identical membership and the true root from all three. **Its control is a second
+release**: a different member must give a different member set, because the three agreement assertions would
+hold just as well for a walk that ignored its argument entirely. Plus an unknown id, which must decline rather
+than invent a root.
+
+Writing the controls *before* the falsification is the change from the last three entries, where vacuity was
+found afterwards by an injection that reddened nothing. Here the injections confirmed what the controls were
+built for rather than exposing what they missed.
+
+### Falsified, twice, each reddening exactly its own subset
+
+- **The walk made to ignore its argument** (`rootOf(member)` → slot 0) → **4 of 7** fail: both new walk tests,
+  the unknown-id test, and the existing stamped-and-read-back test. The interval test and the declaration
+  round-trip stay green, correctly, because neither is about the walk. The control assertion is among the
+  failures, which is the point of having written it.
+- **Every version made to snapshot** (`SnapshotPolicy.fixed(interval)` → `fixed(1)`) → **exactly 1** fails, the
+  interval test, on its first delta. Nothing else moves. A one-test injection against a one-test claim is the
+  cleanest discrimination this series has produced.
+
+### The finding: `vellum.encryption-at-rest` silently disables partition-scoped reads entirely
+
+Looking for what the Postgres work still could not say turned up something better than a gap.
+`JdbcPersistenceProvider.lazySnapshotAt` opens with `!(codec instanceof BinaryVersionCodec) -> empty`, and
+`EncryptingVersionCodec` *implements* `VersionCodec` rather than extending the binary codec. `ServerLauncher`
+installs that codec whenever `vellum.encryption-at-rest` is set. Therefore **on an encrypted node there is no
+lazy snapshot and no partition-scoped read — ever, for any project, at any snapshot interval.**
+
+Checked rather than reasoned: the new test scopes successfully, swaps in an encrypting codec, and both the lazy
+snapshot and the scoped read go empty. A `null` keyring suffices and nothing is decrypted, because the gate
+refuses before reaching it — the same observation `AHistoryListingIsBoundedAtTheWalkTest` makes about
+`metadataOf`.
+
+**The restriction is sound as written**: the index is read out of the stored bytes, and on such a node those
+bytes are ciphertext. What was missing is anyone saying so, and the reason it stayed missing is almost
+perverse — **the write path is scrupulously encryption-aware.** `addressable-partition-membership.md` spends a
+section on the assignment reaching the encoder through this very decorator's `sizeOf`/`encodeTo`, with one
+scope around both calls. So from the only side that was ever documented the feature looks supported, while an
+operator who turns encryption on gets a silent, total fallback to whole-project reads. The counter reports the
+fallbacks and nothing explains them.
+
+**Pinned, not changed.** Making partitioning work under encryption means indexing decrypted bytes, which is a
+decision about where plaintext lives, not a fix to apply in passing — `CLAUDE.md`'s rule for exactly this. It
+is raised here and in the commit message.
+
+### A count slipped in the paragraph warning about counts
+
+The `CLAUDE.md` text added one commit ago said the stale pid file "every one of these **nine** entries
+mentions", conflating the eight down-on-arrival containers with the ninth that was *already running* — two
+different tallies, the second not about pid files at all. In a paragraph whose subject is a count, in a file
+that warns three times against hand-maintained ones. Corrected by carrying **no** number, with the slip
+recorded in place, since nothing there needs one.
+
+### And the mid-session death reproduced immediately
+
+The Postgres note written one commit ago — *run the two commands immediately before the Postgres work, not once
+per container* — paid off on the first run after it was written: the cluster was down again, started, and the
+tier passed. It then died a **second** time during this same entry's work and was restarted the same way. Two
+reproductions in one session of a claim derived from a log, which is as much confirmation as that note can get.
+
+### What this cannot say
+
+**Nothing about eviction.** Every cached test runs inside a 256 MB default budget against a ~4 KB blob, so the
+hit path is covered and the miss-after-eviction path is not.
+
+**Nothing about concurrency.** The independence test promotes on one thread; no test races two readers.
+
+**Nothing about whether the encryption consequence is acceptable.** The test pins the behaviour; whether
+partitioning *should* work on an encrypted node is the open decision, and it is now the only named item on this
+feature's list.
+
+**Nothing from a sweep or a torture run.** The module run and the Postgres tier are the broad checks here.
+
+**Windows is unchanged** — last green `10a013e`, 78 ledger entries ago.
+
+## 2026-10-28 — the sweep at `ce06b28`: 52 of 52 on the second attempt, and the first attempt is the useful one
+
+**52 of 52, 0 skipped** on the re-run. The first run was **37 pass / 15 refuse**, every refusal
+`STALE: the server dist is older than its sources` and **not one genuine failure**. Reactor figures from the
+clean run: core **376 / 0 / 0**, client **252 / 0 / 0**, server **1,109 / 0 / 17**, integration tests
+**1,422 / 0 / 59**.
+
+The Postgres table is six cells, and reconciles in both directions:
+
+| class | in the tier (`POSTGRES_URL` set) | in the plain `verify` |
+|---|---|---|
+| `PostgresStoreIntegrationTest` | 5 run, **0 skipped** | 5 skipped |
+| `PostgresPartitionedReadIntegrationTest` | 7 run, **0 skipped** | 7 skipped |
+| `PostgresCachedPartitionedReadIntegrationTest` | 4 run, **0 skipped** | 4 skipped |
+
+Sixteen gated, sixteen skips without the variable, zero with it.
+
+### The refusals were mine, and the mechanism is worth more than the sweep
+
+Every one named `VersioningEngine.java`. **That file's content had not changed at all** — `git status` on
+`src/main` was empty, and the tree was byte-identical to the commit. What changed was its **mtime**: the day's
+falsification injections were reverted by `cp` from backups, and a copy stamps the file whatever its bytes say.
+The guard compares timestamps and so cannot distinguish a content revert from an edit. It refused correctly.
+
+Two consequences, one procedural and one about reading a sweep at all.
+
+**Procedural: rebuild the dist after any inject-and-revert round, before any sweep.** Four falsification cycles
+ran today, each reverted by `cp` — the practice that makes injections safe is exactly the practice that ages
+every timestamp-based guard. `CLAUDE.md` now says so, with the one-line pre-flight
+(`staleArtifacts([])` printing `null`) that would have cost a second instead of sixteen minutes.
+
+**And the diagnosis was nearly missed, because the condition repaired itself inside the run.** The dist jar's
+mtime read 04:18 while the refusals happened around 03:5x — which at first looked like the guard refusing
+against a *newer* artefact, i.e. a guard bug. It is not: the browser tiers refuse at positions 9–24, about a
+minute in, and the `supply-chain` `verify` tier at position 48 rebuilds the whole reactor. **One sweep held
+both states.** The refusals were accurate when they fired and the tree was fresh by the time the run ended,
+which is why the re-run needed no rebuild of its own and why the artefact timestamps *after* a sweep cannot be
+used to judge a refusal *during* it.
+
+### My own reasoning was the proximate cause, and it was wrong twice
+
+Pre-flight saw the diff touch `repository-server` and concluded the dist was safe because the changes were
+**test** sources, and the guard scans `src/main` (it derives its inputs from the jar names under the dist's
+`lib`, mapping each to `<module>/src/main`). That conclusion was right about the edits and wrong about the
+tree: the `cp` reverts had touched `src/main` directly, which the diff does not show because the content
+matches. **A `git diff` is not a freshness check** — the guard's question is "what is newer", and a diff
+answers "what is different". Those come apart exactly here.
+
+### The first non-zero `--list` skip of the session, and it was correct
+
+`--list` read **1 skipped — probed for, not found** before the run: Postgres had been reaped a **third** time.
+Started it, re-probed to 0, and it survived both sweeps. Worth recording because it sharpens the boundary
+`CLAUDE.md` draws rather than contradicting it: the probe **does** catch a down port, and what it cannot catch
+is the *missing-role* case, where the port answers and the in-process gate fails. Every previous sweep this
+session read 0 skipped, so this is the first time the skip count has carried information here.
+
+### A fourth hand-maintained count has gone stale
+
+`CLAUDE.md` said *"**fourteen** browser tiers refuse"*. This sweep refused **fifteen** — `browser-e2e` holds 16
+checks and one of them builds what it reads. The number was right when written and the gate has grown since,
+which is the same shape as the 51 checks, the `it/torture/` file count and the typed Windows line. Rewritten to
+name the set rather than count it: *every browser tier that reads the server dist*, with both historical values
+kept and the derivation stated.
+
+That makes **four** stale counts and **four** withdrawn timing claims on this branch, all of the same species:
+a number that was true once, written where nothing would check it.
+
+### What this run cannot say
+
+**The torture gap has content again, for the first time in four sweeps.** The gated tiers last ran at
+`2505b06`, and the interval since includes real test additions in `repository-server` and
+`repository-integration-tests` — three previous entries could say the gap was empty because the interval was
+documents only. It no longer is. No production Java moved, so the torture classes still cannot reach anything
+changed, but that is now an argument rather than an observation about the diff.
+
+**Nothing about the encryption decision.** The 52 checks include the new test that pins
+`vellum.encryption-at-rest` disabling partition-scoped reads entirely. A green sweep **records that behaviour,
+it does not endorse it** — the open question is whether partitioning should work on an encrypted node, and no
+check can answer that.
+
+**Nothing about eviction or concurrency** in the snapshot cache, both named by the previous entry and both
+untouched.
+
+**No timing reading, and this time the reason is the interesting one.** The previous entry's sweep pair was a
+documents-only interval, which made all 52 tiers controls. This interval is not: it adds tests. More to the
+point the two runs here are not comparable to each other either — the first refused fifteen tiers in under a
+second each, so its totals describe a different amount of work. **A sweep with refusals is not a timing
+baseline**, which is obvious stated plainly and would not have been obvious in a ratio table.
+
+**Windows is unchanged** — last green `10a013e`, 79 ledger entries ago.
+
+## 2026-10-28 — the torture run at `1184ecf`: the first sample that grew nothing, and a return that proves nothing
+
+**1,422 / 0 / 41** with the flag against the sweep's ungated **1,422 / 0 / 59** — delta exactly **18**, so the
+gate opened. All seven gated classes green, 0 skipped in each, 44 tests across them, 11 surefire reports from
+`it.torture`. Whole run **16:04**, integration module 14:41. The install came first and the `it.build` scans
+passed.
+
+**The totals moved, for a reason that can be named exactly.** The previous torture run read 1,418 at `2505b06`;
+the +4 is `TheStandaloneNodeTheLauncherActuallyBuildsTest`, 4 of 4 — the only one of this interval's four new
+test classes that lives in this module, the other three being in `repository-server`. Skips unchanged at 41,
+which is the right shape for an ungated addition and the cheapest confirmation that the delta is the class and
+not a gate moving.
+
+**And the diff still supplies no hypothesis.** Zero `src/main` Java since `2505b06`. This is a correction to
+what the previous sweep entry said in passing: that entry recorded "the torture gap has content again for the
+first time in four sweeps", which is true of the *interval* — real tests were added — and was phrased loosely
+enough to suggest the suite might now reach something that changed. It cannot. No production Java has moved,
+so no ratio below needed repeats, for the reason the ninth-run entry established.
+
+### The seventh sample, which grew nothing
+
+| class | seven samples | range |
+|---|---|---|
+| `TortureContentionTest` | 211.9, 213.8, 213.5, 209.3, 211.6, 208.7, **212.9** | 1.024× |
+| `HttpTortureTest` | 176.1, 178.4, 176.5, 176.3, 176.3, 175.3, **176.1** | 1.018× |
+| `PowerCutTortureTest` | 30.4, 35.4, 31.5, 27.6, 29.9, 26.2, **29.9** | 1.35× |
+| `TierATortureTest` | 56.7, 59.7, 61.8, 50.0, 53.4, 50.4, **55.4** | 1.24× |
+| `JdbcTortureTest` | 22.1, 23.1, 23.0, 20.9, 21.4, 22.0, **23.0** | 1.105× |
+| `LostAnswerTortureTest` | 17.0, 17.8, 17.9, 15.1, 15.3, 15.2, **16.7** | 1.19× |
+| whole run | 16:06, 16:40, 16:22, 14:57, 16:02, 15:11, **16:04** | 1.115× |
+
+**Not one range grew.** Every seventh point landed inside the range its six predecessors had drawn — a first for
+this series, which has grown a range or broken a shape on nearly every previous sample.
+
+**That is an observation and must not become a claim.** Seven samples that happened to stay inside six samples'
+range is not evidence the ranges have settled; it is one more draw from a distribution this file already says
+is 1.2–1.5× wide for a CPU-bound class. Writing "the ranges are now stable" would be the fifth withdrawn
+timing claim, assembled from exactly the material as the first four.
+
+The model, meanwhile, had its cleanest run yet: the container was slightly slower (whole run 1.06×), the four
+CPU-bound classes rose together (1.05–1.14×), and the wait-bound pair sat at **1.02** and **1.005**.
+`HttpTortureTest` came in at 176.1 s, identical to its first sample in this container.
+
+### The finding is a reasoning one: a return inside the band proves nothing
+
+`TortureContentionTest` at 212.9 s is back inside the **209.2–213.5 s** band that the previous run's 208.7 fell
+below by 0.24%. The tempting reading is that the excursion was noise and the band is vindicated.
+
+**That is the same error in the other direction.** A point returning inside is exactly as uninformative as the
+point that fell outside; neither bears on whether an interval drawn from a series already declared finished is
+a bound. The previous entry withdrew *endpoint-quoting*, not a particular pair of numbers — and if one sample
+could restore the practice, the withdrawal was never about anything. `CLAUDE.md` now carries the point beside
+the floor-crossing paragraph, because a future reader meeting 212.9 would otherwise conclude the matter was
+settled by a sample.
+
+Worth recording as the shape it is: this series' two most recent entries are a claim *confirmed* by the next
+sample (`PowerCutTortureTest`'s range growing past a refused bound) and a claim that **cannot** be confirmed or
+refuted by the next sample at all. Telling those apart before writing is the whole discipline.
+
+### What this run cannot say
+
+**Nothing about the 52-check sweep**, which ran separately at `ce06b28`.
+
+**Nothing about Postgres.** No torture class is gated on `POSTGRES_URL`, and all three Postgres classes live in
+`repository-server`, which this module's run does not execute. The sixteen-cell reconciliation is the sweep's
+result, not this one's.
+
+**Nothing about the partitioning feature.** None of the seven gated classes touches `readPartition`, the
+declaration route or the fingerprint. The one new class in this run's totals is about partitioning and is
+**ungated**, so it ran in the ordinary sweep too and is not torture coverage of anything.
+
+**Nothing about the encryption decision** still open from `ce06b28` — whether partition-scoped reads should
+work on a node with `vellum.encryption-at-rest`. That remains the only named open item on this feature.
+
+**Windows is unchanged** — last green `10a013e`, 80 ledger entries ago.
+
+## 2026-10-28 — the cache's own branches: eviction, non-admission, concurrency, and the flag that selects the shape
+
+Four tests, closing every item the previous two entries named as open except the one that is a decision.
+`PostgresCachedPartitionedReadIntegrationTest` **7 of 7**, `TheStandaloneNodeTheLauncherActuallyBuildsTest`
+**5 of 5**, `repository-server` **1,112 / 0 / 20**, integration tests **1,423 / 0 / 59**.
+
+### Eviction and non-admission are two branches, not one
+
+The previous entry recorded that every cached test ran inside the 256 MB default against a ~4 KB blob, so the
+hit path was covered and the miss path was not. Reading the cache before writing the test turned "the eviction
+path" into **two** paths that a single budget cannot exercise together:
+
+- `putLazySnapshot` opens with `weightBytes > budgetBytes -> return`, so a blob heavier than the **whole**
+  budget is **never admitted** and therefore never evicted. Every read is a miss.
+- **Eviction** needs a budget that holds one entry and not two. Sized at 6,000 bytes against the ~4.4 KB blob
+  the earlier diagnostic had already measured, a second version's snapshot displaces the first.
+
+Both are now pinned, and the scoped read is correct through both. The eviction test asserts
+**`evictions() > 0`** before asserting the reload, and the non-admission test asserts `entries()` and
+`evictions()` are both **0** — those assertions are what keep the two tests from being two copies of the hit
+path. Neither number was guessed: the budget came from a measured blob weight.
+
+### Concurrency, asserted on the failure that is not a crash
+
+Eight readers, each asking for a different release off one cached blob. **The failure mode worth guarding is a
+mixed answer** — one reader's root with another's members — not an exception, so each thread's root *and* its
+membership are checked rather than only that nothing threw. A test that merely ran eight threads and asserted
+no throw would pass against a cache that handed every reader the same partition.
+
+### The flag that selects between the two provider shapes
+
+The previous entry closed by naming this precisely: the pair was covered in both directions — bare store by the
+sibling class, decorator by the launcher tests — and **nothing said `vellum.cache.enabled` was what chose
+between them.** Now the same node is booted twice, and the two assertions are a deliberate pair:
+`cacheStats()` goes null (the decorator leaving the read path) **and** the scoped read still declines (because
+the bare in-memory store cannot scope either). The first alone would pass if the flag disabled something
+unrelated; the second alone passes on both shapes.
+
+### Falsified three times, each reddening exactly one test
+
+Every injection's target was written down first, and all three hit it:
+
+- **The admission budget ignored** (`weightBytes > budgetBytes` removed) → only the non-admission test fails,
+  and on `evictions()` reading 2 rather than 0: the oversized blob is admitted and then immediately evicted.
+  The sharper of its two assertions is the one that fired.
+- **`evictToBudget` made a no-op** → only the eviction test fails, on exactly the control sentence written for
+  it: *"the budget must actually have evicted something, or this is just another hit-path test."* Without that
+  assertion the test would have silently become a second hit-path test — which is the failure mode three
+  entries in a row have now been caught by or guarded against.
+- **`cache.enabled` ignored in `assemble`** → only the flag test fails, on `cacheStats()` returning
+  `Stats[hits=0, …]` where null was required. The sibling in-memory class stays green, correctly.
+
+### The guard chain bit again, and this time it was predictable
+
+The integration module failed first attempt: `InvocationInventoryTest` — *"POSTGRES_URL: the map says 16
+test(s), the sources gate 19"*. Three new gated tests, one stale count in `verification-map.md`. **This is the
+sixth time a change to this feature has tripped a derived-count guard**, and unlike the earlier ones it was
+foreseeable from the previous entry, which had just updated that same row from 13 to 16 for the same reason.
+Knowing a guard exists is not the same as remembering it fires; the cheap habit is to update the map in the
+same edit as the test, not after the module tells you.
+
+### What this cannot say
+
+**Nothing about the encryption decision**, which is the only item left on this feature's list and is not a gap
+to fill: whether partition-scoped reads should work on a node with `vellum.encryption-at-rest` is a decision
+about where plaintext lives. Raised at `ce06b28`, still open, deliberately untouched.
+
+**Nothing about eviction under concurrency.** The eviction test is single-threaded and the concurrency test
+runs at the default budget. The cross — readers racing while entries are being evicted — is not covered, and
+sizing a budget to force that interleaving reliably is a different exercise from either test here.
+
+**Nothing about the reuse profiler**, the fourth `vellum.cache.*` key, which no test in this file touches.
+
+**No sweep and no torture run at this commit.** Both module runs are the broad checks, and the Postgres tier
+is 19 now rather than 16.
+
+**Windows is unchanged** — last green `10a013e`, 81 ledger entries ago.
+
+## 2026-10-28 — an open item retired as a misreading, a guard whose name outran its assertions, and a command this file documented without running
+
+Three results, none of them the one expected when the work started. `ci-tiers.test.ts` **19 of 19**,
+`vellum-client-web` **38 files / 497 tests**, typecheck clean, `browser-e2e` **16 of 16**.
+
+### The item was not a defect, and reading one docstring settled it
+
+*"The `envFor = {...tier.env, ...process.env}` precedence bug"* has sat on this session's open list for most of
+its length, on the reasoning that ambient environment overriding a tier's **declared** env lets a check silently
+test the wrong thing. The function's own docstring answers it: the order is deliberate — *"The real environment
+wins, so exporting `POSTGRES_URL` by hand still points the tier wherever you say"* — and the same docstring
+records the defect it was written to fix, which was dropping the step's `env:` block **entirely** and so
+printing `PASS` over five tests that had all self-skipped.
+
+**So: not a bug, documented, and already guarded.** Retiring a false item costs one read and is worth as much
+as closing a real one; carrying it cost more, because every later triage treated it as outstanding work.
+
+### But the guard's name claimed more than its assertions could check
+
+`"merges the step's env under the real environment, so an explicit export still wins"` asserted two things:
+`merged.LITERAL_URL` equals the fixture's value, and `merged.PATH` equals `process.env.PATH`. **Both keys exist
+on exactly one side each** — `LITERAL_URL` only in the step block, `PATH` only in the real environment — so both
+assertions hold under `{...tier.env, ...process.env}` *and* under the reverse spread. The test's name is a
+statement about **disagreement**, and nothing in it involved a key the two sides disagreed about.
+
+Fixed by asserting the collision on a key present in both, with the mutation restored in a `finally` and the
+step-block half re-asserted afterwards so a leaked override cannot hide it.
+
+**Falsified, and the falsification proves the old test's blindness rather than merely suggesting it.** With the
+spread reversed in `ci-tiers.mjs`, the new assertion fails — and the two original assertions sit *before* it in
+the same test, so had either been sensitive to the reversal it would have failed first. The reported failure is
+the collision one. **That is evidence from the run, not an argument about the code.**
+
+**This is the fourth vacuous-or-overclaiming assertion found in two days, and the first found by a new
+detector**: reading a test's *name* against what its assertions could distinguish. The previous three needed an
+injection — one of them needed an injection that reddened nothing, which is expensive to notice. This one
+needed no run at all. The check is mechanical: for each assertion, ask which rival implementation it rules
+out; if the answer is "none that the test's name is about", the name is doing the work.
+
+### And a command this file documented one commit ago did not work
+
+`CLAUDE.md` gained a pre-flight line in the previous sweep entry:
+`node -e 'import("./vellum-client-web/e2e/harness.mjs").then(h=>console.log(h.staleArtifacts([])))'`. Its first
+real use returned **`TypeError: h.staleArtifacts is not a function`** — the function was module-private, and the
+line was written from reading the source rather than from running it. **A documented command that has never
+been executed is a guess with a monospace font.**
+
+`staleArtifacts` is now exported, which is the smaller of the two available fixes and the only one leaving the
+document honest: correcting the text instead would have left the natural diagnostic unreachable. The export
+carries a comment saying why it exists, so nobody later removes it as unused.
+
+**It then justified itself on its first working run**, reporting a stale server dist and naming
+`CachingProviderFactory.java` — reverted by `cp` during this session's cache falsifications, which is exactly
+the condition the previous entry had just finished documenting. The dist was rebuilt and the check now returns
+`[]`. One commit from "here is a rule" to "the rule caught something", with the diagnostic broken in between.
+
+### What this cannot say
+
+**Nothing about the encryption decision**, still the only open item on the partitioning feature and still a
+decision rather than a gap.
+
+**Nothing about the other three freshness surfaces' own correctness.** `staleArtifacts` is now callable and its
+answer was right once; no test asserts what it returns. Its three computations are covered by
+`freshness.test.ts` at the level below, which is why this is a note and not a new gap.
+
+**Nothing about whether ambient-wins is the right policy.** The test now pins the behaviour the docstring
+intends. Whether a wrong exported `POSTGRES_URL` silently redirecting a tier is an acceptable cost of
+hand-overridability is a decision, and the documented rationale is at least stated where a reader will find it.
+
+**No sweep and no torture run at this commit**, but the tree is left sweepable: `staleArtifacts([])` returns
+empty and `browser-e2e` passes 16 of 16 against the edited harness.
+
+**Windows is unchanged** — last green `10a013e`, 82 ledger entries ago.

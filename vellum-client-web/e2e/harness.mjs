@@ -39,7 +39,18 @@ export const SKIP = 2;
  * start. Sharing the module rather than the logic keeps one implementation: a second copy is a thing to keep in
  * step, not a proof.
  */
-function staleArtifacts(reads) {
+/**
+ * Exported for one reason: `CLAUDE.md` tells a reader to call it as a pre-flight, because the three freshness
+ * surfaces refuse a tier in under a second and a screen of red reads exactly like a defect. That line was
+ * written naming this function while it was still module-private, so the documented command failed with
+ * `h.staleArtifacts is not a function` the first time anyone ran it. Exporting it is the smaller of the two
+ * fixes and the only one that leaves the document honest: the alternative was to document a different command
+ * and leave the natural diagnostic unreachable.
+ *
+ * <p>Pass the package directories a tier reads, or `[]` for the two Maven surfaces alone. Returns an array of
+ * {what, source, hint} and an empty array when everything is fresh.
+ */
+export function staleArtifacts(reads) {
   const stale = [];
 
   // The third surface: the `file:`-linked package dists. Only the tiers that name an app they do not build
