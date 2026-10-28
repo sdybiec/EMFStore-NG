@@ -23612,3 +23612,77 @@ sizing a budget to force that interleaving reliably is a different exercise from
 is 19 now rather than 16.
 
 **Windows is unchanged** — last green `10a013e`, 81 ledger entries ago.
+
+## 2026-10-28 — an open item retired as a misreading, a guard whose name outran its assertions, and a command this file documented without running
+
+Three results, none of them the one expected when the work started. `ci-tiers.test.ts` **19 of 19**,
+`vellum-client-web` **38 files / 497 tests**, typecheck clean, `browser-e2e` **16 of 16**.
+
+### The item was not a defect, and reading one docstring settled it
+
+*"The `envFor = {...tier.env, ...process.env}` precedence bug"* has sat on this session's open list for most of
+its length, on the reasoning that ambient environment overriding a tier's **declared** env lets a check silently
+test the wrong thing. The function's own docstring answers it: the order is deliberate — *"The real environment
+wins, so exporting `POSTGRES_URL` by hand still points the tier wherever you say"* — and the same docstring
+records the defect it was written to fix, which was dropping the step's `env:` block **entirely** and so
+printing `PASS` over five tests that had all self-skipped.
+
+**So: not a bug, documented, and already guarded.** Retiring a false item costs one read and is worth as much
+as closing a real one; carrying it cost more, because every later triage treated it as outstanding work.
+
+### But the guard's name claimed more than its assertions could check
+
+`"merges the step's env under the real environment, so an explicit export still wins"` asserted two things:
+`merged.LITERAL_URL` equals the fixture's value, and `merged.PATH` equals `process.env.PATH`. **Both keys exist
+on exactly one side each** — `LITERAL_URL` only in the step block, `PATH` only in the real environment — so both
+assertions hold under `{...tier.env, ...process.env}` *and* under the reverse spread. The test's name is a
+statement about **disagreement**, and nothing in it involved a key the two sides disagreed about.
+
+Fixed by asserting the collision on a key present in both, with the mutation restored in a `finally` and the
+step-block half re-asserted afterwards so a leaked override cannot hide it.
+
+**Falsified, and the falsification proves the old test's blindness rather than merely suggesting it.** With the
+spread reversed in `ci-tiers.mjs`, the new assertion fails — and the two original assertions sit *before* it in
+the same test, so had either been sensitive to the reversal it would have failed first. The reported failure is
+the collision one. **That is evidence from the run, not an argument about the code.**
+
+**This is the fourth vacuous-or-overclaiming assertion found in two days, and the first found by a new
+detector**: reading a test's *name* against what its assertions could distinguish. The previous three needed an
+injection — one of them needed an injection that reddened nothing, which is expensive to notice. This one
+needed no run at all. The check is mechanical: for each assertion, ask which rival implementation it rules
+out; if the answer is "none that the test's name is about", the name is doing the work.
+
+### And a command this file documented one commit ago did not work
+
+`CLAUDE.md` gained a pre-flight line in the previous sweep entry:
+`node -e 'import("./vellum-client-web/e2e/harness.mjs").then(h=>console.log(h.staleArtifacts([])))'`. Its first
+real use returned **`TypeError: h.staleArtifacts is not a function`** — the function was module-private, and the
+line was written from reading the source rather than from running it. **A documented command that has never
+been executed is a guess with a monospace font.**
+
+`staleArtifacts` is now exported, which is the smaller of the two available fixes and the only one leaving the
+document honest: correcting the text instead would have left the natural diagnostic unreachable. The export
+carries a comment saying why it exists, so nobody later removes it as unused.
+
+**It then justified itself on its first working run**, reporting a stale server dist and naming
+`CachingProviderFactory.java` — reverted by `cp` during this session's cache falsifications, which is exactly
+the condition the previous entry had just finished documenting. The dist was rebuilt and the check now returns
+`[]`. One commit from "here is a rule" to "the rule caught something", with the diagnostic broken in between.
+
+### What this cannot say
+
+**Nothing about the encryption decision**, still the only open item on the partitioning feature and still a
+decision rather than a gap.
+
+**Nothing about the other three freshness surfaces' own correctness.** `staleArtifacts` is now callable and its
+answer was right once; no test asserts what it returns. Its three computations are covered by
+`freshness.test.ts` at the level below, which is why this is a note and not a new gap.
+
+**Nothing about whether ambient-wins is the right policy.** The test now pins the behaviour the docstring
+intends. Whether a wrong exported `POSTGRES_URL` silently redirecting a tier is an acceptable cost of
+hand-overridability is a decision, and the documented rationale is at least stated where a reader will find it.
+
+**No sweep and no torture run at this commit**, but the tree is left sweepable: `staleArtifacts([])` returns
+empty and `browser-e2e` passes 16 of 16 against the edited harness.
+
+**Windows is unchanged** — last green `10a013e`, 82 ledger entries ago.

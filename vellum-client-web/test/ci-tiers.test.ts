@@ -196,6 +196,27 @@ describe("ci-tiers", () => {
       const merged = envFor(literal) as Record<string, string>;
       expect(merged.LITERAL_URL).toBe("jdbc:postgresql://localhost:5432/fixture");
       expect(merged.PATH).toBe(process.env.PATH);
+
+      // THE COLLISION, which is what this test's name actually claims and what it did not check. The two
+      // assertions above are about keys that appear on ONE side each: LITERAL_URL only in the step block,
+      // PATH only in the real environment. Both hold under `{...tier.env, ...process.env}` and equally under
+      // the reverse spread, so neither says which side wins where they disagree -- and "an explicit export
+      // still wins" is precisely a statement about disagreement. Asserted here on a key present in both.
+      const KEY = "LITERAL_URL";
+      const previous = process.env[KEY];
+      process.env[KEY] = "jdbc:postgresql://exported:5432/by-hand";
+      try {
+        expect((envFor(literal) as Record<string, string>)[KEY])
+          .toBe("jdbc:postgresql://exported:5432/by-hand");
+      } finally {
+        if (previous === undefined) delete process.env[KEY];
+        else process.env[KEY] = previous;
+      }
+
+      // And the step block is still what supplies a key the environment is silent about -- the half that was
+      // the original defect. Re-asserted after the mutation above so a leaked override cannot hide it.
+      expect((envFor(literal) as Record<string, string>).LITERAL_URL)
+        .toBe("jdbc:postgresql://localhost:5432/fixture");
     });
   });
 
