@@ -23458,3 +23458,79 @@ second each, so its totals describe a different amount of work. **A sweep with r
 baseline**, which is obvious stated plainly and would not have been obvious in a ratio table.
 
 **Windows is unchanged** — last green `10a013e`, 79 ledger entries ago.
+
+## 2026-10-28 — the torture run at `1184ecf`: the first sample that grew nothing, and a return that proves nothing
+
+**1,422 / 0 / 41** with the flag against the sweep's ungated **1,422 / 0 / 59** — delta exactly **18**, so the
+gate opened. All seven gated classes green, 0 skipped in each, 44 tests across them, 11 surefire reports from
+`it.torture`. Whole run **16:04**, integration module 14:41. The install came first and the `it.build` scans
+passed.
+
+**The totals moved, for a reason that can be named exactly.** The previous torture run read 1,418 at `2505b06`;
+the +4 is `TheStandaloneNodeTheLauncherActuallyBuildsTest`, 4 of 4 — the only one of this interval's four new
+test classes that lives in this module, the other three being in `repository-server`. Skips unchanged at 41,
+which is the right shape for an ungated addition and the cheapest confirmation that the delta is the class and
+not a gate moving.
+
+**And the diff still supplies no hypothesis.** Zero `src/main` Java since `2505b06`. This is a correction to
+what the previous sweep entry said in passing: that entry recorded "the torture gap has content again for the
+first time in four sweeps", which is true of the *interval* — real tests were added — and was phrased loosely
+enough to suggest the suite might now reach something that changed. It cannot. No production Java has moved,
+so no ratio below needed repeats, for the reason the ninth-run entry established.
+
+### The seventh sample, which grew nothing
+
+| class | seven samples | range |
+|---|---|---|
+| `TortureContentionTest` | 211.9, 213.8, 213.5, 209.3, 211.6, 208.7, **212.9** | 1.024× |
+| `HttpTortureTest` | 176.1, 178.4, 176.5, 176.3, 176.3, 175.3, **176.1** | 1.018× |
+| `PowerCutTortureTest` | 30.4, 35.4, 31.5, 27.6, 29.9, 26.2, **29.9** | 1.35× |
+| `TierATortureTest` | 56.7, 59.7, 61.8, 50.0, 53.4, 50.4, **55.4** | 1.24× |
+| `JdbcTortureTest` | 22.1, 23.1, 23.0, 20.9, 21.4, 22.0, **23.0** | 1.105× |
+| `LostAnswerTortureTest` | 17.0, 17.8, 17.9, 15.1, 15.3, 15.2, **16.7** | 1.19× |
+| whole run | 16:06, 16:40, 16:22, 14:57, 16:02, 15:11, **16:04** | 1.115× |
+
+**Not one range grew.** Every seventh point landed inside the range its six predecessors had drawn — a first for
+this series, which has grown a range or broken a shape on nearly every previous sample.
+
+**That is an observation and must not become a claim.** Seven samples that happened to stay inside six samples'
+range is not evidence the ranges have settled; it is one more draw from a distribution this file already says
+is 1.2–1.5× wide for a CPU-bound class. Writing "the ranges are now stable" would be the fifth withdrawn
+timing claim, assembled from exactly the material as the first four.
+
+The model, meanwhile, had its cleanest run yet: the container was slightly slower (whole run 1.06×), the four
+CPU-bound classes rose together (1.05–1.14×), and the wait-bound pair sat at **1.02** and **1.005**.
+`HttpTortureTest` came in at 176.1 s, identical to its first sample in this container.
+
+### The finding is a reasoning one: a return inside the band proves nothing
+
+`TortureContentionTest` at 212.9 s is back inside the **209.2–213.5 s** band that the previous run's 208.7 fell
+below by 0.24%. The tempting reading is that the excursion was noise and the band is vindicated.
+
+**That is the same error in the other direction.** A point returning inside is exactly as uninformative as the
+point that fell outside; neither bears on whether an interval drawn from a series already declared finished is
+a bound. The previous entry withdrew *endpoint-quoting*, not a particular pair of numbers — and if one sample
+could restore the practice, the withdrawal was never about anything. `CLAUDE.md` now carries the point beside
+the floor-crossing paragraph, because a future reader meeting 212.9 would otherwise conclude the matter was
+settled by a sample.
+
+Worth recording as the shape it is: this series' two most recent entries are a claim *confirmed* by the next
+sample (`PowerCutTortureTest`'s range growing past a refused bound) and a claim that **cannot** be confirmed or
+refuted by the next sample at all. Telling those apart before writing is the whole discipline.
+
+### What this run cannot say
+
+**Nothing about the 52-check sweep**, which ran separately at `ce06b28`.
+
+**Nothing about Postgres.** No torture class is gated on `POSTGRES_URL`, and all three Postgres classes live in
+`repository-server`, which this module's run does not execute. The sixteen-cell reconciliation is the sweep's
+result, not this one's.
+
+**Nothing about the partitioning feature.** None of the seven gated classes touches `readPartition`, the
+declaration route or the fingerprint. The one new class in this run's totals is about partitioning and is
+**ungated**, so it ran in the ordinary sweep too and is not torture coverage of anything.
+
+**Nothing about the encryption decision** still open from `ce06b28` — whether partition-scoped reads should
+work on a node with `vellum.encryption-at-rest`. That remains the only named open item on this feature.
+
+**Windows is unchanged** — last green `10a013e`, 80 ledger entries ago.

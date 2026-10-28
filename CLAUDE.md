@@ -385,6 +385,14 @@ endpoint as a floor a later run can fail. The same run also grew `PowerCutTortur
 range from 1.28× to **1.35×** on its sixth point, which is the withdrawn threshold being confirmed rather than
 merely unrefuted — the rule two paragraphs down was right to refuse the 1.28×.
 
+**The next run put that class back inside the band, and that restores nothing.** `TortureContentionTest` read
+**212.9 s** one run after the 208.7 — comfortably within 209.2–213.5. The temptation is to read the excursion
+as noise and the band as vindicated, and it is the same error in the other direction: **a point returning
+inside is exactly as uninformative as the point that fell outside.** Neither sample bears on whether an
+interval drawn from a finished series is a bound, which is why the withdrawal above is of *endpoint-quoting*
+and not of a particular pair of numbers. Quote the tolerance, never the endpoints, whichever way the latest
+sample fell.
+
 **The ~1.15 step threshold above is too low for `PowerCutTortureTest`, and that is now provable from a diff
 rather than argued.** A ninth run, same container, twenty minutes after the eighth, stepped it 30.4 s → 35.4 s
 (**1.16×**) on a commit whose diff is two documents, seven `.mjs` runners and one `.ts` test — **zero `.java`**,
