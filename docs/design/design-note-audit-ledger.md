@@ -22902,3 +22902,74 @@ in-memory delegate is untested in **either** direction — it should decline, an
 54.4–219.6 s range on one first-of-kind tier with nothing underneath it.
 
 **Windows is unchanged** — last green `10a013e`, 73 ledger entries ago.
+
+## 2026-10-28 — the torture run at `2505b06`: the sixth per-class sample, and the first number this series has *predicted*
+
+**1,418 / 0 / 41** with the flag against the sweep's ungated **1,418 / 0 / 59** — a delta of exactly **18**, so
+the gate opened, which is the only thing that makes the rest of this entry a measurement rather than a story.
+All seven gated classes green, 0 skipped in each, 44 tests across them; 11 surefire reports from `it.torture`.
+Whole run **15:11**, integration module 14:07. The install came first and the `it.build` scans passed, so the
+module-count floor was not the subject.
+
+**The diff was checked before the stopwatch.** The interval since `fa4e340` is documents, one workflow line and
+three Java **test** files — no production Java — so the suite cannot reach anything that changed and no ratio
+below needed repeats to interpret. That is the cheap first move the ninth run's entry established, used here as
+intended rather than rediscovered.
+
+### The sixth sample in this container
+
+| class | six samples | range |
+|---|---|---|
+| `TortureContentionTest` | 211.9, 213.8, 213.5, 209.3, 211.6, **208.7** | 1.024× |
+| `HttpTortureTest` | 176.1, 178.4, 176.5, 176.3, 176.3, **175.3** | 1.018× |
+| `PowerCutTortureTest` | 30.4, 35.4, 31.5, 27.6, 29.9, **26.2** | **1.35×** |
+| `TierATortureTest` | 56.7, 59.7, 61.8, 50.0, 53.4, **50.4** | 1.24× |
+| `JdbcTortureTest` | 22.1, 23.1, 23.0, 20.9, 21.4, **22.0** | 1.10× |
+| `LostAnswerTortureTest` | 17.0, 17.8, 17.9, 15.1, 15.3, **15.2** | 1.19× |
+| whole run | 16:06, 16:40, 16:22, 14:57, 16:02, **15:11** | 1.115× |
+
+### `PowerCutTortureTest`'s range grew, on exactly the sample that was predicted to grow it
+
+This is the entry's finding, and it is the first time this series has confirmed something instead of retiring
+it. The previous entry had five points spanning **1.28×** and refused to mint them as a bound, on the explicit
+ground that *"a bound that survives one more sample is a bound that has survived one more sample"* — the fifth
+point had landed **inside** the four-point range, which is the shape that most invites the error. The
+withdrawal of the ~1.20× threshold two entries before rested on the same prediction in plainer words: *nothing
+suggesting five would stop*.
+
+The sixth point is **26.2 s**, below all five predecessors, and the range is now **1.35×** — wider than the
+number that was refused. **Restraint that pays off one run later is the cheapest possible confirmation**, and
+it is worth recording as a positive result rather than as another absence: four timing claims have been
+withdrawn on this branch and none of the withdrawals had yet been *vindicated* by a later sample. This one is.
+
+### The band's floor was crossed, which is the band's problem and not the model's
+
+`TortureContentionTest` at **208.7 s** is the first sample in thirteen to fall outside the documented
+**209.2–213.5 s** — by 0.5 s, **0.24%**. Nothing in the wait-bound model is in trouble: flat to ~1–2% across
+two containers while CPU-bound classes move 1.2–1.5× is exactly what it claims, and `HttpTortureTest` read
+175.3 s, inside its own band.
+
+**What is in trouble is the habit of quoting the pair as endpoints.** An interval restated from a series that
+was itself declared finished as an instrument is a hand-maintained number like any other, and this branch has
+had three hand-maintained counts drift (the 51 checks, the `it/torture/` files, the typed Windows line) and four
+timing claims withdrawn. Two endpoints are a standing invitation for a future run to report a quarter of one
+percent as news, and the durable claim never needed them. `CLAUDE.md` now carries the tolerance form — *these
+two classes hold to ~1–2%* — beside the historical bands, which stay as written because they are true of the
+seven runs that produced them.
+
+### What this run cannot say
+
+**Nothing about the 52-check sweep.** It ran separately at `b0056fe`; the diff since is this ledger's own text.
+
+**Nothing about Postgres**, because no torture class is gated on `POSTGRES_URL`. The two Postgres classes ran
+in the sweep's tier and are untouched here.
+
+**Nothing about the partitioning feature at all** — and this is the one worth stating plainly, because the last
+several commits were about little else. None of the seven gated classes touches `readPartition`, the
+declaration route or the fingerprint, so a green here is not evidence about that work. The three H2-only paths
+and the caching-decorator-over-in-memory gap stand exactly where the previous entry left them.
+
+**Nothing derived from the file.** The gate count was re-counted by `grep` before the run — 18 methods, 7
+classes — rather than taken from `CLAUDE.md`, which is the practice that paragraph asks for.
+
+**Windows is unchanged** — last green `10a013e`, 74 ledger entries ago.

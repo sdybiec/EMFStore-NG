@@ -319,6 +319,18 @@ inside their ranges in that run and it means nothing: those bands are 1.20× to 
 eighth column to the per-class series** — it was declared finished as an instrument, and a number from
 another container is not the next point in it.
 
+**A thirteenth sample then crossed one band's floor, which is the band's problem and not the model's.**
+`TortureContentionTest` read **208.7 s** — 0.5 s, **0.24%**, under the 209.2 above — on a commit whose diff the
+suite cannot reach, in the second container's sixth run. Nothing in the model is withdrawn: flat to ~1–2%
+across two machines and thirteen samples is precisely what it claims, and `HttpTortureTest` sat at 175.3 s,
+inside its band. What is withdrawn is **quoting the pair as endpoints**. An interval restated from a series
+that was declared finished is a hand-maintained number like any other, and this branch has had three of those
+drift and four timing claims withdrawn; the endpoints invite a future run to report a 0.24% miss as news. Read
+the two bands as *these two classes hold to ~1–2% while CPU-bound classes move 1.2–1.5×*, and treat neither
+endpoint as a floor a later run can fail. The same run also grew `PowerCutTortureTest`'s second-container
+range from 1.28× to **1.35×** on its sixth point, which is the withdrawn threshold being confirmed rather than
+merely unrefuted — the rule two paragraphs down was right to refuse the 1.28×.
+
 **The ~1.15 step threshold above is too low for `PowerCutTortureTest`, and that is now provable from a diff
 rather than argued.** A ninth run, same container, twenty minutes after the eighth, stepped it 30.4 s → 35.4 s
 (**1.16×**) on a commit whose diff is two documents, seven `.mjs` runners and one `.ts` test — **zero `.java`**,
