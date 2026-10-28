@@ -37,7 +37,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * right with a derivation that cannot be checked, which this file's own CLAUDE.md calls the worse half.
  *
  * <p>So the quantity changed to one with <b>both ends in the document</b>: the ledger records the last green in
- * its own entry, <i>"Windows green at {@code 10a013e}"</i>, and the gap is the number of entries since it. That
+ * its own entry, <i>"Windows green at {@code <commit>}"</i> — see {@link #LAST_GREEN} for the commit it names
+ * today — and the gap is the number of entries since it. That
  * is derivable, it is what the sentence claims, and it is what this test computes. The number therefore jumps
  * from 18 to 35 — <b>a change of definition and not a correction of the drift</b>, which was four and not
  * seventeen.
@@ -61,8 +62,20 @@ class WindowsGapIsDerivedTest {
     private static final Path LEDGER =
             Path.of("..").toAbsolutePath().normalize().resolve("docs/design/design-note-audit-ledger.md");
 
+    /**
+     * The commit of the last green Windows run, written once so the anchor and every message quoting it cannot
+     * disagree. Moving it is the intended way to reset the gap, and the entry that moves it has to exist in the
+     * ledger with a matching heading or {@link #newestGap} refuses rather than deriving 0.
+     *
+     * <p>Was {@code 10a013e} until 2026-10-28. The replacement is deliberately a commit that is <b>on
+     * origin</b>: the run itself was on an unpushed local merge whose other parent has been discarded, and
+     * anchoring on a hash nobody else can resolve would turn this derived count back into the unverifiable one
+     * the whole class exists to replace. The ledger entry that moves it says so in those terms.
+     */
+    static final String LAST_GREEN = "`01067c3`";
+
     /** The heading of the entry that recorded the last green Windows run — the anchor the gap is measured from. */
-    static final String ANCHOR = "Windows green at `10a013e`";
+    static final String ANCHOR = "Windows green at " + LAST_GREEN;
 
     /** The retired form. Sixteen lines carry it; a seventeenth is the habit returning. */
     private static final int LEGACY_WORD_ORDINALS = 16;
@@ -134,7 +147,8 @@ class WindowsGapIsDerivedTest {
 
         assertTrue(gap.stated().isPresent(),
                 "the newest Windows status line states no gap:\n  " + gap.line() + "\nIt should read \"last "
-                        + "green `10a013e`, " + gap.derived() + " ledger entries ago\". The count is the part "
+                        + "green " + LAST_GREEN + ", " + gap.derived() + " ledger entries ago\". The count is "
+                        + "the part "
                         + "that makes the line a measurement rather than a note, and dropping it is how the "
                         + "previous tally stopped being checked");
 

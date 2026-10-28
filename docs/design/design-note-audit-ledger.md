@@ -23823,3 +23823,55 @@ that with a scoped read is untested in either direction.
 decisions.
 
 **Windows is unchanged** — last green `10a013e`, 83 ledger entries ago.
+
+## 2026-10-28 — Windows green at `01067c3`, and why the anchor is not the commit the run was on
+
+The Windows reactor build is **green**, reported by the maintainer. This entry moves
+`WindowsGapIsDerivedTest`'s anchor off `10a013e`, where it has sat for 83 entries, and resets the gap to zero.
+
+### The commit the run was on cannot be the anchor, and saying why is the point
+
+The run was at **`0ce7001`** — and that hash resolves to nothing in this repository. It is a **local merge
+commit**, authored by the maintainer, merging `origin/claude/emf-repository-spec-g0h856` into a local line, and
+it has never been pushed. `git fetch origin`, then `cat-file -t`, `rev-parse --disambiguate` and
+`branch -r --contains`, all came back empty; it is the second merge of that shape, after `3bc8f81` twelve hours
+earlier.
+
+**So the hash was real and unreachable, which are different things**, and the first report of it here said only
+the second. Worth separating, because "that commit does not exist" and "that commit is not on origin" lead to
+different next questions, and only one of them was true.
+
+The anchor is **`01067c3`** instead: the merge's pushed parent, and the commit whose content the run covered.
+The maintainer's instruction — *"I don't need anything in `0ce7001`"* — is what makes that substitution honest
+rather than convenient: the other parent is discarded, so `01067c3` is the surviving commit the green describes.
+
+**Anchoring on `0ce7001` was the alternative and would have been worse than a stale count.** `ANCHOR` is the
+string the gap is measured from; pointing it at a hash no clone but one can resolve turns a *derived* number
+back into an unverifiable one, which is the precise failure this guard was built to replace. A number that
+cannot be checked is the thing this document has watched go wrong four times, and a number that cannot be
+checked *by anyone else* is the same failure with one more step.
+
+### What the green does and does not cover
+
+It covers the tree through `01067c3`. It does **not** cover `fbf59c8`, which landed after the run and is the
+only commit since — four production files: `VersionCodec`, `BinaryVersionCodec`, `EncryptingVersionCodec`,
+`JdbcPersistenceProvider`. None of them does path or process handling, which are the two defect classes this
+workflow exists to catch (three of its six founding defects were `/`-spelled comparisons, one was `Path.of` on
+a Windows classpath), so the expectation is that the green holds. **That is an expectation and not a result**,
+and the gap now counting from zero would otherwise imply the stronger thing.
+
+### The mechanics, and one small hardening
+
+`LAST_GREEN` is now a constant that `ANCHOR` and the guard's failure message are both built from. They were two
+literals before, and the failure message quoting a different commit than the anchor is a drift this class would
+not itself have caught — a guard against hand-maintained numbers carrying two copies of one.
+`WindowsGapGuardDriftTest`'s synthetic ledgers already derived their heading from `ANCHOR`; nine illustrative
+literals in its fixtures were updated to match, since that test exists to be read.
+
+**And a separate risk closed in passing.** Two local merges on that line meant origin might not have been the
+tree being shipped — in which case every gate result recorded this session would have described a different
+tree. The maintainer's answer retires it: nothing in the discarded merge was wanted, so origin is the truth
+after all. The habit this suggests is cheap and was missing: `HEAD` against `origin` is this project's first
+rule, and it assumes origin is what ships.
+
+**Windows is unchanged** — last green `01067c3`, 0 ledger entries ago.
