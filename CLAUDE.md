@@ -73,9 +73,14 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
   that started Postgres for a sweep found it refusing connections an hour later, and
   `/var/log/postgresql/postgresql-16-main.log` has **no shutdown record at all** — the next line after the
   last checkpoint is the restart saying *"database system was interrupted; last known up at …"* and *"was not
-  properly shut down"*. So the process is being reaped, and the stale pid file every one of these nine entries
-  mentions is the *symptom* of that, not a cause. A pre-flight check at the top of a session is worth nothing
-  to a tier that runs forty minutes later.
+  properly shut down"*. So the process is being reaped, and the stale pid file these entries keep mentioning is
+  the *symptom* of that, not a cause. A pre-flight check at the top of a session is worth nothing to a tier
+  that runs forty minutes later.
+
+  (That sentence first read "every one of these **nine** entries", which conflated the eight down-on-arrival
+  containers with the ninth that was *already running* — two different tallies, and the second not about pid
+  files at all. Written into a paragraph whose own subject is a count, in a file that warns three times
+  against hand-maintained ones. The fix is to carry no number, because nothing here needs one.)
 
   **And by hand the classes need `-Ppostgres-it`, not just the variable.** Without the profile the driver is
   off the test classpath and all of them fail in the constructor with

@@ -10,6 +10,7 @@ import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.api.PartitionRead;
 import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.server.codec.BlobBackedProject;
+import com.humanfactor.emf.repository.server.codec.EncryptingVersionCodec;
 import com.humanfactor.emf.repository.partition.PartitionReads;
 import com.humanfactor.emf.repository.version.Snapshot;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -236,6 +237,46 @@ class AServerReadAnswersOnePartitionTest {
     }
 
     // ---- fixture ---------------------------------------------------------------------------------------------
+
+    /**
+     * <b>A node with encryption at rest cannot serve a scoped read at all, and that had never been stated
+     * anywhere.</b>
+     *
+     * <p>{@code JdbcPersistenceProvider.lazySnapshotAt} opens with
+     * {@code !(codec instanceof BinaryVersionCodec) -> empty}, and {@code EncryptingVersionCodec} implements
+     * {@code VersionCodec} directly rather than extending the binary one. So on a node booted with
+     * {@code vellum.encryption-at-rest}, which is where {@code ServerLauncher} installs that codec, there is no
+     * lazy snapshot and therefore no partition-scoped read — ever, for any project, at any snapshot interval.
+     *
+     * <p>The restriction is sound as written: the index is read out of the stored bytes, and on such a node the
+     * stored bytes are ciphertext. What was missing is anybody saying so. The write path is scrupulously
+     * encryption-aware — {@code addressable-partition-membership.md} spends a section on the assignment
+     * reaching the encoder through this very decorator's {@code sizeOf}/{@code encodeTo} — so the feature looks
+     * supported from the only side that was documented, and an operator who turns encryption on gets a silent,
+     * total fallback to whole-project reads that the counter reports and nothing explains.
+     *
+     * <p>Pinned here rather than changed. Making partitioning work under encryption means indexing decrypted
+     * bytes, which is a design decision about where plaintext lives, not a fix to apply in passing.
+     *
+     * <p>A {@code null} keyring is enough and nothing is ever decrypted — the gate refuses before reaching it,
+     * which is the same observation {@code AHistoryListingIsBoundedAtTheWalkTest} makes for {@code metadataOf}.
+     */
+    @Test
+    void a_node_encrypting_at_rest_cannot_serve_a_scoped_read_at_all() {
+        Fixture f = declared();
+        assertTrue(f.engine.readPartition(P, VersionId.of("v1"), id("release-7")).isPresent(),
+                "the control: this fixture scopes before the codec is swapped, so the refusal below is about "
+                        + "the codec and not about the project");
+
+        f.provider.withCodec(new EncryptingVersionCodec(null, project -> project));
+
+        assertTrue(f.provider.lazySnapshotAt(P, VersionId.of("v1")).isEmpty(),
+                "lazySnapshotAt requires the binary codec, and an encrypting codec is not one -- so there is "
+                        + "no index to read a partition out of");
+        assertTrue(f.engine.readPartition(P, VersionId.of("v1"), id("release-7")).isEmpty(),
+                "and so every scoped read on an encrypted node declines, for every project and every version. "
+                        + "That is a deployment-wide consequence of one config key and no document states it");
+    }
 
     private record Fixture(JdbcPersistenceProvider provider, VersioningEngine engine) {
     }

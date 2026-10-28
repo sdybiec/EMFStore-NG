@@ -25,6 +25,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -160,6 +161,83 @@ class PostgresPartitionedReadIntegrationTest {
                         + "subset that looks exactly like a correct one");
     }
 
+    /**
+     * <b>The snapshot-interval interaction, on the dialect that stores the blobs.</b> The H2 suite pins this as
+     * a property of the feature as built — a scoped read is index-based, only snapshots carry an index, so at
+     * the default interval of 5 four branch heads in five cannot be scoped. The ledger listed it as one of
+     * three H2-only paths, and it is dialect-sensitive in the direction that matters: a delta's {@code data} is
+     * BYTEA here too, and the failure to rule out is not a decline but a delta blob mistaken for an indexed
+     * one, which would hand back a subset that looks exactly like a correct partition.
+     */
+    @Test
+    void at_the_default_interval_a_delta_head_cannot_be_scoped_on_postgres() {
+        Fixture f = undeclared(5);
+        f.provider.setDeclaration(f.projectId, CONTAINMENT, FRAGMENTING);
+
+        for (int i = 1; i <= 4; i++) {
+            VersionId delta = f.engine.commit(f.projectId, new ChangePackage(List.of(
+                    new AttributeOperation(id("r0-t0"), "title", null, "edit " + i)), LOG), LOG).id();
+            assertTrue(f.engine.readPartition(f.projectId, delta, id("r3-t2")).isEmpty(),
+                    "commit " + i + " of 5 is a delta and carries no index; declining is the only correct "
+                            + "answer, and returning members here would be a wrong subset rather than an error");
+        }
+
+        VersionId snapshotted = f.engine.commit(f.projectId, new ChangePackage(List.of(
+                new AttributeOperation(id("r0-t0"), "title", null, "edit 5")), LOG), LOG).id();
+
+        assertTrue(f.engine.readPartition(f.projectId, snapshotted, id("r3-t2")).isPresent(),
+                "the fifth commit snapshots, so the same question is answerable there -- one head in five, on "
+                        + "Postgres as on H2");
+    }
+
+    /**
+     * <b>The commit-path assignment walk, read back from BYTEA: any member addresses its partition and the read
+     * names the true root.</b> The other H2-only path the ledger named. The sibling test asks by one track; this
+     * asks by several members at different depths and by the root itself, and requires the same answer — which
+     * is what makes the stamped assignment a partition rather than a lookup that happens to work for one id.
+     */
+    @Test
+    void any_member_addresses_its_partition_and_the_read_names_the_true_root_on_bytea() {
+        Fixture f = declared();
+
+        PartitionRead viaRoot = f.engine.readPartition(f.projectId, f.head, id("release-3")).orElseThrow();
+        PartitionRead viaFirst = f.engine.readPartition(f.projectId, f.head, id("r3-t0")).orElseThrow();
+        PartitionRead viaLast = f.engine.readPartition(f.projectId, f.head, id("r3-t" + (PER_RELEASE - 1)))
+                .orElseThrow();
+
+        for (PartitionRead read : List.of(viaRoot, viaFirst, viaLast)) {
+            assertEquals(id("release-3"), read.root(),
+                    "every member of a partition must name the partition's root, not echo back what it was "
+                            + "given");
+            assertEquals(PER_RELEASE + 1, read.size(), "and the same partition, whichever member asked");
+        }
+        assertEquals(memberIds(viaRoot), memberIds(viaFirst), "identical membership, asked by root and by leaf");
+        assertEquals(memberIds(viaRoot), memberIds(viaLast), "and by the last leaf");
+
+        PartitionRead other = f.engine.readPartition(f.projectId, f.head, id("r5-t1")).orElseThrow();
+        assertEquals(id("release-5"), other.root(), "a different release is a different partition");
+        assertNotEquals(memberIds(viaRoot), memberIds(other),
+                "which is the control: if every ask returned one set, the three assertions above would hold "
+                        + "for a walk that ignored its argument entirely");
+    }
+
+    /** An id the snapshot does not hold is declined rather than guessed at, on this dialect too. */
+    @Test
+    void an_element_the_snapshot_does_not_hold_is_declined_on_postgres() {
+        Fixture f = declared();
+
+        assertTrue(f.engine.readPartition(f.projectId, f.head, id("no-such-element")).isEmpty(),
+                "an unknown id has no partition; answering one would mean the walk invented a root");
+    }
+
+    private static java.util.Set<String> memberIds(PartitionRead read) {
+        java.util.Set<String> ids = new java.util.TreeSet<>();
+        for (ModelElementId memberId : read.members().elementIds()) {
+            ids.add(memberId.toString());
+        }
+        return ids;
+    }
+
     // ---- fixture ---------------------------------------------------------------------------------------------
 
     private record Fixture(String projectId, JdbcPersistenceProvider provider, VersioningEngine engine,
@@ -178,9 +256,14 @@ class PostgresPartitionedReadIntegrationTest {
     private static Fixture undeclared() {
         // Interval 1 so every version carries a snapshot: a scoped read is index-based and only a snapshot has
         // an index. The same reason the H2 fixtures give.
+        return undeclared(1);
+    }
+
+    /** At an interval other than 1, so the delta heads the interval test needs actually exist. */
+    private static Fixture undeclared(int snapshotInterval) {
         String projectId = "pg-partition-" + System.nanoTime();
         JdbcPersistenceProvider provider = new JdbcPersistenceProvider(pool);
-        VersioningEngine engine = new VersioningEngine(provider, 1);
+        VersioningEngine engine = new VersioningEngine(provider, snapshotInterval);
         VersionId root = engine.share(projectId, catalogue(), LOG).id();
         return new Fixture(projectId, provider, engine, root);
     }

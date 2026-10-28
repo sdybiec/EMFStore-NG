@@ -23277,3 +23277,93 @@ here touches it.
 **No sweep and no torture run at this commit.** The module run and the Postgres tier are the broad checks.
 
 **Windows is unchanged** — last green `10a013e`, 77 ledger entries ago.
+
+## 2026-10-28 — the H2-only list reaches zero, and partitioning turns out not to work on an encrypted node
+
+Both remaining H2-only paths now run against a real PostgreSQL, the Postgres tier is **16 / 16**, and
+`repository-server` is **1,109 / 0 / 17**. Three tests were added to
+`PostgresPartitionedReadIntegrationTest` (7 of 7) and one to `AServerReadAnswersOnePartitionTest` (11 of 11).
+**The list of H2-only paths this feature has carried for five entries is empty.**
+
+### The two paths, and the controls each needed
+
+**The snapshot-interval interaction.** At an interval of 5 four heads in five are deltas, carry no index, and
+must decline. Dialect-sensitive in the direction that matters: a delta's `data` is BYTEA here too, and the
+failure to rule out is not an error but *a delta blob mistaken for an indexed one*, which hands back a subset
+indistinguishable from a correct partition. The test's own control is built in — the fifth commit snapshots and
+scopes — so the four declines cannot be passing because the fixture never worked.
+
+**The commit-path assignment walk.** The sibling asks by one track; this asks by the root, the first leaf and
+the last leaf, and requires identical membership and the true root from all three. **Its control is a second
+release**: a different member must give a different member set, because the three agreement assertions would
+hold just as well for a walk that ignored its argument entirely. Plus an unknown id, which must decline rather
+than invent a root.
+
+Writing the controls *before* the falsification is the change from the last three entries, where vacuity was
+found afterwards by an injection that reddened nothing. Here the injections confirmed what the controls were
+built for rather than exposing what they missed.
+
+### Falsified, twice, each reddening exactly its own subset
+
+- **The walk made to ignore its argument** (`rootOf(member)` → slot 0) → **4 of 7** fail: both new walk tests,
+  the unknown-id test, and the existing stamped-and-read-back test. The interval test and the declaration
+  round-trip stay green, correctly, because neither is about the walk. The control assertion is among the
+  failures, which is the point of having written it.
+- **Every version made to snapshot** (`SnapshotPolicy.fixed(interval)` → `fixed(1)`) → **exactly 1** fails, the
+  interval test, on its first delta. Nothing else moves. A one-test injection against a one-test claim is the
+  cleanest discrimination this series has produced.
+
+### The finding: `vellum.encryption-at-rest` silently disables partition-scoped reads entirely
+
+Looking for what the Postgres work still could not say turned up something better than a gap.
+`JdbcPersistenceProvider.lazySnapshotAt` opens with `!(codec instanceof BinaryVersionCodec) -> empty`, and
+`EncryptingVersionCodec` *implements* `VersionCodec` rather than extending the binary codec. `ServerLauncher`
+installs that codec whenever `vellum.encryption-at-rest` is set. Therefore **on an encrypted node there is no
+lazy snapshot and no partition-scoped read — ever, for any project, at any snapshot interval.**
+
+Checked rather than reasoned: the new test scopes successfully, swaps in an encrypting codec, and both the lazy
+snapshot and the scoped read go empty. A `null` keyring suffices and nothing is decrypted, because the gate
+refuses before reaching it — the same observation `AHistoryListingIsBoundedAtTheWalkTest` makes about
+`metadataOf`.
+
+**The restriction is sound as written**: the index is read out of the stored bytes, and on such a node those
+bytes are ciphertext. What was missing is anyone saying so, and the reason it stayed missing is almost
+perverse — **the write path is scrupulously encryption-aware.** `addressable-partition-membership.md` spends a
+section on the assignment reaching the encoder through this very decorator's `sizeOf`/`encodeTo`, with one
+scope around both calls. So from the only side that was ever documented the feature looks supported, while an
+operator who turns encryption on gets a silent, total fallback to whole-project reads. The counter reports the
+fallbacks and nothing explains them.
+
+**Pinned, not changed.** Making partitioning work under encryption means indexing decrypted bytes, which is a
+decision about where plaintext lives, not a fix to apply in passing — `CLAUDE.md`'s rule for exactly this. It
+is raised here and in the commit message.
+
+### A count slipped in the paragraph warning about counts
+
+The `CLAUDE.md` text added one commit ago said the stale pid file "every one of these **nine** entries
+mentions", conflating the eight down-on-arrival containers with the ninth that was *already running* — two
+different tallies, the second not about pid files at all. In a paragraph whose subject is a count, in a file
+that warns three times against hand-maintained ones. Corrected by carrying **no** number, with the slip
+recorded in place, since nothing there needs one.
+
+### And the mid-session death reproduced immediately
+
+The Postgres note written one commit ago — *run the two commands immediately before the Postgres work, not once
+per container* — paid off on the first run after it was written: the cluster was down again, started, and the
+tier passed. It then died a **second** time during this same entry's work and was restarted the same way. Two
+reproductions in one session of a claim derived from a log, which is as much confirmation as that note can get.
+
+### What this cannot say
+
+**Nothing about eviction.** Every cached test runs inside a 256 MB default budget against a ~4 KB blob, so the
+hit path is covered and the miss-after-eviction path is not.
+
+**Nothing about concurrency.** The independence test promotes on one thread; no test races two readers.
+
+**Nothing about whether the encryption consequence is acceptable.** The test pins the behaviour; whether
+partitioning *should* work on an encrypted node is the open decision, and it is now the only named item on this
+feature's list.
+
+**Nothing from a sweep or a torture run.** The module run and the Postgres tier are the broad checks here.
+
+**Windows is unchanged** — last green `10a013e`, 78 ledger entries ago.
