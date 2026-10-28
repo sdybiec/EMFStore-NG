@@ -287,6 +287,24 @@ slower from its three slowest tiers; across the 50 tiers it shared with its pred
 faster later sibling. Two commands — a per-tier ratio table and a run-order lookup — separate the third
 reading from a real regression, and eyeballing the top of the list does not.
 
+**A fifth reading, and the only one that interrogates the suspect instead of a proxy: when a tier prints its
+own timing, compare that, not the runner's wall clock.** Two sweeps whose entire interval was two markdown
+files — provably zero signal, so all 52 tiers are controls — came out at median **1.000** and 1.017× in total,
+with `vellum-testkit-web: test` at **2.24×** (4.6 s → 10.3 s) at the top of the list. Its vitest run printed a
+duration both times: **3.12 s → 2.98 s**, i.e. **0.955×**, on identical work — 14 files, 175 tests, and the
+suite's slowest test within two milliseconds of itself. **The measured work got faster while the wall clock
+more than doubled**; all 5.7 s was process spawn and module resolution, which the runner's clock includes and
+vitest's does not. The later-sibling check also passed here (`vellum-client-web: test` held at 6.3 → 6.2 s),
+but a sibling is a proxy and the internal timer is the suspect's own statement. It covers nearly the whole
+gate — every vitest tier prints a `Duration`, every Maven tier prints per-class surefire times — and it is one
+`grep` of a log the runner already saved under `/tmp/vellum-tiers-*`.
+
+Read that 2.24× as an **existence claim and not a floor**: a ratio that large has been *observed* on a
+few-second tier with no possible cause, which licenses "a 2.24× on a 5-second tier is not evidence" and does
+not license any statement about where the noise floor sits. One sample cannot establish a bound — that is what
+the withdrawn `~1.20×` and the three salvaged spans were all made of — and the ~7% below is a figure about one
+40-second class at that length, never a gate-wide constant.
+
 **The noise floor here is about 7%, and it is monotone — which is why none of the above can be settled from
 one sample per run.** Measured, finally, instead of assumed: `PowerCutTortureTest` three times back to back
 in one container, nothing changing, gave **37.4 s → 39.0 s → 39.9 s**. Two things follow and both matter.

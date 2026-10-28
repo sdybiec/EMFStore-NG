@@ -22973,3 +22973,97 @@ and the caching-decorator-over-in-memory gap stand exactly where the previous en
 classes — rather than taken from `CLAUDE.md`, which is the practice that paragraph asks for.
 
 **Windows is unchanged** — last green `10a013e`, 74 ledger entries ago.
+
+## 2026-10-28 — the sweep at `c5792ba`: 52 of 52, and a 2.24× tier whose own clock says it got faster
+
+**52 of 52, 0 skipped, one run** — the fourth single-attempt sweep in this container. Reactor figures are
+**identical** to the previous sweep in every module: core **376 / 0 / 0**, client **252 / 0 / 0**, server
+**1,101 / 0 / 10**, integration tests **1,418 / 0 / 59**. That is the right result for an interval whose whole
+diff is this document and `CLAUDE.md`, and it is worth one line rather than a section.
+
+The Postgres table is unchanged and still four cells: `PostgresStoreIntegrationTest` 5 run / 0 skipped in the
+tier against 5 skipped in the plain `verify`, `PostgresPartitionedReadIntegrationTest` 4 / 0 against 4 skipped.
+Nine gated, nine skips without the variable, zero with it.
+
+**Pre-flight: Postgres was down with a stale pid file for the seventh time in this container**, started before
+the run. The role persisted, as every time since it was created. Engine bundle, server dist and all `file:`
+dists fresh, browser resolver on build 1243 — all predictable from a documents-only diff.
+
+### The run's value is as a timing control, because this interval has provably zero signal
+
+Every previous sweep entry has declined a timing reading on the ground that nothing in the diff could move a
+tier. **That is exactly what makes this pair of sweeps the measurement the timing section has never had.** The
+fourth reading says *"neighbours held" means nothing unless the neighbours are sensitive to what you are
+controlling for* and the control has to be a tier that would have moved. Here the question is inverted: with no
+production change at all, **every one of the 52 tiers is a control**, so the spread is pure container noise over
+a known-zero signal, measured across the whole gate rather than one class.
+
+Across the 52 matched tiers: **median 1.000**, total matched wall clock 947.7 s → 963.8 s (**1.017×**), with
+**17 slower, 27 flat and 8 faster** at a ±3% band. Seven tiers are sub-second and ignored per the existing rule.
+
+**And the top of that list, on an interval where nothing changed, reads exactly like a finding:**
+
+| tier | before | after | ratio |
+|---|---|---|---|
+| `vellum-testkit-web: test` | 4.6 s | 10.3 s | **2.24×** |
+| `run-parity-worker.mjs` | 0.4 s | 0.7 s | 1.75× (sub-second) |
+| `run-parity.mjs` | 1.0 s | 1.5 s | 1.50× (first-of-kind) |
+| `vellum-example-spa: typecheck` | 3.3 s | 4.0 s | 1.21× |
+| … | | | |
+| `vellum-svelte-web: test` | 2.4 s | 2.2 s | 0.92× |
+
+Eyeballing that table yields a 2.24× regression in a commit that changed two markdown files. The sweep's own
+median is 1.000.
+
+### The finding: the tier's own clock is a better discriminator than any proxy, and it disagrees by 5×
+
+`vellum-testkit-web: test` is the only tier above a second with a ratio over 1.25×, so it is the one a reader
+would chase. Its vitest run printed its **own** duration both times:
+
+| | before | after | ratio |
+|---|---|---|---|
+| runner's wall clock | 4.6 s | 10.3 s | **2.24×** |
+| vitest's self-reported duration | 3.12 s | **2.98 s** | **0.955×** |
+| test files / tests | 14 / 175 | 14 / 175 | — |
+| slowest test in the suite | 2011 ms | 2009 ms | 0.999× |
+
+**The measured work got marginally faster while the wall clock more than doubled.** Identical file count,
+identical test count, the slowest test inside two milliseconds of itself. The entire 5.7 s lives in what the
+runner's clock includes and vitest's does not — process spawn, module resolution, npm's own startup: overhead
+of ~1.5 s before and ~7.3 s after, on a tier whose actual work is about three seconds.
+
+**So there is a fifth discriminator, and it is both cheaper and sharper than the four already recorded.** The
+third reading's advice is to check the *later sibling of the same kind*; that test also passes here —
+`vellum-client-web: test` runs immediately before and held at 6.3 → 6.2 s. But a sibling is a proxy, and this
+one is a statement about the suspect itself: **when a tier prints its own timing, compare that, not the
+runner's.** It covers almost everything in the gate — every vitest tier prints a `Duration`, and every Maven
+tier prints per-class surefire times — and it is a single `grep` of a log the runner already saved.
+
+The honest form of the number matters here, because this file has withdrawn four timing claims for exactly the
+opposite habit. **2.24× is an existence claim, not a floor**: a ratio that large has now been *observed* on a
+few-second tier over an interval with no possible cause, which licenses "a 2.24× on a 5-second tier is not
+evidence" and does **not** license "the noise floor on short tiers is 2.24×". One sample cannot establish a
+bound — that is the error the `~1.20×` withdrawal and the three salvaged spans were all made of. The ~7% figure
+measured by three repeats of a 40-second class stands as what it is: a figure about that class at that length,
+never a gate-wide constant.
+
+### What this run cannot say
+
+**Nothing about the gated torture tiers.** They ran at `2505b06`, and the interval since is this document and
+`CLAUDE.md` — **no production Java**, so the gap has no content for the **third** consecutive sweep. Three in a
+row is itself worth noting: the recent run of commits has been documents and tests, and a sweep that keeps
+reporting an empty gap is reporting on the commit pattern, not on the suite.
+
+**Nothing about the partitioning feature beyond what the last three entries already said.** The same 52 checks
+passed before the in-memory negative and the Postgres class existed; the four-cell table is the only part of
+this sweep that is about that feature, and it is unchanged by construction.
+
+**Nothing about the three H2-only paths**, nor the caching decorator over an in-memory delegate — the oldest
+open items here, untouched again.
+
+**Nothing about `ServerLauncher`'s provider selection**, named in the two previous entries and still unasserted.
+
+**And nothing about CPU-bound per-class timing**, despite the table above. The 52-tier spread is a statement
+about container noise across one interval; it is not a per-class series and must not be turned into one.
+
+**Windows is unchanged** — last green `10a013e`, 75 ledger entries ago.
