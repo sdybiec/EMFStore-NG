@@ -24737,3 +24737,66 @@ also silent.
 inject-and-revert rounds.
 
 **Windows is unchanged** — last green `01067c3`, 13 ledger entries ago.
+
+## 2026-10-28 — the local pepper, and the direct assertion that would have proved nothing
+
+Sixth key-to-effect wire in this session and the second chosen for consequence rather than convenience.
+`TheLocalPepperReachesThePasswordHashTest` **3 of 3**, `repository-server` 1,124 / 0 / 23, integration tests
+**1,442 / 0 / 59**. The wire is correct.
+
+### The gap
+
+A pepper is a server-side secret mixed into every password digest and deliberately not stored beside it: the
+salt stops one stolen hash from helping with the next, the pepper stops the stolen table from being attacked
+at all without a secret the database never held. `Pbkdf2PasswordHasherTest` is the **only** test in the tree
+that names a pepper, and it constructs the hasher with one — so dropping
+`auth.localPepper()` on the way in leaves every test in this repository green while every deployment that set
+the key hashes without it. The operator's table is exactly as attackable as before and nothing reports a
+difference, which is the same silent-weakening shape as the residency entry rather than the quiet-feature
+shape of the four before it.
+
+### The observable, and the one that looked better and was vacuous
+
+Hashing with a pepper means something only if hashing without it stops verifying, so the assertion is that: a
+credential written by a peppered node is refused on a node reading the same store with no pepper, and refused
+again under a rotated one. Two launches over one H2 store, which is also the real sequence — a pepper is a
+deployment secret and the digests predate any change to it.
+
+**The more direct version proves nothing and is written into the test rather than discarded.** Read the stored
+digests of two nodes seeded with the same password and different peppers, and check they differ: they differ
+on every seeding anyway, because the hasher salts per credential. That assertion would have passed against a
+launcher that dropped the pepper entirely. It is the same failure as the speculation flag's first draft — an
+observable that cannot distinguish the two states it is named after — caught this time by asking what the
+assertion could tell apart before writing it rather than by a control.
+
+### Falsified three times, one per test
+
+Per test rather than per wire, which is now the habit two entries old:
+
+- **The pepper never reaching the hasher** (`new byte[0]`) → both refusal tests fail, the control holds.
+- **The pepper collapsed to a presence flag** (any configured value hashed as `"x"`) → only the rotation test
+  fails. That is the state the absent-versus-present assertion alone would wave through, and the reason the
+  second test exists: a pepper that cannot be rotated is not something an operator can answer a leak with.
+- **The pepper made per-boot** (value plus `nanoTime`) → only the control fails, with
+  `AuthenticationException: invalid credentials` — the control's own failure mode, proving it is load-bearing
+  rather than decorative.
+
+### What this cannot say
+
+**Nothing about the secrets-backend path.** The launcher reads this key through `secretOrPlain`, so a
+deployment may supply it from the secrets provider rather than from config; these three nodes all use the
+plain path. The claim is about what reaches the hasher once read, not about how it is read.
+
+**Nothing about the iteration count**, which is pinned to the hasher's floor here so four PBKDF2 hashes per
+test cost nothing. `vellum.auth.local.pbkdf2-iterations` reaching the hasher is a separate wire and is not
+asserted by this class — though injection A would not have been caught by it either, which is the point.
+
+**Nothing about the other three keys**: `governance.tenant-regions` parse edges, `hessian.tls.password`,
+`presence.relay`. Of those, `presence.relay` is the one with a composition claim worth checking — a relay key
+that reaches nothing leaves a fleet's presence node-local while every single-node test passes — and the TLS
+password fails loudly, which is why it has stayed last on every list.
+
+**No sweep or torture run.** The module runs are the broad check; dist and engine bundle rebuilt after the
+three inject-and-revert rounds.
+
+**Windows is unchanged** — last green `01067c3`, 14 ledger entries ago.
