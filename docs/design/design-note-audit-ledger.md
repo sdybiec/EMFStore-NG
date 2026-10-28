@@ -24574,3 +24574,85 @@ as the next lead, not as a defect.
 after the inject-and-revert round before anything was measured.
 
 **Windows is unchanged** — last green `01067c3`, 11 ledger entries ago.
+
+## 2026-10-28 — the soft-conflict sweep, and a green first run that an injection proved was luck
+
+The previous entry named this as the next lead: the soft-conflict sweep sits twenty lines below the retention
+one, has the identical shape, and no test set `vellum.soft-conflicts.interval` either. Taken.
+`ScheduledSoftConflictSweepWiringTest` **3 of 3**, integration tests **1,435 / 0 / 59**. The wire is correct
+here too — and the honest part of this entry is what happened to the test.
+
+### The gap, and the two tests that look like they close it
+
+`SoftConflictSweepTest` has four tests over `ServerLauncher.sweepSoftConflicts`: the violation count, the
+gauge's pre-first-pass sentinel, a second pass replacing rather than accumulating, and a project that throws
+without stopping the sweep. **All four call the static method directly**, so all four are green on a node that
+schedules nothing. `TheServerChecksModelIntegrityTest` covers the layer below — what the launcher's builder
+installs in the `SoftConflictService`. Neither is the question, which is the same distinction the speculation
+finding turned on one key over.
+
+### The observable, and why the metrics carry it
+
+`PerformanceMetrics` was written for exactly this reading and says so in its own javadoc:
+`vellum_soft_conflict_sweeps_total` *"flat means nothing is checking model integrity"*, and
+`vellum_soft_conflict_violations` holds **-1 until a sweep completes** so that *"no sweep has run"* and *"a
+sweep found nothing"* are different readings. That sentinel is what makes a scrape sufficient — a quiet node
+cannot produce a gauge off -1. Read through `/metrics` rather than through the metrics object, because the
+composition claim is that the launcher hands the sweeper **the instance the port exports**.
+
+Three nodes, because the interval is not the only thing that can be inert. The third pins the state the
+launcher's own boot record calls `INERT`: sweeping on schedule, over a head whose child has two containers,
+finding nothing because no containment features were declared. Every exported number is healthy there and
+nothing is being looked for.
+
+### The first draft passed on its first run, and that was luck
+
+Three green with no red to earn it, which this repository treats as a reason to look harder rather than a
+result. The third injection is what found it: **hardcoding the containment policy to `owns` left all three
+tests green**, which is impossible if the gauge assertions are about the policy. One sub-second diagnostic run
+printed `sweeps=1 violations=0` and named the cause — **a pass already in flight when the second commit landed
+completes against the pre-seed head, and the gauge holds only the last pass's figure.** Waiting for the
+counter to move off zero can therefore read a pass that ran before the fixture existed.
+
+The fix is the counter's value at entry **plus two**: pass *n+1* may have started before the wait began and
+pass *n+2* cannot have. With it, the same injection reddens exactly the third test.
+
+**The generalisable half is about the shape of the observable, not about this sweep.** A counter or a gauge
+needs a pass-boundary argument before it can carry a claim about work the test caused; an append-only audit
+trail does not, because a later event cannot be overwritten by an earlier one. That is why the retention test
+in the previous entry has no such race — it polls for a `retention-execute` event — and it means **that
+entry's green was worth more than this one's first green was.** Two tests written a commit apart against the
+same launcher, one of them sound by the accident of which observable was available.
+
+### Falsified three times, each reddening exactly its own set
+
+- **Never scheduled** (`if (false)`) → the positive test and the inert-policy test fail; the control stays
+  green. Re-run after the race fix, not only before it, because the fix changed the positive path.
+- **Scheduled unconditionally** (a 250 ms default when the key is absent) → only the control fails.
+- **Containment policy hardcoded to `owns`** → only the inert-policy test fails. Before the race fix this
+  injection reddened nothing at all, which is how the race was found.
+
+### Not a manifest row
+
+Same reason as the retention sweep: a replay needs a `repository-server` rebuild plus a multi-second
+integration class against a 15.01 s per-row budget with three rows of headroom. All three injections are
+described above precisely enough to replay by hand.
+
+### What this cannot say
+
+**Nothing about the sweep's per-project failure path through the composition.** `SoftConflictSweepTest` covers
+`soft-conflict-sweep-failed` and the failure counter by direct call, which is the right level for that
+behaviour; what is uncovered is narrow — that the *scheduled* pass reaches the same two.
+
+**Nothing about a client-published containment policy.** `containmentFor` prefers the project's published
+declaration over the configured list, and these three nodes publish none, so the third test's `0` is about the
+configured fallback only. A project that published its own features would be checked against those whatever
+the node's key says, which is deliberate and untested from a sweeping node.
+
+**Nothing about the two sweeps together.** A node with both intervals set runs two daemon threads over the same
+provider, and nothing here or anywhere boots one.
+
+**No sweep or torture run.** The module run is the broad check; the dist and engine bundle were rebuilt after
+the three inject-and-revert rounds.
+
+**Windows is unchanged** — last green `01067c3`, 12 ledger entries ago.
