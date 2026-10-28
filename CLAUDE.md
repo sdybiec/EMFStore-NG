@@ -67,6 +67,21 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
   URL, so nothing needs exporting by hand. And `--list`'s skip count does **not** catch this one: the port
   probe passes, which is the ci-tiers comment's own warning that a probe and an in-process gate check
   different things.
+
+  **It is not only an arrival condition — the cluster is killed mid-session, so run the two commands
+  immediately before the Postgres work and not once per container.** Checked rather than assumed: a session
+  that started Postgres for a sweep found it refusing connections an hour later, and
+  `/var/log/postgresql/postgresql-16-main.log` has **no shutdown record at all** — the next line after the
+  last checkpoint is the restart saying *"database system was interrupted; last known up at …"* and *"was not
+  properly shut down"*. So the process is being reaped, and the stale pid file every one of these nine entries
+  mentions is the *symptom* of that, not a cause. A pre-flight check at the top of a session is worth nothing
+  to a tier that runs forty minutes later.
+
+  **And by hand the classes need `-Ppostgres-it`, not just the variable.** Without the profile the driver is
+  off the test classpath and all of them fail in the constructor with
+  `SchemaMigrationException … No suitable driver found for jdbc:postgresql://…` — which reads like a schema or
+  server problem and is neither. `docs/design/verification-map.md` already documents this exact failure; it
+  cost a run anyway, because nobody reads the map before a command they think they know.
 - **A `dist/` unbuilt** → its consumers fail on `Cannot find module '@vellum/svelte'`. The adapters' own
   typecheck and test pass regardless, because only their *consumers* need the built output. Built, not only
   installed — and the five builds are ordered, because each links the one before it.

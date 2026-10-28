@@ -23177,3 +23177,103 @@ unproven" invites the opposite reading.
 commit owes.
 
 **Windows is unchanged** — last green `10a013e`, 76 ledger entries ago.
+
+## 2026-10-28 — the cache over a real database, closing the last direction of that decorator; and two assertions that could not have failed
+
+`PostgresCachedPartitionedReadIntegrationTest`, **4 of 4** against a live PostgreSQL 16, the whole Postgres tier
+at **13 / 13**, and the module at **1,105 / 0 / 14** — up exactly 4 with exactly 4 new skips, the right shape
+for a gated class. The previous entry named "the caching decorator over a real database" as the only untested
+direction of that decorator; it is now tested, and the H2-only list is down to two.
+
+### Why this chain had never been exercised on any dialect
+
+Three things were each true separately. `PostgresPartitionedReadIntegrationTest` drives the **bare**
+`JdbcPersistenceProvider`. The H2 tests drive the bare provider too. And `ServerLauncher` wraps every store it
+builds in `CachingProviderFactory.assemble(...)`, default on. So **no test anywhere ran a scoped read through
+the chain a shipped node serves it from**, and the gap was invisible because the cache is transparent: every
+assertion about returned members passes identically with the assembly bypassed.
+
+The claim worth pinning is one the decorator's own javadoc states as a bonus — *"`lazySnapshotAt` may answer
+from a held blob, and the partition is then read out of bytes already resident"*. That rests on something the
+sentence does not say: a cache hit returns `Snapshot.restored(held.state(), …)`, and `state()` is the
+**copying** accessor, so the saving survives only if `BlobBackedProject.copy()` preserves blob-backing instead
+of materialising. It does. But a hit that materialised would return **every correct member** with the saving
+gone, on every node that runs the cache, which is every shipped node.
+
+### Two assertions in this class could not have failed, and both were caught by things other than thought
+
+**The first: a frozen statistics record.** The cache-hit test held `assembly.cache().stats()` in its fixture and
+re-read it. `SnapshotCache.stats()` returns an **immutable record of the counters as they stood**, so the
+fixture's reading never moved: three diagnostic prints taken before, between and after two scoped reads were one
+record printed three times, `h=0 m=1` throughout. The assertion failed, which is the only reason it was found —
+had the fixture happened to capture a reading that satisfied it, the test would have passed forever on a number
+taken before the behaviour it describes. The live thing is the cache;
+`PerformanceMetrics.trackSnapshotCache(() -> cache.stats())` takes a **supplier** for exactly this reason, and
+`Node.cacheStats()` hands out one of these frozen records too — worth knowing for anything that holds one.
+
+**The second: a vacuous overlay test, caught only by an injection that changed nothing.** A test asserted that
+two scoped reads off one cached blob do not show up in each other's overlay. It passed. It also passed with the
+decorator's `held.state()` replaced by `held.stateOwned()` — **the copy removed entirely**, which is the single
+change it was written to catch. The reason: a scoped read populates no overlay at all, since `PartitionReads`
+reads through the index. "Neither reader's residency leaked" was true because neither reader had any.
+
+Rewritten to assert at the thing that differs: two hits must not be the same instance, and `element(id)`
+promotes into the overlay by contract, so one reader touching an element must leave the other's overlay empty.
+Under the injected copy-skip the rewritten test fails on `assertNotSame`. The property is worth holding on its
+own terms — `stateOwned()`'s contract is that the caller only reads, so handing a reader the project the cache
+is holding is the bug the copy prevents, and a copy is the kind of thing an optimisation pass deletes.
+
+**That is three vacuous or mis-caused assertions in two days** — the no-declaration door in the previous entry,
+and these two. The pattern is identical each time: *the outcome was right, so nothing asked whether the test
+could distinguish it from the failure*. The only two instruments that have actually caught any of them are an
+injection with a prediction written first, and an assertion that failed for a reason other than the one
+expected. Neither is reading the test again.
+
+### Falsified
+
+- **The copy skipped** (`held.state()` → `held.stateOwned()`) → the rewritten independence test fails on
+  `assertNotSame`; the three others stay green, correctly, because a shared instance still serves correct
+  members and still avoids decoding.
+- The **first** version of that injection is the finding above: with the original test it reddened **nothing**,
+  which is what exposed the vacuity. An injection that changes no test is a result about the tests.
+
+### Container facts, both of which cost a run
+
+**Postgres is killed mid-session, not merely absent on arrival.** It was started for the sweep and was refusing
+connections an hour later; the log carries **no shutdown record** — the line after the last checkpoint is the
+restart reporting *"database system was interrupted"* and *"was not properly shut down"*. So the process is
+being reaped and the stale pid file nine entries have now mentioned is the symptom rather than the cause. The
+two-command check belongs immediately before the Postgres work; `CLAUDE.md` now says so, because a pre-flight
+at the top of a session is worth nothing to a tier that runs forty minutes later.
+
+**And the classes need `-Ppostgres-it` by hand, not just the variable** — without it the driver is off the test
+classpath and all four die in the constructor with `SchemaMigrationException … No suitable driver found`, which
+reads like a server problem and is not. `verification-map.md` documents this exact failure already, and it cost
+a run anyway: the map was not read before a command that felt known.
+
+### Wired, so it actually runs
+
+Added to `supply-chain.yml`'s `postgres-dialect` job and to the verification map's row, now **13**. Both were
+required rather than optional: `EnvGatedSuitesAreWiredTest` fails on a gated class absent from the tier's
+`-Dtest=` list, and `InvocationInventoryTest` reconciles the map's count against the sources. Worth noting that
+the `-Dtest=` regex widened three commits ago to read comma-separated selections is what let this land in one
+pass — a fix made for a different reason paying for itself.
+
+### What this cannot say
+
+**Nothing about the two remaining H2-only paths** — the commit-path assignment walk and the snapshot-interval
+interaction. They are now the whole remainder of that list.
+
+**Nothing about eviction.** Every test here runs inside a 256 MB default budget against a ~4 KB blob, so the
+hit path is exercised and the *evicted* path is not: a scoped read whose snapshot was evicted between the two
+calls takes the miss branch and reloads from Postgres, and nothing asserts that it still scopes.
+
+**Nothing about concurrency.** The independence test promotes in one view and reads the other on one thread.
+That is enough to catch a shared instance; it is not a claim about two readers racing.
+
+**Nothing about the encrypted store.** `encryptionAtRest` composes a codec into this same chain and no test
+here touches it.
+
+**No sweep and no torture run at this commit.** The module run and the Postgres tier are the broad checks.
+
+**Windows is unchanged** — last green `10a013e`, 77 ledger entries ago.
