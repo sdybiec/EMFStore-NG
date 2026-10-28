@@ -23367,3 +23367,94 @@ feature's list.
 **Nothing from a sweep or a torture run.** The module run and the Postgres tier are the broad checks here.
 
 **Windows is unchanged** — last green `10a013e`, 78 ledger entries ago.
+
+## 2026-10-28 — the sweep at `ce06b28`: 52 of 52 on the second attempt, and the first attempt is the useful one
+
+**52 of 52, 0 skipped** on the re-run. The first run was **37 pass / 15 refuse**, every refusal
+`STALE: the server dist is older than its sources` and **not one genuine failure**. Reactor figures from the
+clean run: core **376 / 0 / 0**, client **252 / 0 / 0**, server **1,109 / 0 / 17**, integration tests
+**1,422 / 0 / 59**.
+
+The Postgres table is six cells, and reconciles in both directions:
+
+| class | in the tier (`POSTGRES_URL` set) | in the plain `verify` |
+|---|---|---|
+| `PostgresStoreIntegrationTest` | 5 run, **0 skipped** | 5 skipped |
+| `PostgresPartitionedReadIntegrationTest` | 7 run, **0 skipped** | 7 skipped |
+| `PostgresCachedPartitionedReadIntegrationTest` | 4 run, **0 skipped** | 4 skipped |
+
+Sixteen gated, sixteen skips without the variable, zero with it.
+
+### The refusals were mine, and the mechanism is worth more than the sweep
+
+Every one named `VersioningEngine.java`. **That file's content had not changed at all** — `git status` on
+`src/main` was empty, and the tree was byte-identical to the commit. What changed was its **mtime**: the day's
+falsification injections were reverted by `cp` from backups, and a copy stamps the file whatever its bytes say.
+The guard compares timestamps and so cannot distinguish a content revert from an edit. It refused correctly.
+
+Two consequences, one procedural and one about reading a sweep at all.
+
+**Procedural: rebuild the dist after any inject-and-revert round, before any sweep.** Four falsification cycles
+ran today, each reverted by `cp` — the practice that makes injections safe is exactly the practice that ages
+every timestamp-based guard. `CLAUDE.md` now says so, with the one-line pre-flight
+(`staleArtifacts([])` printing `null`) that would have cost a second instead of sixteen minutes.
+
+**And the diagnosis was nearly missed, because the condition repaired itself inside the run.** The dist jar's
+mtime read 04:18 while the refusals happened around 03:5x — which at first looked like the guard refusing
+against a *newer* artefact, i.e. a guard bug. It is not: the browser tiers refuse at positions 9–24, about a
+minute in, and the `supply-chain` `verify` tier at position 48 rebuilds the whole reactor. **One sweep held
+both states.** The refusals were accurate when they fired and the tree was fresh by the time the run ended,
+which is why the re-run needed no rebuild of its own and why the artefact timestamps *after* a sweep cannot be
+used to judge a refusal *during* it.
+
+### My own reasoning was the proximate cause, and it was wrong twice
+
+Pre-flight saw the diff touch `repository-server` and concluded the dist was safe because the changes were
+**test** sources, and the guard scans `src/main` (it derives its inputs from the jar names under the dist's
+`lib`, mapping each to `<module>/src/main`). That conclusion was right about the edits and wrong about the
+tree: the `cp` reverts had touched `src/main` directly, which the diff does not show because the content
+matches. **A `git diff` is not a freshness check** — the guard's question is "what is newer", and a diff
+answers "what is different". Those come apart exactly here.
+
+### The first non-zero `--list` skip of the session, and it was correct
+
+`--list` read **1 skipped — probed for, not found** before the run: Postgres had been reaped a **third** time.
+Started it, re-probed to 0, and it survived both sweeps. Worth recording because it sharpens the boundary
+`CLAUDE.md` draws rather than contradicting it: the probe **does** catch a down port, and what it cannot catch
+is the *missing-role* case, where the port answers and the in-process gate fails. Every previous sweep this
+session read 0 skipped, so this is the first time the skip count has carried information here.
+
+### A fourth hand-maintained count has gone stale
+
+`CLAUDE.md` said *"**fourteen** browser tiers refuse"*. This sweep refused **fifteen** — `browser-e2e` holds 16
+checks and one of them builds what it reads. The number was right when written and the gate has grown since,
+which is the same shape as the 51 checks, the `it/torture/` file count and the typed Windows line. Rewritten to
+name the set rather than count it: *every browser tier that reads the server dist*, with both historical values
+kept and the derivation stated.
+
+That makes **four** stale counts and **four** withdrawn timing claims on this branch, all of the same species:
+a number that was true once, written where nothing would check it.
+
+### What this run cannot say
+
+**The torture gap has content again, for the first time in four sweeps.** The gated tiers last ran at
+`2505b06`, and the interval since includes real test additions in `repository-server` and
+`repository-integration-tests` — three previous entries could say the gap was empty because the interval was
+documents only. It no longer is. No production Java moved, so the torture classes still cannot reach anything
+changed, but that is now an argument rather than an observation about the diff.
+
+**Nothing about the encryption decision.** The 52 checks include the new test that pins
+`vellum.encryption-at-rest` disabling partition-scoped reads entirely. A green sweep **records that behaviour,
+it does not endorse it** — the open question is whether partitioning should work on an encrypted node, and no
+check can answer that.
+
+**Nothing about eviction or concurrency** in the snapshot cache, both named by the previous entry and both
+untouched.
+
+**No timing reading, and this time the reason is the interesting one.** The previous entry's sweep pair was a
+documents-only interval, which made all 52 tiers controls. This interval is not: it adds tests. More to the
+point the two runs here are not comparable to each other either — the first refused fifteen tiers in under a
+second each, so its totals describe a different amount of work. **A sweep with refusals is not a timing
+baseline**, which is obvious stated plainly and would not have been obvious in a ratio table.
+
+**Windows is unchanged** — last green `10a013e`, 79 ledger entries ago.

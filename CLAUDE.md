@@ -115,13 +115,29 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
   It found a real one on its first run: `vellum-react-web/dist` was a month behind, because the provisioning
   line here said *svelte and vue* and no more, and `vellum-example-spa`'s two checks had been green against it
   throughout. Do not set `VELLUM_SKIP_FRESHNESS=1`, for the reason the engine-bundle section gives.
-- **A stale `repository-dist`** → **fourteen** browser tiers refuse in under a second with `STALE: the server
-  dist is older than its sources`, naming the file that aged it. This is a **second** freshness guard, separate
-  from the engine bundle's, and it bites a different change: the bundle guard watches
-  `repository-core`/`repository-client`, this one watches whatever the server dist is built from — so editing
-  `repository-server` leaves the bundle fresh and the dist stale. Fourteen red tiers over one edited Java file
-  read exactly like a defect in that file. `mvn -pl repository-dist -am package -DskipTests`, and **never**
-  `VELLUM_SKIP_FRESHNESS=1`, for the reason the engine-bundle section gives.
+- **A stale `repository-dist`** → **every browser tier that reads the server dist** refuses in under a second
+  with `STALE: the server dist is older than its sources`, naming the file that aged it. That was **fourteen**
+  when this line was written and **fifteen** at the sweep that found the paragraph below; the number is
+  whatever `browser-e2e` currently holds minus the one tier that builds what it reads, so don't maintain it —
+  this is the fourth hand-maintained count on this branch to go stale, after the 51 checks, the `it/torture/`
+  files and the typed Windows line. This is a **second** freshness guard, separate from the engine bundle's,
+  and it bites a different change: the bundle guard watches `repository-core`/`repository-client`, this one
+  watches whatever the server dist is built from — so editing `repository-server` leaves the bundle fresh and
+  the dist stale. A screen of red tiers over one edited Java file reads exactly like a defect in that file.
+  `mvn -pl repository-dist -am package -DskipTests`, and **never** `VELLUM_SKIP_FRESHNESS=1`, for the reason
+  the engine-bundle section gives.
+
+  **And it fires after a falsification cycle even when the tree is byte-identical to the commit, because
+  reverting by `cp` updates mtimes.** This cost a full 16-minute sweep: today's injections were reverted from
+  backups, `git status` on `src/main` was empty, and fifteen browser tiers refused naming
+  `VersioningEngine.java` — a file whose content had not changed at all. The guard compares timestamps and
+  cannot tell a content revert from an edit, which is correct and is not going to change. **So rebuild the
+  dist after any inject-and-revert round, before any sweep.** Two further things about that run are worth
+  knowing: the condition **repaired itself mid-sweep**, because the `supply-chain` `verify` tier at position 48
+  rebuilds the reactor while the browser tiers refuse at positions 9–24 — so one sweep held both states, and
+  the refusals were accurate when they happened. And the cheap check beforehand is
+  `node -e 'import("./vellum-client-web/e2e/harness.mjs").then(h=>console.log(h.staleArtifacts([])))'`, which
+  prints `null` when all three surfaces are fresh.
 
 ## Running the checks
 
