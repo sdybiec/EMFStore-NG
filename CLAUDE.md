@@ -158,14 +158,17 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
 ## Running the checks
 
 CI is **6 gate workflows** (`release.yml` is a seventh file and is not a gate), and the number of checks in them
-is whatever `--list` says — **52 at `2dcf8a6`**, from 51, from 50 for most of this branch's life. Do not maintain a
-list of them by hand; it was wrong in both directions when it was hand-maintained. Treat the 52 as a dated
+is whatever `--list` says — **53 at the commit that added `run-cors-exposure.mjs`**, from 52 at `6a5c2490`,
+from 51, from 50 for most of this branch's life. Do not maintain a
+list of them by hand; it was wrong in both directions when it was hand-maintained. Treat the 53 as a dated
 observation and `--list` as the authority, for the same reason the torture totals below are dated: this
 paragraph said 50 while the tree held 51, because a tier was added (`run-parity-conformance.mjs`, in `8d9fe69`)
 and the sentence warning against hand-maintained lists was itself a hand-maintained count. **It then did it
 again, smaller and faster:** the commit that added `run-declaration.mjs` moved the headline to 52 and left
 "treat the 51" standing two lines below, so for one commit this paragraph disagreed with itself about its own
-subject. Change both halves or neither. The workflow count is the stable half
+subject. Change both halves or neither. The 53rd is `run-cors-exposure.mjs`, and both halves moved with it —
+the anchor is a commit reference rather than a hash because the count changes *in* the commit that adds a
+tier, so a hash written here would always name the state before the change it describes. The workflow count is the stable half
 — a new *workflow* is a change to what the gate is, a new check inside one is Tuesday.
 
 The runner derives the list from the workflow YAML:
