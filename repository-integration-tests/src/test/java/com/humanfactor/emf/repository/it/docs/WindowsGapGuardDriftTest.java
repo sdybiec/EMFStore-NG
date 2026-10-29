@@ -36,7 +36,7 @@ class WindowsGapGuardDriftTest {
         return lines;
     }
 
-    private static final String RIGHT = "**Windows is unchanged** — last green `10a013e`, 4 ledger entries ago.";
+    private static final String RIGHT = "**Windows is unchanged** — last green `01067c3`, 4 ledger entries ago.";
 
     // ---- the comparison on the newest line ----------------------------------------------------------------------
 
@@ -68,7 +68,7 @@ class WindowsGapGuardDriftTest {
     @Test
     void the_guard_catches_the_four_low_reset_that_went_unnoticed_for_eight_entries() {
         WindowsGapIsDerivedTest.Gap gap = WindowsGapIsDerivedTest.newestGap(
-                ledger(16, "**Windows is unchanged** — last green `10a013e`, 11 ledger entries ago."));
+                ledger(16, "**Windows is unchanged** — last green `01067c3`, 11 ledger entries ago."));
         assertEquals(15, gap.derived());
         assertEquals(11, gap.stated().getAsInt(), "four low, as the eleventh-after-fourteenth line was");
     }
@@ -77,7 +77,7 @@ class WindowsGapGuardDriftTest {
     @Test
     void a_line_with_no_count_is_reported_as_stating_none_rather_than_as_agreeing() {
         WindowsGapIsDerivedTest.Gap gap = WindowsGapIsDerivedTest.newestGap(
-                ledger(5, "**Windows is unchanged** — last green `10a013e`."));
+                ledger(5, "**Windows is unchanged** — last green `01067c3`."));
         assertEquals(OptionalInt.empty(), gap.stated());
         assertEquals(4, gap.derived());
     }
@@ -86,7 +86,7 @@ class WindowsGapGuardDriftTest {
     @Test
     void the_retired_word_ordinal_is_not_read_as_a_gap() {
         List<String> lines = ledger(5,
-                "**Windows is unchanged** — last green `10a013e`, for the nineteenth entry running.");
+                "**Windows is unchanged** — last green `01067c3`, for the nineteenth entry running.");
         assertEquals(OptionalInt.empty(), WindowsGapIsDerivedTest.newestGap(lines).stated(),
                 "a word ordinal is not a derived count and must not satisfy the comparison");
         assertEquals(1, WindowsGapIsDerivedTest.wordOrdinals(lines),
@@ -104,7 +104,7 @@ class WindowsGapGuardDriftTest {
     void a_missing_anchor_throws_rather_than_deriving_zero() {
         List<String> lines = List.of(
                 "## 2026-10-02 — Windows is green again at last",
-                "**Windows is unchanged** — last green `10a013e`, 35 ledger entries ago.");
+                "**Windows is unchanged** — last green `01067c3`, 35 ledger entries ago.");
         IllegalStateException thrown = assertThrows(IllegalStateException.class,
                 () -> WindowsGapIsDerivedTest.newestGap(lines));
         assertTrue(thrown.getMessage().contains(WindowsGapIsDerivedTest.ANCHOR),
@@ -116,9 +116,9 @@ class WindowsGapGuardDriftTest {
     void the_newest_line_is_the_one_compared_and_not_an_earlier_one() {
         List<String> lines = List.of(
                 "## 2026-10-02 — " + WindowsGapIsDerivedTest.ANCHOR,
-                "**Windows is unchanged** — last green `10a013e`, 0 ledger entries ago.",
+                "**Windows is unchanged** — last green `01067c3`, 0 ledger entries ago.",
                 "## 2026-10-03 — a later entry",
-                "**Windows is unchanged** — last green `10a013e`, 1 ledger entries ago.");
+                "**Windows is unchanged** — last green `01067c3`, 1 ledger entries ago.");
         assertEquals(1, WindowsGapIsDerivedTest.newestGap(lines).derived());
         assertEquals(OptionalInt.of(1), WindowsGapIsDerivedTest.newestGap(lines).stated());
     }
@@ -137,9 +137,9 @@ class WindowsGapGuardDriftTest {
         List<String> lines = List.of(
                 "## 2026-10-02 — " + WindowsGapIsDerivedTest.ANCHOR,
                 "## 2026-10-03 — an entry whose count is nonsense",
-                "**Windows is unchanged** — last green `10a013e`, 900 ledger entries ago.",
+                "**Windows is unchanged** — last green `01067c3`, 900 ledger entries ago.",
                 "## 2026-10-04 — the newest entry, which is right",
-                "**Windows is unchanged** — last green `10a013e`, 2 ledger entries ago.");
+                "**Windows is unchanged** — last green `01067c3`, 2 ledger entries ago.");
         WindowsGapIsDerivedTest.Gap gap = WindowsGapIsDerivedTest.newestGap(lines);
         assertEquals(2, gap.derived());
         assertEquals(OptionalInt.of(2), gap.stated(),

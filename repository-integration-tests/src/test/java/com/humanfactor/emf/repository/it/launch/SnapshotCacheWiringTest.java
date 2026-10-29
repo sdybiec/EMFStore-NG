@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -49,6 +50,70 @@ class SnapshotCacheWiringTest {
 
     private static final LogMessage LOG = new LogMessage("admin", Instant.EPOCH, "seed");
     private static final ModelElementId BOOK = ModelElementId.fromString("b0");
+
+    /**
+     * <b>The fourth key, which this class named in its own javadoc and then did not test.</b>
+     *
+     * <p>The class opens by saying {@code CachingProviderFactory} reads four keys that "configured and nothing
+     * built" — {@code .enabled}, {@code .budget}, {@code .disabled-tenants} and
+     * {@code .reuse-profiler.sample-rate} — and its other tests cover three of them. The fourth has unit
+     * coverage at both ends and none in the middle: {@code CachingProviderFactoryTest} proves the factory
+     * builds a profiler when the rate is non-zero, {@code PerformanceMetricsTest} proves the metrics export one
+     * when handed it, and **nothing proved the launcher hands it over**.
+     *
+     * <p>Delete {@code ServerLauncher}'s {@code if (cache.profiler() != null)
+     * performanceMetrics.trackReuseDistance(...)} and both unit tests stay green while an operator who sets the
+     * key collects nothing. That is the same shape as the crypto-shred wire recorded two entries ago: two
+     * correct controls and an untested composition between them.
+     *
+     * <p>The two halves here are a pair on purpose. Presence alone would pass if the histogram were exported
+     * unconditionally, so the control is a node at the default rate of 0, where the family must be <b>absent</b>
+     * — which is also the assertion that would notice the key being ignored in the other direction.
+     */
+    @Test
+    void theReuseProfilerKeyReachesTheMetrics() throws Exception {
+        String sampled = "jdbc:h2:mem:reuse-on;DB_CLOSE_DELAY=-1";
+        try (ServerLauncher.Node node = ServerLauncher.launch(
+                config(sampled, Map.of("VELLUM_CACHE_REUSE_PROFILER_SAMPLE_RATE", "1")), datasource(sampled))) {
+            RepositoryHttpClient c = client(node);
+            VersionId head = seed(c, "profiled");
+            c.commit("profiled", Branch.DEFAULT, head, retitle("v1"), LOG);
+            for (int i = 0; i < 4; i++) {
+                c.checkout("profiled", Branch.DEFAULT);
+            }
+
+            String metrics = scrape(node);
+            assertTrue(metrics.contains("vellum_snapshot_cache_reuse_distance_bytes"),
+                    "vellum.cache.reuse-profiler.sample-rate is set and the reuse-distance histogram is not in "
+                            + "the scrape. The factory builds the profiler and the cache feeds it on every "
+                            + "access, so the missing link is the launcher handing it to PerformanceMetrics -- "
+                            + "an operator who turns this diagnostic on collects nothing and nothing says so.\n"
+                            + metrics);
+        }
+
+        String off = "jdbc:h2:mem:reuse-off;DB_CLOSE_DELAY=-1";
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(off, Map.of()), datasource(off))) {
+            RepositoryHttpClient c = client(node);
+            VersionId head = seed(c, "unprofiled");
+            c.commit("unprofiled", Branch.DEFAULT, head, retitle("v1"), LOG);
+            c.checkout("unprofiled", Branch.DEFAULT);
+
+            assertFalse(scrape(node).contains("vellum_snapshot_cache_reuse_distance_bytes"),
+                    "the default sample rate is 0 and the histogram is exported anyway, so its presence above "
+                            + "says nothing about the key -- the assertion would pass on a node that ignored "
+                            + "the setting entirely");
+        }
+    }
+
+    /** The Prometheus scrape, which the repository port serves unauthenticated. */
+    private static String scrape(ServerLauncher.Node node) throws Exception {
+        java.net.http.HttpResponse<String> resp = java.net.http.HttpClient.newHttpClient().send(
+                java.net.http.HttpRequest.newBuilder(
+                        java.net.URI.create("http://localhost:" + node.repositoryPort() + "/metrics")).GET().build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(200, resp.statusCode(), "the /metrics scrape did not answer 200");
+        return resp.body();
+    }
 
     private static ServerLauncher.Config config(String jdbcUrl, Map<String, String> extra) {
         Map<String, String> env = new LinkedHashMap<>(Map.of(

@@ -23686,3 +23686,1325 @@ hand-overridability is a decision, and the documented rationale is at least stat
 empty and `browser-e2e` passes 16 of 16 against the edited harness.
 
 **Windows is unchanged** — last green `10a013e`, 82 ledger entries ago.
+
+## 2026-10-28 — encryption at rest serves scoped reads; four decisions answered, one of them unanswerable as given
+
+Four decisions came back. Three are applied here; the fourth cannot be, and saying so is part of the entry.
+`repository-server` **1,120 / 0 / 20**, integration tests **1,423 / 0 / 59**, docs-tagged 126/0,
+`freshness.test.ts` 15/15, production diff **four files, 65 insertions**.
+
+### 1. Encryption at rest is a real deployment posture — so partitioning works there now
+
+The decision raised at `ce06b28` was taken, and the shape of the fix is the whole of it. The store used to
+open with `!(codec instanceof BinaryVersionCodec) -> empty`, which is a true statement about *which class holds
+the span-walking code* and a false one about *which codecs can answer*. **The capability is now a question the
+codec answers** — `VersionCodec.lazySnapshot` — which is the probe idiom `PartitionScopedReads` and
+`LazySnapshotReads` already use one layer up: a capability is declared by whoever has it, never inferred from a
+class name. `BinaryVersionCodec` walks the spans, `EncryptingVersionCodec` opens the cipher and delegates, a
+Java-serialized blob inherits the empty default because an object graph has no field order to point spans at.
+
+**There is no new exposure, and that is an argument rather than a reassurance.** A scoped read retains
+plaintext spans over a decrypted blob — and `EncryptingVersionCodec.decode` *is* the lazy read, so every
+ordinary resolve on such a node has always decrypted into the same heap and retained **more** of it. This reads
+less. Checked, not assumed: `decode` opens the cipher and delegates to the base codec, which is the shape
+`decodeMaterialised`'s javadoc had already documented and argued.
+
+`AnEncryptedNodeServesScopedReadsTest`, 4 of 4, through a real `InMemoryTenantKeyring`. **Its control is the
+one that matters**: the stored bytes are read back by SQL and checked to still be ciphertext — the plain codec
+can make nothing of them, and an attribute value the scoped read returns in plaintext is not present in the
+row. Without that, the test would pass just as well against a store that had quietly stopped encrypting, which
+is the one way to make this work that nobody wants. The blob is read by SQL rather than through a new provider
+accessor, because a test seam on production with no production caller is the shape this project sweeps for.
+
+### The guard that had to come with it, and what it found on its first run
+
+Moving the capability to an interface `default` is the right shape **and** precisely the trap
+`CachingProviderDelegationTest` exists for one layer up: a decorator that forgets to override answers the
+neutral value, silently, on every encrypted node, while every unencrypted test stays green. The codec decorator
+had no such guard. `EncryptingCodecDelegationTest` is it.
+
+**It named four more methods on its first run, and was wrong to.** `encodeTo`, `sizeOf`,
+`decode(id, data, counter)` and `branchOf` are all undeclared on the decorator and all **safe**, because every
+one routes through `encode` or `decode`, which it *does* declare — so each already seals or opens.
+`CachingProviderDelegationTest` can be categorical because the defaults it polices answer the interface's
+*neutral* value and reach nothing the decorator overrode; these reach the cipher by construction. **The
+categorical rule does not transfer, and the difference is the kind of default, not the layer.**
+
+So the guard carries an allow-list of those four with the routing argument recorded, and **fails closed**: a
+new `default` on `VersionCodec` is named until someone states why it is safe. A second test refuses a stale
+exemption naming a method the interface no longer declares. The failure direction is a red test and a sentence
+to write — never a capability silently off, which is the opposite drift direction from the four hand-maintained
+counts this branch has watched go stale.
+
+### A test I wrote one commit ago had to be rewritten, and its failure was the evidence
+
+`a_node_encrypting_at_rest_cannot_serve_a_scoped_read_at_all` pinned the limitation deliberately. The first
+module run after the fix **errored on it with a `NullPointerException`** — it had passed a `null` keyring on the
+explicit ground that the gate refused before decrypting anything, *"so reaching the keyring at all would be the
+bug"*. After the fix it reached it. **The NPE is the cleanest possible proof that the codec is now asked.**
+
+Rewritten rather than deleted, because a claim a fix has retired is kept with its explanation — this
+repository's rule for the falsification manifest and the same question here. What it asserts now is that the
+cipher is *reached*: over the fixture's pre-existing plaintext blobs the codec throws `CipherException: no key`,
+and **the whole-project read throws identically**, which is what makes it a statement about a codec meeting
+foreign bytes rather than about scoped reads being special. That also settles a question worth stating:
+**turning the flag on over a store that already holds plaintext is not a migration path, on either path, and
+was not one before this change.**
+
+### Falsified twice, each reddening exactly its own set
+
+- **The class check restored** → three assertions fail across two classes: the encrypted scoped read, the
+  undecoded-saving assertion, and the rewritten reached-the-cipher test. The delegation guard stays green
+  (correctly — it is about declarations) and so does the still-sealed control (correctly — the row is ciphertext
+  either way).
+- **The decorator's override removed** → both delegation assertions fire *and* the two behavioural ones. That
+  is the silent-default trap caught loudly, which is the entire reason the guard was written before it was
+  needed rather than after.
+
+### 2. The falsification manifest — a criterion proposed, not applied
+
+The manifest is at **363 rows × 15.01 s = 90.81 min against a 91-minute ceiling**: row 364 fails the guard, so
+this is now blocking rather than theoretical. Retirement was approved **on a stated criterion**, so here is the
+criterion, and nothing is retired until it is approved:
+
+> **A row may be retired when all three hold.** (a) Its guard's subject is a *count or inventory* derived from
+> the tree, so a scan going empty or stale makes the guard itself fail loudly rather than pass vacuously.
+> (b) The row's injection is **not** the only thing standing between that guard and a silent pass — i.e. the
+> guard has at least one other assertion that bites on the same subject. (c) Retiring it is recorded with the
+> claim it made, why it is redundant, and which guard now carries the claim — never a deletion.
+
+**What that criterion does and does not license.** It deliberately does *not* use the floor heuristic the
+ceiling entry proposed and then argued against: "its own test carries a floor that would fail loudly" conflates
+*a scan going empty* with *the injection the row replays*, which are different failures. Clause (a) keeps the
+loud-failure idea but restricts it to guards whose subject is a count — where an empty scan genuinely is the
+failure — and clause (b) then requires independent coverage of the same subject, which is the part the
+heuristic was missing. On the seven named candidates — `CompositionSurfaceTest` (1), `SeamContractCoverageTest`
+(2), `BrowserTierCountsTest` (2), `ParityCorpusCountTest` (1), `InvocationInventoryTest` (1) — clause (a) admits
+all seven and clause (b) has to be checked one at a time against each guard's other assertions. **I have not
+checked it yet**, because the criterion needs approving first; on approval the check is a reading of five test
+classes and the retirements that survive it are recorded under clause (c).
+
+### 3. The ambient-env policy stays
+
+`envFor`'s order is unchanged: an explicit export still beats a tier's declared `env:`. Decided and recorded
+so the previous entry's open question closes rather than lingering as a weakened item.
+
+### 4. Windows — the commit given does not exist in this repository
+
+The decision was reported as *"Windows build is green at commit `0ce7001`"*, and **`0ce7001` resolves to
+nothing here.** `git fetch origin` pulled new tags and then `git cat-file -t`, `git rev-parse --disambiguate`
+and `git branch -r --contains` all came back empty: no object carries that prefix, on this branch or any other.
+
+**So the anchor is not moved**, and the Windows status line below still names `10a013e`. The reason to be strict
+is that `WindowsGapIsDerivedTest`'s `ANCHOR` is the string the gap is measured from: pointing it at a hash
+nobody can resolve would convert a derived count into an unverifiable one, which is the exact failure mode this
+document has recorded four times. The hash is wanted, or the branch it is on.
+
+**And the cosmetic Windows defect found while looking** is fixed, because it is a fix and not a decision:
+`freshness.mjs`'s refusal message built a relative path with `source.replace(REPO_ROOT + "/", "")`, which on
+`\`-separated paths never matches and prints an absolute path. It is `relative(REPO_ROOT, source)` now. The
+verdict was never affected — but it is the same *shape* as three of the six defects the Windows workflow was
+added to catch, where a `/`-spelled comparison changed an answer rather than a message.
+
+### What this cannot say
+
+**Nothing about an encrypted node under the full gate.** The sweep has not run at this commit. The dist was
+rebuilt afterwards and `staleArtifacts([])` returns empty, so the tree is sweepable — which is this session's
+own lesson applied rather than rediscovered.
+
+**Nothing about Postgres with encryption.** `AnEncryptedNodeServesScopedReadsTest` is H2. The claim is about the
+codec rather than the dialect, and the Postgres tier's 19 are unchanged, but no test crosses the two.
+
+**Nothing about the cache in front of an encrypting store.** `CachingPersistenceProvider` holds decoded or
+blob-backed state, which `resolving-a-version.md` already treats as a tenant's caching decision; the crossing of
+that with a scoped read is untested in either direction.
+
+**Nothing about eviction under concurrency or the reuse profiler**, both still open and both work rather than
+decisions.
+
+**Windows is unchanged** — last green `10a013e`, 83 ledger entries ago.
+
+## 2026-10-28 — Windows green at `01067c3`, and why the anchor is not the commit the run was on
+
+The Windows reactor build is **green**, reported by the maintainer. This entry moves
+`WindowsGapIsDerivedTest`'s anchor off `10a013e`, where it has sat for 83 entries, and resets the gap to zero.
+
+### The commit the run was on cannot be the anchor, and saying why is the point
+
+The run was at **`0ce7001`** — and that hash resolves to nothing in this repository. It is a **local merge
+commit**, authored by the maintainer, merging `origin/claude/emf-repository-spec-g0h856` into a local line, and
+it has never been pushed. `git fetch origin`, then `cat-file -t`, `rev-parse --disambiguate` and
+`branch -r --contains`, all came back empty; it is the second merge of that shape, after `3bc8f81` twelve hours
+earlier.
+
+**So the hash was real and unreachable, which are different things**, and the first report of it here said only
+the second. Worth separating, because "that commit does not exist" and "that commit is not on origin" lead to
+different next questions, and only one of them was true.
+
+The anchor is **`01067c3`** instead: the merge's pushed parent, and the commit whose content the run covered.
+The maintainer's instruction — *"I don't need anything in `0ce7001`"* — is what makes that substitution honest
+rather than convenient: the other parent is discarded, so `01067c3` is the surviving commit the green describes.
+
+**Anchoring on `0ce7001` was the alternative and would have been worse than a stale count.** `ANCHOR` is the
+string the gap is measured from; pointing it at a hash no clone but one can resolve turns a *derived* number
+back into an unverifiable one, which is the precise failure this guard was built to replace. A number that
+cannot be checked is the thing this document has watched go wrong four times, and a number that cannot be
+checked *by anyone else* is the same failure with one more step.
+
+### What the green does and does not cover
+
+It covers the tree through `01067c3`. It does **not** cover `fbf59c8`, which landed after the run and is the
+only commit since — four production files: `VersionCodec`, `BinaryVersionCodec`, `EncryptingVersionCodec`,
+`JdbcPersistenceProvider`. None of them does path or process handling, which are the two defect classes this
+workflow exists to catch (three of its six founding defects were `/`-spelled comparisons, one was `Path.of` on
+a Windows classpath), so the expectation is that the green holds. **That is an expectation and not a result**,
+and the gap now counting from zero would otherwise imply the stronger thing.
+
+### The mechanics, and one small hardening
+
+`LAST_GREEN` is now a constant that `ANCHOR` and the guard's failure message are both built from. They were two
+literals before, and the failure message quoting a different commit than the anchor is a drift this class would
+not itself have caught — a guard against hand-maintained numbers carrying two copies of one.
+`WindowsGapGuardDriftTest`'s synthetic ledgers already derived their heading from `ANCHOR`; nine illustrative
+literals in its fixtures were updated to match, since that test exists to be read.
+
+**And a separate risk closed in passing.** Two local merges on that line meant origin might not have been the
+tree being shipped — in which case every gate result recorded this session would have described a different
+tree. The maintainer's answer retires it: nothing in the discarded merge was wanted, so origin is the truth
+after all. The habit this suggests is cheap and was missing: `HEAD` against `origin` is this project's first
+rule, and it assumes origin is what ships.
+
+**Windows is unchanged** — last green `01067c3`, 0 ledger entries ago.
+
+## 2026-10-28 — the retirement criterion applied: three rows of eight, and the guess it replaced was wrong twice
+
+The criterion proposed in the encryption entry was approved. Applied, it retires **three** rows: the manifest
+goes **363 → 360**, which is **90.06 minutes against the 91-minute ceiling** and **headroom for three rows**
+where there was none. Docs-tagged 126/0, replay self-test 0 wrong.
+
+### The candidates were eight, not seven
+
+The ceiling entry named *"seven: `CompositionSurfaceTest` (1), `SeamContractCoverageTest` (2),
+`BrowserTierCountsTest` (2), `ParityCorpusCountTest` (1), `InvocationInventoryTest` (1)"*. The tree holds
+**eight**: `SeamContractCoverageTest` has three rows, not two — `clientkit-seam-coverage` names the class
+without a `#method` and was evidently not counted with the two that do. **A fifth hand-maintained count on this
+branch, found the only way these are ever found: by deriving it instead of reading it.**
+
+### Clause (b) was applied by replay, not by argument
+
+Clause (a) admits all eight — every guard's subject is a count or inventory. Clause (b) asks whether the row's
+injection is the *only* thing between that guard and a silent pass, and **that is a question with an
+experiment**: apply the injection, see how many assertions redden. One means the row is load-bearing; two or
+more means a sibling already carries the claim.
+
+| row | guard | assertions reddened | clause (b) | verdict |
+|---|---|---|---|---|
+| `clientkit-seam-coverage` | `SeamContractCoverageTest` | **2** | met | **retired** |
+| `seam-list-completeness` | `SeamContractCoverageTest` | **2** | met | **retired** |
+| `seam-scan-not-blind` | `SeamContractCoverageTest` | **2** | met | **retired** |
+| `composition-surface-pinned` | `CompositionSurfaceTest` | 1 | not met | kept |
+| `gate-count-reconciles` | `InvocationInventoryTest` | 1 | not met | kept |
+| `parity-count-is-the-corpus` | `ParityCorpusCountTest` | 1 | not met | kept |
+| `browser-count-checked-at-runtime` | `BrowserTierCountsTest` | 1 | not met | kept |
+| `browser-total-is-what-ci-runs` | `BrowserTierCountsTest` | 1 | not met | kept |
+
+**All three retirements are one class, and that is the finding rather than a coincidence.**
+`SeamContractCoverageTest` carries six interlocking assertions over one scanned inventory, so no single
+injection into that subject can trip only one of them. The most striking is `seam-scan-not-blind`: breaking the
+implements-clause regex reddens the anti-blind floor *and* `everyRecordedReasonStillNamesASeamThatNeedsOne`,
+because a blind scan makes every recorded reason look stale. **A guard dense enough needs fewer rows, not
+more** — which is a better argument for retirement than any property of the rows themselves.
+
+Each retirement is **commented out in place** with what it claimed, why it is redundant and which pair now
+carries it, per the manifest's own rule and clause (c). A claim a fix has retired is history; deleting the line
+loses the fact that anyone believed it.
+
+### The ceiling entry's guess was wrong in both directions
+
+It predicted *"retiring four of those seven would have bought these four rows with no raise at all."* The
+answer is **three, not four**, and they are **all from one class** rather than spread across the five. So the
+raise it took was *not* avoidable at the size it claimed — the entry conceded more than the evidence required,
+which is the rarer direction for a concession to be wrong in and worth recording as such.
+
+**And the floor heuristic it proposed would have retired the wrong rows.** *"Look first at rows whose own test
+carries a floor that would fail loudly"* points hardest at `BrowserTierCountsTest` and `ParityCorpusCountTest`,
+whose javadocs are largely about floors — and both are **kept** here, because a floor failing loudly says
+nothing about whether anything else catches *this* injection. `ParityCorpusCountTest` is a single-method class:
+its row is the only thing between the guard and a silent pass, by construction. The entry argued against its
+own heuristic on reasoning; the replay shows the reasoning was right.
+
+### What this cannot say
+
+**Nothing about the 360 rows that remain.** No full replay was run — it is the 90 minutes the ceiling is
+denominated in, and it is not part of `--all`. The three retirements are each grounded in an observed replay of
+that row; the rest are unchanged and were passing at the last full run.
+
+**Nothing about whether three rows of headroom is enough.** It is room for the next three expensive injections
+and no more. The next one after that re-opens this question, and the criterion is now written down for it.
+
+**Nothing about clause (b) as a general rule.** It was applied eight times here, by experiment, and in every
+case the answer was unambiguous — 1 or 2, never a judgement call. That is a property of these eight, not a
+guarantee about the ninth.
+
+**A seventh derived-count guard fired in passing**: `production-readiness-checklist.md` quotes the row count,
+and `FalsificationManifestTest#theReadinessChecklistQuotesTheRealRowCount` refused 363 against 360. Updated. It
+is the seventh time a change to a count has surfaced a document that restates it, which is the system working
+rather than a nuisance.
+
+**Windows is unchanged** — last green `01067c3`, 1 ledger entries ago.
+
+## 2026-10-28 — the production chain for an encrypted node, and a crypto-shred that nothing checked reached the cache
+
+Two tests. `repository-server` **1,121 / 0 / 20**, integration tests **1,424 / 0 / 59**. The second test is the
+entry: a security-relevant composition that every existing control passed over.
+
+### First, the chain a shipped encrypted node actually serves from
+
+The encryption entry's tests drive the **bare** `JdbcPersistenceProvider`. `ServerLauncher` wraps every store
+in `CachingProviderFactory.assemble(...)` with the cache defaulting on, so the provider the engine holds on an
+encrypted node is a `CachingPersistenceProvider` over a JDBC store carrying an `EncryptingVersionCodec` — a
+crossing with **no test in either direction**. It works: the scoped read returns the right partition, a second
+read is a cache hit, and a hit still hands back an unmaterialised blob-backed copy over decrypted bytes.
+
+That is the same gap in the same shape as `TheStandaloneNodeTheLauncherActuallyBuildsTest` two days ago — a
+test of a deployment nobody runs — and noticing it this time took no discovery, only the habit of asking what
+the launcher builds. Worth recording as the cheap half of a lesson that cost a lot the first time.
+
+### The entry's finding: a shred that reaches the cache, asserted by nothing
+
+With encryption at rest the database holds ciphertext and a PROD-10 shred destroys the keys, so the stored
+bytes become permanently unreadable. **The cache does not hold the stored bytes.** It holds snapshots the codec
+already decrypted. A shred that did not reach it would leave a destroyed tenant's plaintext being served from
+memory for as long as the node stayed up — an erasure that erased nothing.
+
+`ServerLauncher.shreddingKeyring` exists for exactly this, wrapping the keyring so `shred(tenant)` also walks
+the provider's projects and invalidates each one belonging to that tenant. The wire is there and reads
+correctly. **Nothing tested it**, and the reason it could sit untested is the interesting part:
+
+- the three tests that call `shred` drive keyrings **directly** — `DerivedTenantKeyringTest`,
+  `FileArchiveSinkTest` — and pass because the delegate shreds;
+- `invalidateProject` is covered by the cache's **own** unit tests and passes because the cache invalidates;
+- the encryption tests pass because the codec encrypts.
+
+**Delete the wrapper and all three stay green.** Both controls are correct and the question was where one of
+them *reaches* — which is a property of the composition, so no test of either control could observe it. This
+file's own rule, written about transports, applied here without anyone applying it.
+
+`ACryptoShredReachesTheSnapshotCacheTest` drives the whole chain through public seams: a launched node with
+`vellum.encryption.at-rest` on, over HTTP until the cache holds something, then
+`AdminControlApi.deleteTenant` — the operator route a real erasure takes — with `Node.cacheStats()` read either
+side.
+
+**The before-reading is the half that makes the after-reading mean anything.** A cache that was empty all along
+satisfies "0 entries after the shred" by itself, which is the vacuity this session has now caught four times;
+asserting `entries() > 0` first is what costs that reading its ability to pass for free.
+
+### Falsified, and the number is the point
+
+Removing the cache half of `shreddingKeyring` — leaving `delegate.shred(tenant)` alone — fails the test with
+**2 cached entries surviving the shred**. Not an abstraction: two decrypted snapshots of a tenant whose keys
+had just been destroyed, still being served. That is what the wire prevents and what nothing had checked.
+
+### What this cannot say
+
+**Nothing about a shred on a node whose cache is disabled.** `cacheStats()` is null there and the question does
+not arise, but no test states that.
+
+**Nothing about other decrypted state surviving a shred.** The cache is one holder of plaintext; sessions,
+in-flight requests and the retention archive are others, and `FileArchiveSink` has its own shred tests for the
+last of those. This entry closes the cache and names the rest.
+
+**Nothing about Postgres with encryption.** Both new tests are H2. The claim is about the codec and the
+composition rather than the dialect, and the Postgres tier's 19 are untouched — but no test crosses encryption
+with BYTEA streaming, which is the one place a dialect could bite.
+
+**No sweep and no torture run.** Both module runs are the broad checks; the dist was rebuilt afterwards and
+`staleArtifacts([])` is empty, so the tree is sweepable.
+
+**Windows is unchanged** — last green `01067c3`, 2 ledger entries ago.
+
+## 2026-10-28 — encryption crossed with BYTEA, closing the gap the previous entry named
+
+Three tests, the last item the encryption work left open. The Postgres tier is **22 / 22**,
+`repository-server` **1,124 / 0 / 23**, docs-tagged 126/0, the map reconciled at 22.
+
+### The crossing, and why it was worth not inheriting
+
+The encrypted scoped read was built and tested on H2, and the claim is about the **codec** rather than the
+dialect — which is exactly the reasoning this class of test exists to distrust. `versions.data` is the one
+column whose storage class differs (BYTEA against BLOB), and the encrypted path adds a step: the cipher
+produces a fresh plaintext array and the spans point into *that*, not into what the driver returned. Whether
+the saving survives is therefore a property of the pair, not of either half, and inheriting the H2 result would
+have been assuming precisely what the dialect could break.
+
+It holds. The scoped read returns the right partition from a sealed BYTEA, and the read still leaves the rest
+of the decrypted snapshot undecoded.
+
+### The control is the test, again
+
+`and_the_bytea_column_holds_ciphertext` reads the column **by SQL** and checks the plain codec can make nothing
+of it, and that an attribute value the scoped read returns in plaintext is not sitting in the row. Without it
+the other two pass just as well against a node that quietly stopped encrypting — the one way to make this work
+that nobody wants.
+
+**Falsified exactly there.** Replacing the encrypting codec with a plain one in the fixture fails that test and
+**only** that test: the other two stay green, because a plaintext store scopes perfectly well. A single-test
+injection against a single-test claim, which is the cleanest discrimination this sequence has produced.
+
+### What this cannot say
+
+**Nothing about the cache in front of an encrypting Postgres store.** Three axes now have pairwise coverage —
+cache×Postgres, cache×encryption, encryption×Postgres — and the triple has no test. That is a deliberate stop:
+each pair was worth checking because a specific mechanism crossed, and the triple composes mechanisms already
+checked in both directions rather than introducing a new one. Named here so the stop is a decision rather than
+an oversight.
+
+**Nothing about eviction on an encrypted node**, where the miss branch re-fetches and re-decrypts.
+
+**Nothing about key rotation**, which `DerivedTenantKeyring` handles and no partitioning test touches.
+
+**No sweep and no torture run.** The module run and the full Postgres tier are the broad checks.
+
+**Windows is unchanged** — last green `01067c3`, 3 ledger entries ago.
+
+## 2026-10-28 — both halves of the gate at `4e0ce1d3`, and the first torture run in five that could reach the diff
+
+**52 of 52, 0 skipped**, and **1,424 / 0 / 41** gated against the same run's ungated **1,424 / 0 / 59** — delta
+exactly 18. Both halves at one commit, which has not happened before in this session and is the only reason the
+two results can be read together. Reactor figures: core **376 / 0 / 0**, client **252 / 0 / 0**, server
+**1,124 / 0 / 23**, integration **1,424 / 0 / 59**. Postgres tier **22 / 22**, reconciling with the map.
+
+### The torture gap finally had content, and that is the result
+
+Four consecutive torture entries recorded the same thing: the interval since the last run was documents and
+tests, **zero production Java**, so the suite could not reach anything that changed and no ratio needed
+repeats. This interval contains four production files — `VersionCodec`, `BinaryVersionCodec`,
+`EncryptingVersionCodec` and `JdbcPersistenceProvider` — and the last of those is the class `JdbcTortureTest` is
+named for. **So for the first time in five runs there was a hypothesis**, and the run is evidence against it
+rather than an absence of evidence: `JdbcTortureTest` 9 of 9 green, every class green.
+
+**What a green here does not establish**, and the distinction is worth keeping sharp: the suite exercises the
+store class that changed, which is more than the previous four runs could say. It does not follow that these 18
+gated methods execute the changed lines. `lazySnapshotAt` is a read path and the torture classes are about
+concurrency, failure and recovery; "the changed class is under torture" and "the changed code is under torture"
+are different claims and only the first is supported.
+
+### The eighth per-class sample, and two ranges that grew
+
+| class | eight samples | range |
+|---|---|---|
+| `TortureContentionTest` | 211.9, 213.8, 213.5, 209.3, 211.6, 208.7, 212.9, **209.0** | 1.024× |
+| `HttpTortureTest` | 176.1, 178.4, 176.5, 176.3, 176.3, 175.3, 176.1, **174.7** | 1.021× |
+| `PowerCutTortureTest` | 30.4, 35.4, 31.5, 27.6, 29.9, 26.2, 29.9, **27.3** | 1.35× |
+| `TierATortureTest` | 56.7, 59.7, 61.8, 50.0, 53.4, 50.4, 55.4, **51.1** | 1.24× |
+| `JdbcTortureTest` | 22.1, 23.1, 23.0, 20.9, 21.4, 22.0, 23.0, **21.5** | 1.105× |
+| `LostAnswerTortureTest` | 17.0, 17.8, 17.9, 15.1, 15.3, 15.2, 16.7, **14.2** | **1.26×** |
+| whole run | 16:06, 16:40, 16:22, 14:57, 16:02, 15:11, 16:04, **15:28** | 1.115× |
+
+Two new lows — `HttpTortureTest` at 174.7 s and `LostAnswerTortureTest` at 14.2 s, the latter growing its range
+from 1.19× to 1.26×. **Neither is a finding and the previous entry is why**: it recorded that nothing grew and
+immediately said that was an observation rather than a claim, because seven samples staying inside six samples'
+range is one more draw from a wide distribution. The eighth grew two ranges. **Had that entry written "the
+ranges have settled", it would be the fifth withdrawn timing claim one run later.**
+
+The model is untouched: the container was slightly faster (whole run 0.96×), the wait-bound pair moved 0.98 and
+0.99, and the four CPU-bound classes fell 0.85–0.93 together. `HttpTortureTest`'s 174.7 is a low for this
+container and still inside the cross-container band, so nothing there is withdrawn either.
+
+### What these runs cannot say
+
+**Nothing about whether the changed lines are exercised**, as above — only that the class containing them is.
+
+**Nothing about the encrypted paths under torture.** No gated class configures `vellum.encryption.at-rest`, so
+the codec change is covered by the sweep's ordinary suites and not by this one.
+
+**Nothing new about Postgres.** The tier's 22 ran inside the sweep; no torture class is gated on
+`POSTGRES_URL`, and the three Postgres classes live in `repository-server`, which this module's run does not
+execute.
+
+**Nothing about the manifest's 360 rows.** The full replay is not part of `--all` and was not run; the three
+retirements two entries ago were each grounded in an observed replay of that row.
+
+**Windows is unchanged** — last green `01067c3`, 4 ledger entries ago.
+
+## 2026-10-28 — which torture class covers the changed line, measured instead of hedged
+
+The previous entry ended on a caveat: *"the suite exercises the store class that changed … it does not follow
+that these 18 gated methods execute the changed lines"*, and left it there. **It is a question with an
+experiment**, so this entry runs it: inject a throw into `JdbcPersistenceProvider.lazySnapshotAt` and see which
+gated classes notice.
+
+### The prediction, written first, and the result
+
+`lazySnapshotAt` has exactly **one** production caller outside the providers —
+`VersioningEngine.baseStateOf`, reached from `resolve`, which is the hottest path in the system — and lazy
+reads are on by default. But only one file in the whole `it.torture` package builds a JDBC store:
+`JdbcTortureRunner`. So the prediction was **`JdbcTortureTest` reddens and nothing else does**.
+
+That is exactly what happened. `JdbcTortureTest` **3 failures and 5 errors of 9**; `TierATortureTest`,
+`PowerCutTortureTest`, `HttpTortureTest`, `LostAnswerTortureTest`, `HessianTortureTest` and
+`TortureContentionTest` all green.
+
+### So the previous entry's caveat was right as a principle and too conservative as applied
+
+"The changed class is under torture" and "the changed code is under torture" really are different claims. Here
+**both are true**, and the second is true through exactly one of the seven classes. Hedging was the correct
+move with the evidence then available; leaving the hedge in place when one run could settle it would not have
+been. **A caveat is a promise to find out, not a way of not finding out.**
+
+The durable half is a fact about what the gate means for any future change here: a torture green over
+`JdbcPersistenceProvider` or over `VersionCodec.lazySnapshot` rests on `JdbcTortureTest` alone. Six of the
+seven classes say nothing about either, whatever the totals are.
+
+### And the probe cost a second run to a glob
+
+`-Dtest='*TortureTest'` selects **six** of the seven: `TortureContentionTest` ends in `ContentionTest`. The
+first probe therefore reported 38 tests where the seven classes hold 44 — a green build over a subset, which is
+the failure mode the class-name paragraph in `CLAUDE.md` is already about, met from a new direction. It is
+recorded there now, with the arithmetic to check it by.
+
+Worth noting what caught it: not the glob and not the build, but **the test total not matching the 44 this
+project had already written down**. The count existed precisely so that a wrong subset would show up, and it
+did its job on the first occasion it could.
+
+### What this cannot say
+
+**Nothing about whether `JdbcTortureTest`'s coverage is *good***. It reaches the line; whether it reaches the
+concurrent interleavings that matter is a different question and this probe is silent on it.
+
+**Nothing about the codec change beyond the same line.** `EncryptingVersionCodec.lazySnapshot` is unreachable
+from any torture class, since none configures encryption at rest — already recorded in the previous entry and
+unchanged by this one.
+
+**Nothing new about the sweep**, which covered all of it at `4e0ce1d3` and is unaffected: no production code
+changed here, only the instrument used to interrogate it.
+
+**Windows is unchanged** — last green `01067c3`, 5 ledger entries ago.
+
+## 2026-10-28 — the concurrency test for the encrypted read path, not written, and the evidence for not writing it
+
+The previous two entries left a second hedge beside the one the probe settled: **no gated class configures
+`vellum.encryption.at-rest`**, so `EncryptingVersionCodec.lazySnapshot` — production code added to the read
+path two entries ago — has no concurrency coverage at all. The obvious next move is the bounded, ungated race
+this ledger has endorsed before as *"not a decision but a fix"*. **It should not be written, and the reason is
+worth more than the test would have been.**
+
+### The property is guaranteed at two independent levels, and no realistic injection breaks it
+
+A concurrency test earns its place when a plausible future change makes it fail. The plausible change here is
+the one an optimiser reaches for: **cache the cipher instead of making a new one per call.** Follow it:
+
+- `DerivedTenantKeyring.cipherFor` is `suite.newCipher(derived.computeIfAbsent(tenant, this::derive))` — a
+  **fresh `PayloadCipher` per call**, over a cached key. So concurrent readers share no cipher today.
+- `AesGcmPayloadCipher` constructs its `javax.crypto.Cipher` **inside** each `seal` and `open`. Its only fields
+  are the key and a `SecureRandom`, which is thread-safe. **So even a shared instance would be safe**, and the
+  injection changes nothing.
+
+That is the whole finding. The property holds by construction at two levels, the second of which survives the
+first being removed — so a race test over this path would pass, and would have passed against every version of
+this code, and would keep passing under the one change it was ostensibly guarding. **A test whose only
+plausible injection leaves it green is the vacuity this session has now caught five times**, and the cheapest
+place to catch it is before writing it rather than after an injection reddens nothing.
+
+### What would have made it worth writing
+
+Stated so the judgement can be checked rather than taken: a race test here would be worth it if the cipher held
+per-instance state across calls (a reused `Cipher` object, a counter, a nonce sequence), or if `cipherFor`
+returned a shared instance, or if the key derivation mutated shared state outside a concurrent map. **None of
+those is true today, and the first would be caught by the test the moment it became true** — which is exactly
+the argument for writing it *then*, with a falsification that bites, rather than now with one that does not.
+
+### A narrow race observed while looking, recorded rather than raised
+
+`shred(tenant)` runs `salts.destroy(tenant)` then `derived.remove(tenant)` as two statements. A reader calling
+`cipherFor` **between** them gets the still-cached key and decrypts successfully after `salts.destroy` has
+returned, which makes the javadoc's *"stops being able to read the tenant immediately"* approximate by a few
+nanoseconds.
+
+**It is not worth changing, and the reason is the honest one**: a reader that obtained its key *before* the
+shred holds a `SecretKey` it can use indefinitely, and nothing can prevent that. The window adds no capability
+that the unavoidable case does not already give. Recorded because the next person to read that method will
+notice the two statements and should find the reasoning here rather than re-deriving it — and because an
+observation stated as "not worth fixing, here is why" is checkable in a way that silence is not.
+
+### What this cannot say
+
+**Nothing about concurrency on the encrypted path empirically.** This is an argument from the code, not a
+measurement. It predicts that a race test would pass; it does not run one.
+
+**The other cipher suites were checked rather than excused.** An earlier draft of this entry carried the
+caveat *"`PostQuantumCipherSuite` was not read"*, which is a resolvable hedge of exactly the kind the previous
+entry argued against — so it was resolved before this was committed. `PostQuantumCipherSuite.newCipher`
+returns a `HybridPayloadCipher` over an AES-GCM and a ChaCha20-Poly1305 cipher; the ChaCha implementation has
+the same shape as the AES one (key plus a `SecureRandom`, `Cipher.getInstance` inside each call) and the
+hybrid holds two final delegates and nothing else. **So the second level holds for every suite in the tree**,
+not only for the default, and the "worth writing then" trigger is not live for any of them today.
+
+**Nothing new about the gate.** No code changed; both module runs and the sweep at `4e0ce1d3` stand.
+
+**Windows is unchanged** — last green `01067c3`, 6 ledger entries ago.
+
+## 2026-10-28 — the fourth cache key, which this class's own javadoc named and its tests did not cover
+
+`SnapshotCacheWiringTest` **9 of 9**, integration tests **1,425 / 0 / 59**, docs-tagged 126/0. One test, and it
+was found by reading a test class's opening sentence against its method list.
+
+### The gap, and where it was hiding
+
+That class opens: *"the snapshot-cache tier, which **four** documented config keys configured and nothing
+built"*, and names them — `.enabled`, `.budget`, `.disabled-tenants`, `.reuse-profiler.sample-rate`. Its eight
+methods covered **three**. Nothing said the fourth was out of scope; it was simply absent, in the one class
+whose stated subject is all four.
+
+The fourth had coverage at **both ends and none in the middle**. `CachingProviderFactoryTest` proves the
+factory builds a profiler when the rate is non-zero. `PerformanceMetricsTest` proves the metrics export one
+when handed it. `CachingPersistenceProvider` feeds it on every access. **Nothing proved the launcher hands it
+over** — and that hand-off is two lines in a private assembly method.
+
+**This is the crypto-shred shape again, two entries later and found deliberately rather than by accident.** The
+question that found both is the same one: not "is this control correct" but "where does it reach". That
+question has now produced three findings in this session — the shred, the launcher's provider selection, and
+this — which is enough to call it the most productive instrument here rather than a lucky one.
+
+### Demonstrated rather than argued
+
+Deleting the launcher's `if (cache.profiler() != null) performanceMetrics.trackReuseDistance(...)`:
+
+| | under the injection |
+|---|---|
+| `CachingProviderFactoryTest` + `PerformanceMetricsTest` (15 tests) | **all green** |
+| `SnapshotCacheWiringTest.theReuseProfilerKeyReachesTheMetrics` | **fails** |
+
+So an operator who set `vellum.cache.reuse-profiler.sample-rate` would have collected nothing, with every
+existing test green. The consequence is milder than the shred's — a diagnostic that silently produces no
+diagnosis rather than an erasure that erases nothing — but the shape and the silence are identical.
+
+### The control, and why presence alone would not have done
+
+The test is two halves. At rate 1 the histogram family must be **present** in the `/metrics` scrape; at the
+default rate of 0 it must be **absent**. Presence alone would pass if the histogram were exported
+unconditionally, which is exactly the reading that would make the first half meaningless — and the absent half
+is also what would notice the key being ignored in the *other* direction. Five vacuous assertions have been
+caught in this session by this question; writing the control first is cheaper than being caught by an
+injection a sixth time.
+
+### What this cannot say
+
+**Nothing about the numbers the histogram reports.** The test asserts the family reaches the scrape, not that
+its buckets are right — `ReuseDistanceProfiler`'s own unit tests own that, and conflating the two would make
+this test fail for reasons that are not about wiring.
+
+**Nothing about sampling.** Rate 1 samples everything, which is what makes the family appear deterministically.
+A rate of N where the test did fewer than N accesses would be flaky, and that is why the test does not vary it.
+
+**Nothing about the remaining named gaps**: eviction under concurrency, and the
+cache × encryption × Postgres triple, both still deliberately open.
+
+**Windows is unchanged** — last green `01067c3`, 7 ledger entries ago.
+
+## 2026-10-28 — the speculation flag, found by counting keys rather than by intuition; and a first draft that was vacuous
+
+`SpeculationFlagWiringTest` **1 of 1**, integration tests **1,426 / 0 / 59**, docs-tagged 126/0. The third wire
+found by the same question in two days, and the first found **mechanically**.
+
+### Counting the keys instead of guessing which one to look at
+
+The previous two findings — the crypto-shred reaching the snapshot cache, the reuse profiler reaching the
+metrics — came from reading a class and asking where something reached. That does not scale and does not say
+what is left. So the question was asked of the whole surface: of the **76** keys in `VellumConfigKeys`, which
+are referenced by **no test at all**?
+
+**Nine.** And one of the nine mounts an entire push channel.
+
+**The first count was 20 and it was wrong**, by matching only whole quoted tokens; a spot-check of four found
+two false positives, and matching the key as a substring and its `VELLUM_*` environment form brought it to 9.
+Worth recording because the inflated number was about to be put in front of someone as the basis for a
+decision — the measurement was corrected before it was quoted, which is the only reason it is a footnote here
+rather than a withdrawal three entries later.
+
+### The gap, and what survives it
+
+Eight test classes cover speculation — codec, registry, shadow, manager, two transport conformance suites, and
+`SpeculationOverJettyTest`, which drives a real Jetty WebSocket end to end. **Not one launches a
+`ServerLauncher.Node`**: the Jetty test calls `.withSpeculation(hub, …)` on the builder, so it proves the
+channel works *when wired* and says nothing about whether the flag wires it.
+
+Deleting the launcher's `if (config.tuning().speculationEnabled())`:
+
+| | under the injection |
+|---|---|
+| 20 integration + 30 clientkit speculation tests | **all green** |
+| `SpeculationFlagWiringTest` | **fails** |
+
+So an operator who opted into the speculative-shadow channel would get no channel and no error, with fifty
+tests green.
+
+### The first draft of the test was vacuous, and the control is what said so
+
+It asserted **"not 404"** when the flag was on. Nothing answers 404 on that path: unmounted, the repository
+router answers **400** for a path it does not recognise. So both halves passed for the same wrong reason, and
+the flag-off control — written only because five vacuous assertions have been caught this session — is what
+exposed it on the first run.
+
+The codes were then **measured rather than assumed**: mounted, the Jetty WebSocket servlet answers **405** to
+a GET carrying no upgrade headers; unmounted, **400**. Both are asserted exactly, with the meaning of each in
+the failure message, so a future change to either answer fails loudly rather than silently widening the test.
+
+**That is the second time in this session that a control caught the assertion it was written to support**, and
+both times the control cost one line. The habit is cheap enough that it should not need the reminder it keeps
+getting.
+
+### What this cannot say
+
+**Nothing about the channel working.** It asserts something is mounted, not that a handshake succeeds —
+`SpeculationOverJettyTest` owns that, and conflating the two would make this test fail for reasons that are
+not about wiring.
+
+**Nothing about the other eight unreferenced keys**, which remain unreferenced: `auth.local.pepper`,
+`governance.region`, `governance.tenant-regions`, `hessian.tls.keystore`, `hessian.tls.password`,
+`presence.relay`, `request.max-bytes`, `retention.interval`. Some are secrets or TLS paths that may be
+untestable in this shape; none has been examined. **A guard that failed on them is a decision**, not a fix,
+because it would gate the build on nine pieces of work — raised rather than taken.
+
+**Nothing about the jdk http provider.** The test pins `vellum.http.provider=jetty`, which the key's own
+documentation requires for this channel; what the flag does without Jetty is untested here.
+
+**Windows is unchanged** — last green `01067c3`, 8 ledger entries ago.
+
+## 2026-10-28 — the fourth wire, and the key count that keeps shrinking under examination
+
+`TunableSettingsWiringTest` **20 of 20**, integration tests **1,428 / 0 / 59**. The fourth composition wire
+found by the same question, and the second found by counting rather than by reading.
+
+### `vellum.request.max-bytes` reached nothing that a test could see
+
+The previous entry left eight keys unexamined and raised a guard over them as a decision. Examining them is
+not a decision, so: all eight are read in `ServerLauncher`, which rules out the "configured and nothing reads
+it" shape for every one of them. **The remaining risk is the shape this session keeps finding** — read, wired,
+and nothing testing the wire — so the eight were ranked by what a silent failure would cost, and the ceiling on
+request bodies came first.
+
+`TunableSettingsWiringTest` pins eighteen tunables to their enforcers — the sync-lock lease, the stream budget,
+the logout interval, the drain, the campaign lease and attempts, reencode-on-read. **Not this one.** The only
+test in the tree touching the limit is `GzipOnTheJsonPortTest`, which calls `server.maxRequestBytes(...)`
+**directly on the server**. So the limit was proven enforced and the key proven read, with nothing carrying one
+to the other.
+
+### The failure mode is quieter than "unbounded", which is why it is worth a test
+
+Deleting `repository.maxRequestBytes(ops.tunables().maxRequestBytes())` does not give an unbounded node. It
+gives one that silently enforces `EmbeddedServerPolicy`'s **larger default** — so an operator who *lowered* the
+ceiling deliberately keeps the one they were trying to move. Under the injection:
+
+| | under the injection |
+|---|---|
+| `GzipOnTheJsonPortTest` (sets the limit on the server itself) | **green** |
+| the other 19 tunable wirings | **green** |
+| `theRequestCeilingIsWhatTheKeySays` | **fails** |
+
+And the observed status is **500**, not a success: without the ceiling the oversized body is not refused at the
+edge, it reaches the handler and fails deeper. That is why the assertion is the exact status rather than "not
+2xx" — a looser assertion would have passed under the injection and called a 500 a refusal.
+
+### The count that keeps shrinking, which is the methodological half
+
+The mechanical scan has now been wrong twice in the same direction. It first said **20** keys were untested;
+substring and environment-form matching brought that to **9**; and examining the nine shows the number that
+matters is smaller again, because being referenced by no test is not the same as being untested — several are
+exercised through a tunables record without the key's name appearing anywhere.
+
+**A scan that over-reports is still the right instrument**, and this is the second finding it has produced. But
+its output is a list of *places to look*, never a list of defects, and the gap between those two has been 2×
+each time it was measured. Quoting the raw number as a gap count would have been the fifth withdrawn figure on
+this branch.
+
+### What this cannot say
+
+**Nothing about the seven keys still unexamined** — `auth.local.pepper`, `governance.region`,
+`governance.tenant-regions`, `hessian.tls.keystore`, `hessian.tls.password`, `presence.relay`,
+`retention.interval`. All are read in the launcher; none has had its wire checked. Two look worth doing on
+consequence alone: a TLS keystore that does not reach the Hessian port serves plaintext, and a retention
+interval that reaches no scheduler never prunes.
+
+**Nothing about the ceiling on the binary RPC port.** The launcher passes the same value to a second consumer;
+this test exercises the JSON port only.
+
+**Nothing from a sweep or torture run.** The module run is the broad check, and the dist was rebuilt after the
+injection cycle so the tree is sweepable.
+
+**Windows is unchanged** — last green `01067c3`, 9 ledger entries ago.
+
+## 2026-10-28 — the scan becomes a guard, and the key count reaches its floor: zero
+
+`EveryDocumentedKeyReachesTheConfigTest` **2 of 2**, integration tests **1,430 / 0 / 59**, docs-tagged 126/0.
+The instrument that found two wires by pointing at places to look is now a check that runs every build.
+
+### The measurement that made a point test unnecessary
+
+The previous entry left seven keys unexamined and named two as worth doing on consequence: a Hessian TLS
+keystore that does not reach its port serves plaintext, and a retention interval that reaches no scheduler
+never prunes. Reading the first one changed the question. `TlsRotationOnALaunchedNodeTest` **already** launches
+a node with the Hessian keystore and rotates all three ports — through the explicit `launch(...)` arguments
+rather than through config keys. So the consequential half, field to port, is covered; the uncovered half was
+only key to field.
+
+That is a much smaller target, and a much better shaped one: **a key that maps to nothing produces a `Config`
+identical to the default.** Set each key in turn, compare, and the question answers itself with no knowledge of
+which field the key feeds.
+
+**Prototyped before being written: of the 76 keys, 0 are inert.** Every documented key changes
+`ServerLauncher.Config` when set, including all seven that no test had ever named. So the key-to-field link is
+sound across the whole surface, and the point tests those seven might have earned are not needed for that link.
+
+### Why the shape avoids the failure it is guarding against
+
+The obvious version asserts each key lands in its own accessor — which writes the key-to-field mapping down a
+second time, and **a duplicated mapping drifts**. This branch has recorded five hand-maintained numbers going
+stale; a hand-maintained *mapping* is the same thing with more places to be wrong. Comparing two `Config`
+values needs no mapping at all.
+
+It is falsified by the shape it exists for: adding a documented key that nothing reads fails it by name
+(`[vellum.unread.example]`), which is exactly what `SnapshotCacheWiringTest`'s javadoc describes happening for
+four keys at once — *"configured and nothing built"* — found by hand years of commits later.
+
+### What it does not prove, stated because it is the larger half
+
+**A key reaching `Config` is not a key reaching an effect.** All four wires found in this session —
+the crypto-shred reaching the cache, the reuse profiler reaching the metrics, the speculation flag mounting its
+channel, the request ceiling reaching the server — were keys that reached `Config` perfectly well and then
+stopped. **This guard would have caught none of them.** It covers the first link for every key; the composition
+tests cover the second link for four of them. Writing that down matters more than the guard does, because a
+green here is exactly the kind of result that invites the broader inference.
+
+### The scan's whole arc, now that it has one
+
+It said **20** keys were untested, then **9** under better matching, then — examined — **0** with a broken
+first link and four with a broken second one that the scan never claimed to see. **Each refinement moved the
+number by about 2×, always downward, and the final answer to the question as originally posed is zero.** The
+instrument was still worth building: it produced two real findings by pointing at places to look. But its
+output was never a defect count, and quoting any of those three numbers as one would have been the fifth
+withdrawn figure on this branch.
+
+### What this cannot say
+
+**Nothing about the second link for the remaining keys.** `auth.local.pepper`, `governance.region`,
+`governance.tenant-regions`, `hessian.tls.password`, `presence.relay`, `retention.interval` reach `Config` and
+nothing here follows them further. The Hessian keystore's second link is covered by
+`TlsRotationOnALaunchedNodeTest`; the other six are not known either way.
+
+**Nothing about keys read outside `ServerLauncher.Config`.** A key consumed directly by a component would be
+inert by this test's measure and is not; none exists today, which is why the count is zero, and a future one
+would need an exemption rather than a wire.
+
+**No sweep or torture run.** The module run is the broad check.
+
+**Windows is unchanged** — last green `01067c3`, 10 ledger entries ago.
+
+## 2026-10-28 — the scheduled retention sweep, and a cheaper assertion this class forbids
+
+The previous entry left six keys with an unverified second link and named one as the highest-consequence of
+them: *"a retention interval that reaches no scheduler never prunes."* Followed. `WiredProductionControlsTest`
+**26 of 26**, integration tests **1,432 / 0 / 59**, and the wire turns out to be correct — the gap was the
+test, as it was for all four wires found earlier in this session.
+
+### What the three campaign tests could not say
+
+PROD-09 has two halves. The campaign half — an operator calls `startCampaign("retention")` — has three tests,
+and the last of them is load-bearing in a way worth repeating: it asserts `pruned=` is non-zero because
+`retention-execute` is audited whether or not anything was removed, and the first version of that wire passed a
+null branch name, pruning nothing while auditing a success.
+
+The other half is the sweep that runs with nobody asking, and **no test in the tree set its key**: a grep for
+`VELLUM_RETENTION_INTERVAL` across every test source matched nothing. Delete
+`if (ops.retentionIntervalMillis() > 0)` from the launcher and all three campaign tests stay green while an
+operator who configured a nightly sweep gets no sweep and no error — the same shape as the speculation flag
+that mounts no channel, one key over.
+
+### The cheaper assertion, and why this class forbids it
+
+The launcher names the sweeper thread `vellum-retention`, and `consoleThreads()` in this same class already
+counts threads by name — so the obvious test was a thread-name assertion, and that was my first instinct.
+**The class's own header rules it out**, in a sentence written about this exact wire: these tests assert
+observable behaviour rather than the launcher's structure, because *"the retention wire in this same change
+initially passed a null branch name, which resolves to no branch, prunes nothing, and audits a
+successful-looking sweep."* A thread-name assertion passes on precisely that node. The thread is a structure
+claim wearing a behaviour claim's clothes, which is the one shape this class exists to refuse.
+
+So the observable is the campaign test's: a `retention-execute` carrying a non-zero `pruned=`, polled rather
+than slept on, because the sweep's first run is one interval after boot and a single sleep either flakes or
+wastes the slack it needs.
+
+### Falsified twice, each reddening exactly one test — including the control
+
+- **The interval guard disabled** (`if (false)`) → only `aConfiguredIntervalSweepsHistoryWithNobodyStartingACampaign`
+  fails, at 30 s, and the three campaign tests stay green. That is the gap measured rather than argued.
+- **The sweep made unconditional** (a 250 ms default when the key is absent) → only
+  `withNoIntervalConfiguredNothingSweepsOnItsOwn` fails. Writing the control first is this session's third
+  catch of a vacuous assertion before it shipped; here it had nothing to catch, and the falsification is what
+  establishes that rather than assuming it.
+
+The second one also **corrected a number in the test I had just written**. The seeding helper's javadoc said
+keep=1 leaves *"the interior four"* prunable; the unconditional node audited `branch=trunk pruned=5`. The
+helper now quotes the measured 5 and says where it came from. A six-line docstring on a fixture is exactly
+where a derived-by-eye count hides, and this branch has watched five of those drift.
+
+### Not a manifest row, and the reason is the budget rather than the value
+
+A replay of either injection needs a `repository-server` rebuild plus a 35-second integration class, well past
+the manifest's 15.01 s per row, and the ceiling has three rows of headroom. Per the manifest's own rule an
+expensive injection is guarded in its own test and recorded here instead. Both injections are described above
+precisely enough to replay by hand.
+
+### What this cannot say
+
+**Nothing about the sweep's failure path.** `sweepRetention` catches per project and audits
+`retention-sweep-failed` so one bad project cannot stop the rest — deliberate, commented, and asserted by
+nothing. A sweep that aborted on the first project would pass both tests here, because they have one project.
+
+**Nothing about the other scheduled sweep, which is the same shape and the same gap.** The soft-conflict
+sweep sits twenty lines below the retention one, guarded by `ops.softConflicts().intervalMillis() > 0`, and
+**no test sets `vellum.soft-conflicts.interval` either**. `TheServerChecksModelIntegrityTest` covers what the
+launcher's builder installs, which is the layer the speculation finding showed is not the same question. Named
+as the next lead, not as a defect.
+
+**Nothing about the remaining five keys' second link** — `auth.local.pepper`, `governance.region`,
+`governance.tenant-regions`, `hessian.tls.password`, `presence.relay` are where the previous entry left them.
+
+**No sweep or torture run.** The module run is the broad check, and the dist and engine bundle were rebuilt
+after the inject-and-revert round before anything was measured.
+
+**Windows is unchanged** — last green `01067c3`, 11 ledger entries ago.
+
+## 2026-10-28 — the soft-conflict sweep, and a green first run that an injection proved was luck
+
+The previous entry named this as the next lead: the soft-conflict sweep sits twenty lines below the retention
+one, has the identical shape, and no test set `vellum.soft-conflicts.interval` either. Taken.
+`ScheduledSoftConflictSweepWiringTest` **3 of 3**, integration tests **1,435 / 0 / 59**. The wire is correct
+here too — and the honest part of this entry is what happened to the test.
+
+### The gap, and the two tests that look like they close it
+
+`SoftConflictSweepTest` has four tests over `ServerLauncher.sweepSoftConflicts`: the violation count, the
+gauge's pre-first-pass sentinel, a second pass replacing rather than accumulating, and a project that throws
+without stopping the sweep. **All four call the static method directly**, so all four are green on a node that
+schedules nothing. `TheServerChecksModelIntegrityTest` covers the layer below — what the launcher's builder
+installs in the `SoftConflictService`. Neither is the question, which is the same distinction the speculation
+finding turned on one key over.
+
+### The observable, and why the metrics carry it
+
+`PerformanceMetrics` was written for exactly this reading and says so in its own javadoc:
+`vellum_soft_conflict_sweeps_total` *"flat means nothing is checking model integrity"*, and
+`vellum_soft_conflict_violations` holds **-1 until a sweep completes** so that *"no sweep has run"* and *"a
+sweep found nothing"* are different readings. That sentinel is what makes a scrape sufficient — a quiet node
+cannot produce a gauge off -1. Read through `/metrics` rather than through the metrics object, because the
+composition claim is that the launcher hands the sweeper **the instance the port exports**.
+
+Three nodes, because the interval is not the only thing that can be inert. The third pins the state the
+launcher's own boot record calls `INERT`: sweeping on schedule, over a head whose child has two containers,
+finding nothing because no containment features were declared. Every exported number is healthy there and
+nothing is being looked for.
+
+### The first draft passed on its first run, and that was luck
+
+Three green with no red to earn it, which this repository treats as a reason to look harder rather than a
+result. The third injection is what found it: **hardcoding the containment policy to `owns` left all three
+tests green**, which is impossible if the gauge assertions are about the policy. One sub-second diagnostic run
+printed `sweeps=1 violations=0` and named the cause — **a pass already in flight when the second commit landed
+completes against the pre-seed head, and the gauge holds only the last pass's figure.** Waiting for the
+counter to move off zero can therefore read a pass that ran before the fixture existed.
+
+The fix is the counter's value at entry **plus two**: pass *n+1* may have started before the wait began and
+pass *n+2* cannot have. With it, the same injection reddens exactly the third test.
+
+**The generalisable half is about the shape of the observable, not about this sweep.** A counter or a gauge
+needs a pass-boundary argument before it can carry a claim about work the test caused; an append-only audit
+trail does not, because a later event cannot be overwritten by an earlier one. That is why the retention test
+in the previous entry has no such race — it polls for a `retention-execute` event — and it means **that
+entry's green was worth more than this one's first green was.** Two tests written a commit apart against the
+same launcher, one of them sound by the accident of which observable was available.
+
+### Falsified three times, each reddening exactly its own set
+
+- **Never scheduled** (`if (false)`) → the positive test and the inert-policy test fail; the control stays
+  green. Re-run after the race fix, not only before it, because the fix changed the positive path.
+- **Scheduled unconditionally** (a 250 ms default when the key is absent) → only the control fails.
+- **Containment policy hardcoded to `owns`** → only the inert-policy test fails. Before the race fix this
+  injection reddened nothing at all, which is how the race was found.
+
+### Not a manifest row
+
+Same reason as the retention sweep: a replay needs a `repository-server` rebuild plus a multi-second
+integration class against a 15.01 s per-row budget with three rows of headroom. All three injections are
+described above precisely enough to replay by hand.
+
+### What this cannot say
+
+**Nothing about the sweep's per-project failure path through the composition.** `SoftConflictSweepTest` covers
+`soft-conflict-sweep-failed` and the failure counter by direct call, which is the right level for that
+behaviour; what is uncovered is narrow — that the *scheduled* pass reaches the same two.
+
+**Nothing about a client-published containment policy.** `containmentFor` prefers the project's published
+declaration over the configured list, and these three nodes publish none, so the third test's `0` is about the
+configured fallback only. A project that published its own features would be checked against those whatever
+the node's key says, which is deliberate and untested from a sweeping node.
+
+**Nothing about the two sweeps together.** A node with both intervals set runs two daemon threads over the same
+provider, and nothing here or anywhere boots one.
+
+**No sweep or torture run.** The module run is the broad check; the dist and engine bundle were rebuilt after
+the three inject-and-revert rounds.
+
+**Windows is unchanged** — last green `01067c3`, 12 ledger entries ago.
+
+## 2026-10-28 — data residency on a launched node: the one unwired-looking control that would have served
+
+Fifth key-to-effect wire in this session, and the one with the worst failure mode of the five.
+`DataResidencyOnALaunchedNodeTest` **4 of 4**, integration tests **1,439 / 0 / 59**. The wire is correct; the
+coverage was absent in the usual shape.
+
+### Why this one rather than the four keys left
+
+`governance.region` was one of five keys whose second link was unverified. It is the one whose silent absence
+is not a missing feature. The other four wires found this session go *quiet* when the key stops reaching —
+an unmounted channel, an unrun sweep, a cache nobody shreds. **This one serves.** An operator who pins a
+tenant to `us-east` and runs the node in `eu-west` gets no error, no log line and every read of that tenant's
+data answered in full. The falsification printed the project's elements in the response body, which is the
+whole argument for doing this one first.
+
+### The gap, and the seven tests that look like they cover it
+
+`SecuredResidencyEnforcementTest` is thorough about the enforcement itself: refusal, service, unpinned
+tenants, every project-scoped verb, what an unauthorized caller learns, residency off until configured. All
+seven construct a `SecuredRepositoryService` and call `withResidency(...)` themselves, so **all seven are
+green on a node whose launcher never calls `wireResidency`** — and no test in the tree set the key.
+
+### What is asserted, and why the status rather than the exception
+
+The observable is the HTTP status on the real request path. `RepositoryHttpServer` maps this one exception to
+**451 Unavailable For Legal Reasons** deliberately, and its comment gives the reason: 403 would say the
+caller's credentials are wrong, and a client whose correct remedy is to retry elsewhere must be able to tell
+those apart. An in-process test catching `ResidencyViolationException` would assert the guard fires without
+asserting that a caller can act on it.
+
+Four tests, and the two that are not about the refusal are what make the refusal mean something: no region
+configured ⇒ served (so the refusal is about *that key*), and the tenant pinned to *this* region ⇒ served (so
+the refusal is about the pin and not about residency being on at all). The fourth covers
+`governance.project-tenants` as a pair on one node — the mapped project refused, an unmapped one served
+through the unpinned default tenant — because either half alone passes against a launcher that ignores the map.
+
+### Falsified four times, one per test, after the previous entry's lesson
+
+The previous entry's first draft was green on its first run and an injection proved that green was luck. So
+this class was falsified **per test** rather than per wire:
+
+- **`wireResidency` returns immediately** → the two refusal tests fail, both controls hold. The 200 response
+  body carried the project's elements.
+- **The project-to-tenant map ignored** (always the default tenant) → only the map test fails.
+- **The node's own region replaced with `nowhere`** → the pinned-here test fails *and* the refusal test's
+  second assertion fails, naming the body it got: `accessed from 'nowhere'`. Two reds, both correct, and the
+  second confirms that assertion is about the configured region rather than about any refusal arriving.
+- **Residency wired with a default region when the key is absent** → only the no-region control fails.
+
+Every assertion in the class is now known to bite, which is what the previous entry could not say about
+itself before the fact.
+
+### An observation that is a decision, not a fix
+
+`RepositoryHttpClient.mapError` has **no case for 451**: it falls to `default -> TransportException("server
+error 451: …")`. The server's own comment says a client must be able to tell a legal refusal from a credential
+refusal, and strictly it can — 403 maps to `AccessDeniedException`, 451 does not map to that — but a
+jurisdictional refusal reaching Java callers as a generic transport error is weaker than the status the server
+took care to choose, and weaker than the typed mapping 423, 429 and both flavours of 503 get. Adding a type is
+a change to the client's public surface, so it is **raised here rather than applied**: the test reads the
+status directly and records why in its own javadoc.
+
+### What this cannot say
+
+**Nothing about residency over the Hessian port.** 451 is the JSON transport's mapping; the RPC surface
+carries the same exception and nothing here looks at how it arrives.
+
+**Nothing about residency and encryption at rest together**, though they now provably share a resolver — the
+launcher passes one `tenantOfProject` to both, which is asserted by neither. That crossing is the third
+untested pairing recorded in this session, after cache × encryption and the two scheduled sweeps.
+
+**Nothing about the remaining four keys** — `auth.local.pepper`, `governance.tenant-regions`'s parse edge
+cases, `hessian.tls.password`, `presence.relay`. The pepper is the next one worth doing on consequence: a
+pepper that reaches no hasher is a password store that is weaker than its configuration claims, and that is
+also silent.
+
+**No sweep or torture run.** The module run is the broad check; dist and engine bundle rebuilt after the four
+inject-and-revert rounds.
+
+**Windows is unchanged** — last green `01067c3`, 13 ledger entries ago.
+
+## 2026-10-28 — the local pepper, and the direct assertion that would have proved nothing
+
+Sixth key-to-effect wire in this session and the second chosen for consequence rather than convenience.
+`TheLocalPepperReachesThePasswordHashTest` **3 of 3**, `repository-server` 1,124 / 0 / 23, integration tests
+**1,442 / 0 / 59**. The wire is correct.
+
+### The gap
+
+A pepper is a server-side secret mixed into every password digest and deliberately not stored beside it: the
+salt stops one stolen hash from helping with the next, the pepper stops the stolen table from being attacked
+at all without a secret the database never held. `Pbkdf2PasswordHasherTest` is the **only** test in the tree
+that names a pepper, and it constructs the hasher with one — so dropping
+`auth.localPepper()` on the way in leaves every test in this repository green while every deployment that set
+the key hashes without it. The operator's table is exactly as attackable as before and nothing reports a
+difference, which is the same silent-weakening shape as the residency entry rather than the quiet-feature
+shape of the four before it.
+
+### The observable, and the one that looked better and was vacuous
+
+Hashing with a pepper means something only if hashing without it stops verifying, so the assertion is that: a
+credential written by a peppered node is refused on a node reading the same store with no pepper, and refused
+again under a rotated one. Two launches over one H2 store, which is also the real sequence — a pepper is a
+deployment secret and the digests predate any change to it.
+
+**The more direct version proves nothing and is written into the test rather than discarded.** Read the stored
+digests of two nodes seeded with the same password and different peppers, and check they differ: they differ
+on every seeding anyway, because the hasher salts per credential. That assertion would have passed against a
+launcher that dropped the pepper entirely. It is the same failure as the speculation flag's first draft — an
+observable that cannot distinguish the two states it is named after — caught this time by asking what the
+assertion could tell apart before writing it rather than by a control.
+
+### Falsified three times, one per test
+
+Per test rather than per wire, which is now the habit two entries old:
+
+- **The pepper never reaching the hasher** (`new byte[0]`) → both refusal tests fail, the control holds.
+- **The pepper collapsed to a presence flag** (any configured value hashed as `"x"`) → only the rotation test
+  fails. That is the state the absent-versus-present assertion alone would wave through, and the reason the
+  second test exists: a pepper that cannot be rotated is not something an operator can answer a leak with.
+- **The pepper made per-boot** (value plus `nanoTime`) → only the control fails, with
+  `AuthenticationException: invalid credentials` — the control's own failure mode, proving it is load-bearing
+  rather than decorative.
+
+### What this cannot say
+
+**Nothing about the secrets-backend path.** The launcher reads this key through `secretOrPlain`, so a
+deployment may supply it from the secrets provider rather than from config; these three nodes all use the
+plain path. The claim is about what reaches the hasher once read, not about how it is read.
+
+**Nothing about the iteration count**, which is pinned to the hasher's floor here so four PBKDF2 hashes per
+test cost nothing. `vellum.auth.local.pbkdf2-iterations` reaching the hasher is a separate wire and is not
+asserted by this class — though injection A would not have been caught by it either, which is the point.
+
+**Nothing about the other three keys**: `governance.tenant-regions` parse edges, `hessian.tls.password`,
+`presence.relay`. Of those, `presence.relay` is the one with a composition claim worth checking — a relay key
+that reaches nothing leaves a fleet's presence node-local while every single-node test passes — and the TLS
+password fails loudly, which is why it has stayed last on every list.
+
+**No sweep or torture run.** The module runs are the broad check; dist and engine bundle rebuilt after the
+three inject-and-revert rounds.
+
+**Windows is unchanged** — last green `01067c3`, 14 ledger entries ago.
+
+## 2026-10-28 — the presence relay key, and a control whose value is narrower than it looks
+
+Seventh key-to-effect wire this session and the last of the keys worth doing on consequence.
+`ThePresenceRelayKeyOnALaunchedFleetTest` **2 of 2**, `repository-server` 1,124 / 0 / 23, integration tests
+**1,444 / 0 / 59**. The wire is correct.
+
+### The gap, named by the existing test's own javadoc
+
+`PresenceFleetOverJettyTest` drives fleet presence end to end and says how: *"two Jetty nodes, each with its
+own PresenceHub, joined by one InMemoryPresenceRelay standing in for the fleet relay."* It constructs both
+hubs and the relay, so it proves the fan-out works **when relayed**. `JdbcPresenceRelayTest` covers the relay
+against a database, also constructed directly. Neither touches `vellum.presence.relay`, and nothing else in
+the tree set it: a grep matched only `JdbcPresenceRelayTest`'s own H2 URL, which is the string `presence-relay`
+in a JDBC path and not the key at all — the kind of match that makes a grep look like coverage.
+
+Delete the launcher's relay branch and both stay green while a fleet that configured the relay has node-local
+presence: each node shows only the users holding a socket to it. **A collaboration display that is quietly
+wrong rather than absent**, which is why this one was worth doing and the remaining two are not yet.
+
+### What is asserted
+
+Two launched nodes over one H2 database — which is what makes them a fleet, per `Config.isFleet()` — driving
+the real kit transport against the real WebSocket endpoints, with real logins and the real
+`PresenceAuthorizer` rather than the stub the sibling installs (ana shares and grants the other two `READER`,
+because presence is ACL-gated at the handshake). Asserted in **both** directions, since one direction is one
+node's listener.
+
+The negative window is four poll intervals, taken from the code under test: the launcher's one-argument
+`JdbcPresenceRelay` tails every second, so cross-node delivery is bounded by that. A sleep derived from the
+subject is the only kind this assertion could rest on honestly — and the first test's 15 s ceiling is 15× the
+bound rather than a guess.
+
+### Falsified three times, and the third one taught me what my control is worth
+
+- **The relay branch never taken** → only the first test fails, at the first direction, printing `Saw: [ana]`.
+- **The relay wired regardless of the key** (`ds != null` alone) → only the second test's cross-node assertion
+  fails. The key, not the datasource, is what opts in.
+- **Presence never mounted at all** → both tests **error** at `WebSocketHandshakeException`, not at the
+  assertion I wrote the control for.
+
+That third result is worth stating precisely rather than claiming as a win. The second test's first half —
+carol, on ana's own node, sees her — was written to stop "bob cannot see ana" passing on a node whose presence
+is broken. Against the broken-ness I could actually inject, the test does not reach any assertion: the
+handshake throws first. **So the control's distinct value is narrower than its comment implied**: it covers a
+node that completes the handshake and then fans nothing out locally, which is a state I did not construct and
+cannot produce with a one-line injection. Kept, because the shape it guards is real and it costs nothing, but
+not credited with the broader claim.
+
+### What this cannot say
+
+**Nothing about presence under TLS or across origins.** The browser path redeems a `?ticket=` and is
+allow-list gated for CSWSH; these peers are the kit transport over plaintext with a session.
+
+**Nothing about the relay's own failure handling on a launched node.** `JdbcPresenceRelayTest` covers a DB blip
+not killing the poller, by direct construction, and this class does not cross the two.
+
+**Nothing about the banner's claim.** `startupBanner` prints "fleet relay" when the key and a shared database
+agree, and it is derived from the same two values rather than from the hub that was built — so it could say
+"fleet relay" on a node whose relay branch was deleted. It is not reachable from this module's package;
+recorded as the kind of claim this repository has already been bitten by once, in the archive sink that audited
+an archive it discarded.
+
+**Two keys left past `Config`**: `governance.tenant-regions` parse edges and `hessian.tls.password`. The second
+fails loudly, which is why it has stayed last on every list for three entries; the first is a parse, not a
+wire, and `parsePairs` ignores entries without an `=` silently — a typo'd pin is a pin that does not exist,
+which is the next thing here worth a test and the first that is a defect rather than a gap.
+
+**No sweep or torture run.** The module runs are the broad check; dist and engine bundle rebuilt after the
+three inject-and-revert rounds.
+
+**Windows is unchanged** — last green `01067c3`, 15 ledger entries ago.
+
+## 2026-10-29 — a mistyped residency pin was dropped silently; fixed, and the control for the fix was vacuous
+
+The previous entry named this as the next thing worth doing and the first that was a defect rather than a gap.
+`DataResidencyOnALaunchedNodeTest` **7 of 7**, `repository-server` 1,124 / 0 / 23, integration tests
+**1,447 / 0 / 59**, production diff one method.
+
+### The defect, and why it is fixed here rather than filed
+
+`parsePairs` kept entries containing an `=` and dropped every other one without a word. Both callers are
+governance mappings, and for this particular setting silence is the worst available outcome:
+
+- A mistyped pin (`default us-east`) leaves the tenant **unpinned**, and an unpinned tenant is *servable
+  anywhere* by design — so the typo does not fail closed, it disables enforcement for that tenant while the
+  startup banner still announces a region.
+- A mistyped project mapping (`euCoProject:acme`) puts the project under the default tenant, which decides
+  both which pin applies and — since the launcher deliberately passes **one** resolver to residency, the
+  tenant lifecycle and encryption at rest — which tenant's key encrypts it. A crypto-shred of the tenant the
+  operator meant would leave that project readable.
+
+Fixed rather than raised, on the precedent inside the same class: `Config.Auth.parseUsers` has always refused
+an entry without its separator, for the far smaller consequence of a user who cannot log in. **That asymmetry
+was the argument** — a dropped login is noticed in a minute, a dropped pin only by whoever audits the
+jurisdiction later. The blast radius is stated rather than assumed: a node whose config carries an entry
+without `=` now refuses to boot naming the entry, and every such value in this repository and its docs is
+well formed.
+
+### Falsified, and then the control was falsified
+
+- **Restoring the silent drop** → exactly the two new refusal tests fail, the four original residency tests
+  and the comma control hold.
+- **Making the parser over-strict** (refusing empty entries too) → it should have reddened exactly the comma
+  control and **reddened nothing.** `String.split` discards *trailing* empty fields, so `"default=us-east,"`
+  arrives at the loop as one entry and the blank-skip is never reached: the control I wrote to stop the fix
+  being over-strict could not observe over-strictness. The value is now `",default=us-east,,"` — a leading and
+  a doubled comma, which do produce empty fields — and the injection reddens it.
+
+That is the second time in three commits that **the honest result came from an injection that failed to
+redden**, and the first where the vacuous assertion was the control rather than the claim. Writing the control
+first is not enough; the control needs its own injection.
+
+### A documentation defect of exactly the shape its own paragraph describes
+
+`docs/governance.md` carries a box about residency having been *documented as running for months before it
+ran* — `ResidencyRegistry` shipped with a unit test while nothing in `repository-server` called it. The box
+ended: *"`SecuredResidencyEnforcementTest` now fails if the wiring is removed again."* **It does not.** That
+test builds the secured service and installs the registry itself, so it fails if `guard` stops calling
+`requireServable` and stays green if the launcher stops installing a registry — which is the original defect
+recurring exactly, a registry referenced by its own test and by nothing a deployment runs. The box now names
+both halves and which test covers each. The page also now documents the boot refusal above.
+
+### What this cannot say
+
+**Nothing about whether boot validation is the better home.** `Config.validate` collects every configuration
+problem and throws once, listing all of them, which is better operator experience than failing on the first
+bad entry — but it validates per declared `ConfigKey` type and there is no pairs type. Adding one is a change
+to the config schema machinery and a wider decision than this defect; the launcher-side throw lands at boot
+either way.
+
+**Nothing about the other comma-separated keys.** `vellum.tenants`, `vellum.operators`, the allowed-origins
+list and the password denylist all split on commas with their own tolerance rules, and whether any of them
+drops a malformed element silently is unexamined. That is the next lead, and it is a sweep rather than a
+test: the question is which parsers in the launcher discard input without saying so.
+
+**No sweep or torture run.** The module runs are the broad check; dist and engine bundle rebuilt after the
+inject-and-revert rounds.
+
+**Windows is unchanged** — last green `01067c3`, 16 ledger entries ago.
+
+## 2026-10-29 — the parser sweep: no second silent drop, and the opposite defect twice
+
+The previous entry's lead, answered. All nine `split(",")` sites in `ServerLauncher` classified.
+`StrayPunctuationInTheListKeysTest` **3 of 3**, `repository-server` 1,124 / 0 / 23, integration tests
+**1,450 / 0 / 59**, production diff one method and two call sites.
+
+### The sweep's answer to the question as posed
+
+**No second silent drop.** `vellum.tenants`, `vellum.allowed-origins` and
+`vellum.soft-conflicts.containment-features` trim and drop empty elements, which is punctuation carrying no
+name. `vellum.auth.provider` already refuses an unknown token by name. `vellum.users` already refuses an entry
+without its colon. The governance mappings were the one case, and they are fixed.
+
+### What it found instead, which is the same defect wearing the other sign
+
+`vellum.operators` and `vellum.auth.local.password-denylist` were built with `Set.of(raw.split(...))`, and
+**`Set.of` rejects duplicates.** So `VELLUM_OPERATORS=ana,ana` refused to start the node with
+`java.lang.IllegalArgumentException: duplicate element: ana` — a message naming no key, no file and no
+setting. Measured rather than reasoned: the test class was written first and run before the fix, and it
+errored exactly twice, `duplicate element: ana` at config parse and `duplicate element: password` at launch.
+The same expression also admitted an empty-string element from a leading or doubled comma: an operator named
+`""` and a denied password of `""`.
+
+`names(raw)` now trims, skips empty elements and collapses repeats, for both keys.
+
+### Why this tolerates where `parsePairs` refuses, since that is the obvious objection
+
+The difference is **ambiguity**, not strictness. `ana,ana` has exactly one reading and collapsing it loses
+nothing. A pair entry without its `=` has two readings — a name whose value was forgotten, or a name
+containing a space — and the old answer, dropping it, silently disabled a control the operator had
+configured. Tolerate what is unambiguous and harmless; refuse what is ambiguous and leaves a guard off. Both
+halves of that rule are now in the two methods' javadoc, because a future reader will otherwise read one of
+them as inconsistent with the other.
+
+### Falsified, including the control inside the denylist test
+
+The pre-fix run **is** the falsification for the two duplicate assertions — they are the behaviour that
+changed. The third injection was for the control: `BasicPasswordPolicy` made to refuse every password once a
+list exists reddens only *"an undenied password was refused too"*, which is that half earning its place
+rather than decorating the test.
+
+**And one assertion was tightened mid-write, which is the third vacuity avoided this session by the same
+reading.** The first draft asserted the refusal's message contained `"password"` — satisfied by the length
+rule's message *and* the deny list's, so it could not say which rule fired. It now requires `"too common"`,
+with the length floor set to 8 so an eight-character password cannot trip it. Same detector as the pepper
+entry's stored-digest comparison: ask what the assertion can distinguish before writing it, not after.
+
+### What this cannot say
+
+**Nothing about `allowed-origins` format.** An entry like `example.com`, with no scheme, parses fine and
+matches no `Origin` header ever sent, so the operator's web app is refused its upgrade and the symptom reads
+as "presence does not work". Validating origin syntax is a format decision (schemes, ports, trailing slashes,
+whether a wildcard is allowed) rather than a parse defect, and is left as a decision rather than taken.
+
+**Nothing about operator names that match no user**, and deliberately: with `ldap`, `oidc` or `local`
+providers the user set does not come from `vellum.users`, so cross-checking the operator list against it would
+refuse a correct configuration. This is the rare case where silence is right.
+
+**One observed oddity left alone: `vellum.users=ana:pw1,ana:pw2` keeps the second silently**, because
+`parseUsers` builds a map. It is the same shape as the repeat this entry tolerates, but the two readings are
+not equivalent — one of the passwords simply stops working — so it is named here as the next small lead
+rather than folded into this fix.
+
+**No sweep or torture run.** The module runs are the broad check; dist and engine bundle rebuilt after the
+inject-and-revert round.
+
+**Windows is unchanged** — last green `01067c3`, 17 ledger entries ago.

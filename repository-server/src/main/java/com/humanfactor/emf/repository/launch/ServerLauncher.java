@@ -698,7 +698,7 @@ public final class ServerLauncher {
             String operatorsRaw = cfg.find(VellumConfigKeys.OPERATORS).orElse(null);
             Set<String> operators = operatorsRaw == null || operatorsRaw.isBlank()
                     ? Set.of(users.keySet().iterator().next())
-                    : Set.of(operatorsRaw.split("\\s*,\\s*"));
+                    : names(operatorsRaw);
             Auth auth = parseAuth(cfg);
             Integer rateLimitMax = cfg.find(VellumConfigKeys.RATE_LIMIT_MAX).map(Integer::parseInt).orElse(null);
             long rateLimitWindowMillis =
@@ -1113,7 +1113,8 @@ public final class ServerLauncher {
 
         // Project -> tenant, the one mapping residency, encryption at rest and the tenant lifecycle all
         // resolve through, so a project cannot be in one tenant for one control and another for the next.
-        Map<String, String> projectTenants = parsePairs(config.tuning().projectTenants());
+        Map<String, String> projectTenants =
+                parsePairs(VellumConfigKeys.GOVERNANCE_PROJECT_TENANTS, config.tuning().projectTenants());
         java.util.function.Function<String, String> tenantOfProject =
                 projectId -> projectTenants.getOrDefault(projectId, SingleTenantResolver.DEFAULT_TENANT);
 
@@ -2037,7 +2038,7 @@ public final class ServerLauncher {
         String denyRaw = auth.localPasswordDenylist();
         java.util.Set<String> denied = denyRaw == null || denyRaw.isBlank()
                 ? java.util.Set.of()
-                : java.util.Set.of(denyRaw.split("\\s*,\\s*"));
+                : names(denyRaw);
         if (auth.localMinPasswordLength() <= 0 && denied.isEmpty()) {
             return PasswordPolicy.NONE;
         }
@@ -2209,7 +2210,7 @@ public final class ServerLauncher {
             return;
         }
         ResidencyRegistry residency = new ResidencyRegistry(tuning.region());
-        parsePairs(tuning.tenantRegions()).forEach(residency::pin);
+        parsePairs(VellumConfigKeys.GOVERNANCE_TENANT_REGIONS, tuning.tenantRegions()).forEach(residency::pin);
         // The SAME project->tenant resolver encryption at rest and the tenant lifecycle use. Three controls
         // disagreeing about which tenant owns a project would be three different answers to "whose data is
         // this", which is the one question all of them exist to answer.
@@ -2226,17 +2227,71 @@ public final class ServerLauncher {
         return keyring;
     }
 
-    /** {@code a=1,b=2} into a map; blank or null is empty. Entries without an {@code =} are ignored. */
-    private static Map<String, String> parsePairs(String raw) {
+    /**
+     * A comma-separated list of names into a set: trimmed, empty elements skipped, repeats collapsed.
+     *
+     * <h2>Why not {@code Set.of} on the split, which is what this replaced</h2>
+     *
+     * {@code Set.of} rejects duplicates, so {@code vellum.operators=ana,ana} and a password denylist naming
+     * one entry twice each refused to start the node — with {@code IllegalArgumentException: duplicate
+     * element: ana}, which names no key, no file and no setting. A repeated name in a comma list is a typo
+     * that means exactly what it says once, and collapsing it loses nothing. The same expression also admitted
+     * an empty-string element from a leading or doubled comma: an operator named {@code ""} and a denied
+     * password of {@code ""}.
+     *
+     * <h2>Why this tolerates where {@link #parsePairs} refuses</h2>
+     *
+     * The two are not inconsistent, and the difference is whether the input is ambiguous. {@code ana,ana} has
+     * one reading, and nothing is lost by taking it. A pair entry without its {@code =} has two — a name whose
+     * value was forgotten, or a name containing a space — and the parser's old answer, dropping it, silently
+     * disabled a control the operator had configured. Tolerate what is unambiguous and harmless; refuse what
+     * is ambiguous and leaves a guard off.
+     */
+    private static Set<String> names(String raw) {
+        return java.util.Arrays.stream(raw.split("\\s*,\\s*"))
+                .map(String::strip)
+                .filter(s -> !s.isEmpty())
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    /**
+     * {@code a=1,b=2} into a map; blank or null is empty, and an empty entry (a leading or doubled comma — a
+     * trailing one never gets here, because {@code String.split} discards trailing empty fields) is skipped. A
+     * non-blank entry that is not {@code name=value} <b>fails the boot</b>, naming the entry.
+     *
+     * <h2>Why this refuses rather than skipping, which is what it used to do</h2>
+     *
+     * Both callers are governance mappings — {@code vellum.governance.tenant-regions} and
+     * {@code vellum.governance.project-tenants} — and a skipped entry is indistinguishable from an entry nobody
+     * wrote. A mistyped residency pin leaves its tenant <em>servable anywhere</em>, which is the documented
+     * meaning of an unpinned tenant, so the node enforces nothing for it and reports nothing; a mistyped
+     * project mapping puts the project under the default tenant, which decides both which pin applies and —
+     * because the launcher passes one resolver to both — which tenant's key encrypts it, so a crypto-shred of
+     * the tenant the operator meant would leave that project readable. In every case the operator configured a
+     * control and nothing applied it.
+     *
+     * <p>{@link Config.Auth#parseUsers} in this same class has always refused an entry without its separator,
+     * for the smaller consequence of a user who cannot log in. The asymmetry was the whole argument: a dropped
+     * login is noticed within a minute, a dropped pin only by whoever audits the jurisdiction later.
+     */
+    private static Map<String, String> parsePairs(String key, String raw) {
         Map<String, String> pairs = new java.util.LinkedHashMap<>();
         if (raw == null || raw.isBlank()) {
             return pairs;
         }
         for (String entry : raw.split(",")) {
-            int eq = entry.indexOf('=');
-            if (eq > 0) {
-                pairs.put(entry.substring(0, eq).strip(), entry.substring(eq + 1).strip());
+            if (entry.isBlank()) {
+                continue; // a leading or doubled comma carries no mapping and never meant one
             }
+            int eq = entry.indexOf('=');
+            String name = eq < 0 ? "" : entry.substring(0, eq).strip();
+            String value = eq < 0 ? "" : entry.substring(eq + 1).strip();
+            if (name.isEmpty() || value.isEmpty()) {
+                throw new IllegalArgumentException(key + " entry must be name=value: '" + entry.strip()
+                        + "' in '" + raw + "'. An entry this malformed was silently dropped before, which "
+                        + "leaves a mapping the operator configured and nothing applies");
+            }
+            pairs.put(name, value);
         }
         return pairs;
     }

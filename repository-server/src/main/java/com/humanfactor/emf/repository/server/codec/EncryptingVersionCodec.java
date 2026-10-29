@@ -77,6 +77,31 @@ public final class EncryptingVersionCodec implements VersionCodec {
      * {@code CachingPersistenceProvider}'s per-project opt-out remains the way to keep a tenant's bytes out of
      * memory altogether.
      */
+    /**
+     * {@inheritDoc}
+     *
+     * <p><b>Delegated, and until this existed partition-scoped reads were off on every encrypted node.</b> The
+     * store used to ask {@code codec instanceof BinaryVersionCodec} instead of asking the codec, so a
+     * deployment with {@code vellum.encryption-at-rest} got a silent, total fallback to whole-project reads —
+     * for every project, at every snapshot interval, while the write path stamped partitionings through this
+     * class's own {@code sizeOf} and {@code encodeTo} the whole time.
+     *
+     * <p>What it hands back holds <b>plaintext</b> spans over the decrypted blob, which is not a new exposure
+     * for the reason {@link #decodeMaterialised} gives at length: {@link #decode} is itself the lazy read, so
+     * every ordinary resolve on this codec has always decrypted into the same heap and retained more of it. A
+     * tenant who must keep bytes out of memory altogether still does that with
+     * {@code CachingPersistenceProvider}'s per-project opt-out, and {@code invalidateProject}'s role in a
+     * PROD-10 shred is unchanged.
+     */
+    @Override
+    public java.util.Optional<com.humanfactor.emf.repository.version.Snapshot> lazySnapshot(
+            String projectId, byte[] data) {
+        try (com.humanfactor.emf.repository.tracing.Span span = tracer.start("cipher.open")) {
+            span.attribute("project", projectId);
+            return base.lazySnapshot(projectId, cipher(projectId).open(data));
+        }
+    }
+
     @Override
     public Version decodeMaterialised(String projectId, byte[] data) {
         try (com.humanfactor.emf.repository.tracing.Span span = tracer.start("cipher.open")) {

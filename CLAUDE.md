@@ -203,6 +203,11 @@ produces. A `torture|convergence` grep matches 13 reports, because two more `*Co
 package; all five, and `TortureShrinkerTest`, are **not gated** and run in the ordinary sweep too. Every one of
 those proxies has been reported as the answer at least once in this repository's history.
 
+**And `-Dtest='*TortureTest'` does not select them all.** `TortureContentionTest` ends in `ContentionTest`,
+so the obvious glob runs **six** of the seven and 38 of the 44 tests — quietly, with a green build. It cost a
+second run to notice, on a probe whose whole point was to say which classes reach a changed line. If you are
+selecting a subset, name the seven or match `*Torture*Test`, and check the test total against the 44 above.
+
 That 11 was wrong here until a run checked it: this file said "**11** files in `it/torture/` — the 7 plus three
 `*TortureRunner`s and `TortureHarness`". The directory holds **25** files (the runners and harness are three of
 them, alongside `Backend`, `EditGenerator`, `LogicalScheduler`, `LyingEndpoint` and the rest), so the number was
