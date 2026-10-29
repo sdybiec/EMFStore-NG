@@ -71,6 +71,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * fired on most would be reporting a category error, one that fired on none would be decorative. Most of the 18
  * are knobs sitting at a default that <em>is</em> applied, or features with no configuration key, and each says
  * which it is.
+ *
+ * <h2>Why only the fluent shape, measured rather than assumed</h2>
+ *
+ * {@code public Own foo(...)} looks like a convenience restriction and is load-bearing. The same scan over
+ * <b>void</b> setter-shaped methods ({@code setFoo}, {@code addFoo}, {@code enableFoo}) on the same 19 classes
+ * reports <b>26 of 36 unwired — 72%</b>, which by the standard above is a category error rather than 26
+ * findings. The cause is one thing: a void setter is very often an <em>interface</em> method, and a call
+ * through the interface is as much a wire as a call through the class. Eight of those 26 are declared on
+ * {@code PersistenceProvider} and called in production as {@code engine.provider().setContainment(...)} — a
+ * receiver that is a <em>method return</em> of interface type — and as {@code delegate.setContainment(...)} on
+ * a field typed at the interface. Neither is visible to a matcher that resolves receivers at the concrete
+ * type, and four more are {@code javax.sql.DataSource}'s own {@code setLogWriter}/{@code setLoginTimeout},
+ * which nothing in this repository is supposed to call.
+ *
+ * <p>A covariant return of the declaring type is what rules that out: it pins the method to the concrete class,
+ * which is exactly what makes its receiver resolvable. Extending this tier to void setters is therefore not a
+ * widened regex — it needs supertype-aware resolution, and <b>without that it reports three false positives for
+ * every real one</b>. 20% against 72% is the whole argument, and it is here because the restriction otherwise
+ * reads as an oversight a later reader would helpfully remove.
  */
 class CompositionSetterReachabilityTest {
 

@@ -26098,3 +26098,78 @@ matter. Both are in its javadoc; neither stops it seeing a call site that does n
 reactor is unaffected outside `repository-server`'s launcher and one javadoc.
 
 **Windows is unchanged** — last green `01067c3`, 33 ledger entries ago.
+
+## 2026-10-29 — both gates at `f32a9d77`, and the restriction on the new tier that turned out to be load-bearing
+
+**Sweep: all 53 checks pass, 0 skipped.** **Torture: 1,462 / 0 / 41 with the flag against 1,462 / 59 without —
+delta exactly 18**, which is the invariant and the only thing that confirms the gate opened. Both at
+`f32a9d77`, three commits on from the last full pair at `7f02e40b`, one of which touched production (the
+launcher's codec-tracer line).
+
+Zero skips is worth stating rather than passing over: the runner skips only on a failed **probe**, so a 53/53
+with none means nothing was waved through for want of a service. The Postgres cluster was down on arrival with
+a stale pid file — again — and the role and database were present once it started, so the pre-flight was two
+commands and the tiers that need it really ran.
+
+### Timing, in one line because that is all it is worth
+
+`TortureContentionTest` 212.1 s, flat to the ~1–2% the wait-bound pair holds to across machines. Quoting the
+tolerance and not the endpoints, which is this file's own standing correction after a sample came in 0.24%
+outside a band drawn from a series that had been declared finished. No other timing claim is made: the commits
+in the interval are one production line and some tests, and no CPU-bound ratio at one sample per run would be
+informative anyway.
+
+### The new tier's scope restriction, which I had taken for a convenience
+
+`CompositionSetterReachabilityTest` matches `public Own foo(...)` — the fluent shape. The obvious question is
+why not `void` setters too, and the obvious answer would have been "widen the regex". **Measured instead: the
+same scan over void setter-shaped methods on the same 19 classes reports 26 of 36 unwired, 72%.** By the
+parent tier's own standard that is a category error, not 26 findings.
+
+The cause is a single thing. A void setter is very often an **interface** method, and a call through the
+interface is as much a wire as a call through the class. Eight of the 26 are declared on
+`PersistenceProvider` and called in production as `engine.provider().setContainment(...)` — a receiver that is
+a *method return* of interface type — and as `delegate.setContainment(...)` on a field typed at the interface.
+A matcher that resolves receivers at the **concrete** type cannot see either. Four more are
+`javax.sql.DataSource`'s own `setLogWriter`/`setLoginTimeout`, which nothing here is supposed to call.
+
+So the covariant return is what makes the tier work: it pins a method to the concrete class, which is exactly
+what makes its receiver resolvable. Extending to void setters needs supertype-aware resolution, and without it
+the check runs three false positives to every real one. **20% against 72%** is the argument, and it is now in
+the test's javadoc, because the restriction otherwise reads as an oversight a later reader would helpfully
+remove — which is the failure mode this ledger has recorded for hand-maintained numbers and is the same thing
+one level up: an undocumented *reason* decays exactly like an undocumented count.
+
+### The instrument does not transfer to the client, which is a result and not a gap
+
+Checked, because the server guard invites it. `SynchronizationController`'s four drift and integrity setters —
+`withDriftDetection`, `withOpportunisticDriftDetection`, `withHistoryChainVerification`,
+`withLeaseRenewalEvery` — are installed by **no** in-repo caller, which looks exactly like the eleven-times
+defect and is not it. Two reasons, and both had to be read rather than assumed:
+
+- Their javadoc makes the opt-in the point. *"It is opt-in, and that is the whole point of it being a second
+  method"*, and on the pair: *"Install both, or understand which of the two you are not checking."*
+- **The server guard's premise has no client analogue.** `ServerLauncher` is the shipped composition root, so a
+  setter it does not turn is unreachable to a deployer who configures by environment key. On the client the
+  composition root is the *embedder's* code. The two in-repo façades — `WorkspaceSdk` and
+  `ControllerSyncGateway` — forward only operations (`commit`, `update`, `sync`, `resolve`,
+  `recordRetriesExhausted`) and **no configuration at all**, so drift is not singled out by an omission; an
+  application that wants it builds the controller directly, which both golden-path samples do.
+
+Recorded because the negative result is the part that would otherwise be re-derived, and because a tier named
+"reachability" invites being pointed at a surface where reachability means something else.
+
+### What this cannot say
+
+**Nothing about the 72 setters the tier calls wired.** "Called with something" is the whole claim; a wire
+carrying a value that cannot matter passes.
+
+**Nothing about void setters, now deliberately.** The paragraph above is a statement about the cost of
+checking them, not about whether any of the 26 hides a defect — supertype-aware resolution would be needed to
+find out, and that is a piece of work, not a regex.
+
+**Nothing new from either gate run about the commits in the interval.** A green sweep over a tree whose diff
+is one launcher line, two guards and some documents is a statement that nothing regressed, and the guards'
+own falsifications — not the sweep — are what say they work.
+
+**Windows is unchanged** — last green `01067c3`, 34 ledger entries ago.
