@@ -26711,3 +26711,81 @@ and not by this test.
 the ACL's business; this test deliberately treats any 4xx as fine.
 
 **Windows is unchanged** — last green `01067c3`, 41 ledger entries ago.
+
+## 2026-10-29 — the admin port's reads, a JDK timeout that does not do what I said, and eight undocumented 501s
+
+**Sweep: all 53 checks pass, 0 skipped at `5640cd1f`** — nine commits on from the last full run, most of them
+production changes to both HTTP servers. Integration tests **1,467 / 0 / 59**, docs-tagged **108 / 0 / 0**.
+Production diff: **none**. The contract gains eight response declarations.
+
+### The admin half, on the subset HTTP itself makes safe
+
+Carried as "not by a blanket sweep" for two entries. The restriction is **GET only** — 15 of the admin
+contract's 39 operations — derived from the contract's own method choice rather than a list of route names.
+That matters more here than usual: a hand-kept list of "admin routes that are safe to call" would be the most
+dangerous of this branch's nine such lists, because the cost of it going stale is a test that drains a node.
+Stated as an assumption rather than a check: GET being non-mutating is a convention this server is expected to
+honour, and a GET that mutated is a defect this cannot see.
+
+### `HttpRequest.timeout` does not bound a body read, and I had written that it did
+
+The admin sweep hung and had to be killed **twice**, with a three-second timeout sitting on the call. The
+trace — written to a file, because surefire buffers stdout and a hanging test prints nothing — stopped at
+`/admin/events`.
+
+`HttpRequest.timeout` bounds time-to-**response**, not body completion. An event stream sends its headers at
+once, so the response has arrived and the timeout stops applying while an `ofString` handler blocks on a body
+that never ends. `ofPublisher` completes as soon as the headers do and leaves the body to a subscriber that
+never comes, which is how to ask a streaming route for its status line.
+
+**The repository-port sweep carried the same mistake with a comment asserting the opposite** — *"a live session
+turns the SSE routes into reads that never end"*, next to a timeout I believed handled it. It passed because
+`/projects/{id}/events` refuses a header-authenticated caller before streaming, which is luck rather than
+handling: one routing change from a latent hang. Both tests now use `ofPublisher`, and the comment says what is
+true.
+
+### Eight operations answered a status their own contract did not declare
+
+With the sweep finally running, three admin reads answered **501**. That is not a fault — the contract declares
+`NotConfigured` for 26 operations and it means "this node did not wire that subsystem", which is correct on a
+node whose `VELLUM_USERS` gives an in-memory credential store with no tenant or quota backing.
+
+So 501 is allowed **exactly where the operation's own `responses` list it**, parsed from the document. Two of
+the three were licensed that way. `GET /admin/tenants/{tenant}` was not: it answers 501 and declares only 200
+and 403.
+
+Checked in the code rather than extrapolated, because the same move went wrong twice yesterday. Twelve
+subsystems reach `require(dependency, name)`, which throws `AdminNotConfiguredException`. Of the 13 admin
+operations declaring no 501:
+
+- **Eight can return it**, and now say so: the six tenant operations (all through
+  `require(tenants, "tenants")`, with `hold`/`release` falling back to `require(legalHolds, "legal-holds")`),
+  `POST /admin/snapshots/{project}/clear` (`require(snapshots, "snapshots")`), and `GET /admin/events`
+  (`AdminHttpServer` throws for `"events"` directly).
+- **Five cannot**, and correctly stay silent: `/`, `/ui` and `/login` touch no subsystem; `GET /admin/quotas`
+  reads its map without `require`; `GET /admin/audit` has only `requireOperator`.
+
+A documentation fix, not a behaviour change — the server was right and the published contract was incomplete,
+which is the failure `OpenApiCoverageTest` exists for one level up: *an incomplete contract reads exactly like
+a complete one.* The licence is per-operation, so an **undocumented** 501 still fails: removing the declaration
+from `GET /admin/users` reddens the test naming it, which is what separates this from excluding 501 wholesale.
+
+### No manifest row, for the second commit running
+
+The budget is at **367 of 367**. The falsification was watched and is recorded here. Raising the ceiling a
+second time in one day — having argued it up from 91 this morning for the session-delegation claim — for a
+contract-completeness claim would be exactly the move the budget guard warns about, and the previous entry
+declined a row on the same reasoning. Consistency is the point: a budget that yields twice a day is not a
+budget.
+
+### What this cannot say
+
+**Nothing about the admin port's 24 POST operations under a live operator session.** Still out of reach of a
+sweep, by their nature rather than by omission.
+
+**Nothing about whether a GET mutates.** The safety of the subset is assumed from the method, as above.
+
+**Nothing about the five operations judged unable to 501.** That reading is from the handlers; it is an
+argument, and an argument is what the next person gets to check rather than a test.
+
+**Windows is unchanged** — last green `01067c3`, 42 ledger entries ago.

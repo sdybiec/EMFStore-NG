@@ -254,6 +254,7 @@ paths:
           description: The tenant status (status null if unknown).
           content: { application/json: { schema: { $ref: '#/components/schemas/TenantStatus' } } }
         "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
 
   /admin/tenants/{tenant}/suspend:
     post:
@@ -263,6 +264,7 @@ paths:
         "200": { description: Suspended., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
         "403": { $ref: '#/components/responses/Forbidden' }
         "400": { $ref: '#/components/responses/BadRequest' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
 
   /admin/tenants/{tenant}/resume:
     post:
@@ -272,6 +274,7 @@ paths:
         "200": { description: Resumed., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
         "403": { $ref: '#/components/responses/Forbidden' }
         "409": { $ref: '#/components/responses/Conflict' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
 
   /admin/tenants/{tenant}/delete:
     post:
@@ -291,6 +294,7 @@ paths:
         "403": { $ref: '#/components/responses/Forbidden' }
         "409": { $ref: '#/components/responses/Conflict' }
         "400": { $ref: '#/components/responses/BadRequest' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
 
   /admin/tenants/{tenant}/hold:
     post:
@@ -299,6 +303,7 @@ paths:
       responses:
         "200": { description: Hold placed., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
         "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
 
   /admin/tenants/{tenant}/release:
     post:
@@ -307,6 +312,7 @@ paths:
       responses:
         "200": { description: Hold released., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
         "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
 
   /admin/snapshots/{project}:
     get:
@@ -353,6 +359,7 @@ paths:
       responses:
         "200": { description: Cleared., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
         "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
 
   /admin/quotas:
     get:
@@ -566,6 +573,7 @@ paths:
       responses:
         "200": { description: An open text/event-stream. }
         "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
 
   /admin/users:
     get:

@@ -188,20 +188,23 @@ class AnAuthenticatedCallerCannotFaultThePortTest {
                 ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofString("{}");
         HttpRequest request = HttpRequest.newBuilder(URI.create(base + concrete(op.path())))
-                // A live session turns the SSE routes into reads that never end; the unissued-session sweep
-                // never meets this because they are refused before streaming.
-                .timeout(Duration.ofSeconds(3))
+                .timeout(Duration.ofSeconds(5)) // bounds a route that never responds, which is not the same
                 .header("X-Session-Id", session)
                 .header("Content-Type", "application/json")
                 .method(op.method().toUpperCase(java.util.Locale.ROOT), body)
                 .build();
-        try {
-            return HttpClient.newHttpClient()
-                    .send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
-                    .statusCode();
-        } catch (java.net.http.HttpTimeoutException streaming) {
-            return 200; // a stream that opened and kept flowing is a success, not a fault
-        }
+        // The body is deliberately not read. This originally used `ofString` with a three-second request
+        // timeout and a comment claiming that handled the SSE routes; **it does not**, and the admin-port
+        // version of this sweep had to be killed twice before the reason was clear. `HttpRequest.timeout`
+        // bounds time-to-RESPONSE, not body completion: an event stream sends its headers at once, so the
+        // response has "arrived" and the timeout stops applying while the body never ends. This test passed
+        // only because /projects/{id}/events refuses a header-authenticated caller before streaming -- a
+        // latent hang one routing change away, not a handled case. `ofPublisher` completes as soon as the
+        // headers do and leaves the body to a subscriber that never arrives.
+        return HttpClient.newHttpClient()
+                .sendAsync(request, HttpResponse.BodyHandlers.ofPublisher())
+                .get(10, java.util.concurrent.TimeUnit.SECONDS)
+                .statusCode();
     }
 
     private static String concrete(String template) {
