@@ -25360,3 +25360,72 @@ first; the gate was green at `6a5c2490`, four commits back, and every commit sin
 two one-method changes.
 
 **Windows is unchanged** — last green `01067c3`, 22 ledger entries ago.
+
+## 2026-10-29 — the typed 451, taken on request, and the split-package question that decided where it lives
+
+The decision raised two entries ago came back as *add it*. `DataResidencyOnALaunchedNodeTest` **8 of 8**,
+`repository-server` 1,126 / 0 / 23, integration tests **1,456 / 0 / 59**, `rcp-resolve` **3 of 3**. Shipped as
+`204dc2ad`; this entry carries the gate result the commit said would follow.
+
+### One shared type, because that is what the neighbours are
+
+`RepositoryHttpClient.mapError` gave 423, 429 and both flavours of 503 their own types and fell through to
+`TransportException("server error 451: …")` for a jurisdictional refusal — so the distinction the server took
+care to draw survived only as text, and a caller acting on it had to match a sentence nobody meant as an
+interface.
+
+The fix is not a client-side twin. `NodeDrainingException`, `RateLimitedException` and
+`PayloadTooLargeException` are all **one type in `repository-core`**, raised by the server and rebuilt by the
+client from a response, and `ResidencyViolationException` is now one too: moved out of `repository-server`,
+the server's copy deleted, every reference updated, and a message constructor added beside the server's
+three-argument one with the reason both exist.
+
+### Where it went, and the reason it is not the obvious place
+
+The obvious home was a `governance` package in core, mirroring the server's. **That would have split the
+package across two jars** — `ResidencyRegistry`, `LegalHoldRegistry` and `WormAuditLog` stay in
+`repository-server`'s `governance` — and the RCP bundles consume the SDK **by package**, which is the hazard
+ADR 0010's split-package firewall exists for. So it sits in `security`, next to `AccessDeniedException`, which
+is the better neighbour on the merits as well: same shape of refusal, answering a different question, and the
+client maps them from different statuses.
+
+**That reasoning was checked rather than trusted.** A public class changing jars is exactly what a Tycho
+resolve sees and a source scan does not — a bundle reaching the old package through a method chain appears in
+no `import` statement. `rcp-resolve` ran before the commit and all three checks pass, with the two Tycho
+tiers at 45.0 s and 110.9 s. Those are *resolving* times: the same two tiers refuse in under ten seconds when
+the jar guard bites, which is the distinction the previous sweep entry recorded.
+
+### Two assertions, because the type alone is not the remedy
+
+A caller whose remedy is "retry against the right fleet" needs the tenant, the region its data belongs to and
+the region it reached — all three live in the server's message. A typed exception carrying the status line
+instead would satisfy a type assertion and strand the caller exactly as before. So: the type, and the
+wording. Falsified both ways — mapping removed gives `TransportException`; type kept with the message
+replaced fails the wording half with `refused for legal reasons` printed in the failure.
+
+### Two documents that the change made false, fixed with it
+
+`DataResidencyOnALaunchedNodeTest` **documented this gap as its reason for reading raw statuses**. That
+sentence had to go, and the raw reads stay for a reason worth stating: the status and the type are two claims,
+and a client mapping 451 correctly while the server answered 403 would pass the typed test while losing the
+thing 451 was chosen for.
+
+The second was mine, written an hour earlier. The new class's javadoc claimed the move gives the Hessian
+surface the type "for free". **Softened to what is established**: the type is on the client's classpath, so an
+RPC caller can name it; whether that transport delivers it across the wire is untested, and the javadoc now
+says so rather than implying a second surface was covered.
+
+### What this cannot say
+
+**Nothing about the Hessian surface**, as above. It serialises exceptions rather than mapping statuses, and no
+test drives a residency refusal through it.
+
+**Nothing about structured fields.** The three facts a caller needs are in a message, parsed by nobody; a
+caller that wants to route automatically still has to read prose. Response headers would fix that
+(`X-Vellum-Residency-*`, the shape the 402/409/503 discriminators already use) and that is a server change on
+a surface this entry did not touch — **raised, not taken**.
+
+**No sweep or torture run.** The module runs and the one gate workflow the change could plausibly break are
+the checks; the full gate was green at `6a5c2490`.
+
+**Windows is unchanged** — last green `01067c3`, 23 ledger entries ago.
