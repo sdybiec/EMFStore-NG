@@ -134,4 +134,57 @@ class SecuredResidencyEnforcementTest {
 
         assertDoesNotThrow(() -> unconfigured.checkout(alice, US_PROJECT));
     }
+
+    /**
+     * <b>Residency and the tenant lifecycle share one project-to-tenant field, so a second, different resolver
+     * is refused rather than silently winning.</b>
+     *
+     * <h2>Why this is a test and not a comment</h2>
+     *
+     * Both {@code withResidency} and {@code withTenantLifecycle} take a resolver, and both wrote the same
+     * field: whichever was called last decided the boundary for <em>both</em> controls while the other
+     * caller's argument sat dead. The launcher passes one function to both, so nothing misbehaved — the defect
+     * was that nothing could have told you if it had.
+     *
+     * <p>It surfaced from an injection that did not fire. Replacing the resolver the launcher hands
+     * {@code wireResidency} reddened the integration residency test that configures no tenants and left the one
+     * that configures {@code vellum.tenants} green, because installing a lifecycle afterwards overwrote the
+     * injection with the real resolver. Two tests of the same control, disagreeing because of which of them
+     * happened to install a second consumer.
+     */
+    @Test
+    void aSecondDifferentTenantResolverIsRefusedRatherThanOverwritingTheFirst() {
+        SecuredRepositoryService service = new SecuredRepositoryService(
+                new RepositoryService(new InMemoryPersistenceProvider()), sessions, new AclAuthorizationStrategy());
+        java.util.function.Function<String, String> boundary = TENANT_OF::get;
+
+        service.withResidency(new ResidencyRegistry("eu-west"), boundary);
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> service.withTenantLifecycle(
+                        new com.humanfactor.emf.repository.admin.tenant.TenantLifecycle(
+                                new com.humanfactor.emf.repository.crypto.InMemoryTenantKeyring(), null,
+                                new com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog()),
+                        projectId -> "somebody-else"),
+                "a second consumer installed its own project-to-tenant resolver and the first caller's was "
+                        + "silently replaced -- which is the state the residency javadoc says must not exist, "
+                        + "reached without anything saying so");
+        assertTrue(refused.getMessage().contains("withTenantLifecycle")
+                        && refused.getMessage().contains("one answer"),
+                "the refusal must name the caller that disagreed and why one answer is required: "
+                        + refused.getMessage());
+    }
+
+    /** The same resolver twice is the launcher's own shape and must stay legal. */
+    @Test
+    void theSameResolverPassedToBothConsumersIsFine() {
+        SecuredRepositoryService service = new SecuredRepositoryService(
+                new RepositoryService(new InMemoryPersistenceProvider()), sessions, new AclAuthorizationStrategy());
+        java.util.function.Function<String, String> boundary = TENANT_OF::get;
+
+        service.withResidency(new ResidencyRegistry("eu-west").pin("acme", "us-east"), boundary);
+        assertDoesNotThrow(() -> service.withResidency(new ResidencyRegistry("eu-west"), boundary),
+                "re-installing residency with the same resolver was refused, so the guard is refusing the "
+                        + "launcher's own shape rather than a disagreement");
+    }
 }

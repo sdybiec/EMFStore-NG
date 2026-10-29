@@ -156,7 +156,7 @@ public final class SecuredRepositoryService {
     public SecuredRepositoryService withResidency(ResidencyRegistry residency,
                                                   java.util.function.Function<String, String> tenantOfProject) {
         this.residency = Objects.requireNonNull(residency, "residency");
-        this.tenantOfProject = Objects.requireNonNull(tenantOfProject, "tenantOfProject");
+        this.tenantOfProject = requireOneResolver(tenantOfProject, "withResidency");
         return this;
     }
 
@@ -174,8 +174,44 @@ public final class SecuredRepositoryService {
             com.humanfactor.emf.repository.admin.tenant.TenantLifecycle tenants,
             java.util.function.Function<String, String> tenantOfProject) {
         this.tenants = Objects.requireNonNull(tenants, "tenants");
-        this.tenantOfProject = Objects.requireNonNull(tenantOfProject, "tenantOfProject");
+        this.tenantOfProject = requireOneResolver(tenantOfProject, "withTenantLifecycle");
         return this;
+    }
+
+    /**
+     * The project-to-tenant resolver, which <b>two</b> {@code with*} methods supply and <b>one</b> field holds.
+     *
+     * <h2>What this refuses, and the run that found it</h2>
+     *
+     * {@link #withResidency} and {@link #withTenantLifecycle} each take a resolver and each wrote this field,
+     * so the later call silently won for <em>both</em> controls and the earlier call's argument was dead. The
+     * launcher passes the same function to both, so the behaviour was correct — but the shape allowed exactly
+     * the state the residency javadoc above says must never exist, and allowed it invisibly: an argument that
+     * looks load-bearing, is ignored, and leaves residency enforcing against whichever boundary the tenant
+     * lifecycle was given.
+     *
+     * <p>Found by an injection that failed to fire. A test replaced the resolver handed to {@code wireResidency}
+     * in the launcher, expecting a residency test to redden; the integration test that configures
+     * {@code vellum.tenants} stayed <b>green</b>, because installing a tenant lifecycle overwrote the injected
+     * resolver with the real one, while the test that configures no tenants reddened as predicted. The
+     * difference between two residency tests was which one happened to install a lifecycle afterwards.
+     *
+     * <p>So the field stays single — one deployment, one answer to "whose data is this" — and a second,
+     * <em>different</em> resolver is now a loud failure instead of a silent overwrite. Compared by identity on
+     * purpose: two lambdas that behave alike are still two statements of one boundary, and the fix for that is
+     * to pass the same one, which is what the launcher does.
+     */
+    private java.util.function.Function<String, String> requireOneResolver(
+            java.util.function.Function<String, String> incoming, String caller) {
+        Objects.requireNonNull(incoming, "tenantOfProject");
+        if (tenantOfProject != null && tenantOfProject != incoming) {
+            throw new IllegalStateException(caller + " was given a different project-to-tenant resolver than "
+                    + "the one already installed. One field holds it, so the second call would silently decide "
+                    + "the boundary for residency AND the tenant lifecycle, and the first caller's resolver "
+                    + "would be dead. Pass the same resolver to both -- a deployment has one answer to 'whose "
+                    + "data is this', not two");
+        }
+        return incoming;
     }
 
     /**

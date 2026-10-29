@@ -25075,3 +25075,86 @@ install; no single `--all` invocation has had all 52 green at this commit, and t
 over two runs rather than one.
 
 **Nothing about Windows.** Unchanged — last green `01067c3`, 18 ledger entries ago.
+
+## 2026-10-29 — one field, two setters: an injection that failed to fire found the defect the test was wrong about
+
+`repository-server` **1,126 / 0 / 23**, integration tests **1,451 / 0 / 59**, docs-tagged green. Production
+diff one private method. **The test this started as was built on a false claim, and the thing that disproved
+the claim is the finding.**
+
+### What I set out to assert, and why it looked worth asserting
+
+`ServerLauncher` builds one `tenantOfProject` resolver from `vellum.governance.project-tenants` and hands it
+to six consumers — the shredding keyring, the caching provider, residency, the tenant lifecycle. The comment
+beside the residency call says why: *"three controls disagreeing about which tenant owns a project would be
+three different answers to 'whose data is this', which is the one question all of them exist to answer."* The
+session's earlier entries recorded that crossing as untested, so `OneResolverAnswersResidencyAndEncryptionTest`
+asserts it through the one channel that makes it observable without a seam: **both controls name the tenant.**
+Residency's 451 body names the tenant it refused for; a shred names the tenant it destroys. Same project, same
+name, three launches (share unpinned, read the 451 and shred, relaunch unpinned and read the key failure),
+with an unmapped project as the control throughout.
+
+### The claim it was written on, falsified by its own first injection
+
+The javadoc said the two sibling tests *cannot* catch a launcher that builds two disagreeing resolvers.
+Measured: replacing the resolver handed to `wireResidency` **reddens**
+`DataResidencyOnALaunchedNodeTest.theProjectToTenantMapIsWhatDecidesWhichPinApplies`, and the same substitution
+on the keyring side would redden `CryptoShredTest`. Each single-sided drift was already covered. The class was
+written to close a gap that was not open, and one injection said so.
+
+### What the injection found instead, which is a real defect
+
+**The injection left this new test green**, and the reason is the finding.
+`SecuredRepositoryService` holds **one** `tenantOfProject` field, and **two** setters wrote it:
+`withResidency(registry, resolver)` and `withTenantLifecycle(lifecycle, resolver)`. The launcher calls the
+first at line 1315 and the second at 1413, so **the lifecycle's argument silently won for both controls** and
+residency's was dead. This test configures `vellum.tenants`, which installs a lifecycle, so the real resolver
+overwrote the injected one; the sibling configures no tenants, nothing overwrote, and it reddened as predicted.
+**Two tests of one control disagreed about an injection because of which of them happened to install a second
+consumer.**
+
+Nothing misbehaved — the launcher passes the same function object to both. The defect is that **nothing could
+have told you if it had not**: an argument that looks load-bearing, is ignored, and leaves residency enforcing
+against whichever boundary the tenant lifecycle was handed. That is precisely the state the residency javadoc
+says must never exist, reachable in silence.
+
+### The fix, and why identity rather than equality
+
+A second, *different* resolver is now an `IllegalStateException` naming the caller and the reason; the same
+resolver twice stays legal, because that is the launcher's own shape (re-installing residency with the same
+function must not throw). Compared by **identity on purpose**: two lambdas that behave alike are still two
+statements of one boundary, and the remedy is to pass the same one. Checked before changing anything — no
+caller anywhere in the tree passes two different resolvers to one instance, so this breaks nothing.
+
+Falsified: with the comparison removed, exactly
+`aSecondDifferentTenantResolverIsRefusedRatherThanOverwritingTheFirst` fails and the same-resolver control
+holds. Its first draft also failed for the wrong reason — a `null` lifecycle tripped
+`Objects.requireNonNull(tenants)` before the resolver check, which is the primary argument being validated
+first and correct; the test now builds a real `TenantLifecycle`.
+
+### The integration test is kept, with a narrower claim written into it
+
+Not deleted, because the claim it *can* support is real and no sibling reaches it: the two controls agree **on
+one node about one project**, so two resolvers reading the same key but differing in normalisation —
+case-folding, trimming, a different default — satisfy both siblings and disagree here. The javadoc now says
+that, says the opening claim was measured false, and points at the unit test for what the injection actually
+found. **A test whose stated reason for existing turns out to be wrong is worth keeping only at the strength
+it can carry, and the correction belongs in the file rather than in this entry alone.**
+
+### What this cannot say
+
+**Nothing about the other four consumers.** The caching provider, the shredding keyring and the tenant
+lifecycle each take the resolver as a constructor or factory argument rather than through this field, so the
+new guard does not cover them; a future caller could still hand `CachingProviderFactory.assemble` a different
+function and nothing would notice. The field was fixable because it is one field; the arguments are not the
+same shape.
+
+**Nothing about `vellum.tenants` as the switch.** That this test installs a lifecycle and the sibling does not
+is a fixture difference that mattered once and is now recorded; neither test asserts anything about the
+lifecycle itself.
+
+**No sweep or torture run at this commit.** The gate was green at `6a5c2490`, one commit back, and this change
+is one private method plus tests; the module runs are the broad check and the `install` the RCP guard needs
+was run before them.
+
+**Windows is unchanged** — last green `01067c3`, 19 ledger entries ago.
