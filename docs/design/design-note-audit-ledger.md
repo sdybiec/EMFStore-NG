@@ -26566,3 +26566,80 @@ table, and the same derivation would apply to it unchanged. Not done here.
 **Nothing about a valid session on a malformed body**, which is where the remaining 500s live.
 
 **Windows is unchanged** — last green `01067c3`, 39 ledger entries ago.
+
+## 2026-10-29 — both ports' `/login` faulted on `{}`, and the check meant to find it was hiding it
+
+`repository-server` **1,132 / 0 / 23**, integration tests **1,464 / 0 / 59**, manifest guards **7 / 7**,
+manifest at **367 rows** — the ceiling's last slot. Production diff: **two validations**, one per port.
+
+### Extending the route probe to the admin port, which is where it got interesting
+
+The last entry listed the admin contract as a known extension: `admin-openapi.yaml` is a second document with
+its own dispatch table, and the derivation applies to it unchanged. Done here — and worth doing together
+rather than separately, because the CORS work three commits ago found `vellum.allowed-origins` reaching only
+one of these two ports, and the reason that went unnoticed was that every check in the area looked at one port.
+
+Both ports now run from one launched node, each against its own contract, with per-port anti-vacuity floors.
+
+### The defect: a stranger could fault either port's login
+
+`POST /login` with a body of `{}` answered **500** on **both** ports. `username` and `password` come back null,
+`Credentials` is a plain record that checks nothing, and whatever the authentication strategy then threw was
+not an `AuthenticationException`, so it escaped the handler's catch and the error mapper's last line turned it
+into a 500. **On the one route that must be reachable with no credentials at all.** Two validations, one per
+port: a missing field is an `IllegalArgumentException`, which the mapper already renders as 400.
+
+### How the probe hid it, which is the part worth keeping
+
+The 5xx branch sat **inside the guarded arm**:
+
+```
+if (op.publicRoute()) { … } else if (2xx) { served } else if (5xx) { wrongRefusal }
+```
+
+`/login` is marked `security: []`, so it took the first arm and its 500 was **never recorded**. The check
+written to find unauthenticated faults could not see a fault on the routes that need no authentication — the
+worst version of the defect, invisible to the instrument built for it, because the instrument treated "public"
+as "nothing to check" rather than as "the first thing a stranger reaches".
+
+It surfaced only from a throwaway `System.out.println` of the status distribution, added to answer a different
+question. That is the second time in this session a status-distribution print has paid for itself, and both
+times the question it was added for was not the one it answered.
+
+The 5xx test now comes first, for every route whatever its security.
+
+### The other hole the same print exposed, and its control
+
+Every 4xx but 401 is tolerated for a guarded route — deliberately, from the last entry's reasoning about
+malformed bodies. But that makes a port whose routes all **404** indistinguishable from one that refuses
+properly: a wrong base URL, a renamed prefix, requests never reaching the dispatch table, and every assertion
+still passes. **The admin half had no evidence it was reaching the admin port at all.**
+
+So each port must now show at least 20 routes answering exactly 401. Measured at 25 (repository) and 28
+(admin); the floor sits well under both because the point is to catch a collapse, not to pin a count that
+moves whenever a route is added. **Proven, not assumed**: driving the admin contract against the repository
+port fails with *"only 0 of the admin contract's guarded routes answered 401"*.
+
+### A row of mine that the manifest caught, two commits later
+
+`everyRowsSubjectStillNamesATestThatExists` failed: renaming the test method to cover both ports broke the
+subject of the row added last commit. The guard's message is the useful part — *"a row's address and its
+subject rot independently, and renaming a test method breaks only the second"* — and the anchor check passed
+for that row throughout. Re-pointed and replayed.
+
+### What this cannot say
+
+**Nothing about a valid session on a malformed body.** Still 500 in places, still raised rather than fixed,
+because turning that into a 400 changes what the ports promise for every malformed body and not just these.
+
+**Nothing about the ordering on the 4xx routes** — the twenty-route question from the last entry, unchanged and
+still a decision rather than a defect.
+
+**Nothing about authorization**, on either port: both now refuse a session that does not exist, and what a
+session that *does* exist may do is the ACL's business.
+
+**Nothing about routes neither contract documents.** The derivation's completeness rests on
+`OpenApiCoverageTest` holding each document to parity with its dispatch table; an undispatched-but-documented
+or dispatched-but-undocumented route is that tier's finding, not this one's.
+
+**Windows is unchanged** — last green `01067c3`, 40 ledger entries ago.

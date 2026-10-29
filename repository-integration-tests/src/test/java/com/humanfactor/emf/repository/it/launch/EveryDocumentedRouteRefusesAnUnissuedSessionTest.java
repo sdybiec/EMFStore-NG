@@ -89,8 +89,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class EveryDocumentedRouteRefusesAnUnissuedSessionTest {
 
-    private static final Path CONTRACT = Path.of("..").toAbsolutePath().normalize()
-            .resolve("deploy/api/openapi.yaml");
+    private static final Path REPO = Path.of("..").toAbsolutePath().normalize();
+
+    /** One port, the contract that describes it, and the floor its guarded-operation count must clear. */
+    private record Port(String label, Path contract, int minimumGuarded) { }
+
+    private static final Port REPOSITORY_PORT =
+            new Port("repository", REPO.resolve("deploy/api/openapi.yaml"), 30);
+    private static final Port ADMIN_PORT =
+            new Port("admin", REPO.resolve("deploy/api/admin-openapi.yaml"), 25);
 
     private static final String NEVER_ISSUED = "never-issued-session-id";
 
@@ -100,49 +107,29 @@ class EveryDocumentedRouteRefusesAnUnissuedSessionTest {
      * this cannot become a list of excuses.
      */
     private static final Map<String, String> EXEMPT = Map.of(
-            "post /logout",
+            "repository post /logout",
             "Idempotent — an already-expired or unknown session is a no-op.");
 
     /** One documented operation: its path template, its HTTP method, and whether the contract exempts it. */
     private record Operation(String path, String method, boolean publicRoute) { }
 
+    /**
+     * <b>Both ports, one launched node.</b> The admin port is the operator surface — drain, TLS reload, tenant
+     * lifecycle, user administration — so an unauthenticated route there is strictly worse than one on the
+     * repository port, and it has its own handlers, its own dispatch table and its own contract. Running the two
+     * together is not thoroughness for its own sake: the earlier CORS work found that
+     * {@code vellum.allowed-origins} reached only one of these two ports, and the reason it went unnoticed for
+     * so long is that every check in this area looked at one port.
+     */
     @Test
-    void everyRouteTheContractGuardsRefusesASessionThatWasNeverIssued() throws Exception {
-        List<Operation> operations = operations();
-
-        // Anti-vacuity on the parse. A YAML reshuffle that stopped matching would otherwise retire this tier
-        // silently, and every assertion below is satisfied by an empty list.
-        long guarded = operations.stream().filter(o -> !o.publicRoute()).count();
-        assertTrue(guarded >= 30,
-                "expected the contract's guarded operations, parsed " + guarded + " of " + operations.size()
-                        + " — the parser, not the contract, is the likely defect");
-        assertTrue(operations.stream().anyMatch(Operation::publicRoute),
-                "parsed no public operations, so the control below cannot distinguish a port that refuses "
-                        + "everything from one that authenticates");
-
+    void everyRouteEitherContractGuardsRefusesASessionThatWasNeverIssued() throws Exception {
         List<String> served = new ArrayList<>();
         List<String> wrongRefusal = new ArrayList<>();
         List<String> publicRefused = new ArrayList<>();
 
         try (ServerLauncher.Node node = ServerLauncher.launch(config())) {
-            String base = "http://localhost:" + node.repositoryPort();
-            for (Operation op : operations) {
-                int status = send(base, op);
-                if (op.publicRoute()) {
-                    if (status == 401) {
-                        publicRefused.add(op.method() + " " + op.path());
-                    }
-                    continue;
-                }
-                if (status == 401) {
-                    continue;
-                }
-                if (status >= 200 && status < 300) {
-                    served.add(op.method() + " " + op.path());
-                } else if (status >= 500) {
-                    wrongRefusal.add(op.method() + " " + op.path() + " -> " + status);
-                }
-            }
+            drive(REPOSITORY_PORT, node.repositoryPort(), served, wrongRefusal, publicRefused);
+            drive(ADMIN_PORT, node.adminPort(), served, wrongRefusal, publicRefused);
         }
 
         assertEquals(List.of(), publicRefused,
@@ -152,9 +139,9 @@ class EveryDocumentedRouteRefusesAnUnissuedSessionTest {
         assertEquals(new java.util.TreeSet<>(EXEMPT.keySet()), new java.util.TreeSet<>(served),
                 "a route documented as requiring a session answered successfully to one that was never issued, "
                         + "or an exempt route stopped doing so. A new entry on the left is an unauthenticated "
-                        + "route on the open JSON port — and both inward session tiers stay green for it, since "
-                        + "the handler either never reaches SecuredRepositoryService or reaches it with a "
-                        + "session of its own making. A missing one means EXEMPT is stale: delete the entry");
+                        + "route on an open port — and both inward session tiers stay green for it, since the "
+                        + "handler either never reaches SecuredRepositoryService or reaches it with a session of "
+                        + "its own making. A missing one means EXEMPT is stale: delete the entry");
         assertEquals(List.of(), wrongRefusal,
                 "these routes answered 5xx to a caller with no valid session. A 4xx here is a defensible "
                         + "ordering choice — this probe sends an empty body and no query parameters, so the "
@@ -163,19 +150,75 @@ class EveryDocumentedRouteRefusesAnUnissuedSessionTest {
                         + "its own bad request");
     }
 
+    /** Drives every operation one contract documents against the port it describes. */
+    private static void drive(Port port, int tcpPort, List<String> served, List<String> wrongRefusal,
+            List<String> publicRefused) throws Exception {
+        List<Operation> operations = operations(port.contract());
+
+        // Anti-vacuity on the parse, per port. A YAML reshuffle that stopped matching would otherwise retire
+        // this tier silently, and every assertion in the caller is satisfied by an empty list.
+        long guarded = operations.stream().filter(o -> !o.publicRoute()).count();
+        assertTrue(guarded >= port.minimumGuarded(),
+                "expected the " + port.label() + " contract's guarded operations, parsed " + guarded + " of "
+                        + operations.size() + " — the parser, not the contract, is the likely defect");
+        assertTrue(operations.stream().anyMatch(Operation::publicRoute),
+                "parsed no public operations from the " + port.label() + " contract, so the control cannot "
+                        + "distinguish a port that refuses everything from one that authenticates");
+
+        String base = "http://localhost:" + tcpPort;
+        int refusedForTheSession = 0;
+        for (Operation op : operations) {
+            String name = port.label() + " " + op.method() + " " + op.path();
+            int status = send(base, op);
+            // A 5xx is recorded whatever the route's security, and that ordering matters: this branch used to
+            // sit inside the guarded arm, so a PUBLIC route faulting was not recorded at all. Both ports'
+            // POST /login answered 500 to `{}` for exactly as long as that hole existed, which is the worst
+            // version of this defect -- no credentials needed to reach it -- hidden by the check meant to find
+            // it. A public route is the one a stranger reaches first, not the one to stop looking at.
+            if (status >= 500) {
+                wrongRefusal.add(name + " -> " + status);
+            } else if (op.publicRoute()) {
+                if (status == 401) {
+                    publicRefused.add(name);
+                }
+            } else if (status >= 200 && status < 300) {
+                served.add(name);
+            } else if (status == 401) {
+                refusedForTheSession++;
+            }
+        }
+
+        // ...and the refusals have to be ABOUT the session. Every 4xx other than 401 is tolerated above, so a
+        // port whose routes all 404 -- a wrong base URL, a renamed prefix, requests never reaching the dispatch
+        // table at all -- would satisfy every assertion in the caller while testing nothing. Measured at 25
+        // (repository) and 28 (admin); the floor is well under both, because the point is to catch a collapse,
+        // not to pin a count that moves whenever a route is added.
+        assertTrue(refusedForTheSession >= 20,
+                "only " + refusedForTheSession + " of the " + port.label() + " contract's guarded routes "
+                        + "answered 401. The rest refused for some other reason, so this run says little about "
+                        + "the session check — the likely cause is requests not reaching the routes at all");
+    }
+
     /**
      * Every exemption quotes the contract that licenses it, verbatim. A reason this test merely asserts about
-     * itself would make {@code EXEMPT} a list of excuses; a reason that has to be findable in
-     * {@code openapi.yaml} ties it to the published promise, and removing that promise breaks this test rather
-     * than silently widening what the port may serve unauthenticated.
+     * itself would make {@code EXEMPT} a list of excuses; a reason that has to be findable in the published
+     * document ties it to the promise, and removing that promise breaks this test rather than silently widening
+     * what a port may serve unauthenticated.
+     *
+     * <p>The quote must be in <em>that route's own</em> contract, keyed by the port label the entry carries —
+     * otherwise an admin exemption could be licensed by a sentence in the repository document, which is the
+     * cross-port confusion this whole area has already produced once.
      */
     @Test
-    void everyExemptionIsLicensedByTheContract() throws Exception {
-        String contract = Files.readString(CONTRACT, StandardCharsets.UTF_8);
+    void everyExemptionIsLicensedByItsOwnContract() throws Exception {
+        Map<String, String> contracts = Map.of(
+                REPOSITORY_PORT.label(), Files.readString(REPOSITORY_PORT.contract(), StandardCharsets.UTF_8),
+                ADMIN_PORT.label(), Files.readString(ADMIN_PORT.contract(), StandardCharsets.UTF_8));
         List<String> unlicensed = new ArrayList<>();
         EXEMPT.forEach((route, reason) -> {
-            if (!contract.contains(reason)) {
-                unlicensed.add(route + ": \"" + reason + "\" is not in openapi.yaml");
+            String contract = contracts.get(route.substring(0, route.indexOf(' ')));
+            if (contract == null || !contract.contains(reason)) {
+                unlicensed.add(route + ": \"" + reason + "\" is not in that port's own contract");
             }
         });
         assertEquals(List.of(), unlicensed,
@@ -194,12 +237,12 @@ class EveryDocumentedRouteRefusesAnUnissuedSessionTest {
      * Every operation in the document, in file order. {@code security: []} inside an operation marks it public;
      * the document's top-level {@code security} covers the rest, so absence means guarded.
      */
-    private static List<Operation> operations() throws Exception {
+    private static List<Operation> operations(Path contract) throws Exception {
         List<Operation> found = new ArrayList<>();
         String path = null;
         String method = null;
         boolean isPublic = false;
-        for (String line : Files.readString(CONTRACT, StandardCharsets.UTF_8).split("\n", -1)) {
+        for (String line : Files.readString(contract, StandardCharsets.UTF_8).split("\n", -1)) {
             Matcher p = PATH.matcher(line);
             Matcher m = METHOD.matcher(line);
             if (p.matches()) {

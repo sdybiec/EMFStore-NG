@@ -1625,6 +1625,12 @@ public final class RepositoryHttpServer {
 
     private Object login(Map<String, Object> body) {
         String username = (String) body.get("username");
+        // A missing field is a malformed request (400), not a server fault. Without this, POST /login {} reached
+        // the authentication strategy with two nulls and threw out to the error mapper as a 500 -- on the one
+        // route that has to be reachable with no credentials at all, so any stranger could fault either port.
+        if (username == null || body.get("password") == null) {
+            throw new IllegalArgumentException("username and password are required");
+        }
         try {
             Session s = sessions.login(new Credentials(username, (String) body.get("password")));
             recordAuth("login-success", username, null);

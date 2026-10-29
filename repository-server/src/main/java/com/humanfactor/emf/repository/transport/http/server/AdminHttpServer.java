@@ -576,6 +576,11 @@ public final class AdminHttpServer {
     }
 
     private Object login(Map<String, Object> body) {
+        // A missing field is a malformed request (400), not a server fault — the same fix as the repository
+        // port's login, found by the same probe, because both faulted on POST /login {} with no credentials.
+        if (body.get("username") == null || body.get("password") == null) {
+            throw new IllegalArgumentException("username and password are required");
+        }
         Session s = sessions.login(new Credentials((String) body.get("username"), (String) body.get("password")));
         return Json.obj("sessionId", s.id().value(), "username", s.username());
     }
