@@ -70,11 +70,37 @@ class SessionScopedRepositoryCarriesEveryEndpointCallTest {
     private static final ModelElementId BOOK = ModelElementId.fromString("book");
     private static final LogMessage LOG = new LogMessage("alice", Instant.EPOCH, "edit");
 
+    /**
+     * <b>Every interface this adapter serves, not just the first one.</b> This enumerated
+     * {@code RepositoryEndpoint} alone for as long as it existed, while the class has always implemented
+     * <b>four</b> — {@code RepositoryEndpoint}, {@code SnapshotSource}, {@code ProjectManagementEndpoint},
+     * {@code MetamodelEndpoint} — and {@code JettyHessianServer} serves <b>three</b> of them on their own
+     * routes. So the paragraph above claiming "a new {@code default} fails here, on the build that adds it"
+     * was true of one interface in four, and a quiet default on either of the other two guarded routes would
+     * have passed exactly as {@code renewLock} did. The trap was documented, the guard was written, and the
+     * guard covered a quarter of the surface it described.
+     *
+     * <p>The set is taken from {@code getInterfaces()} rather than listed, so a fifth interface on this class
+     * is covered by existing — which is the fix for the gap and not merely for its instance. Transitive, because
+     * an interface that extends another contributes the parent's methods to the same dispatch.
+     */
     @Test
-    void theGuardedAdapterOverridesEveryMethodOfTheInterfaceItServes() {
-        List<Method> inherited = Arrays.stream(RepositoryEndpoint.class.getMethods())
+    void theGuardedAdapterOverridesEveryMethodOfEveryInterfaceItServes() {
+        List<Class<?>> served = interfacesOf(SessionScopedRepository.class);
+
+        // Anti-vacuity: the whole point of deriving the set is that it is bigger than one, and an empty or
+        // single-element set would restore the gap this test was broadened to close while staying green.
+        assertTrue(served.size() >= 4,
+                "expected the adapter's full interface set, found " + served + " — the derivation, not the "
+                        + "class, is the likely defect");
+
+        List<String> inherited = served.stream()
+                .flatMap(i -> Arrays.stream(i.getMethods()))
                 .filter(m -> !Modifier.isStatic(m.getModifiers()))
                 .filter(m -> !declaredBy(SessionScopedRepository.class, m))
+                .map(m -> m.getDeclaringClass().getSimpleName() + "." + m.getName())
+                .distinct()
+                .sorted()
                 .toList();
 
         assertTrue(inherited.isEmpty(),
@@ -82,6 +108,19 @@ class SessionScopedRepositoryCarriesEveryEndpointCallTest {
                         + "default runs here instead of reaching SecuredRepositoryService, so every guarded "
                         + "transport silently loses whatever that method promises — which is how lease renewal "
                         + "came to be unavailable over Hessian. Override it and delegate with the session.");
+    }
+
+    /** Every interface the class implements, transitively, each one a Hessian dispatch surface. */
+    private static List<Class<?>> interfacesOf(Class<?> type) {
+        java.util.Set<Class<?>> all = new java.util.LinkedHashSet<>();
+        java.util.Deque<Class<?>> pending = new java.util.ArrayDeque<>(Arrays.asList(type.getInterfaces()));
+        while (!pending.isEmpty()) {
+            Class<?> next = pending.removeFirst();
+            if (all.add(next)) {
+                pending.addAll(Arrays.asList(next.getInterfaces()));
+            }
+        }
+        return List.copyOf(all);
     }
 
     /**
@@ -129,6 +168,165 @@ class SessionScopedRepositoryCarriesEveryEndpointCallTest {
                 "the guarded adapter answered 'this endpoint cannot renew a lease', which a caller reads as "
                         + "'run on the lease you were granted' — so a long sync over any guarded transport can "
                         + "lose the project while the server was willing to extend it");
+    }
+
+    /**
+     * <b>The anonymous endpoint refuses on every surface, and its surface list is derived.</b>
+     *
+     * <p>{@code resolver(...)} answers a credential-less request with a {@code Proxy} that throws
+     * {@link com.humanfactor.emf.repository.security.AuthenticationException} from every call, so the refusal travels
+     * the transport's own error path instead of becoming a bare status. Its javadoc claims the proxy "implements
+     * <em>every</em> surface this class does … and it keeps doing so when a surface gains a method or the port
+     * gains a surface".
+     *
+     * <p><b>Half of that was false.</b> The surface list was four interface names typed by hand. A new method on
+     * an existing surface is covered for free — reflection does not care — but a new <em>interface</em> on
+     * {@code SessionScopedRepository} reached nothing, so an anonymous call on the fifth surface would have died
+     * on precisely the cast this proxy exists to prevent. The guarantee for methods was quietly doing duty for
+     * the guarantee about surfaces, in one sentence that asserted both.
+     *
+     * <p>So this asserts the parity the prose claims, against {@code getInterfaces()} rather than a list, which
+     * is also what the production side now derives. The structural test above makes a new interface's methods get
+     * overridden; without this one, nothing made the anonymous path learn the interface existed.
+     */
+    @Test
+    void theAnonymousEndpointImplementsEverySurfaceTheRealOneDoes() {
+        RepositoryEndpoint anonymous = SessionScopedRepository.resolver(null).resolve(null);
+
+        java.util.Set<Class<?>> real = new java.util.LinkedHashSet<>(
+                Arrays.asList(SessionScopedRepository.class.getInterfaces()));
+        java.util.Set<Class<?>> proxied = new java.util.LinkedHashSet<>(
+                Arrays.asList(anonymous.getClass().getInterfaces()));
+
+        assertTrue(real.size() >= 4, "expected the adapter's full interface set, found " + real);
+        assertEquals(real, proxied,
+                "the anonymous endpoint does not implement the same surfaces as the real one. A credential-less "
+                        + "call on a surface it is missing fails on the binding's cast instead of raising "
+                        + "AuthenticationException, so the client sees a connection failure where the server "
+                        + "meant to say 'not authenticated'. Derive the proxy's surface list from "
+                        + "getInterfaces() rather than typing it");
+
+        // The behavioural half, on a surface that is NOT RepositoryEndpoint: the point of the extra surfaces is
+        // that a call arriving on one of them refuses rather than dying on the cast, and asserting only through
+        // RepositoryEndpoint would pass with a single-surface proxy.
+        com.humanfactor.emf.repository.api.MetamodelEndpoint metamodels =
+                (com.humanfactor.emf.repository.api.MetamodelEndpoint) anonymous;
+        assertThrows(com.humanfactor.emf.repository.security.AuthenticationException.class,
+                () -> metamodels.declarationOf(PROJECT),
+                "an anonymous call on the metamodel surface did not raise AuthenticationException");
+
+        // ...and Object's methods are the one thing the handler special-cases, because a proxy that throws from
+        // toString is unusable in a log line. Asserted so that "every call throws" cannot be made true by
+        // breaking them.
+        assertTrue(anonymous.toString().contains("unauthenticated"),
+                "the anonymous endpoint's toString should name what it is, not throw: " + anonymous);
+    }
+
+    /**
+     * <b>Every override delegates <em>with the session</em>, which the structural tier cannot see.</b>
+     *
+     * <p>The tier above proves each method is overridden rather than inherited. That is the structural half of
+     * the trap, and the trap's own description is behavioural: *"the method exists, it is public, it returns the
+     * right type, and it does the wrong thing."* An override that delegates to something unsecured, or to the
+     * secured service with a session it invented, is overridden, is green up there, and has no access control.
+     * Nothing asserted otherwise for any call but one ({@code aDeclaredMetamodelReachesTheGuardedService}).
+     *
+     * <p>So: build the adapter on a session that was never issued, drive <b>every</b> method of every surface it
+     * serves, and require {@link com.humanfactor.emf.repository.security.AuthenticationException} from each.
+     * A method that answers never consulted {@code SessionManager}, because resolving an unissued id cannot
+     * succeed.
+     *
+     * <p><b>The exception type is the whole assertion, not "it threw".</b> Arguments here are type-defaults —
+     * nulls, zeros and {@code "x"} — so almost every one of these calls would also throw if the session check
+     * were skipped and argument validation ran instead. Accepting any {@code RuntimeException} would therefore
+     * pass on an adapter with no session check at all, which is the defect.
+     *
+     * <p><b>What the second assertion does and does not pin, measured by injecting both.</b> It reads
+     * "refused, but not for the session", which is validation ordered before authentication — and it is live:
+     * a dereference of the {@code byte[]} argument placed above the delegation in {@code uploadMetamodel} is
+     * caught, as {@code MetamodelEndpoint.uploadMetamodel -> NullPointerException}. But it only sees validation
+     * that the <em>type-defaults actually trip</em>. The first attempt at this injection was
+     * {@code if (projectId.isEmpty()) throw …}, and {@code defaultFor} hands strings {@code "x"}, so the check
+     * passed and <b>the test stayed green on a real ordering defect</b>. This paragraph originally claimed the
+     * assertion "pins the ordering"; it pins the ordering for arguments whose default is rejected, which is
+     * every object parameter and no string one. Stated rather than fixed by making the defaults hostile: an
+     * empty string would trip emptiness checks and miss length ones, and the fix for a sampled argument space
+     * is not a different sample.
+     */
+    @Test
+    void everyOverrideRefusesASessionThatWasNeverIssued() {
+        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("alice", "pw");
+        SessionManager sessions = new SessionManager(users);
+        SecuredRepositoryService secured =
+                new SecuredRepositoryService(service, sessions, new AclAuthorizationStrategy());
+        SessionScopedRepository adapter =
+                new SessionScopedRepository(secured, new SessionId("never-issued-session-id"));
+
+        List<Class<?>> served = interfacesOf(SessionScopedRepository.class);
+        List<String> answered = new java.util.ArrayList<>();
+        List<String> wrongFailure = new java.util.ArrayList<>();
+        int refused = 0;
+
+        for (Class<?> surface : served) {
+            for (Method m : surface.getMethods()) {
+                if (Modifier.isStatic(m.getModifiers())) {
+                    continue;
+                }
+                Object[] args = Arrays.stream(m.getParameterTypes())
+                        .map(SessionScopedRepositoryCarriesEveryEndpointCallTest::defaultFor)
+                        .toArray();
+                try {
+                    m.invoke(adapter, args);
+                    answered.add(surface.getSimpleName() + "." + m.getName());
+                } catch (java.lang.reflect.InvocationTargetException thrown) {
+                    Throwable cause = thrown.getCause();
+                    if (cause instanceof com.humanfactor.emf.repository.security.AuthenticationException) {
+                        refused++;
+                    } else {
+                        wrongFailure.add(surface.getSimpleName() + "." + m.getName() + " -> "
+                                + cause.getClass().getSimpleName());
+                    }
+                } catch (IllegalAccessException unreachable) {
+                    throw new AssertionError(unreachable);
+                }
+            }
+        }
+
+        // Anti-vacuity: an empty or tiny method set would make every assertion below trivially true, and the
+        // reflection here is exactly the kind of thing that silently resolves to nothing.
+        assertTrue(refused + answered.size() + wrongFailure.size() >= 40,
+                "expected the served surfaces' full method set, saw only "
+                        + (refused + answered.size() + wrongFailure.size()) + " calls — the reflection, not the "
+                        + "adapter, is the likely defect");
+
+        assertEquals(List.of(), answered,
+                "these methods answered a session that was never issued, so they do not reach "
+                        + "SecuredRepositoryService with the session this adapter was built for. Each is "
+                        + "overridden — the structural tier is green — and each is an unauthenticated call "
+                        + "served over every guarded transport");
+        assertEquals(List.of(), wrongFailure,
+                "these methods refused, but not for the session. With type-default arguments that means "
+                        + "validation ran before authentication, so an anonymous caller learns which arguments "
+                        + "a method would have accepted — and the refusal this test is looking for is being "
+                        + "produced by something other than the access check");
+    }
+
+    /** A harmless value of each parameter type, so the session check is what the call reaches first. */
+    private static Object defaultFor(Class<?> type) {
+        if (!type.isPrimitive()) {
+            return type == String.class ? "x" : null;
+        }
+        if (type == boolean.class) {
+            return false;
+        }
+        if (type == long.class) {
+            return 0L;
+        }
+        if (type == int.class) {
+            return 0;
+        }
+        throw new AssertionError("no default for primitive " + type);
     }
 
     private static InMemoryProject seed() {

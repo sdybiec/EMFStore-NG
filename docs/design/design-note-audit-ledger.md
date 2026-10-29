@@ -25008,3 +25008,1894 @@ rather than folded into this fix.
 inject-and-revert round.
 
 **Windows is unchanged** — last green `01067c3`, 17 ledger entries ago.
+
+## 2026-10-29 — the gate at `6a5c2490`: 52/52 and 1,450/0/41, and a fourth freshness guard
+
+Six commits had landed since the last sweep at `4e0ce1d3`, two of them production changes to `ServerLauncher`
+— a boot refusal and a list parser — and `repository-dist` feeds fifteen browser tiers. So this is the run
+that was owed. **Gate green, torture green, and the interesting part is a guard this file had never met.**
+
+### The sweep
+
+`--list` reported **52 checks across 6 workflows, 0 skipped** — every probe found what it needed, so this
+covers the whole gate rather than most of it. First pass: **50 PASS, 2 FAIL**, both `rcp-resolve` Tycho
+tiers. After one `mvn -B -ntp install -DskipTests`, `--workflow=rcp-resolve` came back **3 of 3**. Gate at
+52/52 across the two runs.
+
+### The fourth freshness guard, and why the pre-flight missed it
+
+`repository-rcp`'s pom carries an antrun macro, `require-fresh-vellum-jars`, which `<uptodate>`-checks five
+modules' `src/main` against their installed `0.2.3` jars in `~/.m2`:
+
+```
+repository-core is newer in the working tree than the jar installed in the local repository, or was never
+installed. The RCP bundles resolve it from there, not from the reactor, so this build would test the
+installed copy and pass.  Run:  mvn -B install -DskipTests
+```
+
+It was right. The `BasicPasswordPolicy` injection two commits ago was reverted by `cp`, which updates mtimes,
+and everything after it was `test` and `package` — never `install`. The same trap the server dist taught,
+one guard over, and **the guard's message states the consequence of not having it**: without this check the
+RCP tier would resolve the previous jar and pass.
+
+**`staleArtifacts([])` returned `[]` in the same minute.** It covers the engine bundle, the server dist and
+the `file:`-linked JS dists; it knows nothing about the local repository. So the pre-flight CLAUDE.md
+recommends is incomplete, and it now says so: two commands, not one.
+
+### The near-miss, which is the half worth keeping
+
+The two tiers died at **10.0 s and 6.8 s**, and CLAUDE.md attributes a 10–80 s Tycho failure to a missing
+`toolchains.xml`. The file was present and correct — jdk 21 at `$JAVA_HOME`, written two days earlier. Had the
+band been trusted, the fix would have been to write a file that already existed, twice, and conclude the
+container was broken. **The timing matched the documented symptom and the cause was unrelated**, which is the
+same error shape this file warns about for ratios: a number that fits a known story is not the story. Reading
+the log was the whole diagnosis, and the confirmation is also a timing figure — the same two tiers took
+**59.7 s and 122.3 s** once they actually resolved. CLAUDE.md's toolchains bullet now carries the
+counterexample.
+
+### The torture run, confirmed by its delta rather than its exit code
+
+**1,450 / 0 / 41** with `-Dvellum.torture=true`, against **1,450 / 0 / 59** from the ungated module run at
+this same commit minutes earlier: a difference of exactly **18**, which is the invariant, and the annotation
+count was taken in the same breath and is also 18. The gate provably opened.
+
+### What this run does not say about timing
+
+Nothing, deliberately. `HttpTortureTest` (175.0 s) and `TortureContentionTest` (209.4 s) both came in
+consistent with the ~1–2% tolerance the model claims for the two wait-bound classes, which is that model's
+standing prediction holding again — **not a new point in the per-class series**, which was declared finished
+as an instrument and must not grow another column. `PowerCutTortureTest` at 30.53 s sits inside a band whose
+own spread is 1.5× and carries nothing. And a single sweep's absolutes say nothing without a control that
+would have moved.
+
+### What this cannot say
+
+**Nothing about the two Tycho tiers under one sweep.** They passed in a second, narrower run after the
+install; no single `--all` invocation has had all 52 green at this commit, and the honest statement is 52/52
+over two runs rather than one.
+
+**Nothing about Windows.** Unchanged — last green `01067c3`, 18 ledger entries ago.
+
+## 2026-10-29 — one field, two setters: an injection that failed to fire found the defect the test was wrong about
+
+`repository-server` **1,126 / 0 / 23**, integration tests **1,451 / 0 / 59**, docs-tagged green. Production
+diff one private method. **The test this started as was built on a false claim, and the thing that disproved
+the claim is the finding.**
+
+### What I set out to assert, and why it looked worth asserting
+
+`ServerLauncher` builds one `tenantOfProject` resolver from `vellum.governance.project-tenants` and hands it
+to six consumers — the shredding keyring, the caching provider, residency, the tenant lifecycle. The comment
+beside the residency call says why: *"three controls disagreeing about which tenant owns a project would be
+three different answers to 'whose data is this', which is the one question all of them exist to answer."* The
+session's earlier entries recorded that crossing as untested, so `OneResolverAnswersResidencyAndEncryptionTest`
+asserts it through the one channel that makes it observable without a seam: **both controls name the tenant.**
+Residency's 451 body names the tenant it refused for; a shred names the tenant it destroys. Same project, same
+name, three launches (share unpinned, read the 451 and shred, relaunch unpinned and read the key failure),
+with an unmapped project as the control throughout.
+
+### The claim it was written on, falsified by its own first injection
+
+The javadoc said the two sibling tests *cannot* catch a launcher that builds two disagreeing resolvers.
+Measured: replacing the resolver handed to `wireResidency` **reddens**
+`DataResidencyOnALaunchedNodeTest.theProjectToTenantMapIsWhatDecidesWhichPinApplies`, and the same substitution
+on the keyring side would redden `CryptoShredTest`. Each single-sided drift was already covered. The class was
+written to close a gap that was not open, and one injection said so.
+
+### What the injection found instead, which is a real defect
+
+**The injection left this new test green**, and the reason is the finding.
+`SecuredRepositoryService` holds **one** `tenantOfProject` field, and **two** setters wrote it:
+`withResidency(registry, resolver)` and `withTenantLifecycle(lifecycle, resolver)`. The launcher calls the
+first at line 1315 and the second at 1413, so **the lifecycle's argument silently won for both controls** and
+residency's was dead. This test configures `vellum.tenants`, which installs a lifecycle, so the real resolver
+overwrote the injected one; the sibling configures no tenants, nothing overwrote, and it reddened as predicted.
+**Two tests of one control disagreed about an injection because of which of them happened to install a second
+consumer.**
+
+Nothing misbehaved — the launcher passes the same function object to both. The defect is that **nothing could
+have told you if it had not**: an argument that looks load-bearing, is ignored, and leaves residency enforcing
+against whichever boundary the tenant lifecycle was handed. That is precisely the state the residency javadoc
+says must never exist, reachable in silence.
+
+### The fix, and why identity rather than equality
+
+A second, *different* resolver is now an `IllegalStateException` naming the caller and the reason; the same
+resolver twice stays legal, because that is the launcher's own shape (re-installing residency with the same
+function must not throw). Compared by **identity on purpose**: two lambdas that behave alike are still two
+statements of one boundary, and the remedy is to pass the same one. Checked before changing anything — no
+caller anywhere in the tree passes two different resolvers to one instance, so this breaks nothing.
+
+Falsified: with the comparison removed, exactly
+`aSecondDifferentTenantResolverIsRefusedRatherThanOverwritingTheFirst` fails and the same-resolver control
+holds. Its first draft also failed for the wrong reason — a `null` lifecycle tripped
+`Objects.requireNonNull(tenants)` before the resolver check, which is the primary argument being validated
+first and correct; the test now builds a real `TenantLifecycle`.
+
+### The integration test is kept, with a narrower claim written into it
+
+Not deleted, because the claim it *can* support is real and no sibling reaches it: the two controls agree **on
+one node about one project**, so two resolvers reading the same key but differing in normalisation —
+case-folding, trimming, a different default — satisfy both siblings and disagree here. The javadoc now says
+that, says the opening claim was measured false, and points at the unit test for what the injection actually
+found. **A test whose stated reason for existing turns out to be wrong is worth keeping only at the strength
+it can carry, and the correction belongs in the file rather than in this entry alone.**
+
+### What this cannot say
+
+**Nothing about the other four consumers.** The caching provider, the shredding keyring and the tenant
+lifecycle each take the resolver as a constructor or factory argument rather than through this field, so the
+new guard does not cover them; a future caller could still hand `CachingProviderFactory.assemble` a different
+function and nothing would notice. The field was fixable because it is one field; the arguments are not the
+same shape.
+
+**Nothing about `vellum.tenants` as the switch.** That this test installs a lifecycle and the sibling does not
+is a fixture difference that mattered once and is now recorded; neither test asserts anything about the
+lifecycle itself.
+
+**No sweep or torture run at this commit.** The gate was green at `6a5c2490`, one commit back, and this change
+is one private method plus tests; the module runs are the broad check and the `install` the RCP guard needs
+was run before them.
+
+**Windows is unchanged** — last green `01067c3`, 19 ledger entries ago.
+
+## 2026-10-29 — six consumers of one boundary do different work with it, and two injections that changed nothing said so
+
+Integration tests **1,453 / 0 / 59**, `repository-server` 1,126 / 0 / 23, docs-tagged green. No production
+change: two tests added to `ACryptoShredReachesTheSnapshotCacheTest`, one of them written because an injection
+found nothing.
+
+### The gap the previous entry named, and the one it misnamed
+
+The previous entry's guard covers the resolver field two setters share, and recorded the other four consumers
+as uncovered because they take the boundary as a constructor or factory argument. **Taking the first of them
+behaviourally found that I had the consumers' jobs wrong.**
+
+`aShredEvictsTheShreddedTenantsSnapshotsAndLeavesTheOtherTenantsAlone` is the test that was wanted: two
+tenants, one project each, encryption at rest, cache on. The single-tenant test beside it asserts the cache
+reaches zero, which **a cache that evicted everything on any shred would also satisfy**, and so would one
+whose project-to-tenant answer is a constant. The two-tenant version splits those apart.
+
+Its first javadoc attributed the eviction to the resolver `CachingProviderFactory.assemble` is handed.
+**Substituting that resolver left both tests green** — so the attribution was wrong, and the real decider is
+the resolver `ServerLauncher.shreddingKeyring` is built with, whose `shred` walks `provider.projectIds()` and
+invalidates each project whose tenant matches. Injecting *that* one:
+
+- **over-claiming** (`projectId -> "acme"`) reddens the new test's surviving-entries assertion **and** the
+  single-tenant test, each for its own reason;
+- **under-claiming** (`-> DEFAULT_TENANT`) reddens only the new test's unreadable assertion, and the
+  single-tenant test **stays green** — because its one tenant is the constant the broken resolver returns.
+
+That asymmetry is the new test's reason for existing, and it is measured rather than argued.
+
+### The injection that changed nothing had a finding in it
+
+`CachingProviderFactory` uses its `tenantOf` for exactly one thing: the cache policy behind
+`vellum.cache.disabled-tenants` — a tenant whose plaintext must not sit in a shared heap reads straight
+through. With no disabled tenants configured the argument is unused, which is why substituting it was
+invisible. `CachingProviderFactoryTest.disabledTenantsBypassTheCache` covers the policy by calling
+`assemble` with a `tenantOf` of its own, so it is green whether or not the launcher hands over the real one —
+the sixth instance of that shape this session.
+
+`anExcludedTenantsReadsAreNotCached` closes it on a launched node, and the injection that previously found
+nothing now reddens exactly it.
+
+### A red on first run that was mine, not the code's
+
+That test failed its first run: `disabled-tenants=acme` and one entry in the cache after acme's read. **The
+entry was euCo's**, from a commit the fixture had already made — I seeded both projects and then read the
+total, which counts one tenant's write as another tenant's cache entry. Restructured to take the excluded
+tenant first and alone, so every reading is attributable; the comment in the test says so, because the
+mis-ordering is easier to re-make than to notice.
+
+Worth separating from the two findings above: this one was **a measurement I got wrong**, caught by asking
+what else could produce the number before calling it a defect. The two real findings came from injections that
+produced *no* change, which is the same instrument pointed the other way.
+
+### What this cannot say
+
+**Nothing about the remaining three argument-passed consumers.** The encrypting codec's keyring (line 1208)
+and the tenant lifecycle's own copy are still covered only by tests that construct them; what the shredding
+keyring and the caching factory do with the boundary is now asserted on a launched node, and the others are
+not.
+
+**Nothing about eviction under concurrency**, still open and still stated as open.
+
+**Nothing about `disabled-tenants` and the shred together.** An excluded tenant has nothing cached to evict, so
+the two controls cannot contradict each other on that node — which is a reason the pairing is uninteresting
+rather than a reason it is covered.
+
+**No sweep or torture run.** Tests only, plus the `install` the RCP guard needs; the gate was green at
+`6a5c2490` two commits back.
+
+**Windows is unchanged** — last green `01067c3`, 20 ledger entries ago.
+
+## 2026-10-29 — closing the consumer list by injection: five of five accounted for, and no new test needed
+
+No code change and no new test. **An open item retired by measuring it instead of building for it**, which is
+the cheaper of the two and was available for three entries without being taken.
+
+### The item
+
+Two entries ago a guard was added for the project-to-tenant resolver that `withResidency` and
+`withTenantLifecycle` share, and the entry recorded the consumers that take the boundary as a constructor or
+factory argument as **uncovered**. The next entry covered two of them and narrowed the item. This one asks
+the obvious remaining question — *are the rest actually uncovered?* — the only way it can be asked: inject a
+wrong resolver into each and see what reddens.
+
+### The answer, consumer by consumer
+
+`ServerLauncher` has **five** distinct consumers, not four (residency is one consumer reached through two
+lines, `wireResidency` and `withResidency`):
+
+| consumer | what its resolver decides | what catches a wrong one |
+|---|---|---|
+| `withResidency` / `withTenantLifecycle` (one field) | the pin boundary and the write-path lifecycle | the field guard **refuses** a second, different resolver at boot — structural, not behavioural |
+| `shreddingKeyring` | which projects a shred evicts from the cache | the two-tenant shred test, both directions, measured last entry |
+| `CachingProviderFactory.assemble` | `vellum.cache.disabled-tenants` only | the excluded-tenant test, added last entry |
+| `EncryptingVersionCodec` | **whose key seals a project's bytes** | measured here |
+
+The codec was the one left. It is covered **four ways over**, and the injections say so rather than an
+argument from where the resolver goes:
+
+- **Under-claiming** (`-> DEFAULT_TENANT`): `CryptoShredTest.aCryptoShredMakesTheTenantsHistoryUnreadable`,
+  `aShredSurvivesARestartEvenWithTheMasterSecret`, the two-tenant cache test, and the crossing test all fail.
+  A fifth is the most interesting: `aRefusedDecryptionIsShippedAsASecurityEvent` fails on
+  **`expected: <tenant:acme> but was: <tenant:default>`** — a SIEM-signal assertion catching a resolver defect,
+  because the event names the tenant whose key was refused.
+- **Over-claiming** (`-> "acme"`): `aShredSurvivesARestartEvenWithTheMasterSecret` errors with *"tenant 'acme'
+  has been crypto-shredded"* raised for **euCo's** project, and the crossing test's control fires.
+
+So the item closes: **five of five consumers are covered, one structurally and four behaviourally**, and
+nothing needed writing.
+
+### What this also settled about a test from two entries ago
+
+`OneResolverAnswersResidencyAndEncryptionTest` was kept with a deliberately narrow claim after its opening
+argument was falsified, and it had never reddened for the reason its name gives. Here it did, **both halves
+and under different injections**: its 451-versus-shred assertion under the under-claim, its unmapped-project
+control under the over-claim. A test whose stated reason was wrong turned out to earn its place by the
+narrower one, which is the outcome the earlier entry hoped for and could not claim.
+
+### The cheaper instrument, stated plainly because it keeps not being reached for first
+
+Every entry in this run of work has used injection to *validate a test that was just written*. This entry
+used it to **decide whether to write one at all**, and the answer was no — four of five consumers were already
+covered, and the fifth had been covered since before the question was asked. Three entries carried
+"uncovered" as a standing claim that one injection run would have refuted. **An untested-coverage claim is a
+hypothesis, and the same instrument tests it in either direction** — which is the same lesson as the
+injections that changed nothing, one level up: the useful question is not "does my test work" but "what
+already does".
+
+### What this cannot say
+
+**Nothing about a resolver that is wrong in a way all five consumers share.** Every injection here substitutes
+one consumer's copy; a defect in the *construction* at line 1118 — the `getOrDefault` over
+`vellum.governance.project-tenants` — would move all five together, and the tests that compare two tenants
+would still discriminate while anything asserting a single tenant's name would not. That construction is
+covered by `DataResidencyOnALaunchedNodeTest`'s mapped/unmapped pair and by the mistyped-entry refusal, both
+from earlier entries.
+
+**No sweep or torture run.** Docs-only commit; the dist, the engine bundle and the installed jars were rebuilt
+after the inject-and-revert round, and `staleArtifacts([])` is empty.
+
+**Windows is unchanged** — last green `01067c3`, 21 ledger entries ago.
+
+## 2026-10-29 — one user, two passwords: the ambiguity rule reaches the list whose elements have two halves
+
+`repository-server` 1,126 / 0 / 23, integration tests **1,455 / 0 / 59**, docs-tagged green. Production diff
+one method, plus a one-line correction to `CLAUDE.md` that had been wrong since it was written.
+
+### The last small lead, and why it resolves the other way from its neighbours
+
+Two entries ago `names` was made to **tolerate** a repeated element, because `ana,ana` has one reading. The
+same entry recorded `vellum.users=ana:pw1,ana:pw2` as keeping the second silently and named it as the next
+lead. It resolves the opposite way, and the rule that decides it is the one those two commits wrote down:
+**tolerate what is unambiguous, refuse what is not.**
+
+The elements of this list have two halves, which is exactly what makes a repeat ambiguous. `ana,ana` says one
+thing twice; `ana:x,ana:y` says two different things, and `Map.put` kept whichever came last — so an operator
+appending a rotated credential to a long line got the rotation **or didn't, depending on which side of the old
+entry they typed it**, with the discarded password failing to log in and nothing saying why. An exact repeat
+of a whole entry is still tolerated, because that says one thing twice and the comma tests' over-strictness
+argument applies unchanged.
+
+### The assertion that is not about the refusal
+
+The message **names the username and neither password.** Every other refusal in this area deliberately echoes
+the offending value — naming it is most of a configuration error's worth — and this is the one place where
+that habit would write a credential into whatever collects the boot log. So the test pins the absence as well
+as the presence, and an injection that appends the discarded password to the message reddens exactly that
+assertion.
+
+### Three assertions, three injections
+
+- **Last-wins restored** → only the refusal test fails.
+- **Any repeat refused** (dropping the value comparison) → only the exact-repeat tolerance test fails, which
+  is the comma control's shape one list over.
+- **The password echoed into the message** → only the no-echo assertion fails, with the secret visible in the
+  failure output, which is the clearest possible statement of what it is for.
+
+### A `CLAUDE.md` line that was wrong about its own command
+
+The freshness pre-flight is documented as printing `null` when everything is fresh. It prints **`[]`** — the
+function's javadoc says "an empty array when everything is fresh", and every run in this session printed that.
+The line has said `null` for as long as it has existed. It matters because the failure mode is silent in the
+worst direction: a reader who takes it literally sees `[]` on a fresh tree and concludes the check did not
+run, which is an argument for ignoring the one pre-flight that catches stale artifacts. Fixed, with the
+correction stated rather than quietly swapped.
+
+### What this cannot say
+
+**Nothing about the credentials any other provider holds.** `vellum.users` is the memory provider's map; the
+`local` provider's store, LDAP and OIDC are untouched by this, and a duplicate username is not expressible in
+any of them.
+
+**Nothing about `vellum.operators` naming a user who does not exist**, which remains deliberately silent for
+the reason the previous entry gives: under `ldap`, `oidc` or `local` the user set does not come from this key,
+so cross-checking would refuse correct configurations.
+
+**No sweep or torture run.** The module runs are the broad check, with the `install` the RCP guard needs run
+first; the gate was green at `6a5c2490`, four commits back, and every commit since has been tests, docs and
+two one-method changes.
+
+**Windows is unchanged** — last green `01067c3`, 22 ledger entries ago.
+
+## 2026-10-29 — the typed 451, taken on request, and the split-package question that decided where it lives
+
+The decision raised two entries ago came back as *add it*. `DataResidencyOnALaunchedNodeTest` **8 of 8**,
+`repository-server` 1,126 / 0 / 23, integration tests **1,456 / 0 / 59**, `rcp-resolve` **3 of 3**. Shipped as
+`204dc2ad`; this entry carries the gate result the commit said would follow.
+
+### One shared type, because that is what the neighbours are
+
+`RepositoryHttpClient.mapError` gave 423, 429 and both flavours of 503 their own types and fell through to
+`TransportException("server error 451: …")` for a jurisdictional refusal — so the distinction the server took
+care to draw survived only as text, and a caller acting on it had to match a sentence nobody meant as an
+interface.
+
+The fix is not a client-side twin. `NodeDrainingException`, `RateLimitedException` and
+`PayloadTooLargeException` are all **one type in `repository-core`**, raised by the server and rebuilt by the
+client from a response, and `ResidencyViolationException` is now one too: moved out of `repository-server`,
+the server's copy deleted, every reference updated, and a message constructor added beside the server's
+three-argument one with the reason both exist.
+
+### Where it went, and the reason it is not the obvious place
+
+The obvious home was a `governance` package in core, mirroring the server's. **That would have split the
+package across two jars** — `ResidencyRegistry`, `LegalHoldRegistry` and `WormAuditLog` stay in
+`repository-server`'s `governance` — and the RCP bundles consume the SDK **by package**, which is the hazard
+ADR 0010's split-package firewall exists for. So it sits in `security`, next to `AccessDeniedException`, which
+is the better neighbour on the merits as well: same shape of refusal, answering a different question, and the
+client maps them from different statuses.
+
+**That reasoning was checked rather than trusted.** A public class changing jars is exactly what a Tycho
+resolve sees and a source scan does not — a bundle reaching the old package through a method chain appears in
+no `import` statement. `rcp-resolve` ran before the commit and all three checks pass, with the two Tycho
+tiers at 45.0 s and 110.9 s. Those are *resolving* times: the same two tiers refuse in under ten seconds when
+the jar guard bites, which is the distinction the previous sweep entry recorded.
+
+### Two assertions, because the type alone is not the remedy
+
+A caller whose remedy is "retry against the right fleet" needs the tenant, the region its data belongs to and
+the region it reached — all three live in the server's message. A typed exception carrying the status line
+instead would satisfy a type assertion and strand the caller exactly as before. So: the type, and the
+wording. Falsified both ways — mapping removed gives `TransportException`; type kept with the message
+replaced fails the wording half with `refused for legal reasons` printed in the failure.
+
+### Two documents that the change made false, fixed with it
+
+`DataResidencyOnALaunchedNodeTest` **documented this gap as its reason for reading raw statuses**. That
+sentence had to go, and the raw reads stay for a reason worth stating: the status and the type are two claims,
+and a client mapping 451 correctly while the server answered 403 would pass the typed test while losing the
+thing 451 was chosen for.
+
+The second was mine, written an hour earlier. The new class's javadoc claimed the move gives the Hessian
+surface the type "for free". **Softened to what is established**: the type is on the client's classpath, so an
+RPC caller can name it; whether that transport delivers it across the wire is untested, and the javadoc now
+says so rather than implying a second surface was covered.
+
+### What this cannot say
+
+**Nothing about the Hessian surface**, as above. It serialises exceptions rather than mapping statuses, and no
+test drives a residency refusal through it.
+
+**Nothing about structured fields.** The three facts a caller needs are in a message, parsed by nobody; a
+caller that wants to route automatically still has to read prose. Response headers would fix that
+(`X-Vellum-Residency-*`, the shape the 402/409/503 discriminators already use) and that is a server change on
+a surface this entry did not touch — **raised, not taken**.
+
+**No sweep or torture run.** The module runs and the one gate workflow the change could plausibly break are
+the checks; the full gate was green at `6a5c2490`.
+
+**Windows is unchanged** — last green `01067c3`, 23 ledger entries ago.
+
+## 2026-10-29 — the residency headers, and the scope call that followed from a javadoc I had just written
+
+Taken on request, as the follow-on to the typed 451. `web-ci` **19 of 19**, integration tests **1,457 / 0 /
+59**, `repository-server` 1,126 / 0 / 23, `transport.test.ts` 22/22. Shipped as `c6232f0b`; this entry carries
+the tier result that commit said would follow.
+
+### What the headers are, and why this status more than the others
+
+`X-Vellum-Residency-Tenant`, `-Pinned-Region` and `-Node-Region`, set in the error path that already sets
+`X-Quota-Scope`, `X-Vellum-Conflict` and `X-Vellum-Unavailable`. The device is the same; the reason is sharper
+here. Those three say *which exception a status becomes*. These are the **remedy**: the refusal means "ask
+another fleet", and one of the values is the address. A caller that had to find it by parsing
+*"tenant 'acme' is pinned to region 'us-east' but was accessed from 'eu-west'"* was depending on a sentence
+nobody meant as an interface.
+
+Absent is allowed, on both clients, and that is the contract the neighbours already have — a server older
+than the headers sends none, and a client that *required* them would crash while reading a correct refusal.
+Asserted against a stub answering 451 with a body and no headers, because a current node cannot be made to
+produce that state.
+
+### The scope call, which came from this change's own javadoc
+
+The ask was the headers. The Java side is server-emit → client-parse → typed fields. **The browser client was
+extended too, and the reason is worth recording because it is not scope creep by accident:** adding the CORS
+exposure meant writing a javadoc that says a browser must be able to read these, and
+`vellum-client-web/src/transport.ts` had the identical gap — 451 fell through to the base `VellumError` while
+402 and 409 read their discriminators. Shipping the exposure without the mapping would have made that javadoc
+aspirational. So `ResidencyError` exists, exported, with the three fields.
+
+**Two things only surfaced by following that surface past `transport.ts`**, and neither was in the ask:
+
+- **`WIRE_TYPES`**, the error-serialisation registry for the worker boundary. Every other typed error
+  registers `extra`/`revive`; without an entry a residency refusal crosses as a base error carrying prose —
+  the exact loss the type exists to prevent, one boundary over. Registered, with a round-trip test.
+- **The CORS expose-headers list.** Sending a header a browser cannot read is not sending it.
+
+### Falsification corrected the test design rather than confirming it
+
+Dropping the server emit and dropping the client read produced the **identical** failure, so the typed test
+localised neither wire. That is a weakness in the test, not in the code, and it is the kind that only shows up
+when both injections are run rather than one: a single red looks like proof.
+
+There is now a wire-level assertion on the raw 451 response, so **server-emit reddens two tests and
+client-read reddens one** — the asymmetry is what says which half broke. Three injections in total, each
+reddening its own set.
+
+### What the freshness guards did here, which is the cleanest demonstration yet
+
+`vellum-client-web/src` changed, so the five JS dists were rebuilt in order. `staleArtifacts([])` then named
+**both Java surfaces** — the server dist, from `RepositoryHttpServer.java`, and the engine bundle, from
+`RepositoryHttpClient.java` — each with the file that aged it and the command that fixes it. One change
+touching four modules, and the pre-flight listed exactly the two rebuilds it needed rather than surfacing them
+a failed tier at a time. Both rebuilt, plus the `install` the RCP jar guard needs, before anything was
+measured.
+
+### A run that was reported and had not happened
+
+The first attempt at the JS tiers named `--workflow=web-client`, which does not exist; the runner said so and
+exited **0**. The notification therefore said "completed" for a command that ran no checks, and this was
+reported as tiers running. The real name is `web-ci`. **An exit code is not a result** — the same lesson the
+torture tiers carry in this file, reached from the other direction: there the skip count is the check, here
+the tier count was. `19 of 19` is the figure that means something.
+
+### What this cannot say
+
+**Nothing about the Hessian surface**, still. It serialises exceptions rather than mapping statuses, so it
+carries the type and the fields by construction now that both are in `repository-core` — and no test drives a
+residency refusal through it, which is what the previous entry already said.
+
+**Nothing about a browser actually reading the headers.** The CORS list is asserted by nothing: the exposure
+is a string in a response header, and the test that would check it needs a browser with a real cross-origin
+request. The `browser-e2e` tiers could host one; none does today.
+
+**Nothing from a full sweep.** `web-ci` 19/19 and the Java modules are the checks; the gate was green at
+`6a5c2490` and the two workflows run since (`rcp-resolve`, `web-ci`) are the ones these changes could reach.
+
+**Windows is unchanged** — last green `01067c3`, 24 ledger entries ago.
+
+## 2026-10-29 — the CORS expose list, and a "cannot say" of mine that was false
+
+`repository-server` **1,127 / 0 / 23**, integration tests 1,457 / 0 / 59, docs-tagged green. One test, no
+production change. **The entry three commits ago is corrected here**, which is the point of this one.
+
+### The false claim
+
+That entry closed with: *"Nothing about a browser actually reading the headers. The CORS list is asserted by
+nothing."* The second sentence is wrong. `RepositoryHttpServerCorsTest.anAllowlistedOriginGetsTheCorsHeaders`
+has asserted the expose list since long before this session — *"JS must be able to read the quota-scope header
+on a 402"* — so the list was asserted, for one header out of six.
+
+I wrote a coverage claim without running the one command that tests it, three entries after writing that **an
+untested-coverage claim is a hypothesis and the same instrument tests it in either direction.** That entry
+retired a standing "uncovered" by injection; this one minted a new one by inspection. The lesson did not
+transfer because I had filed it as being about *other people's* claims.
+
+### What was actually true, which is worse than the claim and better than nothing
+
+The list was spot-checked. A spot-check passes for the header it names and says nothing about the five beside
+it — which is exactly how the residency trio got added to that list with nothing asserting them. The CORS
+list is a browser's entire access to these: **a header the server sends and does not expose is indistinguishable
+from one it never sent**, from JS, silently, and the typed error it feeds degrades to a message.
+
+`everyErrorHeaderAClientReadsIsExposedToBrowsers` now checks all eight — the three discriminators, the three
+residency parts, the correlation id and `Retry-After`. Falsified by dropping the trio from the server's list:
+the new test names the first missing header and **the old spot-check stays green**, which is the clearest
+possible statement of why one more line in that test would not have done.
+
+### A defect looked for and not found
+
+`applyCors` is called at the top of `dispatch0`, before routing, so the grant covers the error path the
+headers exist for. Had it been applied per successful route, the 451 would have carried the headers and no
+permission to read them — a shape worth checking rather than assuming, and it is sound.
+
+### The list is hand-maintained, and that is a lead rather than a fix
+
+Eight names written out in a test is the thing this file distrusts, and the honest reason it stays is that the
+derived version needs the set of response headers a *client* reads on a refusal — which lives in
+`RepositoryHttpClient` (private constants) and `transport.ts` (another language), neither on this module's
+classpath. A scan of `*_HEADER` constants would over-claim, because the same naming covers request headers the
+server never exposes. **Until then this test fails when someone adds a mapping and forgets the list, which is
+the drift that actually happened.**
+
+### What this cannot say — checked this time
+
+**Nothing about a browser reading the headers**, which was the true half of the claim being corrected. The
+assertion is that the server grants permission; no tier makes a real cross-origin request. `browser-e2e`
+hosts Chromium and could, which makes this a gap with a known home rather than an open question.
+
+**Nothing about the Hessian surface's headers**, because it has none — it is RPC and carries the exception.
+
+**No sweep.** One server-side test; the gate was green at `6a5c2490`, and `web-ci` 19/19 and `rcp-resolve` 3/3
+cover what the last two commits touched.
+
+**Windows is unchanged** — last green `01067c3`, 25 ledger entries ago.
+
+## 2026-10-29 — a header advertised in three places and sent by nothing, found while pricing a browser tier
+
+`repository-server` **1,128 / 0 / 23**, integration tests 1,457 / 0 / 59, docs-tagged green. Production diff
+two lines. **The work this entry set out to do is still not done**, and what interrupted it was worth more.
+
+### What I was pricing
+
+The previous entry's residual was the one claim nothing in the repo can make: that a *browser* can read the
+residency headers. The expose list is a server-side string; only a browser enforces it. So: a new
+`browser-e2e` tier making a genuinely cross-origin fetch — the existing harness deliberately proxies assets
+and API from one origin, which makes the browser same-origin and CORS inapplicable, so no existing tier can
+be adapted. Cost established: runner, driver, a row in the verification map, a workflow entry, and the gate
+count moving.
+
+The design needed a header that is **in** the expose list to read, and the obvious one was
+`X-Correlation-Id`. Checking it was actually sent is what found this.
+
+### The finding
+
+**No server path sets `X-Correlation-Id` on a response.** It appears in exactly three places, all of them
+claims that it does:
+
+- `Access-Control-Expose-Headers`, so a browser may read it;
+- `VellumError.correlationId`, a documented field of every JS error, read as
+  `response.headers.get("X-Correlation-Id")`;
+- `transport.test.ts`'s *"exposes the correlation id the server echoed"* — which passes, **against a
+  `mockFetch` that supplies the header.**
+
+So the client half was tested with a fixture providing what no server produced, and every real error carried
+`correlationId: undefined`. This is the ninth instance this session of a control tested against a fixture
+that stands in for the production wire, and the first where the *fixture* was the only source of the value in
+the whole system.
+
+### The fix, and which half of it matters
+
+Two lines at the request edge, inside the scope that already mints the id. Echoing a caller's own id is the
+easy half; **minting one when the caller sent none is the half that pays** — the request scope has always
+generated an id for the logs in that case, and the caller had no way to learn it. A failure an operator can
+grep for is the entire use of the header.
+
+Asserted in two places on purpose: a stubbed exchange **with no `Origin`**, because this is set for every
+response and a test that sent an Origin would pass equally if the header were emitted only inside the CORS
+branch; and a launched node's **451**, because a refusal is the response the header is for. Falsified by
+removing the echo — both redden, independently.
+
+**The admin server is deliberately not changed.** It has no expose list at all, so it advertises nothing it
+does not send: its `X-Correlation-Id` appears only in *allow*-headers, which is about a request header a
+browser may send. A boundary, not an oversight.
+
+### What this cannot say
+
+**Nothing about a browser reading anything**, still. That tier is designed and unbuilt, and now has a working
+header to read — which is more than it had an hour ago. Deferred twice, recorded twice; the honest status is
+that the Java side asserts the names are in the list and the browser side asserts nothing.
+
+**Nothing about the trace header.** `traceparent` is read inbound beside the correlation id and is not echoed
+either. Unlike the correlation id it is claimed by nothing — no expose entry, no client field, no test — so it
+is a missing feature rather than a false claim, and sending it is a decision about the tracing contract rather
+than a defect to fix in passing.
+
+**Nothing from a sweep.** Two lines of production and two tests; `web-ci` 19/19 and `rcp-resolve` 3/3 remain
+the last gate runs, both post-dating the 451 work and pre-dating this.
+
+**Windows is unchanged** — last green `01067c3`, 26 ledger entries ago.
+
+## 2026-10-29 — the cross-origin browser tier, and the stale dist I walked into after documenting it
+
+`browser-e2e` **17 of 17**, the tier **9/9**, docs-tagged green, gate **53 checks / 0 skipped**. The tier the
+last two entries designed, deferred and recorded. Shipped as `a5ac4c58`; this entry carries the workflow
+result that commit said would follow — and the round before it, which was red for a reason that was mine.
+
+### The claim only a browser can make
+
+`Access-Control-Expose-Headers` is a string the server sends; its entire effect is a rule Chromium applies to
+`headers.get`. **Every other browser tier here is same-origin by construction** — the harness proxy serves the
+page and reverse-proxies the API, so CORS never engages and every header is readable. That is not an oversight
+in those tiers; it is what makes them unable to see this, and it is how the expose list came to advertise
+`X-Correlation-Id` for months with no server setting one, and how the three residency names joined it with
+nothing checking a browser could read them.
+
+`run-cors-exposure.mjs` fetches `serverUrl` directly from a page served by the proxy, with a custom request
+header so a real preflight happens too. Nine checks in a claim-plus-controls shape:
+
+- an **exposed** header is readable from the browser — the claim;
+- `Vary: Origin`, which this very response carries and the list does **not** name, is hidden — the control;
+- that hidden header **is on the wire** to a Node caller sending the same `Origin` — the control's control,
+  without which a server that stopped sending `Vary` at all would satisfy the one above;
+- the origin echoed exactly rather than `*`, and the list naming the residency trio.
+
+Falsified in both directions, which is the whole point of the pair: dropping `X-Correlation-Id` from the list
+reddens **only** the claim; adding `Vary` to it reddens **only** the control.
+
+**What it cannot do is measured.** It does not read a 451's residency headers: `guard` authorizes before it
+checks residency, so a never-shared project on a pinned node answers **403** (probed, not reasoned), and the
+share that would create a readable one is refused by the same pin. One server start cannot produce a readable
+project owned by a pinned tenant. The division of labour is in the runner's header: this tier proves the
+browser honours the list, `RepositoryHttpServerCorsTest` proves the names are in it.
+
+### Two guards did work I would have gotten wrong
+
+`BrowserTierCountsTest` refused the map's published total until it moved **229 → 238** across seventeen tiers.
+Then the **falsification manifest** refused, because its `browser-total-is-what-ci-runs` row anchors on the
+string that total lives in — re-anchored, replayed, red for its own reason. And the run then confirmed the
+number from the other side: the seventeen tiers' printed counts sum to **238** exactly, which is the published
+total arrived at independently rather than by my arithmetic.
+
+### The round before it was red, and the cause was mine
+
+The first `browser-e2e` run after building the tier failed in **fifteen tiers in under a second each**:
+`STALE: the server dist is older than its sources`, naming `RepositoryHttpServer.java`. I had reverted the
+second falsification with `cp` and gone straight on to the workflow wiring without rebuilding the dist.
+
+**I walked into that trap hours after editing the paragraph in `CLAUDE.md` that documents it.** The written
+warning was not enough; what the habit has to be is *rebuild after every revert*, including a mid-sequence one
+where another injection is coming next. Recorded because the file's own account of this trap now has a case
+where the reader and the author were the same person on the same day.
+
+**And it was reported before it was read.** The run was backgrounded with `| tail -24` inside the command, so
+only the last 24 lines reached the output file — a list of tiers and log paths, with the pass/fail summary
+truncated away — and I described the workflow as running without a verdict in hand. That is the **second**
+notification-shaped overclaim in this session, after the workflow name that did not exist and exited 0. Both
+have the same remedy, which is the one the torture tiers already state: read the figure that means something,
+not the fact that something finished.
+
+### What this cannot say
+
+**Nothing about a 451 in a browser**, per the measurement above. Closing that needs two server starts in one
+tier — share unpinned, relaunch pinned — which the harness does not do today and which would be a harness
+change rather than a tier.
+
+**Nothing about other browsers.** Chromium only, as everywhere in `browser-e2e`.
+
+**Nothing about the JS client's own mapping in a browser.** The tier uses `fetch` directly; `transport.ts`
+turning a 451 into a `ResidencyError` is covered by vitest with a stubbed `Response`, which is exactly the
+fixture-shaped coverage this session keeps finding — and in that one case the production path is reached by
+`web-ci`'s 19 tiers rather than by nothing.
+
+**Windows is unchanged** — last green `01067c3`, 27 ledger entries ago.
+
+## 2026-10-29 — the sweep at 53: one red, and it was the copy of a number that was still typed
+
+**53 of 53 at `d5b555c9`**, from 52 of 53 at `10c99a33`. The first full gate run since `6a5c2490`, across
+five commits and four production surfaces — the server, `repository-core`, the Java client and the JS client.
+The one red is the entry.
+
+### What only a sweep could find
+
+`ci-tiers.test.ts` holds the **second** computation of the live-browser-tier total: in JavaScript, with its own
+workflow parser, deliberately independent of Java's `BrowserTierCountsTest`. Its sum was derived. Its
+expectation was the literal **229**.
+
+Adding `run-cors-exposure.mjs` moved the real total to 238. The map moved. The Java guard moved — it had
+refused until I moved it. This literal did not. **Of the pair, the hand-maintained half is the half that went
+wrong**, which is the sixth hand-maintained number on this branch to drift, and it drifted *inside a test
+whose own comment is about two readers surviving drift*.
+
+It had passed `web-ci` 19/19 an hour earlier, because that run happened **before** the workflow step existed.
+Nothing short of a full sweep after the change would have caught it: the tier-adding commit's own checks were
+all run against a tree where the tier was not yet in a workflow.
+
+### The falsification corrected the claim I was about to write
+
+The expectation now reads the map. I wrote, and was about to commit, that both guards compute one published
+number so a wrong total reddens both. **Setting the map's heading to 237 reddens the JS test and leaves
+`BrowserTierCountsTest` green.** The Java side parses the row's *arithmetic* (`161 + 77 torture = 238`); the
+JS side parses the row's *heading*. They are not two readings of one number — they are one reading each of
+**two separate statements the map makes** about one number, and the pair pins both where neither alone would.
+That is a better property than the one I assumed, and it is in the comment as measured.
+
+The sweep also confirmed the total from a third direction: the seventeen `browser-e2e` tiers' printed counts
+sum to 238 exactly.
+
+### What that edit broke, and which check saw it
+
+Three new imports went in **between** a `@ts-expect-error` directive and the import it suppressed, leaving the
+directive unused and `declared-count.mjs` unsuppressed. `npx vitest run` passed throughout — vitest does not
+typecheck — and `ci-tiers.test.ts` reported 19/19 while the module would not compile. Only the `typecheck`
+tier saw it. **A test passing is not a tier passing**, which is the same shape as this session's two
+notification overclaims one level down: the green you read has to be the green you need.
+
+### Housekeeping worth recording
+
+Postgres was reaped **twice** during this round and restarted immediately before each sweep; the
+`-Ppostgres-it` tier passed in the final run, which is what the pre-flight pair is for. `staleArtifacts([])`
+was `[]` before both sweeps and the `~/.m2` install was current, so the two-command check held — and this was
+the first sweep of the session where no freshness guard refused anything.
+
+### What this cannot say
+
+**Nothing about the torture tiers**, which are not in `--all`. The last run was 1,450/0/41 at `6a5c2490`, five
+commits back; the production changes since are the correlation echo, the residency headers, the typed 451, the
+resolver guard and `parseUsers`, and none of the gated classes touch them.
+
+**Nothing about Windows**, as ever — last green `01067c3`, 28 ledger entries ago.
+
+## 2026-10-29 — the torture tiers at `7f02e40b`: the gap the sweep entry named, closed
+
+**1,457 / 0 / 41** with `-Dvellum.torture=true`, against the ungated **1,457 / 0 / 59** — a difference of
+exactly **18**, which is the invariant, counted from the annotation at this head rather than taken from this
+file: 18 gated methods across 7 gated classes. `repository-server` 1,128 / 0 / 23. The gate provably opened.
+
+The two totals being **identical at 1,457** is worth one line of its own: the baseline was measured three
+commits back at `c9513340`, and only JS and documents have changed since, so a same-head pair was not strictly
+available. Equal totals is the evidence that it was comparable anyway — had a test been added or removed in
+between, the totals would differ and the delta would be worth nothing.
+
+`it.torture` produced **11** surefire reports, matching the count this file documents for that package — the 7
+gated classes plus `TortureShrinkerTest` and three `*ConvergenceTest`s, all four of which run ungated and
+therefore in the ordinary sweep too.
+
+### What this run is, and is not
+
+It is a **regression check**, not coverage of this session's work. None of the seven gated classes touches the
+correlation echo, the residency headers, the typed 451, the resolver guard or `parseUsers` — the previous entry
+predicted exactly that, and the prediction holding is worth less than it sounds: a suite that cannot reach a
+change cannot clear it either. What 41 skips and a green build say is that fifteen minutes of adversarial
+concurrency, power-cut and lying-endpoint work still converges on a tree five commits past its last run.
+
+### Timing, which is one sentence by the rules above
+
+`HttpTortureTest` at 177.2 s and `TortureContentionTest` at 212.1 s are both consistent with the ~1–2%
+tolerance the model claims for the two wait-bound classes. **No other timing claim, and no new point in the
+per-class series** — it was declared finished as an instrument, and the CPU-bound classes' 1.2–1.5× bands
+swallow anything a single sample could show.
+
+### What this cannot say
+
+**Nothing about Postgres under torture.** `JdbcTortureTest` ran 9 tests in 22.9 s on H2; the documented
+command carries no `-Ppostgres-it`, so the dialect these classes torture is not the one a fleet runs.
+
+**Nothing about Windows** — last green `01067c3`, 29 ledger entries ago. Postgres was reaped a fifth time
+immediately before this run and restarted, which is now unremarkable and recorded only because the count of
+times it has happened in one session is itself the evidence for the mid-session rule.
+
+## 2026-10-29 — documenting the echo, and two decisions raised rather than taken
+
+Docs-tagged green. One document, no code. **The queue of things that were mine to take is empty**, which is
+worth stating plainly rather than filling.
+
+### The doc half of the correlation echo
+
+The echo was added two entries ago and `docs/logging.md`'s table was never updated. The table was not *wrong*
+— its three rows describe the request direction, and the "Header" section's "carried inbound and outbound"
+means from the client and into the server. It was **incomplete in the half that pays**: a reader asking the
+page's own question — *a user reports a failure, how do I find it?* — got no answer for the case where the
+client sent no id, which is exactly the case the mint-and-echo exists for.
+
+A fourth row now says the response carries it, says the minting case is the point, and names the admin
+asymmetry. The Header section says what the header does **not** do yet, in two sentences, because a reader who
+finds the repository port echoing will reasonably assume the admin port does too.
+
+### Raised, not taken: the torture suite on Postgres
+
+The previous entry recorded that `JdbcTortureTest` tortures H2, since the documented command carries no
+`-Ppostgres-it`. Followed up, and it is **not a run**: `JdbcTortureRunner` constructs an
+`org.h2.jdbcx.JdbcDataSource` directly with an in-memory URL per sequence number. Pointing the fleet at
+Postgres needs a parameterised datasource, schema setup and isolation per run (H2 gives a fresh database for
+free; Postgres needs a schema per run or truncation between), a CI tier, and budget — and it would change what
+the gated classes assert. **A decision, by this project's own rule.** Worth having, in my view: a fleet
+coordinator racing over one database is precisely where H2's and Postgres's locking and isolation differ, and
+the existing `-Ppostgres-it` classes cover ordinary paths rather than adversarial ones.
+
+### Raised, not taken: the admin port's echo
+
+Asymmetry stated above and in the document. It is a missing echo rather than a false claim — that port
+publishes no expose list and advertises nothing it does not send — but both ports open the same scope and log
+under it, and only one tells the caller. Two lines to fix, and it changes a response surface, so it goes here
+rather than into the tree.
+
+### Also raised earlier and still open
+
+`allowed-origins` syntax validation (an origin with no scheme parses and matches nothing, reading to an
+operator as "presence is broken"); eviction under concurrency, deferred with reasons; `traceparent` echoed on
+responses, a tracing-contract decision; a 451 read in a browser, which needs two server starts in one harness
+run.
+
+### What this cannot say
+
+**Nothing new was verified.** One document changed and the docs guards passed; the gate and the torture tiers
+were green at `7f02e40b` and nothing since has touched code.
+
+**Windows is unchanged** — last green `01067c3`, 30 ledger entries ago.
+
+## 2026-10-29 — the admin port's echo, taken on request, and the one line beside it that was mine
+
+`AdminHttpTransportTest` **14 of 14**, `repository-server` **1,129 / 0 / 23**, integration tests 1,457 / 0 / 59,
+docs-tagged green. Production diff: two lines of echo and one of CORS.
+
+### The echo
+
+Raised one entry ago, asked for, done — the same two lines in the same place as the repository port's, at the
+request edge inside the scope that already mints the id, so a refusal carries it too. Both ports have always
+opened that scope and logged everything under it; only one told the caller.
+
+The omission was **better** here in one way and **worse** in another, and both are worth keeping straight.
+Better: nothing advertised it — no expose list, no client field, no test — so unlike the repository port this
+was a missing feature and never a false claim. Worse: **the admin port is the one an operator drives by hand**,
+and *"which request was that?"* is the question they are most likely to be asking. A `curl` against the admin
+port learned nothing about the id its failure was filed under.
+
+### The line beside it that nobody asked for
+
+The admin port published **no `Access-Control-Expose-Headers` at all**, which was exactly my stated reason it
+made no false claim. Echoing without exposing would have created the asymmetry in the other direction — the
+header sent, and a cross-origin console unable to read it — which is this session's own line that *a header a
+browser cannot read is one it was not sent*. So the port grew its first expose list, naming only
+`X-Correlation-Id`: the one response header it sends that a browser needs permission for, where the repository
+port's names six because it sends six. **Flagged as mine**, with the reason, rather than folded in silently.
+
+### Falsified per wire, because they are two
+
+- **The echo removed** → only `everyAdminResponseCarriesTheCorrelationIdItWasLoggedUnder` fails, on the
+  echoed-id half.
+- **The expose list removed** → only the CORS test's new assertion fails, printing `exposed=<none>`.
+
+The echo test sends **no `Origin`** on purpose: this is set for every response, and a test that sent one would
+pass equally if the header were emitted inside the CORS branch — which is where someone adding it to that file
+would most naturally have put it, since the file's other CORS assertions all live there.
+
+### A document the change made stale, fixed with it
+
+`docs/logging.md` had just been updated — by me, one commit earlier — to record the admin port as *not*
+echoing, with the reason. That sentence is now false, so the table says both ports echo, and the section that
+listed "two things it does not do yet" lists one. **The page that documents the asymmetry outlived the
+asymmetry by a single commit**, which is the shortest-lived stale document this ledger has recorded and the
+cheapest to catch: the person who wrote it was the person who removed its subject.
+
+### What this cannot say
+
+**Nothing about a browser reading the admin header.** Same gap as the repository port's trio, one surface
+over: the expose list is asserted as a string, and no tier makes a cross-origin request to the admin port.
+`run-cors-exposure.mjs` could be pointed at it — the harness starts a node with both ports — which makes this
+a known extension rather than an open question.
+
+**Nothing about `traceparent`**, still read inbound on both ports and echoed on neither; unclaimed, so a
+decision rather than a defect.
+
+**No sweep or torture run.** Three lines of production on a surface the gate covers through
+`AdminHttpTransportTest` and the admin SSE tests; both gates were green at `7f02e40b`.
+
+**Windows is unchanged** — last green `01067c3`, 31 ledger entries ago.
+
+## 2026-10-29 — the allowlist reached one of the two ports, and the tier that would have seen it did not exist yet
+
+`run-cors-exposure.mjs` **15 / 15** in a real browser, `browser-e2e` **17 / 17 tiers, 244 checks**,
+`repository-server` **1,129 / 0 / 23**, integration tests **1,458 / 0 / 59**, docs-tagged green.
+Production diff: **one line** in `ServerLauncher` and a `Collection` overload beside the existing setter.
+
+### The defect
+
+Asked to point the CORS tier at the admin port. Pointing it there found, before the tier was finished, that
+there was nothing to point at: **`vellum.allowed-origins` reached only one of the two ports.**
+`AdminHttpServer.withAllowedOrigins` existed, was tested, and had **no caller outside that test** —
+`ServerLauncher` handed the parsed allowlist to the repository server and to nothing else — so **a launched
+node's admin CORS was dead**. An empty allowlist makes `applyCors` return before it writes a header, which from
+a browser is indistinguishable from a port that does not do CORS at all, and the cross-node operator console
+that allowlist exists for is precisely a browser on another origin.
+
+It also made the expose list **added one commit earlier**, by me, in the entry directly above, unreachable:
+that commit grew the admin port's first `Access-Control-Expose-Headers` and asserted it as a string against a
+hand-constructed `AdminHttpServer`. No launched node could emit it, because no launched node granted any
+origin, and the branch that writes the expose header sits past the grant. The entry above closed by naming
+`run-cors-exposure.mjs` as the known extension; the extension found the feature it was extending to be dead on
+the surface that ships.
+
+### Two green tests over a wire that was not there
+
+The tenth instance of one shape, and the clearest. `ServerLauncherAllowedOriginsTest` checks the **parse**, and
+its own javadoc states the link it does not check: *"which `launch(...)` hands to"*. `AdminHttpTransportTest`
+checks the **enforcement**, by constructing an `AdminHttpServer` and calling `withAllowedOrigins` itself. Each
+covers its own side, correctly, and the wire between them was absent. Neither is wrong; both are green; the
+feature does not work. **The question worth asking is never "is this control correct" but "where does its
+output go".**
+
+`AllowedOriginsReachBothPortsTest` asks a launched node, one allowlist, both ports, same `Origin`. The
+repository half is asserted first purely as the comparison — if it broke, the admin failure would say nothing
+specific — and the **fourth** assertion is what makes the others mean anything: a non-allow-listed origin must
+get nothing back, or *"the admin port echoes an Origin"* is satisfied by a port that echoes **every** Origin,
+which is the one CORS mistake with teeth.
+
+### Three defects in my own tier, each caught by an injection and none by a passing run
+
+Worth recording in full, because all three were in the *test*, the tier was green with them, and the injection
+that found each was the regression that tier exists to catch.
+
+- **Crash on refusal.** When the allowlist does not name the page's origin the browser rejects the fetch
+  outright, and letting that `TypeError: Failed to fetch` propagate replaced all fifteen checks with one stack
+  trace — in exactly the scenario the admin half was written for, so the regression whose diagnosis mattered
+  most was the one that printed least. **A refused preflight is a reading, not an error**; it is now a
+  `status: 0` with the browser's own message, and the check fails by name.
+- **A control that passed hardest exactly when nothing was fetched.** With that fixed, the hidden-header
+  control — `vary === null`, the assertion that the browser is enforcing the expose list at all — **passed
+  vacuously** on a refused response, because a fetch that never happened reads `null` for every header. The
+  check that exists to prove the other checks mean something was satisfied most cheaply by the failure mode that
+  makes them meaningless. Both controls now require a real response (`status === 200`, or `200 || 401` on the
+  admin port) alongside the null.
+- **A dead disjunct.** Written while fixing the first, left in while fixing the second, removed before
+  shipping. Nothing caught it but reading the line.
+
+### What this cannot say
+
+**Nothing about `allowed-origins` syntax.** The parse refuses nothing about shape: a bare host, a trailing
+slash, a wildcard are all stored and then silently never match. Raised, not taken — it changes what the
+launcher *accepts*, so it is a decision.
+
+**Nothing about the repository port's expose list from the admin tier.** The two halves assert their own port;
+a list copied from one to the other would pass both.
+
+**Nothing about preflight caching, credentials, or non-GET methods.** The tier sends a custom request header to
+force a real preflight, and that is the whole of its OPTIONS coverage.
+
+**No sweep and no torture run.** One production line on a surface `browser-e2e` now reaches cross-origin, plus
+the new integration test; both gates were green at `7f02e40b` and `browser-e2e` is green on this tree.
+
+**Windows is unchanged** — last green `01067c3`, 32 ledger entries ago.
+
+## 2026-10-29 — the reachability tier one level down, and the vacuity it had before the injection was run
+
+`CompositionSetterReachabilityTest` **2 / 2**, `CipherSpansReachTheTraceTest` **2 / 2**, `repository-server`
+**1,129 / 0 / 23**, integration tests **1,462 / 0 / 59**, docs-tagged **108 / 0 / 0**, both new manifest rows
+reproducing (362 rows). Production diff: **one line** of wiring and one javadoc moved.
+
+### The gap the last entry's defect revealed
+
+`ProductionControlReachabilityTest` decides **class-level non-isolation** and states that limit. It had a
+second limit it did not state, because nothing had demonstrated it: **a class that is plainly reached can
+still be half-wired.** `AdminHttpServer` is constructed on every launch — reached by any measure — and its
+`withAllowedOrigins` had no production caller at all. Class granularity cannot see one method down, which is
+where this repository's recurring defect lives: a control written, a unit test that constructs the control
+itself, and the wire from the composition root missing. **Eleven** instances now.
+
+So: a sibling tier at method granularity. For every class `ServerLauncher` instantiates or obtains from a
+static factory, each public builder-idiom setter it declares must be called by some other production file. It
+fires on **18 of 90** setters across 19 classes — the parent tier's own band (its first measurement was 12 of
+52), where a rule that fired on most would be a category error and one that fired on none would be decorative.
+
+### The guard was vacuous, and only the injection said so
+
+Written first as a name scan: does any production file contain `.withAllowedOrigins(`? With the admin wiring
+deliberately removed it reported **a clean tree** — because `ServerLauncher` calls
+`repository.withAllowedOrigins(...)` eleven lines above, and a name scan cannot tell the two ports apart.
+**The guard would have been blind to precisely the defect that motivated it**, and the only reason that is
+known is that the injection was run *before* the test was believed. Fourth time this session that writing the
+control first has caught a vacuity; the first three were in tests whose subject was elsewhere, and this one
+was the guard's own reason for existing.
+
+Calls are now resolved through the **receiver**: a variable or field declared at the type, or a chain rooted
+at `new Own(...)` / `Own.factory(...)`, followed to the end of its statement so a fluent chain's later links
+count.
+
+### …and the sound version was wrong in the other direction
+
+It reported `ResidencyRegistry.pin` as dead. The one production path that establishes a residency pin is
+`parsePairs(...).forEach(residency::pin)` — **a method reference is a wire**, and a `.pin(` scan cannot see
+one. Worth recording for the irony as much as the fix: `ResidencyRegistry.requireServable`, one method over,
+is the defect that motivated the *parent* tier, and the new tier's first act was to call its sibling
+unreachable. Both spellings of a reference now count.
+
+### What it found: one wire, and it is wired
+
+`EncryptingVersionCodec.withTracer` carries a precise claim in its own javadoc — attach a tracer "so the
+seal/open cipher work shows as `cipher.seal`/`cipher.open` spans nested under the commit or checkout that
+drove it" (PROD-07) — and had no caller outside its own test. The launcher builds a `SamplingTracer` and hands
+it to the repository service; the codec, built ~100 lines earlier, kept `Tracer.NOOP`. **On an encrypting node
+a commit's trace showed the commit and not the seal inside it**, which is where the time goes on a large
+version and the single reason to turn tracing on while chasing commit latency. One line, the same tracer.
+
+The file says this about itself, one field over: the comment beside the codec's construction warns that
+handing the raw keyring there would be "a wire that looks complete and emits nothing". The tracer beside it
+was the unwired one.
+
+**And the guard cannot prove the span.** It proves a call site exists; `withTracer(Tracer.NOOP)` would satisfy
+it exactly as the real wire does, which is written into its own limits. Nothing in the tree asserted those
+span names at all — `cipher.seal` and `cipher.open` appeared only in production source. So
+`CipherSpansReachTheTraceTest` drives a real encrypted commit through a launched node and reads the **live
+scrape**, where the spans arrive as `vellum_operation_duration_seconds{operation="cipher.seal"}`, with a
+no-encryption control that must show no cipher series at all. Removing the wire reddens the positive test and
+leaves the control green.
+
+### Two things I got wrong, both caught by reading the code rather than by a test
+
+- **I reported that no audit entry carries a trace id.** False. `AuditEvent.withTraceId` has no production
+  caller, which is what the scan says and all it says: every request-driven record site — `AdminService`,
+  `AdminControlApi`, the login trail in `RepositoryHttpServer` — passes the trace through the **six-arg
+  constructor**, and the background jobs use the five-arg one because their `traceId` is null by design. The
+  wither is a redundant second way to do what the constructor does. A grep for a method name suggested a
+  missing feature; the record sites said otherwise, and I had already said the first thing out loud.
+- **A reason I nearly committed said `withBranchQuota` needs a resolver.** It does not — its subject is the
+  composite `(project, branch)` key. `withRoleQuota` is the one that takes a `RoleResolver`. Caught by reading
+  the javadoc before shipping the entry, in a list whose entire purpose is reasons a reader can check.
+
+### Raised, not taken
+
+**`RepositoryHttpServer.withMetrics`** — project and version-count gauges on `/metrics` (spec §13.3). Wiring
+it is a **decision**: the gauge is labelled per project, so supplying it publishes project ids on the scrape
+endpoint, and the only producer (`AdminService.metrics`) gates on the server-operator role first. The data is
+a session-free read off the engine, so the obstacle is the exposure, not the plumbing.
+
+**Seven quota setters and five conformance setters** — per-project, per-tenant, per-branch, per-role,
+per-operation-type, per-metamodel-type and rolling-window commit budgets; metamodel conformance with its
+policy, factory and async audit. All implemented, tested, defaulted off, and reachable by **no deployment**:
+there is no configuration key for any of them. The identity quota beside them *has* keys and *is* wired, which
+is what makes the other seven readable as an omission rather than a design. Conformance is explicitly
+otherwise — `withConformanceFactory`'s javadoc states the posture, "the default builds nothing, so the server
+stays agnostic", and no checklist row claims it. Keys, not wires, so decisions.
+
+### Fixed in passing
+
+`maxBlobBytes`'s javadoc was **orphaned above `maxRequestBytes`**, which therefore carried two doc comments
+and the blob cap none. Moved. Found while reading the declarations the scan had listed, which is the only
+reason anyone was looking at those four lines.
+
+### A defect in the replay tool's own data, found by distrusting a green
+
+`cipher-spans-reach-the-trace` replayed **GREEN** — "the injection no longer makes the test fail" — minutes
+after the same injection had failed the test by hand. The row's install column said `-`, so the integration
+module resolved `repository-server` from `~/.m2` and never compiled the edited launcher: the fourth freshness
+trap, inside the tool that proves the guards. A row whose injection edits another module's source must name
+that module. **A replay that goes green is a result to check, not a relief** — and the hand run that
+contradicted it existed only because the injection was done twice.
+
+### What this cannot say
+
+**Nothing about a launched node turning the knob.** The guard decides that *some production file* turns it. A
+setter called only on a path the launcher never takes passes, and so does one wired with a value that cannot
+matter. Both are in its javadoc; neither stops it seeing a call site that does not exist.
+
+**Nothing about the 72 setters it says are wired.** "Called with something" is the whole claim.
+
+**No sweep and no torture run.** One production line plus tests; `browser-e2e` was green at `b93dbc40` and the
+reactor is unaffected outside `repository-server`'s launcher and one javadoc.
+
+**Windows is unchanged** — last green `01067c3`, 33 ledger entries ago.
+
+## 2026-10-29 — both gates at `f32a9d77`, and the restriction on the new tier that turned out to be load-bearing
+
+**Sweep: all 53 checks pass, 0 skipped.** **Torture: 1,462 / 0 / 41 with the flag against 1,462 / 59 without —
+delta exactly 18**, which is the invariant and the only thing that confirms the gate opened. Both at
+`f32a9d77`, three commits on from the last full pair at `7f02e40b`, one of which touched production (the
+launcher's codec-tracer line).
+
+Zero skips is worth stating rather than passing over: the runner skips only on a failed **probe**, so a 53/53
+with none means nothing was waved through for want of a service. The Postgres cluster was down on arrival with
+a stale pid file — again — and the role and database were present once it started, so the pre-flight was two
+commands and the tiers that need it really ran.
+
+### Timing, in one line because that is all it is worth
+
+`TortureContentionTest` 212.1 s, flat to the ~1–2% the wait-bound pair holds to across machines. Quoting the
+tolerance and not the endpoints, which is this file's own standing correction after a sample came in 0.24%
+outside a band drawn from a series that had been declared finished. No other timing claim is made: the commits
+in the interval are one production line and some tests, and no CPU-bound ratio at one sample per run would be
+informative anyway.
+
+### The new tier's scope restriction, which I had taken for a convenience
+
+`CompositionSetterReachabilityTest` matches `public Own foo(...)` — the fluent shape. The obvious question is
+why not `void` setters too, and the obvious answer would have been "widen the regex". **Measured instead: the
+same scan over void setter-shaped methods on the same 19 classes reports 26 of 36 unwired, 72%.** By the
+parent tier's own standard that is a category error, not 26 findings.
+
+The cause is a single thing. A void setter is very often an **interface** method, and a call through the
+interface is as much a wire as a call through the class. Eight of the 26 are declared on
+`PersistenceProvider` and called in production as `engine.provider().setContainment(...)` — a receiver that is
+a *method return* of interface type — and as `delegate.setContainment(...)` on a field typed at the interface.
+A matcher that resolves receivers at the **concrete** type cannot see either. Four more are
+`javax.sql.DataSource`'s own `setLogWriter`/`setLoginTimeout`, which nothing here is supposed to call.
+
+So the covariant return is what makes the tier work: it pins a method to the concrete class, which is exactly
+what makes its receiver resolvable. Extending to void setters needs supertype-aware resolution, and without it
+the check runs three false positives to every real one. **20% against 72%** is the argument, and it is now in
+the test's javadoc, because the restriction otherwise reads as an oversight a later reader would helpfully
+remove — which is the failure mode this ledger has recorded for hand-maintained numbers and is the same thing
+one level up: an undocumented *reason* decays exactly like an undocumented count.
+
+### The instrument does not transfer to the client, which is a result and not a gap
+
+Checked, because the server guard invites it. `SynchronizationController`'s four drift and integrity setters —
+`withDriftDetection`, `withOpportunisticDriftDetection`, `withHistoryChainVerification`,
+`withLeaseRenewalEvery` — are installed by **no** in-repo caller, which looks exactly like the eleven-times
+defect and is not it. Two reasons, and both had to be read rather than assumed:
+
+- Their javadoc makes the opt-in the point. *"It is opt-in, and that is the whole point of it being a second
+  method"*, and on the pair: *"Install both, or understand which of the two you are not checking."*
+- **The server guard's premise has no client analogue.** `ServerLauncher` is the shipped composition root, so a
+  setter it does not turn is unreachable to a deployer who configures by environment key. On the client the
+  composition root is the *embedder's* code. The two in-repo façades — `WorkspaceSdk` and
+  `ControllerSyncGateway` — forward only operations (`commit`, `update`, `sync`, `resolve`,
+  `recordRetriesExhausted`) and **no configuration at all**, so drift is not singled out by an omission; an
+  application that wants it builds the controller directly, which both golden-path samples do.
+
+Recorded because the negative result is the part that would otherwise be re-derived, and because a tier named
+"reachability" invites being pointed at a surface where reachability means something else.
+
+### What this cannot say
+
+**Nothing about the 72 setters the tier calls wired.** "Called with something" is the whole claim; a wire
+carrying a value that cannot matter passes.
+
+**Nothing about void setters, now deliberately.** The paragraph above is a statement about the cost of
+checking them, not about whether any of the 26 hides a defect — supertype-aware resolution would be needed to
+find out, and that is a piece of work, not a regex.
+
+**Nothing new from either gate run about the commits in the interval.** A green sweep over a tree whose diff
+is one launcher line, two guards and some documents is a statement that nothing regressed, and the guards'
+own falsifications — not the sweep — are what say they work.
+
+**Windows is unchanged** — last green `01067c3`, 34 ledger entries ago.
+
+## 2026-10-29 — closing the void-setter question, and a guard that covered a quarter of the surface it described
+
+`repository-server` **1,129 / 0 / 23**, docs-tagged **108 / 0 / 0**, the new manifest row reproducing (363
+rows). No production change: the finding is a guard whose coverage did not match its own javadoc.
+
+### The open question, answered: zero defects in the void shape
+
+The last entry left this open — "whether any of those 26 hides a defect needs supertype-aware resolution, and
+that is a piece of work, not a regex". It was about two hours of work, and the answer is clean. With receivers
+resolved through **declared supertypes** (transitively) and through **method return types**, the void
+setter-shaped methods on the composition surface go from **26 unwired to 1**.
+
+So 25 of the 26 were resolution artifacts, in the three shapes the last entry predicted and one it did not:
+calls on a field typed at the interface (`delegate.setContainment(...)`), calls on a *method return* of
+interface type (`engine.provider().setContainment(...)`), and `javax.sql.DataSource`'s own
+`setLogWriter`/`setLoginTimeout`. **The 72% was entirely the instrument and not the code**, which is the
+outcome the fluent guard's new javadoc paragraph asserted and had not measured.
+
+### The one survivor is the most interesting blind spot of all
+
+`SessionScopedRepository.setDeclaration` has no Java caller and never will. The class is produced by
+`SessionScopedRepository.resolver(...)` as an `EndpointResolver`, and `JettyHessianServer` registers it behind
+`VellumHessianServlet(endpoints, policy, MetamodelEndpoint.class)` — **Hessian dispatches the bare interface by
+reflection**. Its only caller arrives over the wire. No static scan of any sophistication finds it, because
+there is nothing to find, and "no production caller" is the correct and expected state for every method on
+every reflectively dispatched interface. A fourth category for the instrument's limits, and the only one where
+a hit is *guaranteed* to be a non-finding.
+
+### What that led to, which is the real finding
+
+Chasing the survivor to its dispatch surface meant reading
+`SessionScopedRepositoryCarriesEveryEndpointCallTest` — the structural guard that exists precisely because this
+adapter must override every method of the interface it serves, since an inherited `default` resolves locally
+and the guarded Hessian route silently answers it instead of reaching `SecuredRepositoryService`. Its javadoc
+records the trap twice found, names `renewLock` as the instance ("every guarded Hessian route answered 'this
+endpoint cannot renew a lease'"), and concludes: *"a new `default` on `RepositoryEndpoint` fails here, on the
+build that adds it."*
+
+It enumerated **`RepositoryEndpoint.class.getMethods()`** and nothing else. The class implements **four**
+interfaces — `RepositoryEndpoint`, `SnapshotSource`, `ProjectManagementEndpoint`, `MetamodelEndpoint` — and
+`JettyHessianServer` serves **three** of them on their own routes. `RepositoryEndpoint` extends nothing, so a
+quiet default on either of the other two guarded routes was invisible to it. **The trap was documented, the
+guard was written, and the guard covered a quarter of the surface its own prose described.**
+
+The set is now taken from `getInterfaces()`, transitively, rather than listed — so a fifth interface on this
+class is covered by existing, which fixes the gap rather than its instance. An anti-vacuity assertion requires
+at least four, because a derivation that silently returned one would restore the gap while staying green.
+
+**No live defect.** The adapter overrides everything on all four today, so this is a ratchet that passes on
+arrival. Which is exactly why the falsification was not optional: a guard broadened to cover three new
+surfaces, green on the first run, is indistinguishable from one that still covers one. Injecting a quiet
+`default` on `MetamodelEndpoint` reddens it naming `MetamodelEndpoint.catalogRevision`; the old form could not
+have seen it.
+
+### And the revert trap, hit for the second time in this session's history
+
+The injection was reverted by `cp`, `git diff` on `repository-core` was empty, and `staleArtifacts` then
+refused the **engine bundle** naming `MetamodelEndpoint.java` — a file whose content had not changed at all.
+The documented trap, caught this time by running the cheap check rather than by a sweep of red tiers, which is
+the only difference between a paragraph in `CLAUDE.md` working and not working. Both surfaces rebuilt; the
+check prints `[]` again.
+
+### What this cannot say
+
+**Nothing about void setters off the composition surface.** The supertype-aware resolution was run as a probe
+over the launcher's 19 classes, not shipped as a tier. Shipping it would mean standing behind the
+return-type map, which resolves by method *name* across the whole tree and would collide on any common name.
+
+**Nothing about the other two Hessian-served interfaces' behaviour.** The broadened guard is structural: it
+says every method is overridden, not that every override delegates with the session. The behavioural half
+exists for one call (`aDeclaredMetamodelReachesTheGuardedService`) and for no other.
+
+**Nothing about `SnapshotSource`.** It is the one interface of the four that `JettyHessianServer` does not
+serve on a route, so the quiet-default trap does not apply to it; it is in the set because the class implements
+it and deriving the set is the point.
+
+**Windows is unchanged** — last green `01067c3`, 35 ledger entries ago.
+
+## 2026-10-29 — a javadoc that claimed two guarantees and delivered one, and the budget refusing a second row
+
+`repository-server` **1,130 / 0 / 23**, integration tests **1,462 / 0 / 59**, manifest guards **7 / 7**,
+manifest at **363 rows**. Production diff: **one line**, plus the paragraph that had been overstating it.
+
+### The claim
+
+The last entry closed by noting the broadened adapter guard is structural — it says every method is overridden,
+not that every override delegates with the session — and the original trap was *"the method exists, it is
+public, it returns the right type, and it does the wrong thing"*. Reading the adapter's other half for that
+turned up something sharper one method away.
+
+`SessionScopedRepository.resolver(...)` answers a credential-less request with a `Proxy` that throws
+`AuthenticationException` from every call, so the refusal travels the transport's own error path instead of
+becoming a bare status. Its javadoc argues for the proxy over a hand-written stub and says it
+
+> implements *every* surface this class does … and it keeps doing so when a surface gains a method **or the
+> port gains a surface**.
+
+**Those are two different guarantees and only the first was true.** A new *method* on an existing surface is
+covered for free — reflection does not care. A new *interface* on this class reached nothing, because the
+surface list was four interface names typed by hand. An anonymous call arriving on the fifth surface would have
+died on precisely the cast the proxy exists to prevent, while the paragraph said it could not. The guarantee
+about methods was doing duty for the guarantee about surfaces, inside one sentence that asserted both.
+
+`getInterfaces()` makes the sentence true rather than aspirational. One line, and the javadoc now separates
+the two cases instead of conflating them.
+
+**This is the seventh hand-maintained list on this branch to be wrong or to have drifted**, and the most
+pointed: it sat four lines under prose explaining why a hand-written alternative would rot.
+
+### Two failures my own change caused, both correct
+
+- **An existing manifest row broke.** `hessian-projects-guarded` injects exactly the defect this fix makes
+  inexpressible — it truncates the hand-typed surface list so the wider Hessian routes die on the cast — and
+  its anchor was the list I deleted. Re-pointed to the derived line with the truncation as the replacement, and
+  replayed: red, naming the injected defect. The row still describes the system, which is the whole point of
+  `everyRowStillResolvesAgainstTheTree` catching it rather than me noticing.
+- **The budget refused the row I was adding.** 364 rows is 91 minutes against a 91-minute ceiling, and the
+  previous entry had deliberately left **no slack at all**: *"At 15.01 s a row, 91 minutes admits exactly 363
+  and the manifest is exactly 363 … The next row argues here, with no slack to spend first."*
+
+### What I did about the budget, and why it is not the move the guard forbids
+
+The guard names three legitimate moves and forecloses a fourth: *"what is not legitimate is deleting the row
+you were about to add and calling the claim covered, which is how a manifest quietly stops describing the
+system."* That is worth taking seriously, because it is approximately what I did — so the distinction has to
+be stated rather than assumed.
+
+I dropped the row. The reason is not that the claim is covered in general; it is that **the injection is
+already a manifest row** — the same anchor, the same replacement, in the same file — whose subject
+(`HessianWideSurfaceTest#theWiderRoutesRefuseAnUnauthenticatedCaller`) asserts the *behavioural* half over the
+real Hessian transport, on two of the extra surfaces, and which I repaired in this commit so it keeps
+replaying. Nothing stopped being described. What a second row would have bought is a second subject for an
+injection the manifest already applies, and that is **verbatim the reasoning the previous budget entry used to
+decline thirteen rows**: *"their assertions name the defect directly over subjects nothing is moving, so a row
+would buy reassurance rather than decay coverage."*
+
+The other two moves were weighed and rejected. **Raising** would mean arguing that this row earns minutes on
+the file's own bar — coverage against decay, failure modes that are silent — and it does not: truncating the
+surface list fails loudly, with a `ClassCastException` on the binding or a `HessianConnectionException` at the
+client, and an existing row already catches it. **Retiring** would mean judging some proven row less valuable
+than my new one to fund it, which is the thing the criterion warns against in its own words ("not 'the one
+that looks least interesting'"). **Re-measuring** `SECONDS_PER_ROW` needs evidence that rows got cheaper, and
+I have none.
+
+The new structural test stays — it is fast, it names the cause precisely, and I watched it fail under the
+same injection before any of this. It simply does not hold a row of its own.
+
+### What this cannot say
+
+**Nothing about a fifth surface actually existing.** The fix makes the anonymous path track
+`getInterfaces()`; no test adds a fifth interface to the class, because doing so in a test would mean
+compiling a variant of production. The guard that would notice is the structural one, which now derives its
+set the same way.
+
+**Nothing about whether each override delegates with the session.** Still the gap the last entry named: the
+structural tier says the method is overridden, the behavioural half exists for one call
+(`aDeclaredMetamodelReachesTheGuardedService`) and for no other. Unchanged by this commit, and still the next
+thing worth doing on this adapter.
+
+**No sweep and no torture run.** One production line on a path `HessianWideSurfaceTest` covers behaviourally;
+both gates were green at `f32a9d77` and the three commits since are this line, tests and documents.
+
+**Windows is unchanged** — last green `01067c3`, 36 ledger entries ago.
+
+## 2026-10-29 — the behavioural half of the adapter trap, and an assertion whose first injection stayed green
+
+`repository-server` **1,131 / 0 / 23**, integration tests **1,462 / 0 / 59**, manifest guards **7 / 7**,
+manifest at **364 rows** against a ceiling raised to 92 minutes. **No production change.**
+
+### The gap, now closed
+
+Named in the last two entries: the structural tier proves every method is overridden rather than inherited,
+and the trap's own description is behavioural — *"the method exists, it is public, it returns the right type,
+and it does the wrong thing."* An override that delegates to something unsecured, or to the secured service
+with a session it invented, is overridden, is green up there, and has no access control. Nothing asserted
+otherwise for any call but one.
+
+So: build the adapter on a session that was **never issued**, drive every method of every surface it serves,
+and require `AuthenticationException` from each. A method that answers never consulted `SessionManager`,
+because resolving an unissued id cannot succeed. **It passes on the first run** — all four surfaces, every
+method, refuses — which is the state this session has learned to distrust, so both assertions were injected.
+
+- **The security assertion is live.** `declarationOf` returning `null` without reaching the secured service —
+  overridden, right return type, no session — reddens it naming `MetamodelEndpoint.declarationOf`, while the
+  structural tier beside it stays **green**. That contrast is the reason the test exists.
+
+### The second assertion's first injection stayed green, and that is the entry
+
+The test's other assertion reads "refused, but not for the session": validation ordered before authentication,
+which would let an anonymous caller learn which arguments a method would have accepted. The javadoc I wrote
+said it "pins the ordering".
+
+The first injection of it — `if (projectId.isEmpty()) throw …` above the delegation — **passed**. `defaultFor`
+hands strings `"x"`, so the check was never tripped and a real ordering defect sat under a green test. The
+branch *is* live: a dereference of the `byte[]` argument in `uploadMetamodel`, whose default is `null`, is
+caught as `MetamodelEndpoint.uploadMetamodel -> NullPointerException`. But the reach is **partial by
+construction** — it catches validation that the type-defaults happen to trip, which is every object parameter
+and no string one.
+
+Stated in the javadoc rather than papered over, because the obvious repair is wrong: making the defaults
+hostile (an empty string) would trip emptiness checks and miss length ones, and **the fix for a sampled
+argument space is not a different sample**. Had the second injection been skipped — the branch having already
+been "proven" by the first assertion's success — the overclaim would have shipped. That is the fifth vacuity
+this session caught by writing the control first, and the first one found in a *claim about a claim*.
+
+### The budget, argued rather than worked around
+
+The previous entry left **no slack at all** and said so: *"The next row argues here, with no slack to spend
+first."* Today it was argued against twice. The first time, one commit ago, the row did not deserve it and was
+dropped, because its injection was already in the manifest under a stronger subject. This time it does, so the
+ceiling went to **92 minutes** with the entry spelling out what the minute buys.
+
+The case is the file's own criterion in its sharpest form: an override that stops consulting the session is
+invisible to *every other check here* — the structural tier passes, every unit test that builds the adapter
+with a valid session passes, the Hessian wide-surface test drives an authenticated client and passes — leaving
+an unauthenticated call served over every guarded transport with **no symptom anywhere**. The thing that fails
+silently is the access check itself.
+
+Retiring was rejected for the reason the criterion gives (ranking a proven row below a new one is the wrong
+instrument) and re-measuring for want of evidence. And the new ceiling leaves **three rows of headroom rather
+than zero**: making a virtue of zero slack is what produced two budget arguments in one day, one of them about
+rounding rather than about a claim.
+
+The ordering assertion got **no row**, deliberately, and the budget entry says why: a row replaying one
+injection of a sampled argument space buys confidence in the sample.
+
+### What this cannot say
+
+**Nothing about an override that consults the session and then ignores the answer.** Resolving the session is
+what this detects; using its result correctly is `SecuredRepositoryService`'s business and is checked there.
+
+**Nothing about string-argument validation ordered before authentication**, per the limit above.
+
+**Nothing about the other three composition surfaces.** This is the adapter's guard. Whether any other class
+the launcher builds has an override that skips its own access check is the same question one surface over, and
+unasked.
+
+**Windows is unchanged** — last green `01067c3`, 37 ledger entries ago.
+
+## 2026-10-29 — the same question at the gate, and a complement computed by spelling
+
+`repository-server` **1,132 / 0 / 23**, integration tests **1,462 / 0 / 59**, manifest at **365 rows** inside
+the 92-minute ceiling. **No production change.**
+
+### The question one surface over
+
+The adapter guard asks whether each override reaches `SecuredRepositoryService` carrying the session it was
+built for. It says nothing about what happens once the call arrives, and the adapter is one caller of several —
+the JSON port's handlers, the admin surface and the gateway all call the gate directly. So: **is there a method
+on the gate that takes a session and never resolves it?** That is an unauthenticated path for every caller at
+once, and no test that logs in first can see it.
+
+**48 session-taking method names against 77 public ones, and only ten literal `sessions.resolve(` calls** — the
+rest authenticate transitively through `guard(...)` or an operator helper. That ratio is why this is asserted
+behaviourally: a grep for the resolve call reports 38 false positives, and a reader checking by eye has 48
+paths to walk. The test drives every one with a never-issued id and requires `AuthenticationException`.
+
+**It passes.** No hole at the gate. Removing the `sessions.resolve(sid)` from `catalogNsUris` reddens it naming
+that method, so the detection is real.
+
+### The javadoc claim that was false, and the injection that said so
+
+I wrote that such a defect "would be invisible to the adapter test, which would faithfully pass the session to
+a method that ignores it". **The first injection refuted it in one run**: the adapter *does* pass the session,
+the gate ignores it, the adapter's call answers, and the adapter's own assertion fires naming
+`MetamodelEndpoint.catalogNsUris`. For every gate method the adapter exposes, the two tests catch the same
+defect. The sentence was plausible, was about my own two tests, and was wrong.
+
+### The complement, and why the first figure for it was also wrong
+
+Having to justify the new test properly, I computed the gate methods the adapter cannot speak for as *the
+gate's session-taking names minus the names declared on the adapter's four interfaces*: **15**. That number was
+in the javadoc for about ten minutes, and the next injection killed it. **The adapter renames**:
+`declarationOf` calls `declaration`, `contentTypeOf` calls `contentType`, `metamodelOf` calls `metamodel`,
+`branches` calls `getBranches`. A name difference is not an unreachability, and `getBranches` — which the list
+of 15 called adapter-invisible — reddened the adapter test immediately when its `guard(...)` was removed.
+
+Measured from the adapter's own `secured.X(...)` call sites, which is the reachability relation rather than a
+spelling coincidence: **38 of the 48 are reached through the adapter and 10 are not** — `grantAccess`,
+`quotaUsage`, `tenantQuotaUsage`, `differences`, `getHistoryTouching`, `getVersionMetadata`,
+`conformanceSchemaOf`, `checkoutPartition`, `checkoutPartitionAt`, `resolve`. An access-grant call and two
+quota reads are in that list, which is the answer to whether the complement earns a test.
+
+**Two wrong claims in one sitting, both about the relationship between two of my own tests, both found by
+injecting rather than by reading.** The pattern is worth naming: a claim of the form *"this test sees what that
+one cannot"* is a claim about a *difference*, and the only way to check a difference is to run both halves
+against the same injection. Reading either test tells you nothing about it.
+
+### The row, argued because the last budget entry said the next one would
+
+`grantAccess` with its `guard(...)` removed: my test reddens, **the adapter test stays green**. That is the
+complement demonstrated rather than asserted, which is why it is the row's injection and `catalogNsUris` is
+not — the latter proves a defect both tests catch. One row, inside the ceiling raised a commit ago, leaving two
+of its three rows of headroom.
+
+Worth recording about the catch itself: it lands on the **weaker** of the two assertions —
+`grantAccess -> NullPointerException`, i.e. "refused, but not for the session" — because an unguarded void
+method proceeds into logic that then rejects a null `Role`. The detection is true and the message says the
+right thing ("the refusal is coming from the wrong place"), but it depends on the type-defaults tripping
+something downstream. Had `authorization.grant` tolerated nulls, the method would have *answered* and the
+stronger assertion would have fired. Both branches are live; which one fires is a property of the injected
+method, not of the defect's severity.
+
+### What this cannot say
+
+**Nothing about a method that resolves the session and then authorizes the wrong subject.** Resolving is what
+this detects; `guard(...)` deciding correctly is `AclAuthorizationStrategy`'s business and is tested there.
+
+**Nothing about string-argument validation ordered before the access check**, the limit carried over from the
+adapter test and for the same reason: the type-defaults catch object parameters and no string one.
+
+**Nothing about the ten uncovered callers' own session handling.** That the gate refuses an unissued session
+says nothing about whether the JSON handlers, the admin surface or the gateway pass the session they were
+given — which is the adapter question again, for three more front ends, and unasked.
+
+**Windows is unchanged** — last green `01067c3`, 38 ledger entries ago.
+
+## 2026-10-29 — the JSON port, where an unauthenticated stranger could make the server throw
+
+`repository-server` **1,132 / 0 / 23**, integration tests **1,464 / 0 / 59**, manifest at **366 rows** inside
+the 92-minute ceiling, the new row reproducing. Production diff: **three lines**, each a
+`sessions.resolve(sid)` moved ahead of a base64 decode.
+
+### The third front end
+
+Two tiers ask the session question inward — does the Hessian adapter carry its session to the gate, does the
+gate resolve what it is handed. Neither touches the **JSON port**, which has its own handlers, reads the
+session from an `X-Session-Id` header rather than being constructed around one, and is the surface a browser
+and `curl` actually reach. A handler that forgets to read that header, or passes a session of its own making,
+is an unauthenticated route on the open port with both inward tiers green.
+
+The routes are `switch` arms, not reflectable methods, so the route list comes from `deploy/api/openapi.yaml` —
+which `OpenApiCoverageTest` already holds to parity with the dispatch table **in both directions**. That makes
+the contract a complete route list by transitivity rather than by assumption, and it is also the right list:
+it is what an outside client is generated from. Which routes need a session is derived the same way, from the
+document's global `security` and the four operations marked `security: []`.
+
+### The defect
+
+Three routes answered **500** to a caller with no session: `POST /metamodels`,
+`POST /projects/{id}/metamodelContent`, `POST /projects/{id}/importHistory`. Each decoded base64 from a body
+field **as an argument to the very call that would have resolved the session**, so Java evaluated the decode
+first and `Base64.decode(null)` threw NPE out to the error mapper. A stranger with no credentials could make
+the server throw, and the client could not tell a server fault from its own bad request.
+
+Three lines, each the one `/stream-tickets` already uses twenty lines above for exactly this reason:
+`sessions.resolve(sid)` before touching the body. Unauthenticated callers now get 401; the authenticated
+caller with a missing field still gets 500, which is a separate and smaller thing, raised rather than fixed
+because turning it into a 400 is a change to what the port promises for every malformed body, not just these.
+
+### The assertion I had to weaken, and why that is not a retreat
+
+It was written as *every guarded route must answer exactly 401*. The first run reported **twenty routes at
+400** — and they are right. The probe sends an empty body and no query parameters, so those requests are
+genuinely malformed whatever session accompanies them; answering 400 is a defensible ordering choice. Keeping
+the assertion would have meant twenty exemptions, or demanding that every handler authenticate before it
+parses. **That second one is a real position and I am not taking it here**: it is a behaviour change across
+twenty routes, which by this project's own rule is a decision to raise, not a test to assert.
+
+What survives is the part no reading makes defensible — **no 5xx to a caller without a valid session** — and
+it is strictly the stronger half of what I set out to check, because it is the half that cannot be explained
+away by the probe's own arguments.
+
+### The exemption, licensed by the contract rather than by me
+
+`POST /logout` answers 200 to an unissued session, and that is **correct**: the contract says *"Idempotent — an
+already-expired or unknown session is a no-op"*, and a 401 there would leak which session ids exist. My
+derivation had conflated two things — an operation outside `security: []` needs a session *header*, which is
+not the same as rejecting a session it cannot resolve.
+
+Rather than filter it out, it is pinned with set equality in both directions, so a new unauthenticated route
+fails the build and `/logout` starting to refuse also fails. And the justification is **checked against
+`openapi.yaml`**: `everyExemptionIsLicensedByTheContract` requires each reason to appear verbatim in the
+published document. An exemption is therefore only as durable as the promise that licenses it — delete that
+sentence and the test fails until someone decides which half was right. This is the eighth hand-written list
+on this branch, and the first one whose entries are machine-checked against an external document instead of a
+length floor.
+
+### What this cannot say
+
+**Nothing about authorization.** Every route refuses a session that does not exist; whether a session that
+*does* exist may do what it asked is the ACL's business, checked elsewhere.
+
+**Nothing about the ordering on the twenty 400 routes**, per the paragraph above — that question is now
+explicitly open rather than quietly unasked.
+
+**Nothing about the admin port's routes.** `admin-openapi.yaml` is a second contract with its own dispatch
+table, and the same derivation would apply to it unchanged. Not done here.
+
+**Nothing about a valid session on a malformed body**, which is where the remaining 500s live.
+
+**Windows is unchanged** — last green `01067c3`, 39 ledger entries ago.
+
+## 2026-10-29 — both ports' `/login` faulted on `{}`, and the check meant to find it was hiding it
+
+`repository-server` **1,132 / 0 / 23**, integration tests **1,464 / 0 / 59**, manifest guards **7 / 7**,
+manifest at **367 rows** — the ceiling's last slot. Production diff: **two validations**, one per port.
+
+### Extending the route probe to the admin port, which is where it got interesting
+
+The last entry listed the admin contract as a known extension: `admin-openapi.yaml` is a second document with
+its own dispatch table, and the derivation applies to it unchanged. Done here — and worth doing together
+rather than separately, because the CORS work three commits ago found `vellum.allowed-origins` reaching only
+one of these two ports, and the reason that went unnoticed was that every check in the area looked at one port.
+
+Both ports now run from one launched node, each against its own contract, with per-port anti-vacuity floors.
+
+### The defect: a stranger could fault either port's login
+
+`POST /login` with a body of `{}` answered **500** on **both** ports. `username` and `password` come back null,
+`Credentials` is a plain record that checks nothing, and whatever the authentication strategy then threw was
+not an `AuthenticationException`, so it escaped the handler's catch and the error mapper's last line turned it
+into a 500. **On the one route that must be reachable with no credentials at all.** Two validations, one per
+port: a missing field is an `IllegalArgumentException`, which the mapper already renders as 400.
+
+### How the probe hid it, which is the part worth keeping
+
+The 5xx branch sat **inside the guarded arm**:
+
+```
+if (op.publicRoute()) { … } else if (2xx) { served } else if (5xx) { wrongRefusal }
+```
+
+`/login` is marked `security: []`, so it took the first arm and its 500 was **never recorded**. The check
+written to find unauthenticated faults could not see a fault on the routes that need no authentication — the
+worst version of the defect, invisible to the instrument built for it, because the instrument treated "public"
+as "nothing to check" rather than as "the first thing a stranger reaches".
+
+It surfaced only from a throwaway `System.out.println` of the status distribution, added to answer a different
+question. That is the second time in this session a status-distribution print has paid for itself, and both
+times the question it was added for was not the one it answered.
+
+The 5xx test now comes first, for every route whatever its security.
+
+### The other hole the same print exposed, and its control
+
+Every 4xx but 401 is tolerated for a guarded route — deliberately, from the last entry's reasoning about
+malformed bodies. But that makes a port whose routes all **404** indistinguishable from one that refuses
+properly: a wrong base URL, a renamed prefix, requests never reaching the dispatch table, and every assertion
+still passes. **The admin half had no evidence it was reaching the admin port at all.**
+
+So each port must now show at least 20 routes answering exactly 401. Measured at 25 (repository) and 28
+(admin); the floor sits well under both because the point is to catch a collapse, not to pin a count that
+moves whenever a route is added. **Proven, not assumed**: driving the admin contract against the repository
+port fails with *"only 0 of the admin contract's guarded routes answered 401"*.
+
+### A row of mine that the manifest caught, two commits later
+
+`everyRowsSubjectStillNamesATestThatExists` failed: renaming the test method to cover both ports broke the
+subject of the row added last commit. The guard's message is the useful part — *"a row's address and its
+subject rot independently, and renaming a test method breaks only the second"* — and the anchor check passed
+for that row throughout. Re-pointed and replayed.
+
+### What this cannot say
+
+**Nothing about a valid session on a malformed body.** Still 500 in places, still raised rather than fixed,
+because turning that into a 400 changes what the ports promise for every malformed body and not just these.
+
+**Nothing about the ordering on the 4xx routes** — the twenty-route question from the last entry, unchanged and
+still a decision rather than a defect.
+
+**Nothing about authorization**, on either port: both now refuse a session that does not exist, and what a
+session that *does* exist may do is the ACL's business.
+
+**Nothing about routes neither contract documents.** The derivation's completeness rests on
+`OpenApiCoverageTest` holding each document to parity with its dispatch table; an undispatched-but-documented
+or dispatched-but-undocumented route is that tier's finding, not this one's.
+
+**Windows is unchanged** — last green `01067c3`, 40 ledger entries ago.
+
+## 2026-10-29 — the other half of the same defect, which I had reported as a decision
+
+`repository-server` **1,132 / 0 / 23**, integration tests **1,466 / 0 / 59**. Production diff: **one helper and
+three call sites**. Manifest unchanged at 367 rows — the falsification is recorded here rather than as a row,
+for the reason the budget entry two commits ago gives.
+
+### I was wrong about this being a decision
+
+The last entry closed by raising, as a decision rather than a defect, that *"a valid session on a malformed
+body … is still 500 in places"* — on the grounds that turning it into a 400 would change what the ports promise
+for every malformed body. **That was wrong twice over.** It is not a policy question: it is three routes with
+one root cause, and the right answer for a missing required field is unambiguously 400, which the port's own
+error mapper already renders from `IllegalArgumentException`.
+
+And the previous commit's fix was half a fix. Moving `sessions.resolve(sid)` ahead of each base64 decode closed
+the **unauthenticated** case and left the authenticated one untouched: once a real session resolves, the decode
+is reached exactly as before. `POST /metamodels`, `POST /projects/{id}/metamodelContent` and
+`POST /projects/{id}/importHistory` still answered **500** to the obvious client mistake of omitting a field.
+The three decodes now go through one `requiredBase64(body, field)` that names the field in a 400.
+
+The only reason this was found is that **the measurement the last entry proposed was actually run**. A raised
+item is not a closed one, and "raised as a decision" is a comfortable place for a defect to sit.
+
+### Three ways the probe lied before it told the truth
+
+Each cost a run and each is a different failure, so all three are worth having written down.
+
+- **It hung.** Sweeping the *admin* contract with a valid **operator** session is a destructive act:
+  `/admin/node/drain` drains the node under test, and `/admin/users/*` and `tls-reload` are no better. The
+  unauthenticated sweep is safe on both ports precisely because everything is refused. So the shipped test
+  covers the repository port only, and that is a property of an operator API rather than a gap to close — an
+  authenticated admin probe needs per-route judgement about what it may call.
+- **It logged itself out.** `POST /logout` is the third operation in the contract and answers 200, so a probe
+  walking the document in order authenticates, destroys its own session, and then measures an unauthenticated
+  sweep under a valid-session label. It reported **zero faults** and I nearly accepted that. The tell was in the
+  distribution I had already printed: 25 of its routes answered 401, and 401s under a live session are
+  impossible.
+- **Its own control was calibrated against the wrong thing.** Having found the logout problem, I added a floor —
+  "at least 20 routes answer something other than 401" — and justified it as *measured at 42, so the bar sits
+  far below it*. **Reinstating the logout did not trip it.** The broken run scores 22 on that metric: 4
+  successes plus 18 route-level 400s, which come from argument validation that happens whatever the session is
+  and therefore mask the collapse. A floor below the failure mode's own value cannot separate the two states,
+  and the healthy value was never the number to check it against. Inverted it is sharp — zero 401s healthy, 25
+  broken, bound at two — and now both controls fire on that injection.
+
+### Why no manifest row
+
+The budget is at **367 of 367**. The fix's falsification was watched — removing the required-field check reddens
+the new test naming all three routes — and it is recorded here, which is what this project does when a row
+cannot be afforded. On the file's own bar it is also the weaker kind of claim: a 500 is loud, a client sees it
+immediately, and the existing `unauthenticated-caller-cannot-fault-the-port` row already replays an injection in
+this same family. Arguing the ceiling up a second time in one day for a loud failure would be the move the
+budget guard warns against, in the other direction.
+
+### What this cannot say
+
+**Nothing about the admin port under a live session**, per the first bullet above — not "not yet", but "not by
+a blanket sweep".
+
+**Nothing about malformed values**, as opposed to missing ones. `requiredBase64` rejects a non-string and
+invalid base64 with a 400, but the probe only ever sends `{}`, so the invalid-base64 arm is covered by reading
+and not by this test.
+
+**Nothing about the 403s.** Nineteen routes refuse on authorization under this session, which is correct and is
+the ACL's business; this test deliberately treats any 4xx as fine.
+
+**Windows is unchanged** — last green `01067c3`, 41 ledger entries ago.
+
+## 2026-10-29 — the admin port's reads, a JDK timeout that does not do what I said, and eight undocumented 501s
+
+**Sweep: all 53 checks pass, 0 skipped at `5640cd1f`** — nine commits on from the last full run, most of them
+production changes to both HTTP servers. Integration tests **1,467 / 0 / 59**, docs-tagged **108 / 0 / 0**.
+Production diff: **none**. The contract gains eight response declarations.
+
+### The admin half, on the subset HTTP itself makes safe
+
+Carried as "not by a blanket sweep" for two entries. The restriction is **GET only** — 15 of the admin
+contract's 39 operations — derived from the contract's own method choice rather than a list of route names.
+That matters more here than usual: a hand-kept list of "admin routes that are safe to call" would be the most
+dangerous of this branch's nine such lists, because the cost of it going stale is a test that drains a node.
+Stated as an assumption rather than a check: GET being non-mutating is a convention this server is expected to
+honour, and a GET that mutated is a defect this cannot see.
+
+### `HttpRequest.timeout` does not bound a body read, and I had written that it did
+
+The admin sweep hung and had to be killed **twice**, with a three-second timeout sitting on the call. The
+trace — written to a file, because surefire buffers stdout and a hanging test prints nothing — stopped at
+`/admin/events`.
+
+`HttpRequest.timeout` bounds time-to-**response**, not body completion. An event stream sends its headers at
+once, so the response has arrived and the timeout stops applying while an `ofString` handler blocks on a body
+that never ends. `ofPublisher` completes as soon as the headers do and leaves the body to a subscriber that
+never comes, which is how to ask a streaming route for its status line.
+
+**The repository-port sweep carried the same mistake with a comment asserting the opposite** — *"a live session
+turns the SSE routes into reads that never end"*, next to a timeout I believed handled it. It passed because
+`/projects/{id}/events` refuses a header-authenticated caller before streaming, which is luck rather than
+handling: one routing change from a latent hang. Both tests now use `ofPublisher`, and the comment says what is
+true.
+
+### Eight operations answered a status their own contract did not declare
+
+With the sweep finally running, three admin reads answered **501**. That is not a fault — the contract declares
+`NotConfigured` for 26 operations and it means "this node did not wire that subsystem", which is correct on a
+node whose `VELLUM_USERS` gives an in-memory credential store with no tenant or quota backing.
+
+So 501 is allowed **exactly where the operation's own `responses` list it**, parsed from the document. Two of
+the three were licensed that way. `GET /admin/tenants/{tenant}` was not: it answers 501 and declares only 200
+and 403.
+
+Checked in the code rather than extrapolated, because the same move went wrong twice yesterday. Twelve
+subsystems reach `require(dependency, name)`, which throws `AdminNotConfiguredException`. Of the 13 admin
+operations declaring no 501:
+
+- **Eight can return it**, and now say so: the six tenant operations (all through
+  `require(tenants, "tenants")`, with `hold`/`release` falling back to `require(legalHolds, "legal-holds")`),
+  `POST /admin/snapshots/{project}/clear` (`require(snapshots, "snapshots")`), and `GET /admin/events`
+  (`AdminHttpServer` throws for `"events"` directly).
+- **Five cannot**, and correctly stay silent: `/`, `/ui` and `/login` touch no subsystem; `GET /admin/quotas`
+  reads its map without `require`; `GET /admin/audit` has only `requireOperator`.
+
+A documentation fix, not a behaviour change — the server was right and the published contract was incomplete,
+which is the failure `OpenApiCoverageTest` exists for one level up: *an incomplete contract reads exactly like
+a complete one.* The licence is per-operation, so an **undocumented** 501 still fails: removing the declaration
+from `GET /admin/users` reddens the test naming it, which is what separates this from excluding 501 wholesale.
+
+### No manifest row, for the second commit running
+
+The budget is at **367 of 367**. The falsification was watched and is recorded here. Raising the ceiling a
+second time in one day — having argued it up from 91 this morning for the session-delegation claim — for a
+contract-completeness claim would be exactly the move the budget guard warns about, and the previous entry
+declined a row on the same reasoning. Consistency is the point: a budget that yields twice a day is not a
+budget.
+
+### What this cannot say
+
+**Nothing about the admin port's 24 POST operations under a live operator session.** Still out of reach of a
+sweep, by their nature rather than by omission.
+
+**Nothing about whether a GET mutates.** The safety of the subset is assumed from the method, as above.
+
+**Nothing about the five operations judged unable to 501.** That reading is from the handlers; it is an
+argument, and an argument is what the next person gets to check rather than a test.
+
+**Windows is unchanged** — last green `01067c3`, 42 ledger entries ago.
+
+## 2026-10-29 — both gates at the head, and the session's guards confirmed to run inside one
+
+**Sweep: all 53 checks, 0 skipped at `5640cd1f`.** **Torture: 1,467 / 0 / 41 with the flag against 1,467 / 59
+without — delta exactly 18**, which is the invariant and the only thing that confirms the gate opened. The
+torture run covers `3d1ecebb`; the sweep covers the commit before it, whose successor changed one YAML
+document and two tests.
+
+Worth running the torture pair here specifically rather than waiting: the commits since the last gated run
+changed `POST /login` on both ports, the three base64 decode sites, and the order of `sessions.resolve` against
+body parsing — all of them surfaces `HttpTortureTest` and `HessianTortureTest` hammer under contention. A green
+sweep says the single-threaded paths hold; this says the same code holds while being hit.
+
+### The guards are gate-covered, which was assumed until it was checked
+
+A guard that only runs when someone types its name is a guard with a half-life. So: four of this session's new
+tiers were grepped for in the sweep's own per-tier logs, and all four appear in
+`49-supply-chain-.-mvn_-B_-e_verify.log` — `CompositionSetterReachabilityTest`,
+`EveryGuardedCallResolvesItsSessionTest`, `EveryDocumentedRouteRefusesAnUnissuedSessionTest` and
+`CipherSpansReachTheTraceTest` all ran inside the reactor tier, not merely by hand. The admin-port test shows
+zero, correctly: it was written after that sweep.
+
+That check cost one command and retires a question that had been resting on "the map says the reactor tier
+covers every `src/test/java` tree" — which is a statement about the map, not about the run.
+
+### Timing, in one line
+
+`TortureContentionTest` 209.7 s and `HttpTortureTest` 179.9 s: the wait-bound pair flat to the ~1–2% it holds
+to across machines. The tolerance is quoted and the endpoints are not, per this file's standing correction
+after a sample landed 0.24% outside a band drawn from a series declared finished. Nothing else is claimed — the
+interval's CPU-bound classes move 1.2–1.5× for no reason at all, and one sample per run cannot separate that
+from a change.
+
+### What this cannot say
+
+**Nothing about the admin port's POST operations**, under either gate. The torture suites drive the repository
+and Hessian surfaces; the operator mutations are exercised by their own unit tests and by nothing under load.
+
+**Nothing about the sweep at `3d1ecebb` itself.** The interval from the swept commit is one contract document
+and two test files, so a re-run would be measuring the runner. Stated rather than skipped silently, because
+"both gates green" reads as "green at the head" and here it is green at the head minus one for one of them.
+
+**Windows is unchanged** — last green `01067c3`, 43 ledger entries ago.
+
+## 2026-10-29 — the instrument written down where it belongs, and a claim in that document corrected
+
+Docs-tagged **108 / 0 / 0**. No production or test change: this commit is `the-operator-surface.md`.
+
+### Why documentation was the right next move, and what was checked first
+
+The "where does its output go" instrument produced eleven findings over this session, and the reasoning for each
+lives in a separate ledger entry. The ledger is the right place for *why a decision was taken*; it is a poor
+place to look things up. So the reusable part belongs in the document that already owns this subject —
+§4 of `the-operator-surface.md`, which states the class-level defect exactly ("the passing test and the
+unreachable component are the same observation") and carries a table of what does **not** count as a reference.
+
+Before writing it, the obvious remaining surfaces were checked rather than assumed, and **all came back
+closed**:
+
+- **The client's error wire.** All 15 exported error classes are registered in `WIRE_TYPES`, and a guard
+  already holds it: `registers every exported error class for the crossing` derives the expected set from the
+  module's exports by prototype chain, with an anti-vacuity floor and a per-class round-trip. Nothing to add.
+- **Rate limiting and load shedding across transports.** Both reach the binary port through
+  `EmbeddedServerPolicy`, not only the JSON port, so a client cannot evade a limit by changing transport.
+- **The admin port's whole configuration surface.** Two setters, both wired — the gap found earlier was the
+  only one there was.
+
+Three negative results, each one command, and worth recording: the launcher's wiring is in better shape than
+the run of findings implied, and the admin-CORS gap was the outlier rather than the pattern.
+
+### What the document gained
+
+A subsection to §4 — *the same defect one level down* — with the admin-CORS instance, and the **inverse of the
+existing table**: the things that *are* references, each of which a naive scan reports as a dead control. A
+call through a supertype or a method-return receiver (26 of 36 void setters reported dead at the concrete type,
+1 of 36 with supertypes and return types), a method reference, and a reflective dispatch. The first table
+prevents false passes; the new one prevents false findings, and the note now says why both matter: a check that
+runs three false positives to the real one is retired by its readers, which is the same outcome as not having
+it. Plus the limit that no static check escapes — it decides that something turns the knob, never that a
+launched node turns it, so each such guard owes a behavioural companion.
+
+### And a claim in §5 that this session falsified
+
+§5 is *Two ports, one composition root*. It argues that assembling both ports in one place is what makes them
+cohere, and gives two examples of what a split root would lose — a quota surface reconciling a copy, two health
+objects on a drained node. Both correct.
+
+**But the section implied that one root is sufficient, and it is not.** `vellum.allowed-origins` was parsed
+once, validated once, and handed to the repository server and to nothing else, with the root already unified.
+Cohering the *objects* is a different thing from reaching every *port* with the configuration, and one line is
+all it takes not to. The section now says so, and says what actually catches it: asking both ports the same
+question in one test — which is also how it was found, every check in the area having looked at one port.
+
+### One correction inside the new text, before it shipped
+
+The method-reference row first read that `residency::pin` is "the method whose absence motivated this whole
+section". It is not: `requireServable`, a sibling on the same class, motivated the class-level check. The two
+are one method apart and the sentence conflated them, in a document whose subject is precisely the difference
+between a control existing and a control being reached.
+
+### What this cannot say
+
+**Nothing new about the code.** No production file changed; every claim added to the document was already
+established by a test or a ledger entry, and the three checks above found nothing.
+
+**Nothing about whether the note is read.** Documentation has no guard of the kind this session has been
+building — `DocReadingTestsAreTaggedTest` ties *tests* to the documents they read, which is the nearest thing
+and is about the tests.
+
+**Windows is unchanged** — last green `01067c3`, 44 ledger entries ago.

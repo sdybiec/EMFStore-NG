@@ -333,15 +333,19 @@ public final class SessionScopedRepository
      *
      * <p>A proxy rather than a hand-written stub, and that is not laziness. It implements <em>every</em> surface
      * this class does, so an anonymous call to any of them is refused as unauthenticated instead of dying on the
-     * binding's cast — and it keeps doing so when a surface gains a method or the port gains a surface, which a
-     * stub of thirty throwing overrides would not. The one thing worth getting right by hand is {@link Object}'s
-     * methods: a proxy that throws from {@code toString} is unusable in a debugger and in a log line.
+     * binding's cast — and it keeps doing so when a surface gains a method, which a stub of thirty throwing
+     * overrides would not. The one thing worth getting right by hand is {@link Object}'s methods: a proxy that
+     * throws from {@code toString} is unusable in a debugger and in a log line.
+     *
+     * <p><b>The surface list is derived, and this paragraph used to claim more than the code delivered.</b> It
+     * said the proxy keeps implementing every surface "when a surface gains a method <em>or the port gains a
+     * surface</em>" — and the two are not the same guarantee. Reflection does cover a new method for free. A new
+     * <em>interface</em> on this class reached nothing: the list was four names typed by hand, so an anonymous
+     * call on the fifth surface would have died on exactly the cast this proxy exists to prevent, while the
+     * javadoc said it could not. {@code getInterfaces()} makes the sentence true instead of aspirational.
      */
     private static RepositoryEndpoint unauthenticated(String why) {
-        Class<?>[] surfaces = {
-            RepositoryEndpoint.class, SnapshotSource.class,
-            ProjectManagementEndpoint.class, MetamodelEndpoint.class,
-        };
+        Class<?>[] surfaces = SessionScopedRepository.class.getInterfaces();
         return (RepositoryEndpoint) Proxy.newProxyInstance(
                 SessionScopedRepository.class.getClassLoader(), surfaces, (proxy, method, args) -> {
                     switch (method.getName()) {

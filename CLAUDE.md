@@ -36,7 +36,21 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
 
 - **No `~/.m2/toolchains.xml`** → both Tycho tiers fail at 10–80 s with `No toolchain found for type jdk`. The
   repo ships none because `actions/setup-java@v4` writes one; a hand-built container gets nothing. Write it by
-  hand for jdk 21 at `$JAVA_HOME`.
+  hand for jdk 21 at `$JAVA_HOME`. **A Tycho tier dying inside that band is not always this — read the log.**
+  One sweep lost both tiers at 10.0 s and 6.8 s with a correct `toolchains.xml` already in place, written two
+  days earlier; the cause was the jar guard below, and the band is what made the wrong diagnosis look settled.
+- **A `repository-core` (or `-client`, `-server`, `-clientkit`, `-clientkit-emf`) jar older than its sources in
+  `~/.m2`** → both Tycho tiers refuse in seconds. This is a **fourth** freshness guard — `repository-rcp`'s
+  antrun `require-fresh-vellum-jars`, an `<uptodate>` over each module's `src/main` against the installed jar —
+  and it exists because **the RCP bundles resolve those five from the local repository, not from the reactor**,
+  so without it the tier would test the installed copy and pass. `mvn -B -ntp install -DskipTests`, which is
+  the first provisioning line above and also the guard's own remedy.
+
+  **`staleArtifacts([])` does not cover it.** That pre-flight returned `[]` in the same minute this guard
+  refused: it knows the engine bundle, the server dist and the `file:`-linked JS dists, and nothing about
+  `~/.m2`. So the cheap check is two commands, not one — `staleArtifacts` for the three build outputs and an
+  `install` for the jars — and an inject-and-revert round in any of those five modules owes the `install` as
+  well as the dist rebuild, for the same `cp`-updates-mtimes reason recorded below.
 - **`playwright` missing** → eight browser tiers fail in under a second. `vellum-client-web/e2e` has its **own**
   `package.json` and is the one that declares playwright; installing in the parent directory succeeds and fixes
   nothing. Never run `playwright install` — the browsers are already at `/opt/pw-browsers`.
@@ -137,19 +151,24 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
   rebuilds the reactor while the browser tiers refuse at positions 9–24 — so one sweep held both states, and
   the refusals were accurate when they happened. And the cheap check beforehand is
   `node -e 'import("./vellum-client-web/e2e/harness.mjs").then(h=>console.log(h.staleArtifacts([])))'`, which
-  prints `null` when all three surfaces are fresh.
+  prints `[]` when all three surfaces are fresh — an **empty array**, not `null`, which is what the function's
+  own javadoc promises and what every run of it has printed. This line said `null` for as long as it has
+  existed, and a reader who takes it literally reads a fresh tree as a check that did not run.
 
 ## Running the checks
 
 CI is **6 gate workflows** (`release.yml` is a seventh file and is not a gate), and the number of checks in them
-is whatever `--list` says — **52 at `2dcf8a6`**, from 51, from 50 for most of this branch's life. Do not maintain a
-list of them by hand; it was wrong in both directions when it was hand-maintained. Treat the 52 as a dated
+is whatever `--list` says — **53 at the commit that added `run-cors-exposure.mjs`**, from 52 at `6a5c2490`,
+from 51, from 50 for most of this branch's life. Do not maintain a
+list of them by hand; it was wrong in both directions when it was hand-maintained. Treat the 53 as a dated
 observation and `--list` as the authority, for the same reason the torture totals below are dated: this
 paragraph said 50 while the tree held 51, because a tier was added (`run-parity-conformance.mjs`, in `8d9fe69`)
 and the sentence warning against hand-maintained lists was itself a hand-maintained count. **It then did it
 again, smaller and faster:** the commit that added `run-declaration.mjs` moved the headline to 52 and left
 "treat the 51" standing two lines below, so for one commit this paragraph disagreed with itself about its own
-subject. Change both halves or neither. The workflow count is the stable half
+subject. Change both halves or neither. The 53rd is `run-cors-exposure.mjs`, and both halves moved with it —
+the anchor is a commit reference rather than a hash because the count changes *in* the commit that adds a
+tier, so a hash written here would always name the state before the change it describes. The workflow count is the stable half
 — a new *workflow* is a change to what the gate is, a new check inside one is Tuesday.
 
 The runner derives the list from the workflow YAML:

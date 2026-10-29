@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.governance;
 
+import com.humanfactor.emf.repository.security.ResidencyViolationException;
+
 import com.humanfactor.emf.repository.admin.retention.ArchiveSink;
 import com.humanfactor.emf.repository.admin.retention.InMemoryArchiveSink;
 import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;

@@ -169,6 +169,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm --prefix vellum-client-web/e2e run test:realtime-contract
 
+      # The one tier that is NOT same-origin. Every other exercise here reaches the API through the harness
+      # proxy, which makes the browser same-origin and CORS inapplicable — so none of them can see whether
+      # Access-Control-Expose-Headers is honoured. That blind spot is how the list came to advertise a header
+      # no server sent.
+      - name: 'Conformance: CORS exposure (cross-origin reads, real browser)'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:cors-exposure
+
       # The four below were in no workflow at all until the tier-3 probe went looking for them. They are not new
       # and not gated on anything — `npm test`, `test:tags`, `test:adapters`, `test:adapters:online` simply had no
       # step, so they ran when a person remembered. Timed here: 4s, 21s, 5s, 4s. The two adapter exercises are the

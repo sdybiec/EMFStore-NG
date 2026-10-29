@@ -225,10 +225,15 @@ export async function buildAssets({ pages }) {
 export async function startServer(extraEnv = {}) {
   const serverPort = await freePort();
   const serverUrl = `http://127.0.0.1:${serverPort}`;
+  // The admin port is claimed too, and returned. It used to take its default (8081) because nothing here
+  // named it — fine while no tier called it, and a collision waiting for the first one that did. The CORS
+  // tier reaches it, because `vellum.allowed-origins` governs BOTH ports and only one of them was ever asked.
+  const adminPort = await freePort();
+  const adminUrl = `http://127.0.0.1:${adminPort}`;
   const server = spawn(
     "java",
     ["-cp", join(SERVER_DIST, "lib", "*"), "com.humanfactor.emf.repository.launch.ServerLauncher"],
-    { env: { ...process.env, VELLUM_REPOSITORY_PORT: String(serverPort), VELLUM_USERS: "e2e:e2epass", ...extraEnv }, stdio: ["ignore", "pipe", "pipe"] },
+    { env: { ...process.env, VELLUM_REPOSITORY_PORT: String(serverPort), VELLUM_ADMIN_PORT: String(adminPort), VELLUM_USERS: "e2e:e2epass", ...extraEnv }, stdio: ["ignore", "pipe", "pipe"] },
   );
   let log = "";
   server.stdout.on("data", (d) => (log += d));
@@ -245,7 +250,7 @@ export async function startServer(extraEnv = {}) {
       await sleep(500);
     }
   }
-  return { serverUrl, kill: () => server.kill("SIGKILL"), logTail: () => log.slice(-1500) };
+  return { serverUrl, adminUrl, kill: () => server.kill("SIGKILL"), logTail: () => log.slice(-1500) };
 }
 
 /**
@@ -320,7 +325,9 @@ export async function startProxy({ files, serverUrl, port }) {
 
 /**
  * The whole lifecycle: check prereqs, build assets, launch the server, serve a single origin, launch Chromium, run
- * `drive({ browser, origin, serverUrl, bundleNames })`, and tear everything down. Returns the driver's result.
+ * `drive({ browser, origin, serverUrl, adminUrl, bundleNames })`, and tear everything down. Returns the driver's
+ * result. `adminUrl` is the node's operator port, on its own free port and its own origin — reached by the CORS
+ * tier, which is the only one that needs a second origin the proxy does not front.
  *
  * `serverEnv` merges into the launched server's environment — a harness that needs a second user (`VELLUM_USERS`) or
  * the realtime opt-ins says so here rather than standing up its own server.
@@ -357,7 +364,7 @@ export async function runHarness({ pages, drive, serverEnv = {} }) {
     return b;
   };
   try {
-    return await drive({ browser, launchBrowser, origin: proxy.origin, serverUrl: server.serverUrl, bundleNames });
+    return await drive({ browser, launchBrowser, origin: proxy.origin, serverUrl: server.serverUrl, adminUrl: server.adminUrl, bundleNames });
   } catch (e) {
     console.error("harness error:", e.message, "\nserver tail:\n" + server.logTail());
     throw e;

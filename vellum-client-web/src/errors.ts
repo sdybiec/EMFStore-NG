@@ -61,6 +61,28 @@ export class UnavailableError extends VellumError {
   }
 }
 
+/**
+ * 451 — refused on jurisdictional grounds: this node may not serve the tenant that owns the project
+ * (data residency). Not a credential failure, which is why the server answers 451 and not 403: the remedy is
+ * to send the request to the fleet in {@link pinnedRegion}, not to re-authenticate.
+ *
+ * The three fields come from the `X-Vellum-Residency-*` headers, which the server exposes to browsers through
+ * CORS for this purpose. They are optional because a server older than those headers sends none, exactly as
+ * {@link ConflictError.reason} is optional — the message carries all three in prose either way.
+ */
+export class ResidencyError extends VellumError {
+  constructor(
+    message: string,
+    status: number,
+    readonly tenant?: string,
+    readonly pinnedRegion?: string,
+    readonly nodeRegion?: string,
+    correlationId?: string,
+  ) {
+    super(message, status, correlationId);
+  }
+}
+
 /** 422 — the server rejected a commit's model as invalid (a validation rule failed). Fix the model and retry. */
 export class ValidationError extends VellumError {}
 
@@ -202,6 +224,25 @@ const WIRE_TYPES: Record<
     extra: (e) => ({ retryAfterSeconds: (e as UnavailableError).retryAfterSeconds }),
     revive: (w) =>
       new UnavailableError(w.message, w.status ?? 503, w.extra?.retryAfterSeconds as number | undefined, w.correlationId),
+  },
+  ResidencyError: {
+    // All three, because the point of the type is that a caller can route on them: a residency refusal that
+    // crossed the worker boundary carrying only its message would be a base error with prose, which is the
+    // state this type was added to end.
+    extra: (e) => ({
+      tenant: (e as ResidencyError).tenant,
+      pinnedRegion: (e as ResidencyError).pinnedRegion,
+      nodeRegion: (e as ResidencyError).nodeRegion,
+    }),
+    revive: (w) =>
+      new ResidencyError(
+        w.message,
+        w.status ?? 451,
+        w.extra?.tenant as string | undefined,
+        w.extra?.pinnedRegion as string | undefined,
+        w.extra?.nodeRegion as string | undefined,
+        w.correlationId,
+      ),
   },
   LockUnavailableError: {
     extra: (e) => ({ retryAfterSeconds: (e as LockUnavailableError).retryAfterSeconds }),

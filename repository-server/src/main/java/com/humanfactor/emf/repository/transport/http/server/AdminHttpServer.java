@@ -136,6 +136,21 @@ public final class AdminHttpServer {
     }
 
     /**
+     * As {@link #withAllowedOrigins(String...)}, from a collection — which is what a parsed
+     * {@code vellum.allowed-origins} is, and the form {@link RepositoryHttpServer} has always had.
+     *
+     * <p>{@code Set.copyOf} rather than {@code Set.of}: the varargs form above rejects duplicates, and a
+     * configured list may repeat an origin the way any comma-separated list may repeat an entry. That is the
+     * same trap `vellum.operators` and the password denylist were built on, and routing a parsed list through
+     * the varargs form would have made a repeated origin fail the boot with {@code duplicate element}, naming
+     * no key. Deduplicating is right here for the reason it was right there: a repeated origin has one reading.
+     */
+    public AdminHttpServer withAllowedOrigins(java.util.Collection<String> origins) {
+        this.allowedOrigins = java.util.Set.copyOf(origins);
+        return this;
+    }
+
+    /**
      * A <b>handler-only</b> server: it routes via {@link #handle(ServerExchange)} but binds no JDK socket — for
      * hosting on another HTTP provider (embedded Jetty). {@link #start()} / {@link #port()} throw on it.
      */
@@ -193,6 +208,12 @@ public final class AdminHttpServer {
              com.humanfactor.emf.repository.tracing.TraceContext.Scope trace =
                      com.humanfactor.emf.repository.tracing.TraceContext.begin(
                              exchange.requestHeader(com.humanfactor.emf.repository.tracing.TraceContext.HEADER))) {
+            // Echo the id this request is logged under, exactly as the repository port does and in the same
+            // place — at the edge, so a refusal carries it too. Both ports have always opened this scope and
+            // logged under it; only one of them told the caller, and an operator debugging an admin call is
+            // the reader least able to shrug that off, since the admin port is the one they drive by hand.
+            exchange.setResponseHeader(com.humanfactor.emf.repository.logging.CorrelationContext.HEADER,
+                    com.humanfactor.emf.repository.logging.CorrelationContext.correlationId());
             dispatch0(exchange);
         }
     }
@@ -228,6 +249,11 @@ public final class AdminHttpServer {
             ex.setResponseHeader("Vary", "Origin");
             ex.setResponseHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
             ex.setResponseHeader("Access-Control-Allow-Headers", "X-Session-Id, Content-Type, X-Correlation-Id, traceparent");
+            // The correlation id is now echoed on every response (see handle), and a header a browser cannot
+            // read is one it was not sent: the cross-node console this allowlist exists for would get the id
+            // and no permission to use it. This is the admin port's first expose list, and it names only what
+            // this port actually sends — the repository port's advertises six because it sends six.
+            ex.setResponseHeader("Access-Control-Expose-Headers", "X-Correlation-Id");
             ex.setResponseHeader("Access-Control-Max-Age", "600");
         }
     }
@@ -550,6 +576,11 @@ public final class AdminHttpServer {
     }
 
     private Object login(Map<String, Object> body) {
+        // A missing field is a malformed request (400), not a server fault — the same fix as the repository
+        // port's login, found by the same probe, because both faulted on POST /login {} with no credentials.
+        if (body.get("username") == null || body.get("password") == null) {
+            throw new IllegalArgumentException("username and password are required");
+        }
         Session s = sessions.login(new Credentials((String) body.get("username"), (String) body.get("password")));
         return Json.obj("sessionId", s.id().value(), "username", s.username());
     }

@@ -847,6 +847,22 @@ public final class ServerLauncher {
                     cfg.find(VellumConfigKeys.AUTH_LOCAL_PASSWORD_DENYLIST).orElse(null));
         }
 
+        /**
+         * {@code user:password[,user:password]} into a map.
+         *
+         * <h2>A username given twice with two passwords is refused, where it used to be last-wins</h2>
+         *
+         * The same rule {@code names} and {@code parsePairs} carry, applied to the one list whose elements have
+         * two halves: <b>tolerate what is unambiguous, refuse what is not.</b> An exact repeat of a whole entry
+         * says one thing twice and is kept. Two passwords for one username say two different things, and the
+         * map silently kept whichever came last — so an operator editing a long line and appending a rotated
+         * credential got the rotation or didn't <em>depending on which side of the old entry they typed it</em>,
+         * with the discarded password failing to log in and nothing saying why.
+         *
+         * <p><b>The message names the username and neither password.</b> A configuration error about
+         * credentials is the one place where echoing the offending value — which every other refusal in this
+         * class does, deliberately — would write a secret into whatever collects the boot log.
+         */
         private static Map<String, String> parseUsers(String raw) {
             Map<String, String> users = new LinkedHashMap<>();
             for (String pair : raw.split("\\s*,\\s*")) {
@@ -857,7 +873,16 @@ public final class ServerLauncher {
                 if (colon < 0) {
                     throw new IllegalArgumentException("VELLUM_USERS entry must be user:password: " + pair);
                 }
-                users.put(pair.substring(0, colon), pair.substring(colon + 1));
+                String user = pair.substring(0, colon);
+                String password = pair.substring(colon + 1);
+                String existing = users.put(user, password);
+                if (existing != null && !existing.equals(password)) {
+                    throw new IllegalArgumentException(VellumConfigKeys.USERS + " gives '" + user
+                            + "' two different passwords. Only one of them would work, and which one depends on "
+                            + "the order they are written in -- so the credential an operator believes they set "
+                            + "may be the one that was discarded. Write the user once (passwords are not echoed "
+                            + "here)");
+                }
             }
             return users;
         }
@@ -1186,6 +1211,9 @@ public final class ServerLauncher {
         // recovery path around the PROD-10 shred.
         PersistenceProvider store;
         VersionCodec storeCodec = new BinaryVersionCodec();
+        // The same object as `storeCodec` when encryption at rest is on, kept at its own type because the
+        // tracer it needs is not built until ~100 lines below and `VersionCodec` does not declare withTracer.
+        EncryptingVersionCodec encryptingCodec = null;
         if (ds != null) {
             JdbcPersistenceProvider jdbc = new JdbcPersistenceProvider(ds);
             if (ops.tunables().reencodeOnRead()) {
@@ -1204,8 +1232,9 @@ public final class ServerLauncher {
                 // the shipper forwards the denials as security.key-open-denied — the SIEM signal PROD-08 names
                 // first. Handing the raw keyring here instead is a wire that looks complete and emits nothing:
                 // the decorator exists, is constructed, is correct, and sits on a path no cipher call takes.
-                storeCodec = new EncryptingVersionCodec(new BinaryVersionCodec(),
+                encryptingCodec = new EncryptingVersionCodec(new BinaryVersionCodec(),
                         requireKeyring(auditedKeyring), tenantOfProject);
+                storeCodec = encryptingCodec;
                 jdbc.withCodec(storeCodec);
             }
             store = jdbc;
@@ -1302,6 +1331,15 @@ public final class ServerLauncher {
         MetricsTracer metricsTracer = new MetricsTracer();
         SamplingTracer tracer = new SamplingTracer(metricsTracer, config.tuning().tracingSampleRate());
         repositoryService.withTracer(tracer);
+        if (encryptingCodec != null) {
+            // The SAME tracer the service gets. `EncryptingVersionCodec.withTracer` had no caller outside its
+            // own test, so on an encrypting node the cipher.seal/cipher.open spans PROD-07 names were never
+            // emitted: a commit's trace showed the commit and not the seal inside it, which is where the time
+            // goes on a large version. The decorator above warns about this exact shape one field over -- "a
+            // wire that looks complete and emits nothing" -- about the keyring, and the tracer beside it was
+            // the unwired one.
+            encryptingCodec.withTracer(tracer);
+        }
 
         // The secured service, with an optional identity budget (shared fleet-wide when backed by the DB;
         // runtime-mutable through vellum.identity.max-* once wired).
@@ -1574,6 +1612,16 @@ public final class ServerLauncher {
                                 adminTls.current())
                         : new AdminHttpServer(adminApi, sessions, config.adminPort()));
         admin.withEvents(events);
+        // The SAME allowlist the repository port gets. `AdminHttpServer.withAllowedOrigins` existed, was tested,
+        // and had no caller outside that test — so `vellum.allowed-origins` reached one of the two ports and a
+        // launched node's admin CORS was dead: an empty allowlist makes applyCors return before it writes a
+        // header, which is indistinguishable from "this node does not do CORS". The cross-node console the
+        // admin allowlist exists for is exactly a browser on another origin, and it could not call this port.
+        //
+        // Found while trying to point the browser CORS tier at this port, and it had a second consequence worth
+        // stating: the expose list added to this port one commit earlier could not be emitted by any launched
+        // node, so the fix for one half-wire was itself half-wired until this line.
+        admin.withAllowedOrigins(config.tuning().allowedOrigins());
 
         // Boot both ports. Each serves HTTPS when its keystore is configured (the production posture — neither
         // client traffic nor the operator control surface should travel in the clear), plaintext otherwise.

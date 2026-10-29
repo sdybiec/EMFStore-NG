@@ -86,6 +86,39 @@ Each exclusion narrows what counts as evidence, and each was added because the w
 that meant nothing. **A reachability check is only as good as its definition of "reached",** and the natural
 definitions are all too generous.
 
+### The same defect one level down, where the class-level check cannot see it
+
+That check decides whether a *class* is reached. It has a second limit, which went unstated until something
+demonstrated it: **a class that is plainly reached can still be half-wired.** `AdminHttpServer` is constructed
+on every launch, so it passes by any measure — and its `withAllowedOrigins` had no production caller at all, so
+a launched node's admin CORS was dead. An empty allowlist makes the CORS branch return before writing a header,
+which from a browser is indistinguishable from a port that does no CORS, and the cross-node console that
+allowlist exists for is precisely a browser on another origin.
+
+Two tests were green over the gap, each covering its own side of a wire that was not there: one checked the
+*parse* of the configuration key, the other checked the *enforcement* by constructing the server and calling
+the setter itself. Neither is wrong. **The question worth asking is never "is this control correct" but "where
+does its output go".**
+
+So there is a second guard at method granularity, over the setters of every class the composition root builds.
+Writing it taught the inverse of the table above — the things that **are** references, each of which a naive
+scan reports as a dead control:
+
+| Also a reference | Because |
+|---|---|
+| **A call through a supertype** | `delegate.setContainment(...)` on a field typed at the interface, or `engine.provider().setContainment(...)` where the receiver is a *method return*, is as much a wire as a call on the concrete class. Resolving receivers only at the concrete type reported 26 of 36 void setters as dead; with supertypes and return types it is 1 of 36 |
+| **A method reference** | `parsePairs(...).forEach(residency::pin)` is the one production path that establishes a residency pin, and a scan for `.pin(` called it dead — on the same class whose `requireServable` motivated the class-level check above, which is a memorable way to be wrong |
+| **A reflective dispatch** | `SessionScopedRepository.setDeclaration` has no Java caller and never will: Hessian serves the bare interface by reflection, so the only caller arrives over the wire. For every reflectively dispatched interface, "no production caller" is the correct and expected state |
+
+The first table prevents false passes; this one prevents false findings. A check that produces three false
+positives for every real one is retired by its readers, which is the same outcome as not having it.
+
+**And a method-granularity check still cannot prove the effect.** It decides that some production file turns the
+knob, not that a launched node turns it, and a setter wired with a value that cannot matter satisfies it exactly
+as a real wire does. The companion to each such guard is a behavioural test through the composition root — for
+the allowlist, a launched node asked on both ports with the same `Origin`; for a tracer, a commit whose trace is
+read back from the live `/metrics` scrape.
+
 ## 5. Two ports, one composition root
 
 A node boots both ports from one configuration: the client-facing repository transport, and the internal
@@ -101,6 +134,16 @@ what a split composition root would silently lose:
   object**. Two health objects would mean a drained node that keeps accepting writes.
 
 Both are the same shape: a control that operates on a *copy* of the thing it appears to operate on.
+
+**One composition root is necessary and not sufficient, which this section used to imply.** The two examples
+above are what a *split* root would lose, and they are correct — but a single root still has to hand each
+setting to both ports, and one line is all it takes not to. `vellum.allowed-origins` was parsed once, validated
+once, and passed to the repository server and to nothing else; the admin port's setter existed, was tested, and
+had no caller. The divergence the examples warn about happened with the root already unified, because cohering
+the *objects* is a different thing from reaching every *port* with the configuration.
+
+What catches this is not the composition root's existence but asking both ports the same question in one test.
+That is also how the asymmetry was found: every check in the area had looked at one port.
 
 ## 6. Adding an operator control
 

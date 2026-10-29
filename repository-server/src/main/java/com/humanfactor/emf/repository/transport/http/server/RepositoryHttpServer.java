@@ -133,6 +133,16 @@ public final class RepositoryHttpServer {
      * behaviour: leave this node, or wait and come back to it.
      */
     private static final String UNAVAILABLE_KIND_HEADER = "X-Vellum-Unavailable";
+    /**
+     * The three parts of a 451, so a client can route without parsing the message: the tenant refused, the
+     * region its data is pinned to (where to retry), and this node's region. Same device as
+     * {@link #CONFLICT_KIND_HEADER} and {@link #UNAVAILABLE_KIND_HEADER}, and the reason is sharper here —
+     * the remedy for this refusal is to send the request somewhere else, and the address is one of the values.
+     * The message carries all three too; a client that reads neither still gets a typed exception.
+     */
+    private static final String RESIDENCY_TENANT_HEADER = "X-Vellum-Residency-Tenant";
+    private static final String RESIDENCY_PINNED_HEADER = "X-Vellum-Residency-Pinned-Region";
+    private static final String RESIDENCY_NODE_HEADER = "X-Vellum-Residency-Node-Region";
     /** DoS backstop: cap the operations accepted from one streamed commit (spec §14.1/§14.7). */
     private static final int DEFAULT_MAX_STREAMED_OPS = 5_000_000;
     /** Route sentinel: the handler already wrote a (streamed) response; dispatch must not respond again. */
@@ -442,13 +452,13 @@ public final class RepositoryHttpServer {
         return this;
     }
 
-    /** Caps the size of a single streamed blob upload (DoS backstop). */
     /** Caps the request body this port will parse; {@code vellum.request.max-bytes}, 256 MiB by default. */
     public RepositoryHttpServer maxRequestBytes(long max) {
         this.maxRequestBytes = max;
         return this;
     }
 
+    /** Caps the size of a single streamed blob upload (DoS backstop). */
     public RepositoryHttpServer maxBlobBytes(long max) {
         this.maxBlobBytes = max;
         return this;
@@ -716,6 +726,18 @@ public final class RepositoryHttpServer {
              com.humanfactor.emf.repository.tracing.TraceContext.Scope trace =
                      com.humanfactor.emf.repository.tracing.TraceContext.begin(
                              exchange.requestHeader(com.humanfactor.emf.repository.tracing.TraceContext.HEADER))) {
+            // Echo the id this request is logged under, so a caller can quote it. Set here rather than in
+            // dispatch0 because it must be on EVERY response — a refusal most of all, since the whole use of
+            // this header is "the request that failed is in your logs as this".
+            //
+            // It was advertised before it was sent. `Access-Control-Expose-Headers` lists it so a browser may
+            // read it, `VellumError.correlationId` is a documented field of every JS error, and
+            // `transport.test.ts` asserts that field against a mockFetch that supplies the header — so the
+            // client half was tested with a fixture that provided what no server did, and every real error
+            // carried `correlationId: undefined`. The scope above has always minted an id when the caller sent
+            // none, which is the valuable case: the client learns an id it never had.
+            exchange.setResponseHeader(com.humanfactor.emf.repository.logging.CorrelationContext.HEADER,
+                    com.humanfactor.emf.repository.logging.CorrelationContext.correlationId());
             dispatch0(exchange);
         }
     }
@@ -792,6 +814,12 @@ public final class RepositoryHttpServer {
             if (conflictKind != null) {
                 exchange.setResponseHeader(CONFLICT_KIND_HEADER, conflictKind);
             }
+            if (e instanceof com.humanfactor.emf.repository.security.ResidencyViolationException refused
+                    && refused.tenant() != null) {
+                exchange.setResponseHeader(RESIDENCY_TENANT_HEADER, refused.tenant());
+                exchange.setResponseHeader(RESIDENCY_PINNED_HEADER, refused.pinnedRegion());
+                exchange.setResponseHeader(RESIDENCY_NODE_HEADER, refused.nodeRegion());
+            }
             if (e instanceof NodeDrainingException) {
                 // Says WHICH 503 this is, so a client can tell "leave this node" from "wait and retry here".
                 exchange.setResponseHeader(UNAVAILABLE_KIND_HEADER, "draining");
@@ -827,7 +855,7 @@ public final class RepositoryHttpServer {
         if (e instanceof NodeDrainingException) {
             return 503; // Service Unavailable — node draining; retry elsewhere
         }
-        if (e instanceof com.humanfactor.emf.repository.governance.ResidencyViolationException) {
+        if (e instanceof com.humanfactor.emf.repository.security.ResidencyViolationException) {
             // 451 Unavailable For Legal Reasons is the one status that means exactly this: the node can serve the
             // request and declines to, on jurisdictional grounds. Deliberately not 403 — nothing is wrong with the
             // caller's credentials, and a client retrying elsewhere (the correct remedy) must be able to tell the
@@ -1030,9 +1058,14 @@ public final class RepositoryHttpServer {
                 return Json.obj("nsUris", new ArrayList<>(server.catalogNsUris(sid)));
             }
             if (method.equals("POST")) {
+                // Authenticate BEFORE decoding. The decode is an argument to the call that would have resolved
+                // the session, so Java evaluates it first: a request with no `content` threw NPE out of
+                // Base64.decode(null) and the port answered 500 -- to a caller with no session at all. One line,
+                // the same one /stream-tickets above uses for the same reason.
+                sessions.resolve(sid);
                 Map<String, Object> body = body(ex);
                 String hash = server.putCatalogMetamodel(sid, (String) body.get("nsUri"),
-                        java.util.Base64.getDecoder().decode((String) body.get("content")));
+                        requiredBase64(body, "content"));
                 return Json.obj("hash", hash);
             }
         }
@@ -1142,8 +1175,8 @@ public final class RepositoryHttpServer {
                                 content == null ? null : java.util.Base64.getEncoder().encodeToString(content));
                     }
                     if (method.equals("POST")) {
-                        server.uploadMetamodel(sid, projectId,
-                                java.util.Base64.getDecoder().decode((String) body(ex).get("content")));
+                        sessions.resolve(sid); // before the decode: see POST /metamodels
+                        server.uploadMetamodel(sid, projectId, requiredBase64(body(ex), "content"));
                         return Json.obj("uploaded", projectId);
                     }
                     break;
@@ -1278,7 +1311,8 @@ public final class RepositoryHttpServer {
                     break;
                 case "importHistory":
                     if (method.equals("POST")) {
-                        byte[] bundle = java.util.Base64.getDecoder().decode((String) body(ex).get("bundle"));
+                        sessions.resolve(sid); // before the decode: see POST /metamodels
+                        byte[] bundle = requiredBase64(body(ex), "bundle");
                         server.importHistory(sid, projectId, bundle);
                         return Json.obj("imported", projectId);
                     }
@@ -1590,6 +1624,12 @@ public final class RepositoryHttpServer {
 
     private Object login(Map<String, Object> body) {
         String username = (String) body.get("username");
+        // A missing field is a malformed request (400), not a server fault. Without this, POST /login {} reached
+        // the authentication strategy with two nulls and threw out to the error mapper as a 500 -- on the one
+        // route that has to be reachable with no credentials at all, so any stranger could fault either port.
+        if (username == null || body.get("password") == null) {
+            throw new IllegalArgumentException("username and password are required");
+        }
         try {
             Session s = sessions.login(new Credentials(username, (String) body.get("password")));
             recordAuth("login-success", username, null);
@@ -1976,7 +2016,9 @@ public final class RepositoryHttpServer {
      * request's {@code Origin} is not an exact match. Advertises the repository API's real methods
      * (GET/POST/PUT/DELETE), the request headers a browser client sends ({@code X-Session-Id},
      * {@code X-Idempotency-Key}, correlation/trace), and exposes the response headers JS must read
-     * ({@code X-Quota-Scope} for a 402, correlation id, {@code Retry-After} for 429/503). No credentials mode is
+     * ({@code X-Quota-Scope} for a 402, correlation id, {@code Retry-After} for 429/503, and the
+     * {@code X-Vellum-Residency-*} trio for a 451 — a browser client that cannot read those has the same
+     * problem the Java client had before they existed, with the message as its only copy). No credentials mode is
      * enabled — browser realtime auth uses short-lived stream tickets, not cookies (phase 0.2+).
      */
     private void applyCors(ServerExchange ex) {
@@ -1991,7 +2033,9 @@ public final class RepositoryHttpServer {
             ex.setResponseHeader("Access-Control-Allow-Headers",
                     "X-Session-Id, X-Idempotency-Key, Content-Type, X-Correlation-Id, traceparent");
             ex.setResponseHeader("Access-Control-Expose-Headers",
-                    "X-Quota-Scope, X-Vellum-Conflict, X-Vellum-Unavailable, X-Correlation-Id, Retry-After");
+                    "X-Quota-Scope, X-Vellum-Conflict, X-Vellum-Unavailable, X-Correlation-Id, Retry-After, "
+                            + RESIDENCY_TENANT_HEADER + ", " + RESIDENCY_PINNED_HEADER + ", "
+                            + RESIDENCY_NODE_HEADER);
             ex.setResponseHeader("Access-Control-Max-Age", "600");
         }
     }
@@ -2029,6 +2073,28 @@ public final class RepositoryHttpServer {
      * ceiling unchecked. Inflating underneath the cap keeps the limit a limit on what this handler allocates,
      * which is what it was always for.
      */
+    /**
+     * A required base64 field, decoded — or a 400 naming it.
+     *
+     * <p>Three routes decoded these inline as {@code Base64.getDecoder().decode((String) body.get(field))}, so a
+     * request without the field threw NPE out to the error mapper and the port answered <b>500</b>. An earlier
+     * commit put {@code sessions.resolve(sid)} ahead of each decode, which fixed the <em>unauthenticated</em>
+     * case and left this one: once the session resolves, the decode is reached exactly as before. A client doing
+     * the obvious wrong thing — omitting a field — could not tell a server fault from its own bad request, which
+     * is the whole purpose of the 4xx/5xx split.
+     */
+    private static byte[] requiredBase64(Map<String, Object> body, String field) {
+        Object value = body.get(field);
+        if (!(value instanceof String encoded)) {
+            throw new IllegalArgumentException(field + " is required and must be a base64 string");
+        }
+        try {
+            return java.util.Base64.getDecoder().decode(encoded);
+        } catch (IllegalArgumentException malformed) {
+            throw new IllegalArgumentException(field + " is not valid base64", malformed);
+        }
+    }
+
     private Map<String, Object> body(ServerExchange ex) throws IOException {
         byte[] bytes = new CappedInputStream(
                 HttpCompression.inflate(ex.requestBody(), ex.requestHeader("Content-Encoding")),
