@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // @ts-expect-error — plain .mjs helpers with no type declarations, as the runners they serve are .mjs.
 import { WORKFLOWS, ciTiers, envFor, partitionByAvailability, tiersOf, unconditional } from "../ci-tiers.mjs";
@@ -285,6 +288,24 @@ describe("ci-tiers", () => {
       expect(row, `no published count for ${t.label}`).toBeDefined();
       return sum + row.count;
     }, 0);
-    expect(total).toBe(229);
+
+    // The expectation is READ from the map, not typed here. It used to be the literal 229, and that literal
+    // is what drifted: adding `run-cors-exposure.mjs` moved the real total to 238 and this test still demanded
+    // 229, so of the pair it was the hand-maintained half that went wrong.
+    //
+    // The two guards read DIFFERENT statements of that total, which a falsification established rather than
+    // an argument: setting this cell to 237 reddens this test and leaves BrowserTierCountsTest green, because
+    // the Java side parses the row's arithmetic ("161 + 77 torture = 238") and this side parses the row's
+    // heading. So the first comment above is half right — the two sums are independent, in two languages, but
+    // the two *expectations* are two separate claims the map makes about one number. Which is better than
+    // duplication and worth saying precisely: a wrong heading is caught here, a wrong sum expression is
+    // caught in Java, and the pair pins both. Neither alone would.
+    const map = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "docs", "design", "verification-map.md"),
+      "utf8",
+    );
+    const published = map.match(/\*\*Live browser tiers\*\* — (\d+) checks/);
+    expect(published, "the map no longer publishes a live-browser-tier total in the shape this reads").not.toBeNull();
+    expect(total).toBe(Number(published![1]));
   });
 });
