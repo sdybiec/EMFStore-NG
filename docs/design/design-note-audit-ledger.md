@@ -25008,3 +25008,70 @@ rather than folded into this fix.
 inject-and-revert round.
 
 **Windows is unchanged** — last green `01067c3`, 17 ledger entries ago.
+
+## 2026-10-29 — the gate at `6a5c2490`: 52/52 and 1,450/0/41, and a fourth freshness guard
+
+Six commits had landed since the last sweep at `4e0ce1d3`, two of them production changes to `ServerLauncher`
+— a boot refusal and a list parser — and `repository-dist` feeds fifteen browser tiers. So this is the run
+that was owed. **Gate green, torture green, and the interesting part is a guard this file had never met.**
+
+### The sweep
+
+`--list` reported **52 checks across 6 workflows, 0 skipped** — every probe found what it needed, so this
+covers the whole gate rather than most of it. First pass: **50 PASS, 2 FAIL**, both `rcp-resolve` Tycho
+tiers. After one `mvn -B -ntp install -DskipTests`, `--workflow=rcp-resolve` came back **3 of 3**. Gate at
+52/52 across the two runs.
+
+### The fourth freshness guard, and why the pre-flight missed it
+
+`repository-rcp`'s pom carries an antrun macro, `require-fresh-vellum-jars`, which `<uptodate>`-checks five
+modules' `src/main` against their installed `0.2.3` jars in `~/.m2`:
+
+```
+repository-core is newer in the working tree than the jar installed in the local repository, or was never
+installed. The RCP bundles resolve it from there, not from the reactor, so this build would test the
+installed copy and pass.  Run:  mvn -B install -DskipTests
+```
+
+It was right. The `BasicPasswordPolicy` injection two commits ago was reverted by `cp`, which updates mtimes,
+and everything after it was `test` and `package` — never `install`. The same trap the server dist taught,
+one guard over, and **the guard's message states the consequence of not having it**: without this check the
+RCP tier would resolve the previous jar and pass.
+
+**`staleArtifacts([])` returned `[]` in the same minute.** It covers the engine bundle, the server dist and
+the `file:`-linked JS dists; it knows nothing about the local repository. So the pre-flight CLAUDE.md
+recommends is incomplete, and it now says so: two commands, not one.
+
+### The near-miss, which is the half worth keeping
+
+The two tiers died at **10.0 s and 6.8 s**, and CLAUDE.md attributes a 10–80 s Tycho failure to a missing
+`toolchains.xml`. The file was present and correct — jdk 21 at `$JAVA_HOME`, written two days earlier. Had the
+band been trusted, the fix would have been to write a file that already existed, twice, and conclude the
+container was broken. **The timing matched the documented symptom and the cause was unrelated**, which is the
+same error shape this file warns about for ratios: a number that fits a known story is not the story. Reading
+the log was the whole diagnosis, and the confirmation is also a timing figure — the same two tiers took
+**59.7 s and 122.3 s** once they actually resolved. CLAUDE.md's toolchains bullet now carries the
+counterexample.
+
+### The torture run, confirmed by its delta rather than its exit code
+
+**1,450 / 0 / 41** with `-Dvellum.torture=true`, against **1,450 / 0 / 59** from the ungated module run at
+this same commit minutes earlier: a difference of exactly **18**, which is the invariant, and the annotation
+count was taken in the same breath and is also 18. The gate provably opened.
+
+### What this run does not say about timing
+
+Nothing, deliberately. `HttpTortureTest` (175.0 s) and `TortureContentionTest` (209.4 s) both came in
+consistent with the ~1–2% tolerance the model claims for the two wait-bound classes, which is that model's
+standing prediction holding again — **not a new point in the per-class series**, which was declared finished
+as an instrument and must not grow another column. `PowerCutTortureTest` at 30.53 s sits inside a band whose
+own spread is 1.5× and carries nothing. And a single sweep's absolutes say nothing without a control that
+would have moved.
+
+### What this cannot say
+
+**Nothing about the two Tycho tiers under one sweep.** They passed in a second, narrower run after the
+install; no single `--all` invocation has had all 52 green at this commit, and the honest statement is 52/52
+over two runs rather than one.
+
+**Nothing about Windows.** Unchanged — last green `01067c3`, 18 ledger entries ago.

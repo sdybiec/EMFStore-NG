@@ -36,7 +36,21 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
 
 - **No `~/.m2/toolchains.xml`** → both Tycho tiers fail at 10–80 s with `No toolchain found for type jdk`. The
   repo ships none because `actions/setup-java@v4` writes one; a hand-built container gets nothing. Write it by
-  hand for jdk 21 at `$JAVA_HOME`.
+  hand for jdk 21 at `$JAVA_HOME`. **A Tycho tier dying inside that band is not always this — read the log.**
+  One sweep lost both tiers at 10.0 s and 6.8 s with a correct `toolchains.xml` already in place, written two
+  days earlier; the cause was the jar guard below, and the band is what made the wrong diagnosis look settled.
+- **A `repository-core` (or `-client`, `-server`, `-clientkit`, `-clientkit-emf`) jar older than its sources in
+  `~/.m2`** → both Tycho tiers refuse in seconds. This is a **fourth** freshness guard — `repository-rcp`'s
+  antrun `require-fresh-vellum-jars`, an `<uptodate>` over each module's `src/main` against the installed jar —
+  and it exists because **the RCP bundles resolve those five from the local repository, not from the reactor**,
+  so without it the tier would test the installed copy and pass. `mvn -B -ntp install -DskipTests`, which is
+  the first provisioning line above and also the guard's own remedy.
+
+  **`staleArtifacts([])` does not cover it.** That pre-flight returned `[]` in the same minute this guard
+  refused: it knows the engine bundle, the server dist and the `file:`-linked JS dists, and nothing about
+  `~/.m2`. So the cheap check is two commands, not one — `staleArtifacts` for the three build outputs and an
+  `install` for the jars — and an inject-and-revert round in any of those five modules owes the `install` as
+  well as the dist rebuild, for the same `cp`-updates-mtimes reason recorded below.
 - **`playwright` missing** → eight browser tiers fail in under a second. `vellum-client-web/e2e` has its **own**
   `package.json` and is the one that declares playwright; installing in the parent directory succeeds and fixes
   nothing. Never run `playwright install` — the browsers are already at `/opt/pw-browsers`.
