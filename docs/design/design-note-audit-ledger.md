@@ -26832,3 +26832,70 @@ and two test files, so a re-run would be measuring the runner. Stated rather tha
 "both gates green" reads as "green at the head" and here it is green at the head minus one for one of them.
 
 **Windows is unchanged** — last green `01067c3`, 43 ledger entries ago.
+
+## 2026-10-29 — the instrument written down where it belongs, and a claim in that document corrected
+
+Docs-tagged **108 / 0 / 0**. No production or test change: this commit is `the-operator-surface.md`.
+
+### Why documentation was the right next move, and what was checked first
+
+The "where does its output go" instrument produced eleven findings over this session, and the reasoning for each
+lives in a separate ledger entry. The ledger is the right place for *why a decision was taken*; it is a poor
+place to look things up. So the reusable part belongs in the document that already owns this subject —
+§4 of `the-operator-surface.md`, which states the class-level defect exactly ("the passing test and the
+unreachable component are the same observation") and carries a table of what does **not** count as a reference.
+
+Before writing it, the obvious remaining surfaces were checked rather than assumed, and **all came back
+closed**:
+
+- **The client's error wire.** All 15 exported error classes are registered in `WIRE_TYPES`, and a guard
+  already holds it: `registers every exported error class for the crossing` derives the expected set from the
+  module's exports by prototype chain, with an anti-vacuity floor and a per-class round-trip. Nothing to add.
+- **Rate limiting and load shedding across transports.** Both reach the binary port through
+  `EmbeddedServerPolicy`, not only the JSON port, so a client cannot evade a limit by changing transport.
+- **The admin port's whole configuration surface.** Two setters, both wired — the gap found earlier was the
+  only one there was.
+
+Three negative results, each one command, and worth recording: the launcher's wiring is in better shape than
+the run of findings implied, and the admin-CORS gap was the outlier rather than the pattern.
+
+### What the document gained
+
+A subsection to §4 — *the same defect one level down* — with the admin-CORS instance, and the **inverse of the
+existing table**: the things that *are* references, each of which a naive scan reports as a dead control. A
+call through a supertype or a method-return receiver (26 of 36 void setters reported dead at the concrete type,
+1 of 36 with supertypes and return types), a method reference, and a reflective dispatch. The first table
+prevents false passes; the new one prevents false findings, and the note now says why both matter: a check that
+runs three false positives to the real one is retired by its readers, which is the same outcome as not having
+it. Plus the limit that no static check escapes — it decides that something turns the knob, never that a
+launched node turns it, so each such guard owes a behavioural companion.
+
+### And a claim in §5 that this session falsified
+
+§5 is *Two ports, one composition root*. It argues that assembling both ports in one place is what makes them
+cohere, and gives two examples of what a split root would lose — a quota surface reconciling a copy, two health
+objects on a drained node. Both correct.
+
+**But the section implied that one root is sufficient, and it is not.** `vellum.allowed-origins` was parsed
+once, validated once, and handed to the repository server and to nothing else, with the root already unified.
+Cohering the *objects* is a different thing from reaching every *port* with the configuration, and one line is
+all it takes not to. The section now says so, and says what actually catches it: asking both ports the same
+question in one test — which is also how it was found, every check in the area having looked at one port.
+
+### One correction inside the new text, before it shipped
+
+The method-reference row first read that `residency::pin` is "the method whose absence motivated this whole
+section". It is not: `requireServable`, a sibling on the same class, motivated the class-level check. The two
+are one method apart and the sentence conflated them, in a document whose subject is precisely the difference
+between a control existing and a control being reached.
+
+### What this cannot say
+
+**Nothing new about the code.** No production file changed; every claim added to the document was already
+established by a test or a ledger entry, and the three checks above found nothing.
+
+**Nothing about whether the note is read.** Documentation has no guard of the kind this session has been
+building — `DocReadingTestsAreTaggedTest` ties *tests* to the documents they read, which is the nearest thing
+and is about the tests.
+
+**Windows is unchanged** — last green `01067c3`, 44 ledger entries ago.
