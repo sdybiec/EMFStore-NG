@@ -1599,6 +1599,16 @@ public final class ServerLauncher {
                                 adminTls.current())
                         : new AdminHttpServer(adminApi, sessions, config.adminPort()));
         admin.withEvents(events);
+        // The SAME allowlist the repository port gets. `AdminHttpServer.withAllowedOrigins` existed, was tested,
+        // and had no caller outside that test — so `vellum.allowed-origins` reached one of the two ports and a
+        // launched node's admin CORS was dead: an empty allowlist makes applyCors return before it writes a
+        // header, which is indistinguishable from "this node does not do CORS". The cross-node console the
+        // admin allowlist exists for is exactly a browser on another origin, and it could not call this port.
+        //
+        // Found while trying to point the browser CORS tier at this port, and it had a second consequence worth
+        // stating: the expose list added to this port one commit earlier could not be emitted by any launched
+        // node, so the fix for one half-wire was itself half-wired until this line.
+        admin.withAllowedOrigins(config.tuning().allowedOrigins());
 
         // Boot both ports. Each serves HTTPS when its keystore is configured (the production posture — neither
         // client traffic nor the operator control surface should travel in the clear), plaintext otherwise.

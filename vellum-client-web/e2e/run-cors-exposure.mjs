@@ -18,21 +18,29 @@ import { assertDeclaredCount } from "../declared-count.mjs";
 
 const r = await runHarness({
   pages: [{ path: "/main.bundle.js", entry: new URL("./cors-exposure.browser.ts", import.meta.url).pathname }],
-  async drive({ browser, origin, serverUrl }) {
+  async drive({ browser, origin, serverUrl, adminUrl }) {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
     page.on("pageerror", (e) => console.log("[pageerror]", e.message));
     await page.goto(origin + "/");
-    const fromBrowser = await page.evaluate((s) => window.corsProbe(s), serverUrl);
+    const fromBrowser = await page.evaluate(([s, a]) => window.corsProbe(s, a), [serverUrl, adminUrl]);
     await ctx.close();
 
     // The same request from Node, carrying the same Origin and bound by no CORS rule. This is what makes the
     // browser's nulls mean "hidden" rather than "never sent" — without it, a server that stopped emitting
     // `Vary` entirely would satisfy the control below.
     const direct = await fetch(serverUrl + "/metrics", { headers: { Origin: origin } });
+    const adminDirect = await fetch(adminUrl + "/admin/node", { headers: { Origin: origin } });
     return {
       origin,
       fromBrowser,
+      adminOnTheWire: {
+        status: adminDirect.status,
+        vary: adminDirect.headers.get("Vary"),
+        correlationId: adminDirect.headers.get("X-Correlation-Id"),
+        allowOrigin: adminDirect.headers.get("Access-Control-Allow-Origin"),
+        exposeList: adminDirect.headers.get("Access-Control-Expose-Headers"),
+      },
       onTheWire: {
         status: direct.status,
         vary: direct.headers.get("Vary"),
@@ -46,6 +54,8 @@ const r = await runHarness({
 
 const b = r.fromBrowser ?? {};
 const w = r.onTheWire ?? {};
+const a = b.admin ?? {};
+const aw = r.adminOnTheWire ?? {};
 const checks = [
   // The cross-origin GET happened at all: the preflight was answered and the Origin allow-listed.
   ["a cross-origin GET with a custom header completes", b.status === 200],
@@ -54,7 +64,10 @@ const checks = [
   // The claim.
   ["an exposed header is readable from the browser", b.correlationId === "cors-probe-id"],
   // The control for the claim.
-  ["a header the server sends and does not expose is hidden from the browser", b.vary === null],
+  // `=== null` AND a real response: a refused request also reports a null header, so without the status this
+  // control passes hardest exactly when nothing was fetched. Found by injection -- it passed while five of its
+  // neighbours failed because the preflight had been refused.
+  ["a header the server sends and does not expose is hidden from the browser", b.vary === null && b.status === 200],
   // The controls for the control: the hidden header really was on the wire, and the grant really was given.
   ["that hidden header is present on the wire to a non-browser caller", w.vary === "Origin"],
   ["the exposed header is on the wire too", w.correlationId === "cors-probe-id" || (w.correlationId ?? "").length > 8],
@@ -64,13 +77,27 @@ const checks = [
   ["the expose list names the residency trio the server sends on a 451",
     ["X-Vellum-Residency-Tenant", "X-Vellum-Residency-Pinned-Region", "X-Vellum-Residency-Node-Region"]
       .every((h) => (w.exposeList ?? "").includes(h))],
+
+  // The operator port, a third origin. Until the launcher handed it the allowlist it granted none, so every
+  // line below was unreachable on a launched node while two tests covered it -- one checking the parse, one
+  // constructing the server and calling the setter itself.
+  // 0 is the driver's report of a refused preflight: the browser rejects the fetch outright when the allowlist
+  // does not name this origin, and the driver turns that into a status rather than letting it crash the tier.
+  // The failure dump below carries the browser's own message in `blocked`.
+  ["the admin port answers a cross-origin GET from the browser", a.status === 200 || a.status === 401],
+  ["the correlation id it echoes is readable from the browser", a.correlationId === "cors-probe-admin"],
+  ["a header it sends and does not expose is hidden from the browser",
+    a.vary === null && (a.status === 200 || a.status === 401)],
+  ["the admin port granted this origin on the wire", aw.allowOrigin === r.origin && !!r.origin],
+  ["its expose list names the one header it sends", (aw.exposeList ?? "").includes("X-Correlation-Id")],
+  ["that hidden header is present on the wire to a non-browser caller", aw.vary === "Origin"],
 ];
 
 console.log("\n=== assertions ===");
 // A floor, not a count: adding checks never trips it, losing them has to be deliberate. The published count
 // lives in the verification map and is compared by assertDeclaredCount below — a different claim, as
 // declared-count.mjs explains at length.
-const MINIMUM = 9;
+const MINIMUM = 15;
 let code = 0;
 if (checks.length < MINIMUM) {
   console.log(`\nFAILED: only ${checks.length} check(s) were assembled; this exercise has ${MINIMUM}.`);

@@ -25906,3 +25906,77 @@ decision rather than a defect.
 `AdminHttpTransportTest` and the admin SSE tests; both gates were green at `7f02e40b`.
 
 **Windows is unchanged** — last green `01067c3`, 31 ledger entries ago.
+
+## 2026-10-29 — the allowlist reached one of the two ports, and the tier that would have seen it did not exist yet
+
+`run-cors-exposure.mjs` **15 / 15** in a real browser, `browser-e2e` **17 / 17 tiers, 244 checks**,
+`repository-server` **1,129 / 0 / 23**, integration tests **1,458 / 0 / 59**, docs-tagged green.
+Production diff: **one line** in `ServerLauncher` and a `Collection` overload beside the existing setter.
+
+### The defect
+
+Asked to point the CORS tier at the admin port. Pointing it there found, before the tier was finished, that
+there was nothing to point at: **`vellum.allowed-origins` reached only one of the two ports.**
+`AdminHttpServer.withAllowedOrigins` existed, was tested, and had **no caller outside that test** —
+`ServerLauncher` handed the parsed allowlist to the repository server and to nothing else — so **a launched
+node's admin CORS was dead**. An empty allowlist makes `applyCors` return before it writes a header, which from
+a browser is indistinguishable from a port that does not do CORS at all, and the cross-node operator console
+that allowlist exists for is precisely a browser on another origin.
+
+It also made the expose list **added one commit earlier**, by me, in the entry directly above, unreachable:
+that commit grew the admin port's first `Access-Control-Expose-Headers` and asserted it as a string against a
+hand-constructed `AdminHttpServer`. No launched node could emit it, because no launched node granted any
+origin, and the branch that writes the expose header sits past the grant. The entry above closed by naming
+`run-cors-exposure.mjs` as the known extension; the extension found the feature it was extending to be dead on
+the surface that ships.
+
+### Two green tests over a wire that was not there
+
+The tenth instance of one shape, and the clearest. `ServerLauncherAllowedOriginsTest` checks the **parse**, and
+its own javadoc states the link it does not check: *"which `launch(...)` hands to"*. `AdminHttpTransportTest`
+checks the **enforcement**, by constructing an `AdminHttpServer` and calling `withAllowedOrigins` itself. Each
+covers its own side, correctly, and the wire between them was absent. Neither is wrong; both are green; the
+feature does not work. **The question worth asking is never "is this control correct" but "where does its
+output go".**
+
+`AllowedOriginsReachBothPortsTest` asks a launched node, one allowlist, both ports, same `Origin`. The
+repository half is asserted first purely as the comparison — if it broke, the admin failure would say nothing
+specific — and the **fourth** assertion is what makes the others mean anything: a non-allow-listed origin must
+get nothing back, or *"the admin port echoes an Origin"* is satisfied by a port that echoes **every** Origin,
+which is the one CORS mistake with teeth.
+
+### Three defects in my own tier, each caught by an injection and none by a passing run
+
+Worth recording in full, because all three were in the *test*, the tier was green with them, and the injection
+that found each was the regression that tier exists to catch.
+
+- **Crash on refusal.** When the allowlist does not name the page's origin the browser rejects the fetch
+  outright, and letting that `TypeError: Failed to fetch` propagate replaced all fifteen checks with one stack
+  trace — in exactly the scenario the admin half was written for, so the regression whose diagnosis mattered
+  most was the one that printed least. **A refused preflight is a reading, not an error**; it is now a
+  `status: 0` with the browser's own message, and the check fails by name.
+- **A control that passed hardest exactly when nothing was fetched.** With that fixed, the hidden-header
+  control — `vary === null`, the assertion that the browser is enforcing the expose list at all — **passed
+  vacuously** on a refused response, because a fetch that never happened reads `null` for every header. The
+  check that exists to prove the other checks mean something was satisfied most cheaply by the failure mode that
+  makes them meaningless. Both controls now require a real response (`status === 200`, or `200 || 401` on the
+  admin port) alongside the null.
+- **A dead disjunct.** Written while fixing the first, left in while fixing the second, removed before
+  shipping. Nothing caught it but reading the line.
+
+### What this cannot say
+
+**Nothing about `allowed-origins` syntax.** The parse refuses nothing about shape: a bare host, a trailing
+slash, a wildcard are all stored and then silently never match. Raised, not taken — it changes what the
+launcher *accepts*, so it is a decision.
+
+**Nothing about the repository port's expose list from the admin tier.** The two halves assert their own port;
+a list copied from one to the other would pass both.
+
+**Nothing about preflight caching, credentials, or non-GET methods.** The tier sends a custom request header to
+force a real preflight, and that is the whole of its OPTIONS coverage.
+
+**No sweep and no torture run.** One production line on a surface `browser-e2e` now reaches cross-origin, plus
+the new integration test; both gates were green at `7f02e40b` and `browser-e2e` is green on this tree.
+
+**Windows is unchanged** — last green `01067c3`, 32 ledger entries ago.

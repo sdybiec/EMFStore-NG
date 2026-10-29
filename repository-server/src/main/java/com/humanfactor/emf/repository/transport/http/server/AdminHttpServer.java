@@ -136,6 +136,21 @@ public final class AdminHttpServer {
     }
 
     /**
+     * As {@link #withAllowedOrigins(String...)}, from a collection — which is what a parsed
+     * {@code vellum.allowed-origins} is, and the form {@link RepositoryHttpServer} has always had.
+     *
+     * <p>{@code Set.copyOf} rather than {@code Set.of}: the varargs form above rejects duplicates, and a
+     * configured list may repeat an origin the way any comma-separated list may repeat an entry. That is the
+     * same trap `vellum.operators` and the password denylist were built on, and routing a parsed list through
+     * the varargs form would have made a repeated origin fail the boot with {@code duplicate element}, naming
+     * no key. Deduplicating is right here for the reason it was right there: a repeated origin has one reading.
+     */
+    public AdminHttpServer withAllowedOrigins(java.util.Collection<String> origins) {
+        this.allowedOrigins = java.util.Set.copyOf(origins);
+        return this;
+    }
+
+    /**
      * A <b>handler-only</b> server: it routes via {@link #handle(ServerExchange)} but binds no JDK socket — for
      * hosting on another HTTP provider (embedded Jetty). {@link #start()} / {@link #port()} throw on it.
      */
