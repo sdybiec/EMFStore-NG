@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -92,6 +93,20 @@ class DataResidencyOnALaunchedNodeTest {
             assertTrue(resp.body().contains("us-east") && resp.body().contains("eu-west"),
                     "the refusal reached the caller without naming both regions, so a client cannot tell where "
                             + "to retry -- which is the reason this is 451 and not 403. Body: " + resp.body());
+
+            // The server's half of the structured refusal, asserted on the wire rather than through the
+            // client. Both halves failing the same way is what makes this worth separating: an injection that
+            // stops the server emitting and one that stops the client reading produce the identical failure in
+            // the typed test below, so neither is localised by it. Here the headers are read off the response.
+            assertEquals("default", resp.headers().firstValue("X-Vellum-Residency-Tenant").orElse(null),
+                    "the 451 carried no X-Vellum-Residency-Tenant, so every client -- Java, browser or RPC -- "
+                            + "is back to parsing the message for the one fact that says whose data this is");
+            assertEquals("us-east", resp.headers().firstValue("X-Vellum-Residency-Pinned-Region").orElse(null),
+                    "the 451 did not say where the tenant's data belongs, which is the address a caller is "
+                            + "supposed to retry at");
+            assertEquals("eu-west", resp.headers().firstValue("X-Vellum-Residency-Node-Region").orElse(null),
+                    "the 451 did not say which region refused, so a caller cannot tell a misrouted request "
+                            + "from a fleet that has lost its own pin");
         }
     }
 
@@ -214,6 +229,61 @@ class DataResidencyOnALaunchedNodeTest {
                             + "jurisdictional grounds and not which tenant, where its data belongs, or where "
                             + "this node is -- the three things needed to pick another fleet. Message: "
                             + refused.getMessage());
+
+            assertEquals("default", refused.tenant(),
+                    "the refusal reached the caller without X-Vellum-Residency-Tenant, so routing means "
+                            + "parsing the message -- which is what the headers were added to stop");
+            assertEquals("us-east", refused.pinnedRegion(),
+                    "the pinned region is the address a caller retries at, and it arrived empty");
+            assertEquals("eu-west", refused.nodeRegion(),
+                    "the node's own region is how a caller tells 'I asked the wrong fleet' from 'this fleet "
+                            + "lost its pin', and it arrived empty");
+        }
+    }
+
+    /**
+     * <b>A 451 with no residency headers still produces the typed exception.</b>
+     *
+     * <h2>Why this is a test and not an assumption</h2>
+     *
+     * The fields are read from response headers, so a server that predates them sends none — and a client that
+     * required them would turn an old node's correct refusal into a crash while parsing the refusal. The
+     * neighbours make exactly this allowance: {@code X-Vellum-Conflict} absent falls back to
+     * {@code CommitRejectedException}, {@code X-Vellum-Unavailable} absent to {@code NodeDrainingException}.
+     *
+     * <p>Driven through the client's own mapping against a stub that answers 451 with a body and no headers,
+     * because a launched node always sends them now: the condition under test is a server this node's code
+     * cannot be made to be.
+     */
+    @Test
+    void aResidencyRefusalWithoutHeadersStillArrivesTyped() throws Exception {
+        com.sun.net.httpserver.HttpServer stub =
+                com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(0), 0);
+        stub.createContext("/", exchange -> {
+            byte[] body = ("{\"error\":\"tenant 'acme' is pinned to region 'us-east' but was accessed from "
+                    + "'eu-west'\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(451, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        stub.start();
+        try {
+            RepositoryHttpClient client = new RepositoryHttpClient(
+                    URI.create("http://localhost:" + stub.getAddress().getPort()), HttpClient.newHttpClient());
+
+            ResidencyViolationException refused = assertThrows(ResidencyViolationException.class,
+                    () -> client.checkout(PROJECT, Branch.DEFAULT),
+                    "a 451 carrying no residency headers did not map to the typed exception, so a client "
+                            + "talking to a server older than the headers loses the type it had before them");
+            assertTrue(refused.getMessage().contains("us-east"),
+                    "the server's wording is the fallback copy of the three facts and it did not survive: "
+                            + refused.getMessage());
+            assertNull(refused.tenant(),
+                    "a header the server never sent came back non-null, so the client is inventing a value "
+                            + "rather than reporting absence");
+        } finally {
+            stub.stop(0);
         }
     }
 

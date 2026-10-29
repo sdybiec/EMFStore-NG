@@ -99,6 +99,10 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     private static final String CONFLICT_KIND_HEADER = "X-Vellum-Conflict";
     /** Which kind of unavailability a 503 carries; absent from a server that predates it. */
     private static final String UNAVAILABLE_KIND_HEADER = "X-Vellum-Unavailable";
+    /** The three parts of a 451, so routing on a residency refusal does not mean parsing the message. */
+    private static final String RESIDENCY_TENANT_HEADER = "X-Vellum-Residency-Tenant";
+    private static final String RESIDENCY_PINNED_HEADER = "X-Vellum-Residency-Pinned-Region";
+    private static final String RESIDENCY_NODE_HEADER = "X-Vellum-Residency-Node-Region";
     /** Above this operation count a commit is streamed as NDJSON instead of one buffered body. */
     private static final int DEFAULT_STREAM_THRESHOLD = 1024;
 
@@ -1014,7 +1018,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                     resp.headers().firstValue(QUOTA_SCOPE_HEADER).orElse(null),
                     resp.headers().firstValue(CONFLICT_KIND_HEADER).orElse(null),
                     resp.headers().firstValue(UNAVAILABLE_KIND_HEADER).orElse(null),
-                    retryAfterMillis(resp));
+                    retryAfterMillis(resp), resp.headers());
         }
         BufferedReader in = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8));
         String first;
@@ -1472,7 +1476,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                         resp.headers().firstValue(QUOTA_SCOPE_HEADER).orElse(null),
                         resp.headers().firstValue(CONFLICT_KIND_HEADER).orElse(null),
                         resp.headers().firstValue(UNAVAILABLE_KIND_HEADER).orElse(null),
-                        retryAfterMillis(resp));
+                        retryAfterMillis(resp), resp.headers());
             }
             in.transferTo(sink);
         } catch (IOException e) {
@@ -1506,7 +1510,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                         resp.headers().firstValue(QUOTA_SCOPE_HEADER).orElse(null),
                         resp.headers().firstValue(CONFLICT_KIND_HEADER).orElse(null),
                         resp.headers().firstValue(UNAVAILABLE_KIND_HEADER).orElse(null),
-                        LockUnavailableException.UNKNOWN_LEASE);
+                        LockUnavailableException.UNKNOWN_LEASE, resp.headers());
             }
             Map<String, Object> header = Json.parseObject(reader.readLine());
             InMemoryProject project = new InMemoryProject();
@@ -1811,7 +1815,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             reportHealth(h -> h.exchangeAnswered());
         }
         throw mapError(status, String.valueOf(json.getOrDefault("error", "HTTP " + status)), quotaScope,
-                conflictKind, unavailableKind, retryAfterMillis(resp));
+                conflictKind, unavailableKind, retryAfterMillis(resp), resp.headers());
     }
 
     /**
@@ -1903,8 +1907,14 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         }
     }
 
+    /** One response header, or {@code null} — including when a server predates it and sent none. */
+    private static String header(java.net.http.HttpHeaders headers, String name) {
+        return headers == null ? null : headers.firstValue(name).orElse(null);
+    }
+
     private static RuntimeException mapError(int status, String message, String quotaScope,
-            String conflictKind, String unavailableKind, long retryAfterMillis) {
+            String conflictKind, String unavailableKind, long retryAfterMillis,
+            java.net.http.HttpHeaders headers) {
         return switch (status) {
             case 401 -> new AuthenticationException(message);
             case 402 -> switch (quotaScope == null ? "identity" : quotaScope) {
@@ -1922,7 +1932,14 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             // caller could tell "your credentials are wrong" from "retry against the right fleet". Until this
             // case existed the client collapsed it into TransportException("server error 451: …"), so the
             // distinction survived as text and a caller acting on it had to match a message.
-            case 451 -> new ResidencyViolationException(message);
+            // The three parts come straight from the headers rather than being extracted at every call site
+            // like quotaScope and the two kinds above: those pick WHICH exception a status becomes, so one
+            // string each is all mapError needs, while these are payload for one type and extracting them
+            // four times over would be four chances to forget one.
+            case 451 -> new ResidencyViolationException(message,
+                    header(headers, RESIDENCY_TENANT_HEADER),
+                    header(headers, RESIDENCY_PINNED_HEADER),
+                    header(headers, RESIDENCY_NODE_HEADER));
             // 409 carries more than one domain outcome, told apart by X-Vellum-Conflict. Absent (an older
             // server, or a path that does not forward the header) falls back to CommitRejectedException, which is
             // what every 409 used to become.

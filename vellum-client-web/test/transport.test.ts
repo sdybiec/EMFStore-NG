@@ -7,8 +7,12 @@ import {
   NetworkError,
   NotFoundError,
   QuotaError,
+  ResidencyError,
   UnavailableError,
   VellumError,
+  WIRE_ERROR_NAMES,
+  fromWireError,
+  toWireError,
 } from "../src/errors.js";
 import { fixedCorrelation, mockFetch, streamingFetch } from "./support.js";
 
@@ -90,6 +94,50 @@ describe("VellumTransport", () => {
     expect(err).toBeInstanceOf(UnavailableError);
     expect(err.retryAfterSeconds).toBe(12);
     expect(err.correlationId).toBe("srv-abc");
+  });
+
+  it("carries the three residency facts on a 451, and stays typed without them", async () => {
+    // The remedy for this refusal is to call another fleet, and its address is one of the headers -- so a
+    // caller that has to parse the message to find it is the state these were added to end.
+    const withHeaders = mockFetch({
+      status: 451,
+      json: { error: "tenant 'acme' is pinned to region 'us-east' but was accessed from 'eu-west'" },
+      headers: {
+        "X-Vellum-Residency-Tenant": "acme",
+        "X-Vellum-Residency-Pinned-Region": "us-east",
+        "X-Vellum-Residency-Node-Region": "eu-west",
+      },
+    });
+    const err: ResidencyError = await transport(withHeaders)
+      .request("GET", "/x")
+      .then(() => { throw new Error("expected a rejection"); })
+      .catch((e: unknown) => e as ResidencyError);
+    expect(err).toBeInstanceOf(ResidencyError);
+    expect(err.tenant).toBe("acme");
+    expect(err.pinnedRegion).toBe("us-east");
+    expect(err.nodeRegion).toBe("eu-west");
+
+    // A server older than the headers sends none. The type must survive that, as ConflictError does without
+    // X-Vellum-Conflict -- a client that required them would crash while reading a correct refusal.
+    const bare = mockFetch({ status: 451, json: { error: "refused on jurisdictional grounds" } });
+    const plain: ResidencyError = await transport(bare)
+      .request("GET", "/x")
+      .then(() => { throw new Error("expected a rejection"); })
+      .catch((e: unknown) => e as ResidencyError);
+    expect(plain).toBeInstanceOf(ResidencyError);
+    expect(plain.tenant).toBeUndefined();
+    expect(plain.message).toBe("refused on jurisdictional grounds");
+  });
+
+  it("revives a residency error across the worker boundary with its three facts", () => {
+    // Registered in WIRE_TYPES: without the `extra` entry this crosses as a base error carrying prose, which
+    // is the same loss the typed mapping above exists to prevent, one boundary over.
+    const original = new ResidencyError("pinned elsewhere", 451, "acme", "us-east", "eu-west", "corr-1");
+    const revived = fromWireError(toWireError(original));
+    expect(revived).toBeInstanceOf(ResidencyError);
+    const r = revived as ResidencyError;
+    expect([r.tenant, r.pinnedRegion, r.nodeRegion]).toEqual(["acme", "us-east", "eu-west"]);
+    expect(WIRE_ERROR_NAMES).toContain("ResidencyError");
   });
 
   it("wraps a fetch rejection as a NetworkError (status 0)", async () => {

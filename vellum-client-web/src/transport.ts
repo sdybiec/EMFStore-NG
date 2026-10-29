@@ -8,6 +8,7 @@ import {
   NotFoundError,
   PayloadTooLargeError,
   QuotaError,
+  ResidencyError,
   UnavailableError,
   ValidationError,
   VellumError,
@@ -362,6 +363,18 @@ function toError(response: Response, parsed: unknown): VellumError {
       return new PayloadTooLargeError(message, status, correlationId);
     case 422:
       return new ValidationError(message, status, correlationId);
+    case 451: {
+      // Jurisdictional refusal. The three headers are the structured form of what the message says in prose,
+      // and they are what lets a caller route rather than parse. See ResidencyError.
+      return new ResidencyError(
+        message,
+        status,
+        response.headers.get("X-Vellum-Residency-Tenant") ?? undefined,
+        response.headers.get("X-Vellum-Residency-Pinned-Region") ?? undefined,
+        response.headers.get("X-Vellum-Residency-Node-Region") ?? undefined,
+        correlationId,
+      );
+    }
     case 423: {
       // The holder's remaining lease, as a ceiling on a wait — never as the wait. See LockUnavailableError.
       const lease = Number(response.headers.get("Retry-After"));

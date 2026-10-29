@@ -30,20 +30,60 @@ package com.humanfactor.emf.repository.security;
 public final class ResidencyViolationException extends RuntimeException {
     private static final long serialVersionUID = 1L;
 
+    private final String tenant;
+    private final String pinnedRegion;
+    private final String nodeRegion;
+
     public ResidencyViolationException(String tenant, String required, String actual) {
-        super("tenant '" + tenant + "' is pinned to region '" + required + "' but was accessed from '"
-                + actual + "'");
+        this("tenant '" + tenant + "' is pinned to region '" + required + "' but was accessed from '"
+                + actual + "'", tenant, required, actual);
     }
 
     /**
      * Keeps the server's own wording when a client rebuilds this from a response.
      *
      * <p>The three-argument form is the server's and composes the message from the parts it knows. A client
-     * has only the text, and that text is the one place the refusal says <em>which</em> tenant is pinned
-     * <em>where</em> — the three things a caller needs to pick another fleet. Restating it from the status
-     * alone would lose all of them, which is what the untyped mapping did.
+     * has only what the response carried, and the message is where the refusal says <em>which</em> tenant is
+     * pinned <em>where</em> — the three things a caller needs to pick another fleet. Restating it from the
+     * status alone would lose all of them, which is what the untyped mapping did.
      */
     public ResidencyViolationException(String message) {
+        this(message, null, null, null);
+    }
+
+    /**
+     * The form a client uses when the response carried the {@code X-Vellum-Residency-*} headers: the server's
+     * wording <em>and</em> the three parts as fields, so routing does not mean parsing prose.
+     */
+    public ResidencyViolationException(String message, String tenant, String pinnedRegion, String nodeRegion) {
         super(message);
+        this.tenant = tenant;
+        this.pinnedRegion = pinnedRegion;
+        this.nodeRegion = nodeRegion;
+    }
+
+    /**
+     * The tenant whose data was refused, or {@code null} when it is not known.
+     *
+     * <h2>Why these can be null, which is the same answer the 409 and 503 mappings give</h2>
+     *
+     * Server-side they are always set. Client-side they come from response headers, and a server that predates
+     * them sends none — so a client reading these must handle absence, exactly as {@code X-Vellum-Conflict}
+     * absent falls back to {@code CommitRejectedException} and {@code X-Vellum-Unavailable} absent falls back
+     * to {@code NodeDrainingException}. The message is populated either way, so the fields are the structured
+     * convenience and never the only copy.
+     */
+    public String tenant() {
+        return tenant;
+    }
+
+    /** The region that tenant's data is pinned to — where a caller should retry — or {@code null}. */
+    public String pinnedRegion() {
+        return pinnedRegion;
+    }
+
+    /** The region of the node that refused, or {@code null}. */
+    public String nodeRegion() {
+        return nodeRegion;
     }
 }

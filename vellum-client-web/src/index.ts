@@ -187,6 +187,7 @@ export {
   NotFoundError,
   ConflictError,
   QuotaError,
+  ResidencyError,
   UnavailableError,
   ValidationError,
   LockUnavailableError,

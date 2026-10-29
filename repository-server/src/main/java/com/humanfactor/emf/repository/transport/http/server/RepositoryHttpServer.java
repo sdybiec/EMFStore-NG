@@ -133,6 +133,16 @@ public final class RepositoryHttpServer {
      * behaviour: leave this node, or wait and come back to it.
      */
     private static final String UNAVAILABLE_KIND_HEADER = "X-Vellum-Unavailable";
+    /**
+     * The three parts of a 451, so a client can route without parsing the message: the tenant refused, the
+     * region its data is pinned to (where to retry), and this node's region. Same device as
+     * {@link #CONFLICT_KIND_HEADER} and {@link #UNAVAILABLE_KIND_HEADER}, and the reason is sharper here —
+     * the remedy for this refusal is to send the request somewhere else, and the address is one of the values.
+     * The message carries all three too; a client that reads neither still gets a typed exception.
+     */
+    private static final String RESIDENCY_TENANT_HEADER = "X-Vellum-Residency-Tenant";
+    private static final String RESIDENCY_PINNED_HEADER = "X-Vellum-Residency-Pinned-Region";
+    private static final String RESIDENCY_NODE_HEADER = "X-Vellum-Residency-Node-Region";
     /** DoS backstop: cap the operations accepted from one streamed commit (spec §14.1/§14.7). */
     private static final int DEFAULT_MAX_STREAMED_OPS = 5_000_000;
     /** Route sentinel: the handler already wrote a (streamed) response; dispatch must not respond again. */
@@ -791,6 +801,12 @@ public final class RepositoryHttpServer {
             String conflictKind = conflictKind(e);
             if (conflictKind != null) {
                 exchange.setResponseHeader(CONFLICT_KIND_HEADER, conflictKind);
+            }
+            if (e instanceof com.humanfactor.emf.repository.security.ResidencyViolationException refused
+                    && refused.tenant() != null) {
+                exchange.setResponseHeader(RESIDENCY_TENANT_HEADER, refused.tenant());
+                exchange.setResponseHeader(RESIDENCY_PINNED_HEADER, refused.pinnedRegion());
+                exchange.setResponseHeader(RESIDENCY_NODE_HEADER, refused.nodeRegion());
             }
             if (e instanceof NodeDrainingException) {
                 // Says WHICH 503 this is, so a client can tell "leave this node" from "wait and retry here".
@@ -1976,7 +1992,9 @@ public final class RepositoryHttpServer {
      * request's {@code Origin} is not an exact match. Advertises the repository API's real methods
      * (GET/POST/PUT/DELETE), the request headers a browser client sends ({@code X-Session-Id},
      * {@code X-Idempotency-Key}, correlation/trace), and exposes the response headers JS must read
-     * ({@code X-Quota-Scope} for a 402, correlation id, {@code Retry-After} for 429/503). No credentials mode is
+     * ({@code X-Quota-Scope} for a 402, correlation id, {@code Retry-After} for 429/503, and the
+     * {@code X-Vellum-Residency-*} trio for a 451 — a browser client that cannot read those has the same
+     * problem the Java client had before they existed, with the message as its only copy). No credentials mode is
      * enabled — browser realtime auth uses short-lived stream tickets, not cookies (phase 0.2+).
      */
     private void applyCors(ServerExchange ex) {
@@ -1991,7 +2009,9 @@ public final class RepositoryHttpServer {
             ex.setResponseHeader("Access-Control-Allow-Headers",
                     "X-Session-Id, X-Idempotency-Key, Content-Type, X-Correlation-Id, traceparent");
             ex.setResponseHeader("Access-Control-Expose-Headers",
-                    "X-Quota-Scope, X-Vellum-Conflict, X-Vellum-Unavailable, X-Correlation-Id, Retry-After");
+                    "X-Quota-Scope, X-Vellum-Conflict, X-Vellum-Unavailable, X-Correlation-Id, Retry-After, "
+                            + RESIDENCY_TENANT_HEADER + ", " + RESIDENCY_PINNED_HEADER + ", "
+                            + RESIDENCY_NODE_HEADER);
             ex.setResponseHeader("Access-Control-Max-Age", "600");
         }
     }
