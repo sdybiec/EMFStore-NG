@@ -726,6 +726,18 @@ public final class RepositoryHttpServer {
              com.humanfactor.emf.repository.tracing.TraceContext.Scope trace =
                      com.humanfactor.emf.repository.tracing.TraceContext.begin(
                              exchange.requestHeader(com.humanfactor.emf.repository.tracing.TraceContext.HEADER))) {
+            // Echo the id this request is logged under, so a caller can quote it. Set here rather than in
+            // dispatch0 because it must be on EVERY response — a refusal most of all, since the whole use of
+            // this header is "the request that failed is in your logs as this".
+            //
+            // It was advertised before it was sent. `Access-Control-Expose-Headers` lists it so a browser may
+            // read it, `VellumError.correlationId` is a documented field of every JS error, and
+            // `transport.test.ts` asserts that field against a mockFetch that supplies the header — so the
+            // client half was tested with a fixture that provided what no server did, and every real error
+            // carried `correlationId: undefined`. The scope above has always minted an id when the caller sent
+            // none, which is the valuable case: the client learns an id it never had.
+            exchange.setResponseHeader(com.humanfactor.emf.repository.logging.CorrelationContext.HEADER,
+                    com.humanfactor.emf.repository.logging.CorrelationContext.correlationId());
             dispatch0(exchange);
         }
     }

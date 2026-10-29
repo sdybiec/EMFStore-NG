@@ -107,6 +107,14 @@ class DataResidencyOnALaunchedNodeTest {
             assertEquals("eu-west", resp.headers().firstValue("X-Vellum-Residency-Node-Region").orElse(null),
                     "the 451 did not say which region refused, so a caller cannot tell a misrouted request "
                             + "from a fleet that has lost its own pin");
+
+            // On a launched node rather than a stubbed exchange, and on a refusal rather than a success,
+            // because this is the response the header is for: the id in the operator's logs for the request
+            // that was turned away. It was in the CORS expose list and in every JS error's correlationId
+            // field long before any server sent one.
+            assertTrue(resp.headers().firstValue("X-Correlation-Id").orElse("").length() > 8,
+                    "the refusal carried no correlation id, so an operator asked 'which request was this' "
+                            + "has nothing to grep for and the caller has nothing to quote");
         }
     }
 

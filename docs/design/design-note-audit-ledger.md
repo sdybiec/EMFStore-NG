@@ -25564,3 +25564,68 @@ hosts Chromium and could, which makes this a gap with a known home rather than a
 cover what the last two commits touched.
 
 **Windows is unchanged** — last green `01067c3`, 25 ledger entries ago.
+
+## 2026-10-29 — a header advertised in three places and sent by nothing, found while pricing a browser tier
+
+`repository-server` **1,128 / 0 / 23**, integration tests 1,457 / 0 / 59, docs-tagged green. Production diff
+two lines. **The work this entry set out to do is still not done**, and what interrupted it was worth more.
+
+### What I was pricing
+
+The previous entry's residual was the one claim nothing in the repo can make: that a *browser* can read the
+residency headers. The expose list is a server-side string; only a browser enforces it. So: a new
+`browser-e2e` tier making a genuinely cross-origin fetch — the existing harness deliberately proxies assets
+and API from one origin, which makes the browser same-origin and CORS inapplicable, so no existing tier can
+be adapted. Cost established: runner, driver, a row in the verification map, a workflow entry, and the gate
+count moving.
+
+The design needed a header that is **in** the expose list to read, and the obvious one was
+`X-Correlation-Id`. Checking it was actually sent is what found this.
+
+### The finding
+
+**No server path sets `X-Correlation-Id` on a response.** It appears in exactly three places, all of them
+claims that it does:
+
+- `Access-Control-Expose-Headers`, so a browser may read it;
+- `VellumError.correlationId`, a documented field of every JS error, read as
+  `response.headers.get("X-Correlation-Id")`;
+- `transport.test.ts`'s *"exposes the correlation id the server echoed"* — which passes, **against a
+  `mockFetch` that supplies the header.**
+
+So the client half was tested with a fixture providing what no server produced, and every real error carried
+`correlationId: undefined`. This is the ninth instance this session of a control tested against a fixture
+that stands in for the production wire, and the first where the *fixture* was the only source of the value in
+the whole system.
+
+### The fix, and which half of it matters
+
+Two lines at the request edge, inside the scope that already mints the id. Echoing a caller's own id is the
+easy half; **minting one when the caller sent none is the half that pays** — the request scope has always
+generated an id for the logs in that case, and the caller had no way to learn it. A failure an operator can
+grep for is the entire use of the header.
+
+Asserted in two places on purpose: a stubbed exchange **with no `Origin`**, because this is set for every
+response and a test that sent an Origin would pass equally if the header were emitted only inside the CORS
+branch; and a launched node's **451**, because a refusal is the response the header is for. Falsified by
+removing the echo — both redden, independently.
+
+**The admin server is deliberately not changed.** It has no expose list at all, so it advertises nothing it
+does not send: its `X-Correlation-Id` appears only in *allow*-headers, which is about a request header a
+browser may send. A boundary, not an oversight.
+
+### What this cannot say
+
+**Nothing about a browser reading anything**, still. That tier is designed and unbuilt, and now has a working
+header to read — which is more than it had an hour ago. Deferred twice, recorded twice; the honest status is
+that the Java side asserts the names are in the list and the browser side asserts nothing.
+
+**Nothing about the trace header.** `traceparent` is read inbound beside the correlation id and is not echoed
+either. Unlike the correlation id it is claimed by nothing — no expose entry, no client field, no test — so it
+is a missing feature rather than a false claim, and sending it is a decision about the tracing contract rather
+than a defect to fix in passing.
+
+**Nothing from a sweep.** Two lines of production and two tests; `web-ci` 19/19 and `rcp-resolve` 3/3 remain
+the last gate runs, both post-dating the 451 work and pre-dating this.
+
+**Windows is unchanged** — last green `01067c3`, 26 ledger entries ago.
