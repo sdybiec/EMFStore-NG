@@ -25798,3 +25798,52 @@ command carries no `-Ppostgres-it`, so the dialect these classes torture is not 
 **Nothing about Windows** — last green `01067c3`, 29 ledger entries ago. Postgres was reaped a fifth time
 immediately before this run and restarted, which is now unremarkable and recorded only because the count of
 times it has happened in one session is itself the evidence for the mid-session rule.
+
+## 2026-10-29 — documenting the echo, and two decisions raised rather than taken
+
+Docs-tagged green. One document, no code. **The queue of things that were mine to take is empty**, which is
+worth stating plainly rather than filling.
+
+### The doc half of the correlation echo
+
+The echo was added two entries ago and `docs/logging.md`'s table was never updated. The table was not *wrong*
+— its three rows describe the request direction, and the "Header" section's "carried inbound and outbound"
+means from the client and into the server. It was **incomplete in the half that pays**: a reader asking the
+page's own question — *a user reports a failure, how do I find it?* — got no answer for the case where the
+client sent no id, which is exactly the case the mint-and-echo exists for.
+
+A fourth row now says the response carries it, says the minting case is the point, and names the admin
+asymmetry. The Header section says what the header does **not** do yet, in two sentences, because a reader who
+finds the repository port echoing will reasonably assume the admin port does too.
+
+### Raised, not taken: the torture suite on Postgres
+
+The previous entry recorded that `JdbcTortureTest` tortures H2, since the documented command carries no
+`-Ppostgres-it`. Followed up, and it is **not a run**: `JdbcTortureRunner` constructs an
+`org.h2.jdbcx.JdbcDataSource` directly with an in-memory URL per sequence number. Pointing the fleet at
+Postgres needs a parameterised datasource, schema setup and isolation per run (H2 gives a fresh database for
+free; Postgres needs a schema per run or truncation between), a CI tier, and budget — and it would change what
+the gated classes assert. **A decision, by this project's own rule.** Worth having, in my view: a fleet
+coordinator racing over one database is precisely where H2's and Postgres's locking and isolation differ, and
+the existing `-Ppostgres-it` classes cover ordinary paths rather than adversarial ones.
+
+### Raised, not taken: the admin port's echo
+
+Asymmetry stated above and in the document. It is a missing echo rather than a false claim — that port
+publishes no expose list and advertises nothing it does not send — but both ports open the same scope and log
+under it, and only one tells the caller. Two lines to fix, and it changes a response surface, so it goes here
+rather than into the tree.
+
+### Also raised earlier and still open
+
+`allowed-origins` syntax validation (an origin with no scheme parses and matches nothing, reading to an
+operator as "presence is broken"); eviction under concurrency, deferred with reasons; `traceparent` echoed on
+responses, a tracing-contract decision; a 451 read in a browser, which needs two server starts in one harness
+run.
+
+### What this cannot say
+
+**Nothing new was verified.** One document changed and the docs guards passed; the gate and the torture tiers
+were green at `7f02e40b` and nothing since has touched code.
+
+**Windows is unchanged** — last green `01067c3`, 30 ledger entries ago.
