@@ -452,13 +452,13 @@ public final class RepositoryHttpServer {
         return this;
     }
 
-    /** Caps the size of a single streamed blob upload (DoS backstop). */
     /** Caps the request body this port will parse; {@code vellum.request.max-bytes}, 256 MiB by default. */
     public RepositoryHttpServer maxRequestBytes(long max) {
         this.maxRequestBytes = max;
         return this;
     }
 
+    /** Caps the size of a single streamed blob upload (DoS backstop). */
     public RepositoryHttpServer maxBlobBytes(long max) {
         this.maxBlobBytes = max;
         return this;

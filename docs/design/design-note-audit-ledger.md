@@ -25980,3 +25980,121 @@ force a real preflight, and that is the whole of its OPTIONS coverage.
 the new integration test; both gates were green at `7f02e40b` and `browser-e2e` is green on this tree.
 
 **Windows is unchanged** — last green `01067c3`, 32 ledger entries ago.
+
+## 2026-10-29 — the reachability tier one level down, and the vacuity it had before the injection was run
+
+`CompositionSetterReachabilityTest` **2 / 2**, `CipherSpansReachTheTraceTest` **2 / 2**, `repository-server`
+**1,129 / 0 / 23**, integration tests **1,462 / 0 / 59**, docs-tagged **108 / 0 / 0**, both new manifest rows
+reproducing (362 rows). Production diff: **one line** of wiring and one javadoc moved.
+
+### The gap the last entry's defect revealed
+
+`ProductionControlReachabilityTest` decides **class-level non-isolation** and states that limit. It had a
+second limit it did not state, because nothing had demonstrated it: **a class that is plainly reached can
+still be half-wired.** `AdminHttpServer` is constructed on every launch — reached by any measure — and its
+`withAllowedOrigins` had no production caller at all. Class granularity cannot see one method down, which is
+where this repository's recurring defect lives: a control written, a unit test that constructs the control
+itself, and the wire from the composition root missing. **Eleven** instances now.
+
+So: a sibling tier at method granularity. For every class `ServerLauncher` instantiates or obtains from a
+static factory, each public builder-idiom setter it declares must be called by some other production file. It
+fires on **18 of 90** setters across 19 classes — the parent tier's own band (its first measurement was 12 of
+52), where a rule that fired on most would be a category error and one that fired on none would be decorative.
+
+### The guard was vacuous, and only the injection said so
+
+Written first as a name scan: does any production file contain `.withAllowedOrigins(`? With the admin wiring
+deliberately removed it reported **a clean tree** — because `ServerLauncher` calls
+`repository.withAllowedOrigins(...)` eleven lines above, and a name scan cannot tell the two ports apart.
+**The guard would have been blind to precisely the defect that motivated it**, and the only reason that is
+known is that the injection was run *before* the test was believed. Fourth time this session that writing the
+control first has caught a vacuity; the first three were in tests whose subject was elsewhere, and this one
+was the guard's own reason for existing.
+
+Calls are now resolved through the **receiver**: a variable or field declared at the type, or a chain rooted
+at `new Own(...)` / `Own.factory(...)`, followed to the end of its statement so a fluent chain's later links
+count.
+
+### …and the sound version was wrong in the other direction
+
+It reported `ResidencyRegistry.pin` as dead. The one production path that establishes a residency pin is
+`parsePairs(...).forEach(residency::pin)` — **a method reference is a wire**, and a `.pin(` scan cannot see
+one. Worth recording for the irony as much as the fix: `ResidencyRegistry.requireServable`, one method over,
+is the defect that motivated the *parent* tier, and the new tier's first act was to call its sibling
+unreachable. Both spellings of a reference now count.
+
+### What it found: one wire, and it is wired
+
+`EncryptingVersionCodec.withTracer` carries a precise claim in its own javadoc — attach a tracer "so the
+seal/open cipher work shows as `cipher.seal`/`cipher.open` spans nested under the commit or checkout that
+drove it" (PROD-07) — and had no caller outside its own test. The launcher builds a `SamplingTracer` and hands
+it to the repository service; the codec, built ~100 lines earlier, kept `Tracer.NOOP`. **On an encrypting node
+a commit's trace showed the commit and not the seal inside it**, which is where the time goes on a large
+version and the single reason to turn tracing on while chasing commit latency. One line, the same tracer.
+
+The file says this about itself, one field over: the comment beside the codec's construction warns that
+handing the raw keyring there would be "a wire that looks complete and emits nothing". The tracer beside it
+was the unwired one.
+
+**And the guard cannot prove the span.** It proves a call site exists; `withTracer(Tracer.NOOP)` would satisfy
+it exactly as the real wire does, which is written into its own limits. Nothing in the tree asserted those
+span names at all — `cipher.seal` and `cipher.open` appeared only in production source. So
+`CipherSpansReachTheTraceTest` drives a real encrypted commit through a launched node and reads the **live
+scrape**, where the spans arrive as `vellum_operation_duration_seconds{operation="cipher.seal"}`, with a
+no-encryption control that must show no cipher series at all. Removing the wire reddens the positive test and
+leaves the control green.
+
+### Two things I got wrong, both caught by reading the code rather than by a test
+
+- **I reported that no audit entry carries a trace id.** False. `AuditEvent.withTraceId` has no production
+  caller, which is what the scan says and all it says: every request-driven record site — `AdminService`,
+  `AdminControlApi`, the login trail in `RepositoryHttpServer` — passes the trace through the **six-arg
+  constructor**, and the background jobs use the five-arg one because their `traceId` is null by design. The
+  wither is a redundant second way to do what the constructor does. A grep for a method name suggested a
+  missing feature; the record sites said otherwise, and I had already said the first thing out loud.
+- **A reason I nearly committed said `withBranchQuota` needs a resolver.** It does not — its subject is the
+  composite `(project, branch)` key. `withRoleQuota` is the one that takes a `RoleResolver`. Caught by reading
+  the javadoc before shipping the entry, in a list whose entire purpose is reasons a reader can check.
+
+### Raised, not taken
+
+**`RepositoryHttpServer.withMetrics`** — project and version-count gauges on `/metrics` (spec §13.3). Wiring
+it is a **decision**: the gauge is labelled per project, so supplying it publishes project ids on the scrape
+endpoint, and the only producer (`AdminService.metrics`) gates on the server-operator role first. The data is
+a session-free read off the engine, so the obstacle is the exposure, not the plumbing.
+
+**Seven quota setters and five conformance setters** — per-project, per-tenant, per-branch, per-role,
+per-operation-type, per-metamodel-type and rolling-window commit budgets; metamodel conformance with its
+policy, factory and async audit. All implemented, tested, defaulted off, and reachable by **no deployment**:
+there is no configuration key for any of them. The identity quota beside them *has* keys and *is* wired, which
+is what makes the other seven readable as an omission rather than a design. Conformance is explicitly
+otherwise — `withConformanceFactory`'s javadoc states the posture, "the default builds nothing, so the server
+stays agnostic", and no checklist row claims it. Keys, not wires, so decisions.
+
+### Fixed in passing
+
+`maxBlobBytes`'s javadoc was **orphaned above `maxRequestBytes`**, which therefore carried two doc comments
+and the blob cap none. Moved. Found while reading the declarations the scan had listed, which is the only
+reason anyone was looking at those four lines.
+
+### A defect in the replay tool's own data, found by distrusting a green
+
+`cipher-spans-reach-the-trace` replayed **GREEN** — "the injection no longer makes the test fail" — minutes
+after the same injection had failed the test by hand. The row's install column said `-`, so the integration
+module resolved `repository-server` from `~/.m2` and never compiled the edited launcher: the fourth freshness
+trap, inside the tool that proves the guards. A row whose injection edits another module's source must name
+that module. **A replay that goes green is a result to check, not a relief** — and the hand run that
+contradicted it existed only because the injection was done twice.
+
+### What this cannot say
+
+**Nothing about a launched node turning the knob.** The guard decides that *some production file* turns it. A
+setter called only on a path the launcher never takes passes, and so does one wired with a value that cannot
+matter. Both are in its javadoc; neither stops it seeing a call site that does not exist.
+
+**Nothing about the 72 setters it says are wired.** "Called with something" is the whole claim.
+
+**No sweep and no torture run.** One production line plus tests; `browser-e2e` was green at `b93dbc40` and the
+reactor is unaffected outside `repository-server`'s launcher and one javadoc.
+
+**Windows is unchanged** — last green `01067c3`, 33 ledger entries ago.

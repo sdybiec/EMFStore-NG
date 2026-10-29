@@ -1211,6 +1211,9 @@ public final class ServerLauncher {
         // recovery path around the PROD-10 shred.
         PersistenceProvider store;
         VersionCodec storeCodec = new BinaryVersionCodec();
+        // The same object as `storeCodec` when encryption at rest is on, kept at its own type because the
+        // tracer it needs is not built until ~100 lines below and `VersionCodec` does not declare withTracer.
+        EncryptingVersionCodec encryptingCodec = null;
         if (ds != null) {
             JdbcPersistenceProvider jdbc = new JdbcPersistenceProvider(ds);
             if (ops.tunables().reencodeOnRead()) {
@@ -1229,8 +1232,9 @@ public final class ServerLauncher {
                 // the shipper forwards the denials as security.key-open-denied — the SIEM signal PROD-08 names
                 // first. Handing the raw keyring here instead is a wire that looks complete and emits nothing:
                 // the decorator exists, is constructed, is correct, and sits on a path no cipher call takes.
-                storeCodec = new EncryptingVersionCodec(new BinaryVersionCodec(),
+                encryptingCodec = new EncryptingVersionCodec(new BinaryVersionCodec(),
                         requireKeyring(auditedKeyring), tenantOfProject);
+                storeCodec = encryptingCodec;
                 jdbc.withCodec(storeCodec);
             }
             store = jdbc;
@@ -1327,6 +1331,15 @@ public final class ServerLauncher {
         MetricsTracer metricsTracer = new MetricsTracer();
         SamplingTracer tracer = new SamplingTracer(metricsTracer, config.tuning().tracingSampleRate());
         repositoryService.withTracer(tracer);
+        if (encryptingCodec != null) {
+            // The SAME tracer the service gets. `EncryptingVersionCodec.withTracer` had no caller outside its
+            // own test, so on an encrypting node the cipher.seal/cipher.open spans PROD-07 names were never
+            // emitted: a commit's trace showed the commit and not the seal inside it, which is where the time
+            // goes on a large version. The decorator above warns about this exact shape one field over -- "a
+            // wire that looks complete and emits nothing" -- about the keyring, and the tracer beside it was
+            // the unwired one.
+            encryptingCodec.withTracer(tracer);
+        }
 
         // The secured service, with an optional identity budget (shared fleet-wide when backed by the DB;
         // runtime-mutable through vellum.identity.max-* once wired).
