@@ -26643,3 +26643,71 @@ session that *does* exist may do is the ACL's business.
 or dispatched-but-undocumented route is that tier's finding, not this one's.
 
 **Windows is unchanged** — last green `01067c3`, 40 ledger entries ago.
+
+## 2026-10-29 — the other half of the same defect, which I had reported as a decision
+
+`repository-server` **1,132 / 0 / 23**, integration tests **1,466 / 0 / 59**. Production diff: **one helper and
+three call sites**. Manifest unchanged at 367 rows — the falsification is recorded here rather than as a row,
+for the reason the budget entry two commits ago gives.
+
+### I was wrong about this being a decision
+
+The last entry closed by raising, as a decision rather than a defect, that *"a valid session on a malformed
+body … is still 500 in places"* — on the grounds that turning it into a 400 would change what the ports promise
+for every malformed body. **That was wrong twice over.** It is not a policy question: it is three routes with
+one root cause, and the right answer for a missing required field is unambiguously 400, which the port's own
+error mapper already renders from `IllegalArgumentException`.
+
+And the previous commit's fix was half a fix. Moving `sessions.resolve(sid)` ahead of each base64 decode closed
+the **unauthenticated** case and left the authenticated one untouched: once a real session resolves, the decode
+is reached exactly as before. `POST /metamodels`, `POST /projects/{id}/metamodelContent` and
+`POST /projects/{id}/importHistory` still answered **500** to the obvious client mistake of omitting a field.
+The three decodes now go through one `requiredBase64(body, field)` that names the field in a 400.
+
+The only reason this was found is that **the measurement the last entry proposed was actually run**. A raised
+item is not a closed one, and "raised as a decision" is a comfortable place for a defect to sit.
+
+### Three ways the probe lied before it told the truth
+
+Each cost a run and each is a different failure, so all three are worth having written down.
+
+- **It hung.** Sweeping the *admin* contract with a valid **operator** session is a destructive act:
+  `/admin/node/drain` drains the node under test, and `/admin/users/*` and `tls-reload` are no better. The
+  unauthenticated sweep is safe on both ports precisely because everything is refused. So the shipped test
+  covers the repository port only, and that is a property of an operator API rather than a gap to close — an
+  authenticated admin probe needs per-route judgement about what it may call.
+- **It logged itself out.** `POST /logout` is the third operation in the contract and answers 200, so a probe
+  walking the document in order authenticates, destroys its own session, and then measures an unauthenticated
+  sweep under a valid-session label. It reported **zero faults** and I nearly accepted that. The tell was in the
+  distribution I had already printed: 25 of its routes answered 401, and 401s under a live session are
+  impossible.
+- **Its own control was calibrated against the wrong thing.** Having found the logout problem, I added a floor —
+  "at least 20 routes answer something other than 401" — and justified it as *measured at 42, so the bar sits
+  far below it*. **Reinstating the logout did not trip it.** The broken run scores 22 on that metric: 4
+  successes plus 18 route-level 400s, which come from argument validation that happens whatever the session is
+  and therefore mask the collapse. A floor below the failure mode's own value cannot separate the two states,
+  and the healthy value was never the number to check it against. Inverted it is sharp — zero 401s healthy, 25
+  broken, bound at two — and now both controls fire on that injection.
+
+### Why no manifest row
+
+The budget is at **367 of 367**. The fix's falsification was watched — removing the required-field check reddens
+the new test naming all three routes — and it is recorded here, which is what this project does when a row
+cannot be afforded. On the file's own bar it is also the weaker kind of claim: a 500 is loud, a client sees it
+immediately, and the existing `unauthenticated-caller-cannot-fault-the-port` row already replays an injection in
+this same family. Arguing the ceiling up a second time in one day for a loud failure would be the move the
+budget guard warns against, in the other direction.
+
+### What this cannot say
+
+**Nothing about the admin port under a live session**, per the first bullet above — not "not yet", but "not by
+a blanket sweep".
+
+**Nothing about malformed values**, as opposed to missing ones. `requiredBase64` rejects a non-string and
+invalid base64 with a 400, but the probe only ever sends `{}`, so the invalid-base64 arm is covered by reading
+and not by this test.
+
+**Nothing about the 403s.** Nineteen routes refuse on authorization under this session, which is correct and is
+the ACL's business; this test deliberately treats any 4xx as fine.
+
+**Windows is unchanged** — last green `01067c3`, 41 ledger entries ago.

@@ -1065,7 +1065,7 @@ public final class RepositoryHttpServer {
                 sessions.resolve(sid);
                 Map<String, Object> body = body(ex);
                 String hash = server.putCatalogMetamodel(sid, (String) body.get("nsUri"),
-                        java.util.Base64.getDecoder().decode((String) body.get("content")));
+                        requiredBase64(body, "content"));
                 return Json.obj("hash", hash);
             }
         }
@@ -1176,8 +1176,7 @@ public final class RepositoryHttpServer {
                     }
                     if (method.equals("POST")) {
                         sessions.resolve(sid); // before the decode: see POST /metamodels
-                        server.uploadMetamodel(sid, projectId,
-                                java.util.Base64.getDecoder().decode((String) body(ex).get("content")));
+                        server.uploadMetamodel(sid, projectId, requiredBase64(body(ex), "content"));
                         return Json.obj("uploaded", projectId);
                     }
                     break;
@@ -1313,7 +1312,7 @@ public final class RepositoryHttpServer {
                 case "importHistory":
                     if (method.equals("POST")) {
                         sessions.resolve(sid); // before the decode: see POST /metamodels
-                        byte[] bundle = java.util.Base64.getDecoder().decode((String) body(ex).get("bundle"));
+                        byte[] bundle = requiredBase64(body(ex), "bundle");
                         server.importHistory(sid, projectId, bundle);
                         return Json.obj("imported", projectId);
                     }
@@ -2074,6 +2073,28 @@ public final class RepositoryHttpServer {
      * ceiling unchecked. Inflating underneath the cap keeps the limit a limit on what this handler allocates,
      * which is what it was always for.
      */
+    /**
+     * A required base64 field, decoded — or a 400 naming it.
+     *
+     * <p>Three routes decoded these inline as {@code Base64.getDecoder().decode((String) body.get(field))}, so a
+     * request without the field threw NPE out to the error mapper and the port answered <b>500</b>. An earlier
+     * commit put {@code sessions.resolve(sid)} ahead of each decode, which fixed the <em>unauthenticated</em>
+     * case and left this one: once the session resolves, the decode is reached exactly as before. A client doing
+     * the obvious wrong thing — omitting a field — could not tell a server fault from its own bad request, which
+     * is the whole purpose of the 4xx/5xx split.
+     */
+    private static byte[] requiredBase64(Map<String, Object> body, String field) {
+        Object value = body.get(field);
+        if (!(value instanceof String encoded)) {
+            throw new IllegalArgumentException(field + " is required and must be a base64 string");
+        }
+        try {
+            return java.util.Base64.getDecoder().decode(encoded);
+        } catch (IllegalArgumentException malformed) {
+            throw new IllegalArgumentException(field + " is not valid base64", malformed);
+        }
+    }
+
     private Map<String, Object> body(ServerExchange ex) throws IOException {
         byte[] bytes = new CappedInputStream(
                 HttpCompression.inflate(ex.requestBody(), ex.requestHeader("Content-Encoding")),
