@@ -22,7 +22,7 @@ import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.Action;
 import com.humanfactor.emf.repository.governance.ResidencyRegistry;
-import com.humanfactor.emf.repository.governance.ResidencyViolationException;
+import com.humanfactor.emf.repository.security.ResidencyViolationException;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthorizationStrategy;
 import com.humanfactor.emf.repository.security.LastAdminException;

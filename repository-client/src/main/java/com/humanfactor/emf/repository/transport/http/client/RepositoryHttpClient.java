@@ -20,6 +20,7 @@ import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.LastAdminException;
 import com.humanfactor.emf.repository.security.Role;
+import com.humanfactor.emf.repository.security.ResidencyViolationException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.api.quota.BranchQuotaExceededException;
 import com.humanfactor.emf.repository.api.AlreadyExistsException;
@@ -1917,6 +1918,11 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                 default -> new IdentityQuotaExceededException(message);
             };
             case 403 -> new AccessDeniedException(message);
+            // 451 is a refusal on jurisdictional grounds, and the server picked it over 403 precisely so a
+            // caller could tell "your credentials are wrong" from "retry against the right fleet". Until this
+            // case existed the client collapsed it into TransportException("server error 451: …"), so the
+            // distinction survived as text and a caller acting on it had to match a message.
+            case 451 -> new ResidencyViolationException(message);
             // 409 carries more than one domain outcome, told apart by X-Vellum-Conflict. Absent (an older
             // server, or a path that does not forward the header) falls back to CommitRejectedException, which is
             // what every 409 used to become.

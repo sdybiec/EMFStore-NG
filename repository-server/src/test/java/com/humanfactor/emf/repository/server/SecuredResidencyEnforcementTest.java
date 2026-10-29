@@ -2,7 +2,7 @@ package com.humanfactor.emf.repository.server;
 
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.governance.ResidencyRegistry;
-import com.humanfactor.emf.repository.governance.ResidencyViolationException;
+import com.humanfactor.emf.repository.security.ResidencyViolationException;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;

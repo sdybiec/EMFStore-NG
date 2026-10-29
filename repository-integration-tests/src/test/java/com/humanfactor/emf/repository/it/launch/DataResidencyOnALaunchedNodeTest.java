@@ -6,8 +6,10 @@ import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.security.Credentials;
+import com.humanfactor.emf.repository.security.ResidencyViolationException;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.humanfactor.emf.repository.version.Branch;
 
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
@@ -51,6 +53,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * caller's credentials, and a client retrying elsewhere (the correct remedy) must be able to tell the two
  * apart". A test that caught {@code ResidencyViolationException} in-process would assert the guard fires
  * without asserting that a client can act on it.
+ *
+ * <p>Both halves are now asserted, and they are not the same claim. The status tests below read the wire; the
+ * typed test reads what a Java caller catches. The client's mapping was added after this class first recorded
+ * that it was missing — a jurisdictional refusal arrived as {@code TransportException("server error 451: …")},
+ * so a caller's only way to act on it was to match a message, while 423, 429 and both flavours of 503 all had
+ * types.
  *
  * <h2>Two launches, because residency refuses writes too</h2>
  *
@@ -155,6 +163,57 @@ class DataResidencyOnALaunchedNodeTest {
                             + "was read: a launcher that pinned every project to acme would pass that assertion. "
                             + "An unmapped project falls to the default tenant, which nothing pins here, and an "
                             + "unpinned tenant is servable anywhere");
+        }
+    }
+
+    /**
+     * <b>The refusal reaches a Java caller as {@link ResidencyViolationException}, carrying the server's
+     * wording.</b>
+     *
+     * <h2>What the type buys that the status did not</h2>
+     *
+     * A caller whose remedy is "retry against the right fleet" has to distinguish this from a credential
+     * failure, and it can only do that by catching something. Before the mapping it caught
+     * {@code TransportException} — the same type a 500 or an unparseable body produces — and the only way to
+     * tell them apart was to match text inside the message, which is how a client ends up depending on a
+     * sentence nobody meant as an interface.
+     *
+     * <p>Two assertions, because the type alone is not the whole remedy. The message has to survive the
+     * mapping: it names the tenant, the region it is pinned to, and the region it was reached from, and those
+     * three are what a caller needs to choose where to go instead. A typed exception with the status line as
+     * its message would satisfy the first assertion and strand the caller exactly as before.
+     *
+     * <p>The sibling assertion is also what keeps the two claims separate: {@code AccessDeniedException} must
+     * <em>not</em> be what arrives, because 403 and 451 answer different questions and the client maps them
+     * from different statuses.
+     */
+    @Test
+    void aRefusedReadReachesTheCallerAsATypedResidencyViolation() throws Exception {
+        String url = store("residency-typed");
+        shareOnAnUnpinnedNode(url);
+
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(url, Map.of(
+                "VELLUM_GOVERNANCE_REGION", "eu-west",
+                "VELLUM_GOVERNANCE_TENANT_REGIONS", "default=us-east")), datasource(url))) {
+            RepositoryHttpClient client = new RepositoryHttpClient(
+                    URI.create("http://localhost:" + node.repositoryPort()), HttpClient.newHttpClient());
+            client.login("admin", "secret");
+
+            ResidencyViolationException refused = assertThrows(ResidencyViolationException.class,
+                    () -> client.checkout(PROJECT, Branch.DEFAULT),
+                    "a 451 reached a Java caller as something other than ResidencyViolationException. If it is "
+                            + "a TransportException the client has no case for the status and the caller is "
+                            + "back to matching message text; if it is AccessDeniedException the client is "
+                            + "treating a jurisdictional refusal as a credential failure, which inverts the "
+                            + "remedy -- retry elsewhere becomes re-authenticate");
+
+            assertTrue(refused.getMessage().contains("default")
+                            && refused.getMessage().contains("us-east")
+                            && refused.getMessage().contains("eu-west"),
+                    "the type arrived and the server's wording did not, so the caller knows it was refused on "
+                            + "jurisdictional grounds and not which tenant, where its data belongs, or where "
+                            + "this node is -- the three things needed to pick another fleet. Message: "
+                            + refused.getMessage());
         }
     }
 
@@ -274,9 +333,15 @@ class DataResidencyOnALaunchedNodeTest {
     }
 
     /**
-     * A checkout over the real request path, read as a status rather than through the client's typed errors:
-     * {@code RepositoryHttpClient} has no mapping for 451 and surfaces it as a generic {@code TransportException},
-     * so the status is the only place the distinction the server drew survives.
+     * A checkout over the real request path, read as a raw status.
+     *
+     * <p>This used to say the status was the <em>only</em> place the server's distinction survived, because
+     * {@code RepositoryHttpClient} had no case for 451 and collapsed it into a generic
+     * {@code TransportException}. It does now — see
+     * {@link #aRefusedReadReachesTheCallerAsATypedResidencyViolation}. The raw read stays, because the status
+     * and the type are two claims: the type is what a caller can catch, and the number is what the server
+     * chose on the wire. A client mapping 451 to the right exception while the server answered 403 would
+     * satisfy the typed assertion and lose the thing 451 was picked for.</p>
      */
     private static HttpResponse<String> checkout(ServerLauncher.Node node, String projectId) throws Exception {
         SessionId session = node.sessions().login(new Credentials("admin", "secret")).id();

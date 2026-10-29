@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.governance;
 
+import com.humanfactor.emf.repository.security.ResidencyViolationException;
+
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
