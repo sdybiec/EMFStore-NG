@@ -26412,3 +26412,81 @@ the launcher builds has an override that skips its own access check is the same 
 unasked.
 
 **Windows is unchanged** — last green `01067c3`, 37 ledger entries ago.
+
+## 2026-10-29 — the same question at the gate, and a complement computed by spelling
+
+`repository-server` **1,132 / 0 / 23**, integration tests **1,462 / 0 / 59**, manifest at **365 rows** inside
+the 92-minute ceiling. **No production change.**
+
+### The question one surface over
+
+The adapter guard asks whether each override reaches `SecuredRepositoryService` carrying the session it was
+built for. It says nothing about what happens once the call arrives, and the adapter is one caller of several —
+the JSON port's handlers, the admin surface and the gateway all call the gate directly. So: **is there a method
+on the gate that takes a session and never resolves it?** That is an unauthenticated path for every caller at
+once, and no test that logs in first can see it.
+
+**48 session-taking method names against 77 public ones, and only ten literal `sessions.resolve(` calls** — the
+rest authenticate transitively through `guard(...)` or an operator helper. That ratio is why this is asserted
+behaviourally: a grep for the resolve call reports 38 false positives, and a reader checking by eye has 48
+paths to walk. The test drives every one with a never-issued id and requires `AuthenticationException`.
+
+**It passes.** No hole at the gate. Removing the `sessions.resolve(sid)` from `catalogNsUris` reddens it naming
+that method, so the detection is real.
+
+### The javadoc claim that was false, and the injection that said so
+
+I wrote that such a defect "would be invisible to the adapter test, which would faithfully pass the session to
+a method that ignores it". **The first injection refuted it in one run**: the adapter *does* pass the session,
+the gate ignores it, the adapter's call answers, and the adapter's own assertion fires naming
+`MetamodelEndpoint.catalogNsUris`. For every gate method the adapter exposes, the two tests catch the same
+defect. The sentence was plausible, was about my own two tests, and was wrong.
+
+### The complement, and why the first figure for it was also wrong
+
+Having to justify the new test properly, I computed the gate methods the adapter cannot speak for as *the
+gate's session-taking names minus the names declared on the adapter's four interfaces*: **15**. That number was
+in the javadoc for about ten minutes, and the next injection killed it. **The adapter renames**:
+`declarationOf` calls `declaration`, `contentTypeOf` calls `contentType`, `metamodelOf` calls `metamodel`,
+`branches` calls `getBranches`. A name difference is not an unreachability, and `getBranches` — which the list
+of 15 called adapter-invisible — reddened the adapter test immediately when its `guard(...)` was removed.
+
+Measured from the adapter's own `secured.X(...)` call sites, which is the reachability relation rather than a
+spelling coincidence: **38 of the 48 are reached through the adapter and 10 are not** — `grantAccess`,
+`quotaUsage`, `tenantQuotaUsage`, `differences`, `getHistoryTouching`, `getVersionMetadata`,
+`conformanceSchemaOf`, `checkoutPartition`, `checkoutPartitionAt`, `resolve`. An access-grant call and two
+quota reads are in that list, which is the answer to whether the complement earns a test.
+
+**Two wrong claims in one sitting, both about the relationship between two of my own tests, both found by
+injecting rather than by reading.** The pattern is worth naming: a claim of the form *"this test sees what that
+one cannot"* is a claim about a *difference*, and the only way to check a difference is to run both halves
+against the same injection. Reading either test tells you nothing about it.
+
+### The row, argued because the last budget entry said the next one would
+
+`grantAccess` with its `guard(...)` removed: my test reddens, **the adapter test stays green**. That is the
+complement demonstrated rather than asserted, which is why it is the row's injection and `catalogNsUris` is
+not — the latter proves a defect both tests catch. One row, inside the ceiling raised a commit ago, leaving two
+of its three rows of headroom.
+
+Worth recording about the catch itself: it lands on the **weaker** of the two assertions —
+`grantAccess -> NullPointerException`, i.e. "refused, but not for the session" — because an unguarded void
+method proceeds into logic that then rejects a null `Role`. The detection is true and the message says the
+right thing ("the refusal is coming from the wrong place"), but it depends on the type-defaults tripping
+something downstream. Had `authorization.grant` tolerated nulls, the method would have *answered* and the
+stronger assertion would have fired. Both branches are live; which one fires is a property of the injected
+method, not of the defect's severity.
+
+### What this cannot say
+
+**Nothing about a method that resolves the session and then authorizes the wrong subject.** Resolving is what
+this detects; `guard(...)` deciding correctly is `AclAuthorizationStrategy`'s business and is tested there.
+
+**Nothing about string-argument validation ordered before the access check**, the limit carried over from the
+adapter test and for the same reason: the type-defaults catch object parameters and no string one.
+
+**Nothing about the ten uncovered callers' own session handling.** That the gate refuses an unissued session
+says nothing about whether the JSON handlers, the admin surface or the gateway pass the session they were
+given — which is the adapter question again, for three more front ends, and unasked.
+
+**Windows is unchanged** — last green `01067c3`, 38 ledger entries ago.
