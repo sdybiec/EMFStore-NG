@@ -70,11 +70,37 @@ class SessionScopedRepositoryCarriesEveryEndpointCallTest {
     private static final ModelElementId BOOK = ModelElementId.fromString("book");
     private static final LogMessage LOG = new LogMessage("alice", Instant.EPOCH, "edit");
 
+    /**
+     * <b>Every interface this adapter serves, not just the first one.</b> This enumerated
+     * {@code RepositoryEndpoint} alone for as long as it existed, while the class has always implemented
+     * <b>four</b> — {@code RepositoryEndpoint}, {@code SnapshotSource}, {@code ProjectManagementEndpoint},
+     * {@code MetamodelEndpoint} — and {@code JettyHessianServer} serves <b>three</b> of them on their own
+     * routes. So the paragraph above claiming "a new {@code default} fails here, on the build that adds it"
+     * was true of one interface in four, and a quiet default on either of the other two guarded routes would
+     * have passed exactly as {@code renewLock} did. The trap was documented, the guard was written, and the
+     * guard covered a quarter of the surface it described.
+     *
+     * <p>The set is taken from {@code getInterfaces()} rather than listed, so a fifth interface on this class
+     * is covered by existing — which is the fix for the gap and not merely for its instance. Transitive, because
+     * an interface that extends another contributes the parent's methods to the same dispatch.
+     */
     @Test
-    void theGuardedAdapterOverridesEveryMethodOfTheInterfaceItServes() {
-        List<Method> inherited = Arrays.stream(RepositoryEndpoint.class.getMethods())
+    void theGuardedAdapterOverridesEveryMethodOfEveryInterfaceItServes() {
+        List<Class<?>> served = interfacesOf(SessionScopedRepository.class);
+
+        // Anti-vacuity: the whole point of deriving the set is that it is bigger than one, and an empty or
+        // single-element set would restore the gap this test was broadened to close while staying green.
+        assertTrue(served.size() >= 4,
+                "expected the adapter's full interface set, found " + served + " — the derivation, not the "
+                        + "class, is the likely defect");
+
+        List<String> inherited = served.stream()
+                .flatMap(i -> Arrays.stream(i.getMethods()))
                 .filter(m -> !Modifier.isStatic(m.getModifiers()))
                 .filter(m -> !declaredBy(SessionScopedRepository.class, m))
+                .map(m -> m.getDeclaringClass().getSimpleName() + "." + m.getName())
+                .distinct()
+                .sorted()
                 .toList();
 
         assertTrue(inherited.isEmpty(),
@@ -82,6 +108,19 @@ class SessionScopedRepositoryCarriesEveryEndpointCallTest {
                         + "default runs here instead of reaching SecuredRepositoryService, so every guarded "
                         + "transport silently loses whatever that method promises — which is how lease renewal "
                         + "came to be unavailable over Hessian. Override it and delegate with the session.");
+    }
+
+    /** Every interface the class implements, transitively, each one a Hessian dispatch surface. */
+    private static List<Class<?>> interfacesOf(Class<?> type) {
+        java.util.Set<Class<?>> all = new java.util.LinkedHashSet<>();
+        java.util.Deque<Class<?>> pending = new java.util.ArrayDeque<>(Arrays.asList(type.getInterfaces()));
+        while (!pending.isEmpty()) {
+            Class<?> next = pending.removeFirst();
+            if (all.add(next)) {
+                pending.addAll(Arrays.asList(next.getInterfaces()));
+            }
+        }
+        return List.copyOf(all);
     }
 
     /**

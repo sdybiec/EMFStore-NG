@@ -26173,3 +26173,81 @@ is one launcher line, two guards and some documents is a statement that nothing 
 own falsifications — not the sweep — are what say they work.
 
 **Windows is unchanged** — last green `01067c3`, 34 ledger entries ago.
+
+## 2026-10-29 — closing the void-setter question, and a guard that covered a quarter of the surface it described
+
+`repository-server` **1,129 / 0 / 23**, docs-tagged **108 / 0 / 0**, the new manifest row reproducing (363
+rows). No production change: the finding is a guard whose coverage did not match its own javadoc.
+
+### The open question, answered: zero defects in the void shape
+
+The last entry left this open — "whether any of those 26 hides a defect needs supertype-aware resolution, and
+that is a piece of work, not a regex". It was about two hours of work, and the answer is clean. With receivers
+resolved through **declared supertypes** (transitively) and through **method return types**, the void
+setter-shaped methods on the composition surface go from **26 unwired to 1**.
+
+So 25 of the 26 were resolution artifacts, in the three shapes the last entry predicted and one it did not:
+calls on a field typed at the interface (`delegate.setContainment(...)`), calls on a *method return* of
+interface type (`engine.provider().setContainment(...)`), and `javax.sql.DataSource`'s own
+`setLogWriter`/`setLoginTimeout`. **The 72% was entirely the instrument and not the code**, which is the
+outcome the fluent guard's new javadoc paragraph asserted and had not measured.
+
+### The one survivor is the most interesting blind spot of all
+
+`SessionScopedRepository.setDeclaration` has no Java caller and never will. The class is produced by
+`SessionScopedRepository.resolver(...)` as an `EndpointResolver`, and `JettyHessianServer` registers it behind
+`VellumHessianServlet(endpoints, policy, MetamodelEndpoint.class)` — **Hessian dispatches the bare interface by
+reflection**. Its only caller arrives over the wire. No static scan of any sophistication finds it, because
+there is nothing to find, and "no production caller" is the correct and expected state for every method on
+every reflectively dispatched interface. A fourth category for the instrument's limits, and the only one where
+a hit is *guaranteed* to be a non-finding.
+
+### What that led to, which is the real finding
+
+Chasing the survivor to its dispatch surface meant reading
+`SessionScopedRepositoryCarriesEveryEndpointCallTest` — the structural guard that exists precisely because this
+adapter must override every method of the interface it serves, since an inherited `default` resolves locally
+and the guarded Hessian route silently answers it instead of reaching `SecuredRepositoryService`. Its javadoc
+records the trap twice found, names `renewLock` as the instance ("every guarded Hessian route answered 'this
+endpoint cannot renew a lease'"), and concludes: *"a new `default` on `RepositoryEndpoint` fails here, on the
+build that adds it."*
+
+It enumerated **`RepositoryEndpoint.class.getMethods()`** and nothing else. The class implements **four**
+interfaces — `RepositoryEndpoint`, `SnapshotSource`, `ProjectManagementEndpoint`, `MetamodelEndpoint` — and
+`JettyHessianServer` serves **three** of them on their own routes. `RepositoryEndpoint` extends nothing, so a
+quiet default on either of the other two guarded routes was invisible to it. **The trap was documented, the
+guard was written, and the guard covered a quarter of the surface its own prose described.**
+
+The set is now taken from `getInterfaces()`, transitively, rather than listed — so a fifth interface on this
+class is covered by existing, which fixes the gap rather than its instance. An anti-vacuity assertion requires
+at least four, because a derivation that silently returned one would restore the gap while staying green.
+
+**No live defect.** The adapter overrides everything on all four today, so this is a ratchet that passes on
+arrival. Which is exactly why the falsification was not optional: a guard broadened to cover three new
+surfaces, green on the first run, is indistinguishable from one that still covers one. Injecting a quiet
+`default` on `MetamodelEndpoint` reddens it naming `MetamodelEndpoint.catalogRevision`; the old form could not
+have seen it.
+
+### And the revert trap, hit for the second time in this session's history
+
+The injection was reverted by `cp`, `git diff` on `repository-core` was empty, and `staleArtifacts` then
+refused the **engine bundle** naming `MetamodelEndpoint.java` — a file whose content had not changed at all.
+The documented trap, caught this time by running the cheap check rather than by a sweep of red tiers, which is
+the only difference between a paragraph in `CLAUDE.md` working and not working. Both surfaces rebuilt; the
+check prints `[]` again.
+
+### What this cannot say
+
+**Nothing about void setters off the composition surface.** The supertype-aware resolution was run as a probe
+over the launcher's 19 classes, not shipped as a tier. Shipping it would mean standing behind the
+return-type map, which resolves by method *name* across the whole tree and would collide on any common name.
+
+**Nothing about the other two Hessian-served interfaces' behaviour.** The broadened guard is structural: it
+says every method is overridden, not that every override delegates with the session. The behavioural half
+exists for one call (`aDeclaredMetamodelReachesTheGuardedService`) and for no other.
+
+**Nothing about `SnapshotSource`.** It is the one interface of the four that `JettyHessianServer` does not
+serve on a route, so the quiet-default trap does not apply to it; it is in the set because the class implements
+it and deriving the set is the point.
+
+**Windows is unchanged** — last green `01067c3`, 35 ledger entries ago.
