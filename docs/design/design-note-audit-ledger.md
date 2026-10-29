@@ -25429,3 +25429,81 @@ a surface this entry did not touch — **raised, not taken**.
 the checks; the full gate was green at `6a5c2490`.
 
 **Windows is unchanged** — last green `01067c3`, 23 ledger entries ago.
+
+## 2026-10-29 — the residency headers, and the scope call that followed from a javadoc I had just written
+
+Taken on request, as the follow-on to the typed 451. `web-ci` **19 of 19**, integration tests **1,457 / 0 /
+59**, `repository-server` 1,126 / 0 / 23, `transport.test.ts` 22/22. Shipped as `c6232f0b`; this entry carries
+the tier result that commit said would follow.
+
+### What the headers are, and why this status more than the others
+
+`X-Vellum-Residency-Tenant`, `-Pinned-Region` and `-Node-Region`, set in the error path that already sets
+`X-Quota-Scope`, `X-Vellum-Conflict` and `X-Vellum-Unavailable`. The device is the same; the reason is sharper
+here. Those three say *which exception a status becomes*. These are the **remedy**: the refusal means "ask
+another fleet", and one of the values is the address. A caller that had to find it by parsing
+*"tenant 'acme' is pinned to region 'us-east' but was accessed from 'eu-west'"* was depending on a sentence
+nobody meant as an interface.
+
+Absent is allowed, on both clients, and that is the contract the neighbours already have — a server older
+than the headers sends none, and a client that *required* them would crash while reading a correct refusal.
+Asserted against a stub answering 451 with a body and no headers, because a current node cannot be made to
+produce that state.
+
+### The scope call, which came from this change's own javadoc
+
+The ask was the headers. The Java side is server-emit → client-parse → typed fields. **The browser client was
+extended too, and the reason is worth recording because it is not scope creep by accident:** adding the CORS
+exposure meant writing a javadoc that says a browser must be able to read these, and
+`vellum-client-web/src/transport.ts` had the identical gap — 451 fell through to the base `VellumError` while
+402 and 409 read their discriminators. Shipping the exposure without the mapping would have made that javadoc
+aspirational. So `ResidencyError` exists, exported, with the three fields.
+
+**Two things only surfaced by following that surface past `transport.ts`**, and neither was in the ask:
+
+- **`WIRE_TYPES`**, the error-serialisation registry for the worker boundary. Every other typed error
+  registers `extra`/`revive`; without an entry a residency refusal crosses as a base error carrying prose —
+  the exact loss the type exists to prevent, one boundary over. Registered, with a round-trip test.
+- **The CORS expose-headers list.** Sending a header a browser cannot read is not sending it.
+
+### Falsification corrected the test design rather than confirming it
+
+Dropping the server emit and dropping the client read produced the **identical** failure, so the typed test
+localised neither wire. That is a weakness in the test, not in the code, and it is the kind that only shows up
+when both injections are run rather than one: a single red looks like proof.
+
+There is now a wire-level assertion on the raw 451 response, so **server-emit reddens two tests and
+client-read reddens one** — the asymmetry is what says which half broke. Three injections in total, each
+reddening its own set.
+
+### What the freshness guards did here, which is the cleanest demonstration yet
+
+`vellum-client-web/src` changed, so the five JS dists were rebuilt in order. `staleArtifacts([])` then named
+**both Java surfaces** — the server dist, from `RepositoryHttpServer.java`, and the engine bundle, from
+`RepositoryHttpClient.java` — each with the file that aged it and the command that fixes it. One change
+touching four modules, and the pre-flight listed exactly the two rebuilds it needed rather than surfacing them
+a failed tier at a time. Both rebuilt, plus the `install` the RCP jar guard needs, before anything was
+measured.
+
+### A run that was reported and had not happened
+
+The first attempt at the JS tiers named `--workflow=web-client`, which does not exist; the runner said so and
+exited **0**. The notification therefore said "completed" for a command that ran no checks, and this was
+reported as tiers running. The real name is `web-ci`. **An exit code is not a result** — the same lesson the
+torture tiers carry in this file, reached from the other direction: there the skip count is the check, here
+the tier count was. `19 of 19` is the figure that means something.
+
+### What this cannot say
+
+**Nothing about the Hessian surface**, still. It serialises exceptions rather than mapping statuses, so it
+carries the type and the fields by construction now that both are in `repository-core` — and no test drives a
+residency refusal through it, which is what the previous entry already said.
+
+**Nothing about a browser actually reading the headers.** The CORS list is asserted by nothing: the exposure
+is a string in a response header, and the test that would check it needs a browser with a real cross-origin
+request. The `browser-e2e` tiers could host one; none does today.
+
+**Nothing from a full sweep.** `web-ci` 19/19 and the Java modules are the checks; the gate was green at
+`6a5c2490` and the two workflows run since (`rcp-resolve`, `web-ci`) are the ones these changes could reach.
+
+**Windows is unchanged** — last green `01067c3`, 24 ledger entries ago.
