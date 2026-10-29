@@ -24872,3 +24872,71 @@ which is the next thing here worth a test and the first that is a defect rather 
 three inject-and-revert rounds.
 
 **Windows is unchanged** — last green `01067c3`, 15 ledger entries ago.
+
+## 2026-10-29 — a mistyped residency pin was dropped silently; fixed, and the control for the fix was vacuous
+
+The previous entry named this as the next thing worth doing and the first that was a defect rather than a gap.
+`DataResidencyOnALaunchedNodeTest` **7 of 7**, `repository-server` 1,124 / 0 / 23, integration tests
+**1,447 / 0 / 59**, production diff one method.
+
+### The defect, and why it is fixed here rather than filed
+
+`parsePairs` kept entries containing an `=` and dropped every other one without a word. Both callers are
+governance mappings, and for this particular setting silence is the worst available outcome:
+
+- A mistyped pin (`default us-east`) leaves the tenant **unpinned**, and an unpinned tenant is *servable
+  anywhere* by design — so the typo does not fail closed, it disables enforcement for that tenant while the
+  startup banner still announces a region.
+- A mistyped project mapping (`euCoProject:acme`) puts the project under the default tenant, which decides
+  both which pin applies and — since the launcher deliberately passes **one** resolver to residency, the
+  tenant lifecycle and encryption at rest — which tenant's key encrypts it. A crypto-shred of the tenant the
+  operator meant would leave that project readable.
+
+Fixed rather than raised, on the precedent inside the same class: `Config.Auth.parseUsers` has always refused
+an entry without its separator, for the far smaller consequence of a user who cannot log in. **That asymmetry
+was the argument** — a dropped login is noticed in a minute, a dropped pin only by whoever audits the
+jurisdiction later. The blast radius is stated rather than assumed: a node whose config carries an entry
+without `=` now refuses to boot naming the entry, and every such value in this repository and its docs is
+well formed.
+
+### Falsified, and then the control was falsified
+
+- **Restoring the silent drop** → exactly the two new refusal tests fail, the four original residency tests
+  and the comma control hold.
+- **Making the parser over-strict** (refusing empty entries too) → it should have reddened exactly the comma
+  control and **reddened nothing.** `String.split` discards *trailing* empty fields, so `"default=us-east,"`
+  arrives at the loop as one entry and the blank-skip is never reached: the control I wrote to stop the fix
+  being over-strict could not observe over-strictness. The value is now `",default=us-east,,"` — a leading and
+  a doubled comma, which do produce empty fields — and the injection reddens it.
+
+That is the second time in three commits that **the honest result came from an injection that failed to
+redden**, and the first where the vacuous assertion was the control rather than the claim. Writing the control
+first is not enough; the control needs its own injection.
+
+### A documentation defect of exactly the shape its own paragraph describes
+
+`docs/governance.md` carries a box about residency having been *documented as running for months before it
+ran* — `ResidencyRegistry` shipped with a unit test while nothing in `repository-server` called it. The box
+ended: *"`SecuredResidencyEnforcementTest` now fails if the wiring is removed again."* **It does not.** That
+test builds the secured service and installs the registry itself, so it fails if `guard` stops calling
+`requireServable` and stays green if the launcher stops installing a registry — which is the original defect
+recurring exactly, a registry referenced by its own test and by nothing a deployment runs. The box now names
+both halves and which test covers each. The page also now documents the boot refusal above.
+
+### What this cannot say
+
+**Nothing about whether boot validation is the better home.** `Config.validate` collects every configuration
+problem and throws once, listing all of them, which is better operator experience than failing on the first
+bad entry — but it validates per declared `ConfigKey` type and there is no pairs type. Adding one is a change
+to the config schema machinery and a wider decision than this defect; the launcher-side throw lands at boot
+either way.
+
+**Nothing about the other comma-separated keys.** `vellum.tenants`, `vellum.operators`, the allowed-origins
+list and the password denylist all split on commas with their own tolerance rules, and whether any of them
+drops a malformed element silently is unexamined. That is the next lead, and it is a sweep rather than a
+test: the question is which parsers in the launcher discard input without saying so.
+
+**No sweep or torture run.** The module runs are the broad check; dist and engine bundle rebuilt after the
+inject-and-revert rounds.
+
+**Windows is unchanged** — last green `01067c3`, 16 ledger entries ago.

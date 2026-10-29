@@ -67,6 +67,11 @@ vellum.governance.tenant-regions  = acme=us-east,euCo=eu-west
 vellum.governance.project-tenants = euCoDocs=euCo,acmeDocs=acme   # unlisted ⇒ the default tenant
 ```
 
+A **malformed entry in either mapping fails the boot**, naming the key and the entry. It used to be dropped
+silently, which is the worst available outcome for this particular setting: an unpinned tenant is servable
+anywhere by design, so a mistyped pin does not fail closed — it leaves the tenant unenforced while the banner
+still announces a region. A stray or doubled comma is still fine; an entry without its `=` is not.
+
 A refused request is **HTTP 451 Unavailable For Legal Reasons** — deliberately not 403, because nothing is
 wrong with the caller's credentials and a client retrying against the right fleet has to be able to tell the two
 apart. The message names the tenant, the region it is pinned to, and the region it was reached from.
@@ -79,8 +84,13 @@ enabling the region without pinning anything changes no behaviour.
 > test, and this page said `requireServable` was "called before serving a tenant" while nothing in
 > `repository-server` called it at all — the registry was referenced by its own test and by no production file.
 > A sweep for public methods with no call site is what surfaced it; the
-> [audit ledger](design/design-note-audit-ledger.md#residency) records the shape, and
-> `SecuredResidencyEnforcementTest` now fails if the wiring is removed again.
+> [audit ledger](design/design-note-audit-ledger.md#residency) records the shape. **Two tests cover the two
+> halves, and this line used to name only one of them.** `SecuredResidencyEnforcementTest` fails if
+> `guard` stops calling `requireServable` — but it builds the secured service and installs the registry
+> itself, so it stays green if the *launcher* stops installing one, which is the original defect recurring
+> exactly: a registry referenced by its own test and by nothing a deployment runs.
+> `DataResidencyOnALaunchedNodeTest` is the half that fails then, and it was written because this sentence
+> claimed cover it did not have.
 
 ## Legal hold — overrides retention and crypto-shred
 

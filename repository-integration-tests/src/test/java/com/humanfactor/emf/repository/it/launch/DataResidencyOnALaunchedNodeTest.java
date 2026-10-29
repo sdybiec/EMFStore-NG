@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -154,6 +155,77 @@ class DataResidencyOnALaunchedNodeTest {
                             + "was read: a launcher that pinned every project to acme would pass that assertion. "
                             + "An unmapped project falls to the default tenant, which nothing pins here, and an "
                             + "unpinned tenant is servable anywhere");
+        }
+    }
+
+    /**
+     * <b>A mistyped pin fails the boot instead of vanishing.</b> This is a defect found while writing the tests
+     * above, and fixed rather than filed: {@code parsePairs} kept only entries containing an {@code =} and
+     * dropped the rest without a word, so {@code default us-east} — a missing character — produced a node that
+     * pinned nothing. An unpinned tenant is <em>servable anywhere</em> by design, so the dropped entry does not
+     * fail closed; it leaves the operator's jurisdiction unenforced and the startup banner still announcing a
+     * region.
+     *
+     * <p>The refusal is asserted by the message naming both the key and the offending entry, because a boot
+     * that fails for some other reason would satisfy an exception-type assertion on its own.
+     */
+    @Test
+    void aMistypedPinFailsTheBootRatherThanBeingDropped() throws Exception {
+        String url = store("residency-mistyped");
+        shareOnAnUnpinnedNode(url);
+
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                () -> ServerLauncher.launch(config(url, Map.of(
+                        "VELLUM_GOVERNANCE_REGION", "eu-west",
+                        "VELLUM_GOVERNANCE_TENANT_REGIONS", "default us-east")), datasource(url)),
+                "a tenant-regions entry with no '=' was accepted, so the pin silently does not exist and this "
+                        + "node serves a tenant it was configured to refuse");
+        assertTrue(refused.getMessage().contains("vellum.governance.tenant-regions")
+                        && refused.getMessage().contains("default us-east"),
+                "the boot failed without naming the key and the entry, which is the whole value of failing: "
+                        + refused.getMessage());
+    }
+
+    /** The same refusal for the other mapping, whose silent drop also decides which tenant's key encrypts. */
+    @Test
+    void aMistypedProjectMappingFailsTheBoot() {
+        String url = store("tenants-mistyped");
+
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                () -> ServerLauncher.launch(config(url, Map.of(
+                        "VELLUM_GOVERNANCE_PROJECT_TENANTS", "euCoProject:acme")), datasource(url)),
+                "a project-tenants entry using ':' instead of '=' was accepted, so the project falls to the "
+                        + "default tenant -- which decides both which residency pin applies and, since the "
+                        + "launcher passes one resolver to both, which tenant's key encrypts it");
+        assertTrue(refused.getMessage().contains("vellum.governance.project-tenants"),
+                "the boot failed without naming the key: " + refused.getMessage());
+    }
+
+    /**
+     * The control on the refusal: stray commas are still accepted and the pins around them still apply. An
+     * over-strict parser would turn a config file with a doubled comma into a node that will not start, which
+     * is a worse failure than the one being fixed and the reason an empty entry is skipped rather than refused.
+     *
+     * <h2>Which stray comma, and why this value rather than the obvious one</h2>
+     *
+     * The first version of this control used a <b>trailing</b> comma and was vacuous: {@code String.split}
+     * discards trailing empty fields, so {@code "default=us-east,"} arrives at the loop as a single entry and
+     * the blank-skip is never reached. It passed with the skip removed — found by injecting an over-strict
+     * parser, which should have reddened exactly this test and reddened nothing. A <b>leading</b> or
+     * <b>doubled</b> comma is the case that actually produces an empty field, so the value here carries both,
+     * and the trailing one is left on the end as the form an operator is most likely to write.
+     */
+    @Test
+    void strayCommasAreStillToleratedAndThePinsAroundThemApply() throws Exception {
+        String url = store("residency-commas");
+        shareOnAnUnpinnedNode(url);
+
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(url, Map.of(
+                "VELLUM_GOVERNANCE_REGION", "eu-west",
+                "VELLUM_GOVERNANCE_TENANT_REGIONS", ",default=us-east,,")), datasource(url))) {
+            assertEquals(451, checkout(node, PROJECT).statusCode(),
+                    "stray commas either stopped the node booting or cost the pin between them -- the parser "
+                            + "is refusing punctuation that carries no mapping and never did");
         }
     }
 
