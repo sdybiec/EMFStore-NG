@@ -25158,3 +25158,74 @@ is one private method plus tests; the module runs are the broad check and the `i
 was run before them.
 
 **Windows is unchanged** — last green `01067c3`, 19 ledger entries ago.
+
+## 2026-10-29 — six consumers of one boundary do different work with it, and two injections that changed nothing said so
+
+Integration tests **1,453 / 0 / 59**, `repository-server` 1,126 / 0 / 23, docs-tagged green. No production
+change: two tests added to `ACryptoShredReachesTheSnapshotCacheTest`, one of them written because an injection
+found nothing.
+
+### The gap the previous entry named, and the one it misnamed
+
+The previous entry's guard covers the resolver field two setters share, and recorded the other four consumers
+as uncovered because they take the boundary as a constructor or factory argument. **Taking the first of them
+behaviourally found that I had the consumers' jobs wrong.**
+
+`aShredEvictsTheShreddedTenantsSnapshotsAndLeavesTheOtherTenantsAlone` is the test that was wanted: two
+tenants, one project each, encryption at rest, cache on. The single-tenant test beside it asserts the cache
+reaches zero, which **a cache that evicted everything on any shred would also satisfy**, and so would one
+whose project-to-tenant answer is a constant. The two-tenant version splits those apart.
+
+Its first javadoc attributed the eviction to the resolver `CachingProviderFactory.assemble` is handed.
+**Substituting that resolver left both tests green** — so the attribution was wrong, and the real decider is
+the resolver `ServerLauncher.shreddingKeyring` is built with, whose `shred` walks `provider.projectIds()` and
+invalidates each project whose tenant matches. Injecting *that* one:
+
+- **over-claiming** (`projectId -> "acme"`) reddens the new test's surviving-entries assertion **and** the
+  single-tenant test, each for its own reason;
+- **under-claiming** (`-> DEFAULT_TENANT`) reddens only the new test's unreadable assertion, and the
+  single-tenant test **stays green** — because its one tenant is the constant the broken resolver returns.
+
+That asymmetry is the new test's reason for existing, and it is measured rather than argued.
+
+### The injection that changed nothing had a finding in it
+
+`CachingProviderFactory` uses its `tenantOf` for exactly one thing: the cache policy behind
+`vellum.cache.disabled-tenants` — a tenant whose plaintext must not sit in a shared heap reads straight
+through. With no disabled tenants configured the argument is unused, which is why substituting it was
+invisible. `CachingProviderFactoryTest.disabledTenantsBypassTheCache` covers the policy by calling
+`assemble` with a `tenantOf` of its own, so it is green whether or not the launcher hands over the real one —
+the sixth instance of that shape this session.
+
+`anExcludedTenantsReadsAreNotCached` closes it on a launched node, and the injection that previously found
+nothing now reddens exactly it.
+
+### A red on first run that was mine, not the code's
+
+That test failed its first run: `disabled-tenants=acme` and one entry in the cache after acme's read. **The
+entry was euCo's**, from a commit the fixture had already made — I seeded both projects and then read the
+total, which counts one tenant's write as another tenant's cache entry. Restructured to take the excluded
+tenant first and alone, so every reading is attributable; the comment in the test says so, because the
+mis-ordering is easier to re-make than to notice.
+
+Worth separating from the two findings above: this one was **a measurement I got wrong**, caught by asking
+what else could produce the number before calling it a defect. The two real findings came from injections that
+produced *no* change, which is the same instrument pointed the other way.
+
+### What this cannot say
+
+**Nothing about the remaining three argument-passed consumers.** The encrypting codec's keyring (line 1208)
+and the tenant lifecycle's own copy are still covered only by tests that construct them; what the shredding
+keyring and the caching factory do with the boundary is now asserted on a launched node, and the others are
+not.
+
+**Nothing about eviction under concurrency**, still open and still stated as open.
+
+**Nothing about `disabled-tenants` and the shred together.** An excluded tenant has nothing cached to evict, so
+the two controls cannot contradict each other on that node — which is a reason the pairing is uninteresting
+rather than a reason it is covered.
+
+**No sweep or torture run.** Tests only, plus the `install` the RCP guard needs; the gate was green at
+`6a5c2490` two commits back.
+
+**Windows is unchanged** — last green `01067c3`, 20 ledger entries ago.
