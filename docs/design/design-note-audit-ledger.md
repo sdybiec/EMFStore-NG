@@ -25507,3 +25507,60 @@ request. The `browser-e2e` tiers could host one; none does today.
 `6a5c2490` and the two workflows run since (`rcp-resolve`, `web-ci`) are the ones these changes could reach.
 
 **Windows is unchanged** — last green `01067c3`, 24 ledger entries ago.
+
+## 2026-10-29 — the CORS expose list, and a "cannot say" of mine that was false
+
+`repository-server` **1,127 / 0 / 23**, integration tests 1,457 / 0 / 59, docs-tagged green. One test, no
+production change. **The entry three commits ago is corrected here**, which is the point of this one.
+
+### The false claim
+
+That entry closed with: *"Nothing about a browser actually reading the headers. The CORS list is asserted by
+nothing."* The second sentence is wrong. `RepositoryHttpServerCorsTest.anAllowlistedOriginGetsTheCorsHeaders`
+has asserted the expose list since long before this session — *"JS must be able to read the quota-scope header
+on a 402"* — so the list was asserted, for one header out of six.
+
+I wrote a coverage claim without running the one command that tests it, three entries after writing that **an
+untested-coverage claim is a hypothesis and the same instrument tests it in either direction.** That entry
+retired a standing "uncovered" by injection; this one minted a new one by inspection. The lesson did not
+transfer because I had filed it as being about *other people's* claims.
+
+### What was actually true, which is worse than the claim and better than nothing
+
+The list was spot-checked. A spot-check passes for the header it names and says nothing about the five beside
+it — which is exactly how the residency trio got added to that list with nothing asserting them. The CORS
+list is a browser's entire access to these: **a header the server sends and does not expose is indistinguishable
+from one it never sent**, from JS, silently, and the typed error it feeds degrades to a message.
+
+`everyErrorHeaderAClientReadsIsExposedToBrowsers` now checks all eight — the three discriminators, the three
+residency parts, the correlation id and `Retry-After`. Falsified by dropping the trio from the server's list:
+the new test names the first missing header and **the old spot-check stays green**, which is the clearest
+possible statement of why one more line in that test would not have done.
+
+### A defect looked for and not found
+
+`applyCors` is called at the top of `dispatch0`, before routing, so the grant covers the error path the
+headers exist for. Had it been applied per successful route, the 451 would have carried the headers and no
+permission to read them — a shape worth checking rather than assuming, and it is sound.
+
+### The list is hand-maintained, and that is a lead rather than a fix
+
+Eight names written out in a test is the thing this file distrusts, and the honest reason it stays is that the
+derived version needs the set of response headers a *client* reads on a refusal — which lives in
+`RepositoryHttpClient` (private constants) and `transport.ts` (another language), neither on this module's
+classpath. A scan of `*_HEADER` constants would over-claim, because the same naming covers request headers the
+server never exposes. **Until then this test fails when someone adds a mapping and forgets the list, which is
+the drift that actually happened.**
+
+### What this cannot say — checked this time
+
+**Nothing about a browser reading the headers**, which was the true half of the claim being corrected. The
+assertion is that the server grants permission; no tier makes a real cross-origin request. `browser-e2e`
+hosts Chromium and could, which makes this a gap with a known home rather than an open question.
+
+**Nothing about the Hessian surface's headers**, because it has none — it is RPC and carries the exception.
+
+**No sweep.** One server-side test; the gate was green at `6a5c2490`, and `web-ci` 19/19 and `rcp-resolve` 3/3
+cover what the last two commits touched.
+
+**Windows is unchanged** — last green `01067c3`, 25 ledger entries ago.

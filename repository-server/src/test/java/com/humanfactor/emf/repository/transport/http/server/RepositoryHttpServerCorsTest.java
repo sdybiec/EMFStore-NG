@@ -69,6 +69,45 @@ class RepositoryHttpServerCorsTest {
         assertEquals("600", ex.responseHeaders.get("Access-Control-Max-Age"));
     }
 
+    /**
+     * <b>Every response header a browser client reads off an error is in the expose list.</b>
+     *
+     * <h2>Why a second test rather than another line in the one above</h2>
+     *
+     * That test spot-checks {@code X-Quota-Scope} as the representative, which is how the residency trio came
+     * to be added to the list with nothing asserting them: a spot-check passes for the header it names and
+     * says nothing about the five beside it. The list is the browser's whole access to these — a header the
+     * server sends and does not expose is a header JS cannot read, so an unexposed one is identical to an
+     * unsent one from the client's side, and silently so.
+     *
+     * <p>The names are written out here and that is a hand-maintained list, which this repository distrusts
+     * for good reason. The derived version needs the set of response headers {@code RepositoryHttpClient} and
+     * {@code transport.ts} read on a refusal, and those live in two other modules — one of them not even on
+     * this module's classpath. Named as a lead in the ledger rather than built badly here; until then this
+     * test fails when someone adds a mapping and forgets the list, which is the drift that actually happened.
+     */
+    @Test
+    void everyErrorHeaderAClientReadsIsExposedToBrowsers() throws Exception {
+        CorsExchange ex = new CorsExchange("GET", "/metrics").origin(APP);
+        server(APP).handle(ex);
+
+        String exposed = ex.responseHeaders.get("Access-Control-Expose-Headers");
+        for (String header : new String[] {
+                "X-Quota-Scope",                     // 402: which budget
+                "X-Vellum-Conflict",                 // 409: which outcome
+                "X-Vellum-Unavailable",              // 503: leave or wait
+                "X-Vellum-Residency-Tenant",         // 451: whose data
+                "X-Vellum-Residency-Pinned-Region",  // 451: where to retry
+                "X-Vellum-Residency-Node-Region",    // 451: who refused
+                "X-Correlation-Id",
+                "Retry-After"}) {
+            assertTrue(exposed.contains(header),
+                    "a browser cannot read " + header + ", which the server sends and both clients map. An "
+                            + "unexposed header is indistinguishable from an unsent one on the JS side, so the "
+                            + "typed error it feeds degrades to a message. Exposed: " + exposed);
+        }
+    }
+
     @Test
     void aNonAllowlistedOriginGetsNoCorsHeaders() throws Exception {
         CorsExchange ex = new CorsExchange("GET", "/metrics").origin("https://evil.example");
