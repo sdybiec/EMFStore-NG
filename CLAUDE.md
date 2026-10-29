@@ -151,7 +151,9 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
   rebuilds the reactor while the browser tiers refuse at positions 9–24 — so one sweep held both states, and
   the refusals were accurate when they happened. And the cheap check beforehand is
   `node -e 'import("./vellum-client-web/e2e/harness.mjs").then(h=>console.log(h.staleArtifacts([])))'`, which
-  prints `null` when all three surfaces are fresh.
+  prints `[]` when all three surfaces are fresh — an **empty array**, not `null`, which is what the function's
+  own javadoc promises and what every run of it has printed. This line said `null` for as long as it has
+  existed, and a reader who takes it literally reads a fresh tree as a check that did not run.
 
 ## Running the checks
 

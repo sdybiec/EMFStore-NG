@@ -25300,3 +25300,63 @@ from earlier entries.
 after the inject-and-revert round, and `staleArtifacts([])` is empty.
 
 **Windows is unchanged** — last green `01067c3`, 21 ledger entries ago.
+
+## 2026-10-29 — one user, two passwords: the ambiguity rule reaches the list whose elements have two halves
+
+`repository-server` 1,126 / 0 / 23, integration tests **1,455 / 0 / 59**, docs-tagged green. Production diff
+one method, plus a one-line correction to `CLAUDE.md` that had been wrong since it was written.
+
+### The last small lead, and why it resolves the other way from its neighbours
+
+Two entries ago `names` was made to **tolerate** a repeated element, because `ana,ana` has one reading. The
+same entry recorded `vellum.users=ana:pw1,ana:pw2` as keeping the second silently and named it as the next
+lead. It resolves the opposite way, and the rule that decides it is the one those two commits wrote down:
+**tolerate what is unambiguous, refuse what is not.**
+
+The elements of this list have two halves, which is exactly what makes a repeat ambiguous. `ana,ana` says one
+thing twice; `ana:x,ana:y` says two different things, and `Map.put` kept whichever came last — so an operator
+appending a rotated credential to a long line got the rotation **or didn't, depending on which side of the old
+entry they typed it**, with the discarded password failing to log in and nothing saying why. An exact repeat
+of a whole entry is still tolerated, because that says one thing twice and the comma tests' over-strictness
+argument applies unchanged.
+
+### The assertion that is not about the refusal
+
+The message **names the username and neither password.** Every other refusal in this area deliberately echoes
+the offending value — naming it is most of a configuration error's worth — and this is the one place where
+that habit would write a credential into whatever collects the boot log. So the test pins the absence as well
+as the presence, and an injection that appends the discarded password to the message reddens exactly that
+assertion.
+
+### Three assertions, three injections
+
+- **Last-wins restored** → only the refusal test fails.
+- **Any repeat refused** (dropping the value comparison) → only the exact-repeat tolerance test fails, which
+  is the comma control's shape one list over.
+- **The password echoed into the message** → only the no-echo assertion fails, with the secret visible in the
+  failure output, which is the clearest possible statement of what it is for.
+
+### A `CLAUDE.md` line that was wrong about its own command
+
+The freshness pre-flight is documented as printing `null` when everything is fresh. It prints **`[]`** — the
+function's javadoc says "an empty array when everything is fresh", and every run in this session printed that.
+The line has said `null` for as long as it has existed. It matters because the failure mode is silent in the
+worst direction: a reader who takes it literally sees `[]` on a fresh tree and concludes the check did not
+run, which is an argument for ignoring the one pre-flight that catches stale artifacts. Fixed, with the
+correction stated rather than quietly swapped.
+
+### What this cannot say
+
+**Nothing about the credentials any other provider holds.** `vellum.users` is the memory provider's map; the
+`local` provider's store, LDAP and OIDC are untouched by this, and a duplicate username is not expressible in
+any of them.
+
+**Nothing about `vellum.operators` naming a user who does not exist**, which remains deliberately silent for
+the reason the previous entry gives: under `ldap`, `oidc` or `local` the user set does not come from this key,
+so cross-checking would refuse correct configurations.
+
+**No sweep or torture run.** The module runs are the broad check, with the `install` the RCP guard needs run
+first; the gate was green at `6a5c2490`, four commits back, and every commit since has been tests, docs and
+two one-method changes.
+
+**Windows is unchanged** — last green `01067c3`, 22 ledger entries ago.

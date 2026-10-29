@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -85,6 +86,57 @@ class StrayPunctuationInTheListKeysTest {
             assertDoesNotThrow(() -> node.admin().createLocalUser(root, "carol", "a-long-undenied-secret"),
                     "an undenied password was refused too, so the assertion above is not about the denylist -- "
                             + "it would pass against a node that refused every user creation");
+        }
+    }
+
+    /**
+     * <b>{@code vellum.users} naming one user twice with two passwords is refused, not resolved by order.</b>
+     *
+     * <h2>Why this one refuses where the two above tolerate</h2>
+     *
+     * The elements of this list have two halves, which is what makes a repeat ambiguous: {@code ana,ana} says
+     * one thing twice, {@code ana:x,ana:y} says two different things and the map kept whichever came last.
+     * Appending a rotated credential to a long line therefore worked or didn't <b>depending on which side of
+     * the old entry it was typed</b>, with the discarded password failing to log in and nothing saying why.
+     *
+     * <p>That is the rule the last two commits wrote into {@code names} and {@code parsePairs} — tolerate the
+     * unambiguous, refuse the ambiguous — reaching the one list where both halves of it apply at once.
+     *
+     * <h2>The assertion that is about more than the refusal</h2>
+     *
+     * The message must <b>not</b> contain either password. Every other refusal in this area deliberately
+     * echoes the offending value, because naming it is most of a configuration error's worth; here that habit
+     * would write a credential into the boot log, so the assertion pins the absence as well as the presence.
+     */
+    @Test
+    void oneUserWithTwoPasswordsFailsTheBootWithoutEchoingEither() {
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                () -> ServerLauncher.Config.fromEnvironment(env(Map.of(
+                        "VELLUM_USERS", "ana:first-secret,bob:pw,ana:second-secret",
+                        "VELLUM_OPERATORS", "ana"))),
+                "vellum.users gave ana two passwords and the node started anyway, so one of them silently won "
+                        + "on write order -- the credential an operator believes they set may be the discarded "
+                        + "one, and a failed login is the only symptom");
+
+        assertTrue(refused.getMessage().contains("ana") && refused.getMessage().contains("vellum.users"),
+                "the refusal must name the key and the user: " + refused.getMessage());
+        assertFalse(refused.getMessage().contains("first-secret")
+                        || refused.getMessage().contains("second-secret"),
+                "the refusal echoed a password into the boot log, which is the one value in this class's "
+                        + "messages that must not appear in one: " + refused.getMessage());
+    }
+
+    /** An exact repeat says one thing twice: unambiguous, so it boots and the user still works. */
+    @Test
+    void anExactlyRepeatedUserEntryIsTolerated() {
+        try (ServerLauncher.Node node = ServerLauncher.launch(ServerLauncher.Config.fromEnvironment(env(Map.of(
+                "VELLUM_USERS", "ana:pw,ana:pw",
+                "VELLUM_OPERATORS", "ana"))))) {
+            SessionId ana = node.sessions().login(new Credentials("ana", "pw")).id();
+            assertDoesNotThrow(() -> node.admin().campaignTypes(ana),
+                    "an entry written twice identically was treated as a conflict, which refuses a line that "
+                            + "states one credential -- the same over-strictness the comma tests above guard "
+                            + "against, one list over");
         }
     }
 

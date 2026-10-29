@@ -847,6 +847,22 @@ public final class ServerLauncher {
                     cfg.find(VellumConfigKeys.AUTH_LOCAL_PASSWORD_DENYLIST).orElse(null));
         }
 
+        /**
+         * {@code user:password[,user:password]} into a map.
+         *
+         * <h2>A username given twice with two passwords is refused, where it used to be last-wins</h2>
+         *
+         * The same rule {@code names} and {@code parsePairs} carry, applied to the one list whose elements have
+         * two halves: <b>tolerate what is unambiguous, refuse what is not.</b> An exact repeat of a whole entry
+         * says one thing twice and is kept. Two passwords for one username say two different things, and the
+         * map silently kept whichever came last — so an operator editing a long line and appending a rotated
+         * credential got the rotation or didn't <em>depending on which side of the old entry they typed it</em>,
+         * with the discarded password failing to log in and nothing saying why.
+         *
+         * <p><b>The message names the username and neither password.</b> A configuration error about
+         * credentials is the one place where echoing the offending value — which every other refusal in this
+         * class does, deliberately — would write a secret into whatever collects the boot log.
+         */
         private static Map<String, String> parseUsers(String raw) {
             Map<String, String> users = new LinkedHashMap<>();
             for (String pair : raw.split("\\s*,\\s*")) {
@@ -857,7 +873,16 @@ public final class ServerLauncher {
                 if (colon < 0) {
                     throw new IllegalArgumentException("VELLUM_USERS entry must be user:password: " + pair);
                 }
-                users.put(pair.substring(0, colon), pair.substring(colon + 1));
+                String user = pair.substring(0, colon);
+                String password = pair.substring(colon + 1);
+                String existing = users.put(user, password);
+                if (existing != null && !existing.equals(password)) {
+                    throw new IllegalArgumentException(VellumConfigKeys.USERS + " gives '" + user
+                            + "' two different passwords. Only one of them would work, and which one depends on "
+                            + "the order they are written in -- so the credential an operator believes they set "
+                            + "may be the one that was discarded. Write the user once (passwords are not echoed "
+                            + "here)");
+                }
             }
             return users;
         }
