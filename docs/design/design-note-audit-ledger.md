@@ -25229,3 +25229,74 @@ rather than a reason it is covered.
 `6a5c2490` two commits back.
 
 **Windows is unchanged** — last green `01067c3`, 20 ledger entries ago.
+
+## 2026-10-29 — closing the consumer list by injection: five of five accounted for, and no new test needed
+
+No code change and no new test. **An open item retired by measuring it instead of building for it**, which is
+the cheaper of the two and was available for three entries without being taken.
+
+### The item
+
+Two entries ago a guard was added for the project-to-tenant resolver that `withResidency` and
+`withTenantLifecycle` share, and the entry recorded the consumers that take the boundary as a constructor or
+factory argument as **uncovered**. The next entry covered two of them and narrowed the item. This one asks
+the obvious remaining question — *are the rest actually uncovered?* — the only way it can be asked: inject a
+wrong resolver into each and see what reddens.
+
+### The answer, consumer by consumer
+
+`ServerLauncher` has **five** distinct consumers, not four (residency is one consumer reached through two
+lines, `wireResidency` and `withResidency`):
+
+| consumer | what its resolver decides | what catches a wrong one |
+|---|---|---|
+| `withResidency` / `withTenantLifecycle` (one field) | the pin boundary and the write-path lifecycle | the field guard **refuses** a second, different resolver at boot — structural, not behavioural |
+| `shreddingKeyring` | which projects a shred evicts from the cache | the two-tenant shred test, both directions, measured last entry |
+| `CachingProviderFactory.assemble` | `vellum.cache.disabled-tenants` only | the excluded-tenant test, added last entry |
+| `EncryptingVersionCodec` | **whose key seals a project's bytes** | measured here |
+
+The codec was the one left. It is covered **four ways over**, and the injections say so rather than an
+argument from where the resolver goes:
+
+- **Under-claiming** (`-> DEFAULT_TENANT`): `CryptoShredTest.aCryptoShredMakesTheTenantsHistoryUnreadable`,
+  `aShredSurvivesARestartEvenWithTheMasterSecret`, the two-tenant cache test, and the crossing test all fail.
+  A fifth is the most interesting: `aRefusedDecryptionIsShippedAsASecurityEvent` fails on
+  **`expected: <tenant:acme> but was: <tenant:default>`** — a SIEM-signal assertion catching a resolver defect,
+  because the event names the tenant whose key was refused.
+- **Over-claiming** (`-> "acme"`): `aShredSurvivesARestartEvenWithTheMasterSecret` errors with *"tenant 'acme'
+  has been crypto-shredded"* raised for **euCo's** project, and the crossing test's control fires.
+
+So the item closes: **five of five consumers are covered, one structurally and four behaviourally**, and
+nothing needed writing.
+
+### What this also settled about a test from two entries ago
+
+`OneResolverAnswersResidencyAndEncryptionTest` was kept with a deliberately narrow claim after its opening
+argument was falsified, and it had never reddened for the reason its name gives. Here it did, **both halves
+and under different injections**: its 451-versus-shred assertion under the under-claim, its unmapped-project
+control under the over-claim. A test whose stated reason was wrong turned out to earn its place by the
+narrower one, which is the outcome the earlier entry hoped for and could not claim.
+
+### The cheaper instrument, stated plainly because it keeps not being reached for first
+
+Every entry in this run of work has used injection to *validate a test that was just written*. This entry
+used it to **decide whether to write one at all**, and the answer was no — four of five consumers were already
+covered, and the fifth had been covered since before the question was asked. Three entries carried
+"uncovered" as a standing claim that one injection run would have refuted. **An untested-coverage claim is a
+hypothesis, and the same instrument tests it in either direction** — which is the same lesson as the
+injections that changed nothing, one level up: the useful question is not "does my test work" but "what
+already does".
+
+### What this cannot say
+
+**Nothing about a resolver that is wrong in a way all five consumers share.** Every injection here substitutes
+one consumer's copy; a defect in the *construction* at line 1118 — the `getOrDefault` over
+`vellum.governance.project-tenants` — would move all five together, and the tests that compare two tenants
+would still discriminate while anything asserting a single tenant's name would not. That construction is
+covered by `DataResidencyOnALaunchedNodeTest`'s mapped/unmapped pair and by the mistyped-entry refusal, both
+from earlier entries.
+
+**No sweep or torture run.** Docs-only commit; the dist, the engine bundle and the installed jars were rebuilt
+after the inject-and-revert round, and `staleArtifacts([])` is empty.
+
+**Windows is unchanged** — last green `01067c3`, 21 ledger entries ago.
