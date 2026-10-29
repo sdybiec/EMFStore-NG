@@ -24940,3 +24940,71 @@ test: the question is which parsers in the launcher discard input without saying
 inject-and-revert rounds.
 
 **Windows is unchanged** — last green `01067c3`, 16 ledger entries ago.
+
+## 2026-10-29 — the parser sweep: no second silent drop, and the opposite defect twice
+
+The previous entry's lead, answered. All nine `split(",")` sites in `ServerLauncher` classified.
+`StrayPunctuationInTheListKeysTest` **3 of 3**, `repository-server` 1,124 / 0 / 23, integration tests
+**1,450 / 0 / 59**, production diff one method and two call sites.
+
+### The sweep's answer to the question as posed
+
+**No second silent drop.** `vellum.tenants`, `vellum.allowed-origins` and
+`vellum.soft-conflicts.containment-features` trim and drop empty elements, which is punctuation carrying no
+name. `vellum.auth.provider` already refuses an unknown token by name. `vellum.users` already refuses an entry
+without its colon. The governance mappings were the one case, and they are fixed.
+
+### What it found instead, which is the same defect wearing the other sign
+
+`vellum.operators` and `vellum.auth.local.password-denylist` were built with `Set.of(raw.split(...))`, and
+**`Set.of` rejects duplicates.** So `VELLUM_OPERATORS=ana,ana` refused to start the node with
+`java.lang.IllegalArgumentException: duplicate element: ana` — a message naming no key, no file and no
+setting. Measured rather than reasoned: the test class was written first and run before the fix, and it
+errored exactly twice, `duplicate element: ana` at config parse and `duplicate element: password` at launch.
+The same expression also admitted an empty-string element from a leading or doubled comma: an operator named
+`""` and a denied password of `""`.
+
+`names(raw)` now trims, skips empty elements and collapses repeats, for both keys.
+
+### Why this tolerates where `parsePairs` refuses, since that is the obvious objection
+
+The difference is **ambiguity**, not strictness. `ana,ana` has exactly one reading and collapsing it loses
+nothing. A pair entry without its `=` has two readings — a name whose value was forgotten, or a name
+containing a space — and the old answer, dropping it, silently disabled a control the operator had
+configured. Tolerate what is unambiguous and harmless; refuse what is ambiguous and leaves a guard off. Both
+halves of that rule are now in the two methods' javadoc, because a future reader will otherwise read one of
+them as inconsistent with the other.
+
+### Falsified, including the control inside the denylist test
+
+The pre-fix run **is** the falsification for the two duplicate assertions — they are the behaviour that
+changed. The third injection was for the control: `BasicPasswordPolicy` made to refuse every password once a
+list exists reddens only *"an undenied password was refused too"*, which is that half earning its place
+rather than decorating the test.
+
+**And one assertion was tightened mid-write, which is the third vacuity avoided this session by the same
+reading.** The first draft asserted the refusal's message contained `"password"` — satisfied by the length
+rule's message *and* the deny list's, so it could not say which rule fired. It now requires `"too common"`,
+with the length floor set to 8 so an eight-character password cannot trip it. Same detector as the pepper
+entry's stored-digest comparison: ask what the assertion can distinguish before writing it, not after.
+
+### What this cannot say
+
+**Nothing about `allowed-origins` format.** An entry like `example.com`, with no scheme, parses fine and
+matches no `Origin` header ever sent, so the operator's web app is refused its upgrade and the symptom reads
+as "presence does not work". Validating origin syntax is a format decision (schemes, ports, trailing slashes,
+whether a wildcard is allowed) rather than a parse defect, and is left as a decision rather than taken.
+
+**Nothing about operator names that match no user**, and deliberately: with `ldap`, `oidc` or `local`
+providers the user set does not come from `vellum.users`, so cross-checking the operator list against it would
+refuse a correct configuration. This is the rare case where silence is right.
+
+**One observed oddity left alone: `vellum.users=ana:pw1,ana:pw2` keeps the second silently**, because
+`parseUsers` builds a map. It is the same shape as the repeat this entry tolerates, but the two readings are
+not equivalent — one of the passwords simply stops working — so it is named here as the next small lead
+rather than folded into this fix.
+
+**No sweep or torture run.** The module runs are the broad check; dist and engine bundle rebuilt after the
+inject-and-revert round.
+
+**Windows is unchanged** — last green `01067c3`, 17 ledger entries ago.

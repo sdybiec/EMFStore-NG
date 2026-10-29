@@ -698,7 +698,7 @@ public final class ServerLauncher {
             String operatorsRaw = cfg.find(VellumConfigKeys.OPERATORS).orElse(null);
             Set<String> operators = operatorsRaw == null || operatorsRaw.isBlank()
                     ? Set.of(users.keySet().iterator().next())
-                    : Set.of(operatorsRaw.split("\\s*,\\s*"));
+                    : names(operatorsRaw);
             Auth auth = parseAuth(cfg);
             Integer rateLimitMax = cfg.find(VellumConfigKeys.RATE_LIMIT_MAX).map(Integer::parseInt).orElse(null);
             long rateLimitWindowMillis =
@@ -2038,7 +2038,7 @@ public final class ServerLauncher {
         String denyRaw = auth.localPasswordDenylist();
         java.util.Set<String> denied = denyRaw == null || denyRaw.isBlank()
                 ? java.util.Set.of()
-                : java.util.Set.of(denyRaw.split("\\s*,\\s*"));
+                : names(denyRaw);
         if (auth.localMinPasswordLength() <= 0 && denied.isEmpty()) {
             return PasswordPolicy.NONE;
         }
@@ -2225,6 +2225,33 @@ public final class ServerLauncher {
                     + "seal with, and no key to destroy on a crypto-shred delete");
         }
         return keyring;
+    }
+
+    /**
+     * A comma-separated list of names into a set: trimmed, empty elements skipped, repeats collapsed.
+     *
+     * <h2>Why not {@code Set.of} on the split, which is what this replaced</h2>
+     *
+     * {@code Set.of} rejects duplicates, so {@code vellum.operators=ana,ana} and a password denylist naming
+     * one entry twice each refused to start the node — with {@code IllegalArgumentException: duplicate
+     * element: ana}, which names no key, no file and no setting. A repeated name in a comma list is a typo
+     * that means exactly what it says once, and collapsing it loses nothing. The same expression also admitted
+     * an empty-string element from a leading or doubled comma: an operator named {@code ""} and a denied
+     * password of {@code ""}.
+     *
+     * <h2>Why this tolerates where {@link #parsePairs} refuses</h2>
+     *
+     * The two are not inconsistent, and the difference is whether the input is ambiguous. {@code ana,ana} has
+     * one reading, and nothing is lost by taking it. A pair entry without its {@code =} has two — a name whose
+     * value was forgotten, or a name containing a space — and the parser's old answer, dropping it, silently
+     * disabled a control the operator had configured. Tolerate what is unambiguous and harmless; refuse what
+     * is ambiguous and leaves a guard off.
+     */
+    private static Set<String> names(String raw) {
+        return java.util.Arrays.stream(raw.split("\\s*,\\s*"))
+                .map(String::strip)
+                .filter(s -> !s.isEmpty())
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 
     /**
