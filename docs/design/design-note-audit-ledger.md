@@ -26789,3 +26789,46 @@ sweep, by their nature rather than by omission.
 argument, and an argument is what the next person gets to check rather than a test.
 
 **Windows is unchanged** — last green `01067c3`, 42 ledger entries ago.
+
+## 2026-10-29 — both gates at the head, and the session's guards confirmed to run inside one
+
+**Sweep: all 53 checks, 0 skipped at `5640cd1f`.** **Torture: 1,467 / 0 / 41 with the flag against 1,467 / 59
+without — delta exactly 18**, which is the invariant and the only thing that confirms the gate opened. The
+torture run covers `3d1ecebb`; the sweep covers the commit before it, whose successor changed one YAML
+document and two tests.
+
+Worth running the torture pair here specifically rather than waiting: the commits since the last gated run
+changed `POST /login` on both ports, the three base64 decode sites, and the order of `sessions.resolve` against
+body parsing — all of them surfaces `HttpTortureTest` and `HessianTortureTest` hammer under contention. A green
+sweep says the single-threaded paths hold; this says the same code holds while being hit.
+
+### The guards are gate-covered, which was assumed until it was checked
+
+A guard that only runs when someone types its name is a guard with a half-life. So: four of this session's new
+tiers were grepped for in the sweep's own per-tier logs, and all four appear in
+`49-supply-chain-.-mvn_-B_-e_verify.log` — `CompositionSetterReachabilityTest`,
+`EveryGuardedCallResolvesItsSessionTest`, `EveryDocumentedRouteRefusesAnUnissuedSessionTest` and
+`CipherSpansReachTheTraceTest` all ran inside the reactor tier, not merely by hand. The admin-port test shows
+zero, correctly: it was written after that sweep.
+
+That check cost one command and retires a question that had been resting on "the map says the reactor tier
+covers every `src/test/java` tree" — which is a statement about the map, not about the run.
+
+### Timing, in one line
+
+`TortureContentionTest` 209.7 s and `HttpTortureTest` 179.9 s: the wait-bound pair flat to the ~1–2% it holds
+to across machines. The tolerance is quoted and the endpoints are not, per this file's standing correction
+after a sample landed 0.24% outside a band drawn from a series declared finished. Nothing else is claimed — the
+interval's CPU-bound classes move 1.2–1.5× for no reason at all, and one sample per run cannot separate that
+from a change.
+
+### What this cannot say
+
+**Nothing about the admin port's POST operations**, under either gate. The torture suites drive the repository
+and Hessian surfaces; the operator mutations are exercised by their own unit tests and by nothing under load.
+
+**Nothing about the sweep at `3d1ecebb` itself.** The interval from the swept commit is one contract document
+and two test files, so a re-run would be measuring the runner. Stated rather than skipped silently, because
+"both gates green" reads as "green at the head" and here it is green at the head minus one for one of them.
+
+**Windows is unchanged** — last green `01067c3`, 43 ledger entries ago.
