@@ -25629,3 +25629,77 @@ than a defect to fix in passing.
 the last gate runs, both post-dating the 451 work and pre-dating this.
 
 **Windows is unchanged** — last green `01067c3`, 26 ledger entries ago.
+
+## 2026-10-29 — the cross-origin browser tier, and the stale dist I walked into after documenting it
+
+`browser-e2e` **17 of 17**, the tier **9/9**, docs-tagged green, gate **53 checks / 0 skipped**. The tier the
+last two entries designed, deferred and recorded. Shipped as `a5ac4c58`; this entry carries the workflow
+result that commit said would follow — and the round before it, which was red for a reason that was mine.
+
+### The claim only a browser can make
+
+`Access-Control-Expose-Headers` is a string the server sends; its entire effect is a rule Chromium applies to
+`headers.get`. **Every other browser tier here is same-origin by construction** — the harness proxy serves the
+page and reverse-proxies the API, so CORS never engages and every header is readable. That is not an oversight
+in those tiers; it is what makes them unable to see this, and it is how the expose list came to advertise
+`X-Correlation-Id` for months with no server setting one, and how the three residency names joined it with
+nothing checking a browser could read them.
+
+`run-cors-exposure.mjs` fetches `serverUrl` directly from a page served by the proxy, with a custom request
+header so a real preflight happens too. Nine checks in a claim-plus-controls shape:
+
+- an **exposed** header is readable from the browser — the claim;
+- `Vary: Origin`, which this very response carries and the list does **not** name, is hidden — the control;
+- that hidden header **is on the wire** to a Node caller sending the same `Origin` — the control's control,
+  without which a server that stopped sending `Vary` at all would satisfy the one above;
+- the origin echoed exactly rather than `*`, and the list naming the residency trio.
+
+Falsified in both directions, which is the whole point of the pair: dropping `X-Correlation-Id` from the list
+reddens **only** the claim; adding `Vary` to it reddens **only** the control.
+
+**What it cannot do is measured.** It does not read a 451's residency headers: `guard` authorizes before it
+checks residency, so a never-shared project on a pinned node answers **403** (probed, not reasoned), and the
+share that would create a readable one is refused by the same pin. One server start cannot produce a readable
+project owned by a pinned tenant. The division of labour is in the runner's header: this tier proves the
+browser honours the list, `RepositoryHttpServerCorsTest` proves the names are in it.
+
+### Two guards did work I would have gotten wrong
+
+`BrowserTierCountsTest` refused the map's published total until it moved **229 → 238** across seventeen tiers.
+Then the **falsification manifest** refused, because its `browser-total-is-what-ci-runs` row anchors on the
+string that total lives in — re-anchored, replayed, red for its own reason. And the run then confirmed the
+number from the other side: the seventeen tiers' printed counts sum to **238** exactly, which is the published
+total arrived at independently rather than by my arithmetic.
+
+### The round before it was red, and the cause was mine
+
+The first `browser-e2e` run after building the tier failed in **fifteen tiers in under a second each**:
+`STALE: the server dist is older than its sources`, naming `RepositoryHttpServer.java`. I had reverted the
+second falsification with `cp` and gone straight on to the workflow wiring without rebuilding the dist.
+
+**I walked into that trap hours after editing the paragraph in `CLAUDE.md` that documents it.** The written
+warning was not enough; what the habit has to be is *rebuild after every revert*, including a mid-sequence one
+where another injection is coming next. Recorded because the file's own account of this trap now has a case
+where the reader and the author were the same person on the same day.
+
+**And it was reported before it was read.** The run was backgrounded with `| tail -24` inside the command, so
+only the last 24 lines reached the output file — a list of tiers and log paths, with the pass/fail summary
+truncated away — and I described the workflow as running without a verdict in hand. That is the **second**
+notification-shaped overclaim in this session, after the workflow name that did not exist and exited 0. Both
+have the same remedy, which is the one the torture tiers already state: read the figure that means something,
+not the fact that something finished.
+
+### What this cannot say
+
+**Nothing about a 451 in a browser**, per the measurement above. Closing that needs two server starts in one
+tier — share unpinned, relaunch pinned — which the harness does not do today and which would be a harness
+change rather than a tier.
+
+**Nothing about other browsers.** Chromium only, as everywhere in `browser-e2e`.
+
+**Nothing about the JS client's own mapping in a browser.** The tier uses `fetch` directly; `transport.ts`
+turning a 451 into a `ResidencyError` is covered by vitest with a stubbed `Response`, which is exactly the
+fixture-shaped coverage this session keeps finding — and in that one case the production path is reached by
+`web-ci`'s 19 tiers rather than by nothing.
+
+**Windows is unchanged** — last green `01067c3`, 27 ledger entries ago.
