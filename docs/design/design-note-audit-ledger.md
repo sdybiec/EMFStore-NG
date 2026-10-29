@@ -25759,3 +25759,42 @@ commits back; the production changes since are the correlation echo, the residen
 resolver guard and `parseUsers`, and none of the gated classes touch them.
 
 **Nothing about Windows**, as ever — last green `01067c3`, 28 ledger entries ago.
+
+## 2026-10-29 — the torture tiers at `7f02e40b`: the gap the sweep entry named, closed
+
+**1,457 / 0 / 41** with `-Dvellum.torture=true`, against the ungated **1,457 / 0 / 59** — a difference of
+exactly **18**, which is the invariant, counted from the annotation at this head rather than taken from this
+file: 18 gated methods across 7 gated classes. `repository-server` 1,128 / 0 / 23. The gate provably opened.
+
+The two totals being **identical at 1,457** is worth one line of its own: the baseline was measured three
+commits back at `c9513340`, and only JS and documents have changed since, so a same-head pair was not strictly
+available. Equal totals is the evidence that it was comparable anyway — had a test been added or removed in
+between, the totals would differ and the delta would be worth nothing.
+
+`it.torture` produced **11** surefire reports, matching the count this file documents for that package — the 7
+gated classes plus `TortureShrinkerTest` and three `*ConvergenceTest`s, all four of which run ungated and
+therefore in the ordinary sweep too.
+
+### What this run is, and is not
+
+It is a **regression check**, not coverage of this session's work. None of the seven gated classes touches the
+correlation echo, the residency headers, the typed 451, the resolver guard or `parseUsers` — the previous entry
+predicted exactly that, and the prediction holding is worth less than it sounds: a suite that cannot reach a
+change cannot clear it either. What 41 skips and a green build say is that fifteen minutes of adversarial
+concurrency, power-cut and lying-endpoint work still converges on a tree five commits past its last run.
+
+### Timing, which is one sentence by the rules above
+
+`HttpTortureTest` at 177.2 s and `TortureContentionTest` at 212.1 s are both consistent with the ~1–2%
+tolerance the model claims for the two wait-bound classes. **No other timing claim, and no new point in the
+per-class series** — it was declared finished as an instrument, and the CPU-bound classes' 1.2–1.5× bands
+swallow anything a single sample could show.
+
+### What this cannot say
+
+**Nothing about Postgres under torture.** `JdbcTortureTest` ran 9 tests in 22.9 s on H2; the documented
+command carries no `-Ppostgres-it`, so the dialect these classes torture is not the one a fleet runs.
+
+**Nothing about Windows** — last green `01067c3`, 29 ledger entries ago. Postgres was reaped a fifth time
+immediately before this run and restarted, which is now unremarkable and recorded only because the count of
+times it has happened in one session is itself the evidence for the mid-session rule.
