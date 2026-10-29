@@ -26251,3 +26251,89 @@ serve on a route, so the quiet-default trap does not apply to it; it is in the s
 it and deriving the set is the point.
 
 **Windows is unchanged** — last green `01067c3`, 35 ledger entries ago.
+
+## 2026-10-29 — a javadoc that claimed two guarantees and delivered one, and the budget refusing a second row
+
+`repository-server` **1,130 / 0 / 23**, integration tests **1,462 / 0 / 59**, manifest guards **7 / 7**,
+manifest at **363 rows**. Production diff: **one line**, plus the paragraph that had been overstating it.
+
+### The claim
+
+The last entry closed by noting the broadened adapter guard is structural — it says every method is overridden,
+not that every override delegates with the session — and the original trap was *"the method exists, it is
+public, it returns the right type, and it does the wrong thing"*. Reading the adapter's other half for that
+turned up something sharper one method away.
+
+`SessionScopedRepository.resolver(...)` answers a credential-less request with a `Proxy` that throws
+`AuthenticationException` from every call, so the refusal travels the transport's own error path instead of
+becoming a bare status. Its javadoc argues for the proxy over a hand-written stub and says it
+
+> implements *every* surface this class does … and it keeps doing so when a surface gains a method **or the
+> port gains a surface**.
+
+**Those are two different guarantees and only the first was true.** A new *method* on an existing surface is
+covered for free — reflection does not care. A new *interface* on this class reached nothing, because the
+surface list was four interface names typed by hand. An anonymous call arriving on the fifth surface would have
+died on precisely the cast the proxy exists to prevent, while the paragraph said it could not. The guarantee
+about methods was doing duty for the guarantee about surfaces, inside one sentence that asserted both.
+
+`getInterfaces()` makes the sentence true rather than aspirational. One line, and the javadoc now separates
+the two cases instead of conflating them.
+
+**This is the seventh hand-maintained list on this branch to be wrong or to have drifted**, and the most
+pointed: it sat four lines under prose explaining why a hand-written alternative would rot.
+
+### Two failures my own change caused, both correct
+
+- **An existing manifest row broke.** `hessian-projects-guarded` injects exactly the defect this fix makes
+  inexpressible — it truncates the hand-typed surface list so the wider Hessian routes die on the cast — and
+  its anchor was the list I deleted. Re-pointed to the derived line with the truncation as the replacement, and
+  replayed: red, naming the injected defect. The row still describes the system, which is the whole point of
+  `everyRowStillResolvesAgainstTheTree` catching it rather than me noticing.
+- **The budget refused the row I was adding.** 364 rows is 91 minutes against a 91-minute ceiling, and the
+  previous entry had deliberately left **no slack at all**: *"At 15.01 s a row, 91 minutes admits exactly 363
+  and the manifest is exactly 363 … The next row argues here, with no slack to spend first."*
+
+### What I did about the budget, and why it is not the move the guard forbids
+
+The guard names three legitimate moves and forecloses a fourth: *"what is not legitimate is deleting the row
+you were about to add and calling the claim covered, which is how a manifest quietly stops describing the
+system."* That is worth taking seriously, because it is approximately what I did — so the distinction has to
+be stated rather than assumed.
+
+I dropped the row. The reason is not that the claim is covered in general; it is that **the injection is
+already a manifest row** — the same anchor, the same replacement, in the same file — whose subject
+(`HessianWideSurfaceTest#theWiderRoutesRefuseAnUnauthenticatedCaller`) asserts the *behavioural* half over the
+real Hessian transport, on two of the extra surfaces, and which I repaired in this commit so it keeps
+replaying. Nothing stopped being described. What a second row would have bought is a second subject for an
+injection the manifest already applies, and that is **verbatim the reasoning the previous budget entry used to
+decline thirteen rows**: *"their assertions name the defect directly over subjects nothing is moving, so a row
+would buy reassurance rather than decay coverage."*
+
+The other two moves were weighed and rejected. **Raising** would mean arguing that this row earns minutes on
+the file's own bar — coverage against decay, failure modes that are silent — and it does not: truncating the
+surface list fails loudly, with a `ClassCastException` on the binding or a `HessianConnectionException` at the
+client, and an existing row already catches it. **Retiring** would mean judging some proven row less valuable
+than my new one to fund it, which is the thing the criterion warns against in its own words ("not 'the one
+that looks least interesting'"). **Re-measuring** `SECONDS_PER_ROW` needs evidence that rows got cheaper, and
+I have none.
+
+The new structural test stays — it is fast, it names the cause precisely, and I watched it fail under the
+same injection before any of this. It simply does not hold a row of its own.
+
+### What this cannot say
+
+**Nothing about a fifth surface actually existing.** The fix makes the anonymous path track
+`getInterfaces()`; no test adds a fifth interface to the class, because doing so in a test would mean
+compiling a variant of production. The guard that would notice is the structural one, which now derives its
+set the same way.
+
+**Nothing about whether each override delegates with the session.** Still the gap the last entry named: the
+structural tier says the method is overridden, the behavioural half exists for one call
+(`aDeclaredMetamodelReachesTheGuardedService`) and for no other. Unchanged by this commit, and still the next
+thing worth doing on this adapter.
+
+**No sweep and no torture run.** One production line on a path `HessianWideSurfaceTest` covers behaviourally;
+both gates were green at `f32a9d77` and the three commits since are this line, tests and documents.
+
+**Windows is unchanged** — last green `01067c3`, 36 ledger entries ago.

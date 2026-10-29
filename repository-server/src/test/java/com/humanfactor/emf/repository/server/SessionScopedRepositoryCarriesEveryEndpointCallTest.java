@@ -170,6 +170,58 @@ class SessionScopedRepositoryCarriesEveryEndpointCallTest {
                         + "lose the project while the server was willing to extend it");
     }
 
+    /**
+     * <b>The anonymous endpoint refuses on every surface, and its surface list is derived.</b>
+     *
+     * <p>{@code resolver(...)} answers a credential-less request with a {@code Proxy} that throws
+     * {@link com.humanfactor.emf.repository.security.AuthenticationException} from every call, so the refusal travels
+     * the transport's own error path instead of becoming a bare status. Its javadoc claims the proxy "implements
+     * <em>every</em> surface this class does … and it keeps doing so when a surface gains a method or the port
+     * gains a surface".
+     *
+     * <p><b>Half of that was false.</b> The surface list was four interface names typed by hand. A new method on
+     * an existing surface is covered for free — reflection does not care — but a new <em>interface</em> on
+     * {@code SessionScopedRepository} reached nothing, so an anonymous call on the fifth surface would have died
+     * on precisely the cast this proxy exists to prevent. The guarantee for methods was quietly doing duty for
+     * the guarantee about surfaces, in one sentence that asserted both.
+     *
+     * <p>So this asserts the parity the prose claims, against {@code getInterfaces()} rather than a list, which
+     * is also what the production side now derives. The structural test above makes a new interface's methods get
+     * overridden; without this one, nothing made the anonymous path learn the interface existed.
+     */
+    @Test
+    void theAnonymousEndpointImplementsEverySurfaceTheRealOneDoes() {
+        RepositoryEndpoint anonymous = SessionScopedRepository.resolver(null).resolve(null);
+
+        java.util.Set<Class<?>> real = new java.util.LinkedHashSet<>(
+                Arrays.asList(SessionScopedRepository.class.getInterfaces()));
+        java.util.Set<Class<?>> proxied = new java.util.LinkedHashSet<>(
+                Arrays.asList(anonymous.getClass().getInterfaces()));
+
+        assertTrue(real.size() >= 4, "expected the adapter's full interface set, found " + real);
+        assertEquals(real, proxied,
+                "the anonymous endpoint does not implement the same surfaces as the real one. A credential-less "
+                        + "call on a surface it is missing fails on the binding's cast instead of raising "
+                        + "AuthenticationException, so the client sees a connection failure where the server "
+                        + "meant to say 'not authenticated'. Derive the proxy's surface list from "
+                        + "getInterfaces() rather than typing it");
+
+        // The behavioural half, on a surface that is NOT RepositoryEndpoint: the point of the extra surfaces is
+        // that a call arriving on one of them refuses rather than dying on the cast, and asserting only through
+        // RepositoryEndpoint would pass with a single-surface proxy.
+        com.humanfactor.emf.repository.api.MetamodelEndpoint metamodels =
+                (com.humanfactor.emf.repository.api.MetamodelEndpoint) anonymous;
+        assertThrows(com.humanfactor.emf.repository.security.AuthenticationException.class,
+                () -> metamodels.declarationOf(PROJECT),
+                "an anonymous call on the metamodel surface did not raise AuthenticationException");
+
+        // ...and Object's methods are the one thing the handler special-cases, because a proxy that throws from
+        // toString is unusable in a log line. Asserted so that "every call throws" cannot be made true by
+        // breaking them.
+        assertTrue(anonymous.toString().contains("unauthenticated"),
+                "the anonymous endpoint's toString should name what it is, not throw: " + anonymous);
+    }
+
     private static InMemoryProject seed() {
         InMemoryProject p = new InMemoryProject();
         ModelElement book = ModelElement.create(BOOK, "Book");
