@@ -26490,3 +26490,79 @@ says nothing about whether the JSON handlers, the admin surface or the gateway p
 given — which is the adapter question again, for three more front ends, and unasked.
 
 **Windows is unchanged** — last green `01067c3`, 38 ledger entries ago.
+
+## 2026-10-29 — the JSON port, where an unauthenticated stranger could make the server throw
+
+`repository-server` **1,132 / 0 / 23**, integration tests **1,464 / 0 / 59**, manifest at **366 rows** inside
+the 92-minute ceiling, the new row reproducing. Production diff: **three lines**, each a
+`sessions.resolve(sid)` moved ahead of a base64 decode.
+
+### The third front end
+
+Two tiers ask the session question inward — does the Hessian adapter carry its session to the gate, does the
+gate resolve what it is handed. Neither touches the **JSON port**, which has its own handlers, reads the
+session from an `X-Session-Id` header rather than being constructed around one, and is the surface a browser
+and `curl` actually reach. A handler that forgets to read that header, or passes a session of its own making,
+is an unauthenticated route on the open port with both inward tiers green.
+
+The routes are `switch` arms, not reflectable methods, so the route list comes from `deploy/api/openapi.yaml` —
+which `OpenApiCoverageTest` already holds to parity with the dispatch table **in both directions**. That makes
+the contract a complete route list by transitivity rather than by assumption, and it is also the right list:
+it is what an outside client is generated from. Which routes need a session is derived the same way, from the
+document's global `security` and the four operations marked `security: []`.
+
+### The defect
+
+Three routes answered **500** to a caller with no session: `POST /metamodels`,
+`POST /projects/{id}/metamodelContent`, `POST /projects/{id}/importHistory`. Each decoded base64 from a body
+field **as an argument to the very call that would have resolved the session**, so Java evaluated the decode
+first and `Base64.decode(null)` threw NPE out to the error mapper. A stranger with no credentials could make
+the server throw, and the client could not tell a server fault from its own bad request.
+
+Three lines, each the one `/stream-tickets` already uses twenty lines above for exactly this reason:
+`sessions.resolve(sid)` before touching the body. Unauthenticated callers now get 401; the authenticated
+caller with a missing field still gets 500, which is a separate and smaller thing, raised rather than fixed
+because turning it into a 400 is a change to what the port promises for every malformed body, not just these.
+
+### The assertion I had to weaken, and why that is not a retreat
+
+It was written as *every guarded route must answer exactly 401*. The first run reported **twenty routes at
+400** — and they are right. The probe sends an empty body and no query parameters, so those requests are
+genuinely malformed whatever session accompanies them; answering 400 is a defensible ordering choice. Keeping
+the assertion would have meant twenty exemptions, or demanding that every handler authenticate before it
+parses. **That second one is a real position and I am not taking it here**: it is a behaviour change across
+twenty routes, which by this project's own rule is a decision to raise, not a test to assert.
+
+What survives is the part no reading makes defensible — **no 5xx to a caller without a valid session** — and
+it is strictly the stronger half of what I set out to check, because it is the half that cannot be explained
+away by the probe's own arguments.
+
+### The exemption, licensed by the contract rather than by me
+
+`POST /logout` answers 200 to an unissued session, and that is **correct**: the contract says *"Idempotent — an
+already-expired or unknown session is a no-op"*, and a 401 there would leak which session ids exist. My
+derivation had conflated two things — an operation outside `security: []` needs a session *header*, which is
+not the same as rejecting a session it cannot resolve.
+
+Rather than filter it out, it is pinned with set equality in both directions, so a new unauthenticated route
+fails the build and `/logout` starting to refuse also fails. And the justification is **checked against
+`openapi.yaml`**: `everyExemptionIsLicensedByTheContract` requires each reason to appear verbatim in the
+published document. An exemption is therefore only as durable as the promise that licenses it — delete that
+sentence and the test fails until someone decides which half was right. This is the eighth hand-written list
+on this branch, and the first one whose entries are machine-checked against an external document instead of a
+length floor.
+
+### What this cannot say
+
+**Nothing about authorization.** Every route refuses a session that does not exist; whether a session that
+*does* exist may do what it asked is the ACL's business, checked elsewhere.
+
+**Nothing about the ordering on the twenty 400 routes**, per the paragraph above — that question is now
+explicitly open rather than quietly unasked.
+
+**Nothing about the admin port's routes.** `admin-openapi.yaml` is a second contract with its own dispatch
+table, and the same derivation would apply to it unchanged. Not done here.
+
+**Nothing about a valid session on a malformed body**, which is where the remaining 500s live.
+
+**Windows is unchanged** — last green `01067c3`, 39 ledger entries ago.

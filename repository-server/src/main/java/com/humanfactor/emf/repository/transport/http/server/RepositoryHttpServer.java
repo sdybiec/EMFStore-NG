@@ -1058,6 +1058,11 @@ public final class RepositoryHttpServer {
                 return Json.obj("nsUris", new ArrayList<>(server.catalogNsUris(sid)));
             }
             if (method.equals("POST")) {
+                // Authenticate BEFORE decoding. The decode is an argument to the call that would have resolved
+                // the session, so Java evaluates it first: a request with no `content` threw NPE out of
+                // Base64.decode(null) and the port answered 500 -- to a caller with no session at all. One line,
+                // the same one /stream-tickets above uses for the same reason.
+                sessions.resolve(sid);
                 Map<String, Object> body = body(ex);
                 String hash = server.putCatalogMetamodel(sid, (String) body.get("nsUri"),
                         java.util.Base64.getDecoder().decode((String) body.get("content")));
@@ -1170,6 +1175,7 @@ public final class RepositoryHttpServer {
                                 content == null ? null : java.util.Base64.getEncoder().encodeToString(content));
                     }
                     if (method.equals("POST")) {
+                        sessions.resolve(sid); // before the decode: see POST /metamodels
                         server.uploadMetamodel(sid, projectId,
                                 java.util.Base64.getDecoder().decode((String) body(ex).get("content")));
                         return Json.obj("uploaded", projectId);
@@ -1306,6 +1312,7 @@ public final class RepositoryHttpServer {
                     break;
                 case "importHistory":
                     if (method.equals("POST")) {
+                        sessions.resolve(sid); // before the decode: see POST /metamodels
                         byte[] bundle = java.util.Base64.getDecoder().decode((String) body(ex).get("bundle"));
                         server.importHistory(sid, projectId, bundle);
                         return Json.obj("imported", projectId);
