@@ -26337,3 +26337,78 @@ thing worth doing on this adapter.
 both gates were green at `f32a9d77` and the three commits since are this line, tests and documents.
 
 **Windows is unchanged** — last green `01067c3`, 36 ledger entries ago.
+
+## 2026-10-29 — the behavioural half of the adapter trap, and an assertion whose first injection stayed green
+
+`repository-server` **1,131 / 0 / 23**, integration tests **1,462 / 0 / 59**, manifest guards **7 / 7**,
+manifest at **364 rows** against a ceiling raised to 92 minutes. **No production change.**
+
+### The gap, now closed
+
+Named in the last two entries: the structural tier proves every method is overridden rather than inherited,
+and the trap's own description is behavioural — *"the method exists, it is public, it returns the right type,
+and it does the wrong thing."* An override that delegates to something unsecured, or to the secured service
+with a session it invented, is overridden, is green up there, and has no access control. Nothing asserted
+otherwise for any call but one.
+
+So: build the adapter on a session that was **never issued**, drive every method of every surface it serves,
+and require `AuthenticationException` from each. A method that answers never consulted `SessionManager`,
+because resolving an unissued id cannot succeed. **It passes on the first run** — all four surfaces, every
+method, refuses — which is the state this session has learned to distrust, so both assertions were injected.
+
+- **The security assertion is live.** `declarationOf` returning `null` without reaching the secured service —
+  overridden, right return type, no session — reddens it naming `MetamodelEndpoint.declarationOf`, while the
+  structural tier beside it stays **green**. That contrast is the reason the test exists.
+
+### The second assertion's first injection stayed green, and that is the entry
+
+The test's other assertion reads "refused, but not for the session": validation ordered before authentication,
+which would let an anonymous caller learn which arguments a method would have accepted. The javadoc I wrote
+said it "pins the ordering".
+
+The first injection of it — `if (projectId.isEmpty()) throw …` above the delegation — **passed**. `defaultFor`
+hands strings `"x"`, so the check was never tripped and a real ordering defect sat under a green test. The
+branch *is* live: a dereference of the `byte[]` argument in `uploadMetamodel`, whose default is `null`, is
+caught as `MetamodelEndpoint.uploadMetamodel -> NullPointerException`. But the reach is **partial by
+construction** — it catches validation that the type-defaults happen to trip, which is every object parameter
+and no string one.
+
+Stated in the javadoc rather than papered over, because the obvious repair is wrong: making the defaults
+hostile (an empty string) would trip emptiness checks and miss length ones, and **the fix for a sampled
+argument space is not a different sample**. Had the second injection been skipped — the branch having already
+been "proven" by the first assertion's success — the overclaim would have shipped. That is the fifth vacuity
+this session caught by writing the control first, and the first one found in a *claim about a claim*.
+
+### The budget, argued rather than worked around
+
+The previous entry left **no slack at all** and said so: *"The next row argues here, with no slack to spend
+first."* Today it was argued against twice. The first time, one commit ago, the row did not deserve it and was
+dropped, because its injection was already in the manifest under a stronger subject. This time it does, so the
+ceiling went to **92 minutes** with the entry spelling out what the minute buys.
+
+The case is the file's own criterion in its sharpest form: an override that stops consulting the session is
+invisible to *every other check here* — the structural tier passes, every unit test that builds the adapter
+with a valid session passes, the Hessian wide-surface test drives an authenticated client and passes — leaving
+an unauthenticated call served over every guarded transport with **no symptom anywhere**. The thing that fails
+silently is the access check itself.
+
+Retiring was rejected for the reason the criterion gives (ranking a proven row below a new one is the wrong
+instrument) and re-measuring for want of evidence. And the new ceiling leaves **three rows of headroom rather
+than zero**: making a virtue of zero slack is what produced two budget arguments in one day, one of them about
+rounding rather than about a claim.
+
+The ordering assertion got **no row**, deliberately, and the budget entry says why: a row replaying one
+injection of a sampled argument space buys confidence in the sample.
+
+### What this cannot say
+
+**Nothing about an override that consults the session and then ignores the answer.** Resolving the session is
+what this detects; using its result correctly is `SecuredRepositoryService`'s business and is checked there.
+
+**Nothing about string-argument validation ordered before authentication**, per the limit above.
+
+**Nothing about the other three composition surfaces.** This is the adapter's guard. Whether any other class
+the launcher builds has an override that skips its own access check is the same question one surface over, and
+unasked.
+
+**Windows is unchanged** — last green `01067c3`, 37 ledger entries ago.

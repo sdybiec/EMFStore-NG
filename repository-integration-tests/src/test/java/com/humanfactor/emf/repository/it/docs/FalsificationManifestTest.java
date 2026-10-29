@@ -587,7 +587,36 @@ class FalsificationManifestTest {
                             + "NO SPARE ROWS AT ALL, NOT EVEN ROUNDING. At 15.01 s a row, 91 minutes admits "
                             + "exactly 363 and the manifest is exactly 363. Every previous entry had to explain "
                             + "its leftover rows as an artefact of integer division; this one has none to "
-                            + "explain. The next row argues here, with no slack to spend first."));
+                            + "explain. The next row argues here, with no slack to spend first."),
+            new Budget(92, "2026-10-29",
+                    "one minute, one row, and the previous entry's instruction followed: there was no slack, so "
+                            + "this argues. WHAT IT BUYS: "
+                            + "session-reaches-the-secured-service. SessionScopedRepository overrides every "
+                            + "method of the four interfaces it serves, and an override that stops consulting "
+                            + "the session is INVISIBLE TO EVERY OTHER CHECK HERE. The structural tier beside "
+                            + "it asserts the method is overridden and passes; every unit test that drives the "
+                            + "adapter builds it with a VALID session and passes; the Hessian wide-surface test "
+                            + "drives an authenticated client and passes. What is left is an unauthenticated "
+                            + "call served over every guarded transport, with no symptom anywhere -- the "
+                            + "silent-failure criterion this file sets, in its sharpest form, because the thing "
+                            + "that fails silently is the access check itself. The row injects the real shape: "
+                            + "declarationOf returning null without reaching the secured service, overridden, "
+                            + "right return type, no session. "
+                            + "WHY NOT THE OTHER TWO MOVES. Retiring to fund it would mean ranking a proven row "
+                            + "below a new one, which the criterion above names as the wrong instrument. "
+                            + "Re-measuring SECONDS_PER_ROW needs evidence rows got cheaper and there is none. "
+                            + "WHAT WAS NOT BOUGHT, DELIBERATELY. The same test's second assertion -- "
+                            + "validation ordered before authentication -- was injected, watched fail, and left "
+                            + "in the ledger rather than given a row. Its reach is partial by construction: it "
+                            + "catches validation that the type-default arguments trip, and the first injection "
+                            + "of it (an isEmpty check against a default of \"x\") stayed GREEN. A row that "
+                            + "replays one injection of a sampled argument space would buy confidence in the "
+                            + "sample, not coverage. "
+                            + "AND ONE ROW OF SLACK, NOT ZERO. At 15.01 s, 92 minutes admits 367 and the "
+                            + "manifest is 364. The previous entry made a virtue of leaving none and then had "
+                            + "to be argued against twice in one day -- once by a row that did not deserve it "
+                            + "and once by this one. Three rows of headroom is not a licence; the next row "
+                            + "still argues, and now it argues about the claim rather than about rounding."));
 
     /**
      * A full replay stays inside the budget.

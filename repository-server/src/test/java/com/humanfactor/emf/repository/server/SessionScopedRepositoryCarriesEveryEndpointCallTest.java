@@ -222,6 +222,113 @@ class SessionScopedRepositoryCarriesEveryEndpointCallTest {
                 "the anonymous endpoint's toString should name what it is, not throw: " + anonymous);
     }
 
+    /**
+     * <b>Every override delegates <em>with the session</em>, which the structural tier cannot see.</b>
+     *
+     * <p>The tier above proves each method is overridden rather than inherited. That is the structural half of
+     * the trap, and the trap's own description is behavioural: *"the method exists, it is public, it returns the
+     * right type, and it does the wrong thing."* An override that delegates to something unsecured, or to the
+     * secured service with a session it invented, is overridden, is green up there, and has no access control.
+     * Nothing asserted otherwise for any call but one ({@code aDeclaredMetamodelReachesTheGuardedService}).
+     *
+     * <p>So: build the adapter on a session that was never issued, drive <b>every</b> method of every surface it
+     * serves, and require {@link com.humanfactor.emf.repository.security.AuthenticationException} from each.
+     * A method that answers never consulted {@code SessionManager}, because resolving an unissued id cannot
+     * succeed.
+     *
+     * <p><b>The exception type is the whole assertion, not "it threw".</b> Arguments here are type-defaults —
+     * nulls, zeros and {@code "x"} — so almost every one of these calls would also throw if the session check
+     * were skipped and argument validation ran instead. Accepting any {@code RuntimeException} would therefore
+     * pass on an adapter with no session check at all, which is the defect.
+     *
+     * <p><b>What the second assertion does and does not pin, measured by injecting both.</b> It reads
+     * "refused, but not for the session", which is validation ordered before authentication — and it is live:
+     * a dereference of the {@code byte[]} argument placed above the delegation in {@code uploadMetamodel} is
+     * caught, as {@code MetamodelEndpoint.uploadMetamodel -> NullPointerException}. But it only sees validation
+     * that the <em>type-defaults actually trip</em>. The first attempt at this injection was
+     * {@code if (projectId.isEmpty()) throw …}, and {@code defaultFor} hands strings {@code "x"}, so the check
+     * passed and <b>the test stayed green on a real ordering defect</b>. This paragraph originally claimed the
+     * assertion "pins the ordering"; it pins the ordering for arguments whose default is rejected, which is
+     * every object parameter and no string one. Stated rather than fixed by making the defaults hostile: an
+     * empty string would trip emptiness checks and miss length ones, and the fix for a sampled argument space
+     * is not a different sample.
+     */
+    @Test
+    void everyOverrideRefusesASessionThatWasNeverIssued() {
+        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("alice", "pw");
+        SessionManager sessions = new SessionManager(users);
+        SecuredRepositoryService secured =
+                new SecuredRepositoryService(service, sessions, new AclAuthorizationStrategy());
+        SessionScopedRepository adapter =
+                new SessionScopedRepository(secured, new SessionId("never-issued-session-id"));
+
+        List<Class<?>> served = interfacesOf(SessionScopedRepository.class);
+        List<String> answered = new java.util.ArrayList<>();
+        List<String> wrongFailure = new java.util.ArrayList<>();
+        int refused = 0;
+
+        for (Class<?> surface : served) {
+            for (Method m : surface.getMethods()) {
+                if (Modifier.isStatic(m.getModifiers())) {
+                    continue;
+                }
+                Object[] args = Arrays.stream(m.getParameterTypes())
+                        .map(SessionScopedRepositoryCarriesEveryEndpointCallTest::defaultFor)
+                        .toArray();
+                try {
+                    m.invoke(adapter, args);
+                    answered.add(surface.getSimpleName() + "." + m.getName());
+                } catch (java.lang.reflect.InvocationTargetException thrown) {
+                    Throwable cause = thrown.getCause();
+                    if (cause instanceof com.humanfactor.emf.repository.security.AuthenticationException) {
+                        refused++;
+                    } else {
+                        wrongFailure.add(surface.getSimpleName() + "." + m.getName() + " -> "
+                                + cause.getClass().getSimpleName());
+                    }
+                } catch (IllegalAccessException unreachable) {
+                    throw new AssertionError(unreachable);
+                }
+            }
+        }
+
+        // Anti-vacuity: an empty or tiny method set would make every assertion below trivially true, and the
+        // reflection here is exactly the kind of thing that silently resolves to nothing.
+        assertTrue(refused + answered.size() + wrongFailure.size() >= 40,
+                "expected the served surfaces' full method set, saw only "
+                        + (refused + answered.size() + wrongFailure.size()) + " calls — the reflection, not the "
+                        + "adapter, is the likely defect");
+
+        assertEquals(List.of(), answered,
+                "these methods answered a session that was never issued, so they do not reach "
+                        + "SecuredRepositoryService with the session this adapter was built for. Each is "
+                        + "overridden — the structural tier is green — and each is an unauthenticated call "
+                        + "served over every guarded transport");
+        assertEquals(List.of(), wrongFailure,
+                "these methods refused, but not for the session. With type-default arguments that means "
+                        + "validation ran before authentication, so an anonymous caller learns which arguments "
+                        + "a method would have accepted — and the refusal this test is looking for is being "
+                        + "produced by something other than the access check");
+    }
+
+    /** A harmless value of each parameter type, so the session check is what the call reaches first. */
+    private static Object defaultFor(Class<?> type) {
+        if (!type.isPrimitive()) {
+            return type == String.class ? "x" : null;
+        }
+        if (type == boolean.class) {
+            return false;
+        }
+        if (type == long.class) {
+            return 0L;
+        }
+        if (type == int.class) {
+            return 0;
+        }
+        throw new AssertionError("no default for primitive " + type);
+    }
+
     private static InMemoryProject seed() {
         InMemoryProject p = new InMemoryProject();
         ModelElement book = ModelElement.create(BOOK, "Book");
