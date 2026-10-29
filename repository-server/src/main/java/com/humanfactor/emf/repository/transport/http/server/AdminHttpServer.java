@@ -193,6 +193,12 @@ public final class AdminHttpServer {
              com.humanfactor.emf.repository.tracing.TraceContext.Scope trace =
                      com.humanfactor.emf.repository.tracing.TraceContext.begin(
                              exchange.requestHeader(com.humanfactor.emf.repository.tracing.TraceContext.HEADER))) {
+            // Echo the id this request is logged under, exactly as the repository port does and in the same
+            // place — at the edge, so a refusal carries it too. Both ports have always opened this scope and
+            // logged under it; only one of them told the caller, and an operator debugging an admin call is
+            // the reader least able to shrug that off, since the admin port is the one they drive by hand.
+            exchange.setResponseHeader(com.humanfactor.emf.repository.logging.CorrelationContext.HEADER,
+                    com.humanfactor.emf.repository.logging.CorrelationContext.correlationId());
             dispatch0(exchange);
         }
     }
@@ -228,6 +234,11 @@ public final class AdminHttpServer {
             ex.setResponseHeader("Vary", "Origin");
             ex.setResponseHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
             ex.setResponseHeader("Access-Control-Allow-Headers", "X-Session-Id, Content-Type, X-Correlation-Id, traceparent");
+            // The correlation id is now echoed on every response (see handle), and a header a browser cannot
+            // read is one it was not sent: the cross-node console this allowlist exists for would get the id
+            // and no permission to use it. This is the admin port's first expose list, and it names only what
+            // this port actually sends — the repository port's advertises six because it sends six.
+            ex.setResponseHeader("Access-Control-Expose-Headers", "X-Correlation-Id");
             ex.setResponseHeader("Access-Control-Max-Age", "600");
         }
     }

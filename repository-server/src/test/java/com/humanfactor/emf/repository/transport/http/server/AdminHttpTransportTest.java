@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -198,6 +199,46 @@ class AdminHttpTransportTest {
         assertTrue(html.contains("'node'"), "readiness/drain are node-scoped");
     }
 
+    /**
+     * <b>Every admin response echoes the correlation id the request is logged under.</b>
+     *
+     * <h2>Why this port needed it second</h2>
+     *
+     * Both ports have always opened a {@code CorrelationContext} scope from the inbound header and logged
+     * everything under it; only the repository port told the caller. On this port the omission is worse in one
+     * way and better in another: better because nothing advertised it — no expose list, no client field, so
+     * there was no false claim — and worse because the admin port is the one an operator drives by hand, and
+     * "which request was that" is the question they are most likely to be asking.
+     *
+     * <p>Asserted with <b>no {@code Origin}</b> on the request. This is set at the request edge for every
+     * response, and a test that sent an Origin would pass equally if the header were emitted only inside the
+     * CORS branch — which is where someone adding it to this file would most naturally have put it.
+     *
+     * <p>The minted case is the one that pays: the scope generates an id for the logs whether or not the
+     * caller sent one, and until this echo existed an operator calling by hand with {@code curl} had no way to
+     * learn the value their own failure is filed under.
+     */
+    @Test
+    void everyAdminResponseCarriesTheCorrelationIdItWasLoggedUnder() throws Exception {
+        HttpResponse<String> echoed = http.send(
+                HttpRequest.newBuilder(base.resolve("/admin/node"))
+                        .header("X-Correlation-Id", "admin-caller-id").GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals("admin-caller-id", echoed.headers().firstValue("X-Correlation-Id").orElse(null),
+                "the caller's own correlation id did not come back from the admin port, so an operator cannot "
+                        + "confirm the node logged their call under the id they sent");
+
+        HttpResponse<String> minted = http.send(
+                HttpRequest.newBuilder(base.resolve("/admin/node")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        String id = minted.headers().firstValue("X-Correlation-Id").orElse(null);
+        assertNotNull(id,
+                "an admin call that carried no correlation id got none back, while the node minted one for its "
+                        + "own logs anyway -- so the one line an operator would grep for is a value they were "
+                        + "never told");
+        assertTrue(id.length() > 8 && !id.equals("admin-caller-id"), "the minted id is not a fresh value: " + id);
+    }
+
     @Test
     void corsIsOffByDefault() throws Exception {
         HttpRequest req = HttpRequest.newBuilder(base.resolve("/admin/node"))
@@ -223,6 +264,12 @@ class AdminHttpTransportTest {
             assertEquals(204, pf.statusCode());
             assertEquals("https://console.internal", pf.headers().firstValue("Access-Control-Allow-Origin").orElse(""));
             assertTrue(pf.headers().firstValue("Access-Control-Allow-Headers").orElse("").contains("X-Session-Id"));
+            // The id is echoed on every response now, and a header a browser cannot read is one it was not
+            // sent: without this entry the cross-node console that this allowlist exists for would receive the
+            // correlation id and have no permission to use it.
+            assertTrue(pf.headers().firstValue("Access-Control-Expose-Headers").orElse("").contains("X-Correlation-Id"),
+                    "the admin port grants a cross-origin console no read access to the correlation id it "
+                            + "sends: exposed=" + pf.headers().firstValue("Access-Control-Expose-Headers").orElse("<none>"));
 
             // A different origin is not granted CORS.
             HttpRequest other = HttpRequest.newBuilder(corsBase.resolve("/admin/node"))

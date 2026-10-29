@@ -25847,3 +25847,62 @@ run.
 were green at `7f02e40b` and nothing since has touched code.
 
 **Windows is unchanged** — last green `01067c3`, 30 ledger entries ago.
+
+## 2026-10-29 — the admin port's echo, taken on request, and the one line beside it that was mine
+
+`AdminHttpTransportTest` **14 of 14**, `repository-server` **1,129 / 0 / 23**, integration tests 1,457 / 0 / 59,
+docs-tagged green. Production diff: two lines of echo and one of CORS.
+
+### The echo
+
+Raised one entry ago, asked for, done — the same two lines in the same place as the repository port's, at the
+request edge inside the scope that already mints the id, so a refusal carries it too. Both ports have always
+opened that scope and logged everything under it; only one told the caller.
+
+The omission was **better** here in one way and **worse** in another, and both are worth keeping straight.
+Better: nothing advertised it — no expose list, no client field, no test — so unlike the repository port this
+was a missing feature and never a false claim. Worse: **the admin port is the one an operator drives by hand**,
+and *"which request was that?"* is the question they are most likely to be asking. A `curl` against the admin
+port learned nothing about the id its failure was filed under.
+
+### The line beside it that nobody asked for
+
+The admin port published **no `Access-Control-Expose-Headers` at all**, which was exactly my stated reason it
+made no false claim. Echoing without exposing would have created the asymmetry in the other direction — the
+header sent, and a cross-origin console unable to read it — which is this session's own line that *a header a
+browser cannot read is one it was not sent*. So the port grew its first expose list, naming only
+`X-Correlation-Id`: the one response header it sends that a browser needs permission for, where the repository
+port's names six because it sends six. **Flagged as mine**, with the reason, rather than folded in silently.
+
+### Falsified per wire, because they are two
+
+- **The echo removed** → only `everyAdminResponseCarriesTheCorrelationIdItWasLoggedUnder` fails, on the
+  echoed-id half.
+- **The expose list removed** → only the CORS test's new assertion fails, printing `exposed=<none>`.
+
+The echo test sends **no `Origin`** on purpose: this is set for every response, and a test that sent one would
+pass equally if the header were emitted inside the CORS branch — which is where someone adding it to that file
+would most naturally have put it, since the file's other CORS assertions all live there.
+
+### A document the change made stale, fixed with it
+
+`docs/logging.md` had just been updated — by me, one commit earlier — to record the admin port as *not*
+echoing, with the reason. That sentence is now false, so the table says both ports echo, and the section that
+listed "two things it does not do yet" lists one. **The page that documents the asymmetry outlived the
+asymmetry by a single commit**, which is the shortest-lived stale document this ledger has recorded and the
+cheapest to catch: the person who wrote it was the person who removed its subject.
+
+### What this cannot say
+
+**Nothing about a browser reading the admin header.** Same gap as the repository port's trio, one surface
+over: the expose list is asserted as a string, and no tier makes a cross-origin request to the admin port.
+`run-cors-exposure.mjs` could be pointed at it — the harness starts a node with both ports — which makes this
+a known extension rather than an open question.
+
+**Nothing about `traceparent`**, still read inbound on both ports and echoed on neither; unclaimed, so a
+decision rather than a defect.
+
+**No sweep or torture run.** Three lines of production on a surface the gate covers through
+`AdminHttpTransportTest` and the admin SSE tests; both gates were green at `7f02e40b`.
+
+**Windows is unchanged** — last green `01067c3`, 31 ledger entries ago.
