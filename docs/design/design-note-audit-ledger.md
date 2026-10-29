@@ -25703,3 +25703,59 @@ fixture-shaped coverage this session keeps finding — and in that one case the 
 `web-ci`'s 19 tiers rather than by nothing.
 
 **Windows is unchanged** — last green `01067c3`, 27 ledger entries ago.
+
+## 2026-10-29 — the sweep at 53: one red, and it was the copy of a number that was still typed
+
+**53 of 53 at `d5b555c9`**, from 52 of 53 at `10c99a33`. The first full gate run since `6a5c2490`, across
+five commits and four production surfaces — the server, `repository-core`, the Java client and the JS client.
+The one red is the entry.
+
+### What only a sweep could find
+
+`ci-tiers.test.ts` holds the **second** computation of the live-browser-tier total: in JavaScript, with its own
+workflow parser, deliberately independent of Java's `BrowserTierCountsTest`. Its sum was derived. Its
+expectation was the literal **229**.
+
+Adding `run-cors-exposure.mjs` moved the real total to 238. The map moved. The Java guard moved — it had
+refused until I moved it. This literal did not. **Of the pair, the hand-maintained half is the half that went
+wrong**, which is the sixth hand-maintained number on this branch to drift, and it drifted *inside a test
+whose own comment is about two readers surviving drift*.
+
+It had passed `web-ci` 19/19 an hour earlier, because that run happened **before** the workflow step existed.
+Nothing short of a full sweep after the change would have caught it: the tier-adding commit's own checks were
+all run against a tree where the tier was not yet in a workflow.
+
+### The falsification corrected the claim I was about to write
+
+The expectation now reads the map. I wrote, and was about to commit, that both guards compute one published
+number so a wrong total reddens both. **Setting the map's heading to 237 reddens the JS test and leaves
+`BrowserTierCountsTest` green.** The Java side parses the row's *arithmetic* (`161 + 77 torture = 238`); the
+JS side parses the row's *heading*. They are not two readings of one number — they are one reading each of
+**two separate statements the map makes** about one number, and the pair pins both where neither alone would.
+That is a better property than the one I assumed, and it is in the comment as measured.
+
+The sweep also confirmed the total from a third direction: the seventeen `browser-e2e` tiers' printed counts
+sum to 238 exactly.
+
+### What that edit broke, and which check saw it
+
+Three new imports went in **between** a `@ts-expect-error` directive and the import it suppressed, leaving the
+directive unused and `declared-count.mjs` unsuppressed. `npx vitest run` passed throughout — vitest does not
+typecheck — and `ci-tiers.test.ts` reported 19/19 while the module would not compile. Only the `typecheck`
+tier saw it. **A test passing is not a tier passing**, which is the same shape as this session's two
+notification overclaims one level down: the green you read has to be the green you need.
+
+### Housekeeping worth recording
+
+Postgres was reaped **twice** during this round and restarted immediately before each sweep; the
+`-Ppostgres-it` tier passed in the final run, which is what the pre-flight pair is for. `staleArtifacts([])`
+was `[]` before both sweeps and the `~/.m2` install was current, so the two-command check held — and this was
+the first sweep of the session where no freshness guard refused anything.
+
+### What this cannot say
+
+**Nothing about the torture tiers**, which are not in `--all`. The last run was 1,450/0/41 at `6a5c2490`, five
+commits back; the production changes since are the correlation echo, the residency headers, the typed 451, the
+resolver guard and `parseUsers`, and none of the gated classes touch them.
+
+**Nothing about Windows**, as ever — last green `01067c3`, 28 ledger entries ago.
