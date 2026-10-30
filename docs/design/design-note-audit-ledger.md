@@ -27555,3 +27555,46 @@ javadoc.
 total is one number and this sweep did not isolate them.
 
 **Windows is green** — last green `1c13949`, 7 ledger entries ago.
+
+## 2026-10-30 — the torture pair at `110a8915`, and what a green there does not cover
+
+**Torture: 1,471 / 0 / 41 with the flag against 1,471 / 59 without — delta exactly 18**, which is the
+invariant and the only thing that confirms the gate opened. Docs-tagged **108 / 0 / 0**, run after the
+measurement finished rather than during it.
+
+Paired with the sweep two entries ago (53/53 at `3bf3a39f`), both gates are now green across this session's
+work.
+
+### What this run cannot cover, which is most of why it was run
+
+**No torture class reaches the code added since the last torture run.** The seven gated classes drive the
+engine, persistence, HTTP and Hessian paths under contention; the interval since `3d1ecebb` is four test files
+and a pile of documents. So a green here is a statement about the engine and persistence paths holding, **not**
+about the TLS, route-sweep or session guards added in between.
+
+The reason to run it anyway is narrower and worth stating rather than implying: those four files landed in
+`repository-integration-tests`, which is the module the torture command builds and which also holds the
+`it.build` scans that read compiled output across the whole reactor. A new test file there can break the run
+without touching anything the torture classes exercise. It did not, and that is the whole finding.
+
+### Timing, one line
+
+`TortureContentionTest` 211.1 s and `HttpTortureTest` 175.4 s — the wait-bound pair flat to the ~1–2% it holds
+to across machines, tolerance quoted and endpoints not. Nothing else is claimed: the CPU-bound classes move
+1.2–1.5× for no reason, and one sample per run cannot separate that from a change. The diff is documents and
+tests, so there is no hypothesis for a stopwatch to test.
+
+### A rule followed rather than bent
+
+The `CLAUDE.md` rewrap was committed while this run was in flight, and the docs guards were deliberately **not**
+run until it finished — *no edits and no `mvn` while a measurement is in flight*, because a second Maven build
+contends for the same `target/` trees and skews the timings the run exists to produce. Committing is not an
+edit: it writes to `.git`, and the working tree was already in its final state before the run started. The
+commit message said the verification was outstanding and that anything the guards objected to would follow in
+its own commit. They objected to nothing, so this entry is the follow-up and there is no second commit to make.
+
+Worth recording because the alternative was tempting and wrong in both directions: running the guards anyway
+would have corrupted a fifteen-minute measurement to check a markdown rewrap, and deferring the commit would
+have left the tree dirty across a long run for no benefit.
+
+**Windows is green** — last green `1c13949`, 8 ledger entries ago.
