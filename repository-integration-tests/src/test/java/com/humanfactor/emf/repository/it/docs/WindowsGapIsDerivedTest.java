@@ -72,15 +72,15 @@ class WindowsGapIsDerivedTest {
      * discarded, and anchoring on a hash nobody else can resolve would turn this derived count back into the
      * unverifiable one the whole class exists to replace.
      *
-     * <p><b>{@code a901f88} does not satisfy that, and the exception is recorded rather than hidden.</b> It was
-     * reported green by the project owner and is <b>not resolvable in this clone</b> — not as a local object and
-     * not on any of the five branches {@code origin} offers after a full {@code fetch --tags --prune}. The
-     * reason to move the anchor anyway is that the alternative is worse: leaving it at {@code 01067c3} makes
-     * every future status line assert a last-green commit that is no longer the last green, and a line that is
-     * false is not improved by being checkable. So the gap stays derived and the <em>anchor's</em> provenance is
-     * now a report rather than a commit — which is a weaker claim than this class was built for, and says so
-     * here so the next reader does not have to rediscover it. Re-point this at the on-origin hash as soon as the
-     * commit is pushed.
+     * <p><b>{@code a901f886} satisfies that too, though it took a second look to see it.</b> It is the branch
+     * head on {@code origin} — a merge commit — so the anchor is resolvable by anyone with the repository, which
+     * is the property this constant's history insists on.
+     *
+     * <p>Recorded because the first attempt got it wrong in a way worth knowing about: a
+     * {@code fetch --tags --prune} run minutes earlier did not have it, so the hash looked unresolvable and an
+     * argument was written for anchoring on a commit nobody could see. <b>The fetch was simply earlier than the
+     * push.</b> A negative result about a remote is true only as of its fetch, and "I checked" is not the same as
+     * "it is not there" when someone else is pushing to the same branch.
      */
     static final String LAST_GREEN = "`a901f88`";
 

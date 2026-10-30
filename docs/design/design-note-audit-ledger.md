@@ -26950,3 +26950,66 @@ message about something those checks never reach invites exactly the wrong infer
 an observation handed in, not a result this branch produced.
 
 **Windows is green** — last green `a901f88`, 0 ledger entries ago.
+
+## 2026-10-30 — the entry above was wrong about its own anchor: `a901f886` is on origin
+
+Docs-tagged **108 / 0 / 0**, integration tests green, `WindowsGapIsDerivedTest` green with the gap derived.
+The entry above stands as written, per this document's rule, and this one says what is false in it.
+
+### What it got wrong
+
+It argues at length that `a901f88` is *"not resolvable in this clone — not as a local object and not on any of
+the five branches `origin` offers after a full `fetch --tags --prune`"*, and builds a whole justification for
+anchoring on a hash nobody can see.
+
+**It is `a901f886`, and it is the branch head on `origin`.** A merge commit, resolvable by anyone with the
+repository — exactly the property the constant's history insists on. The anchor needs no exception and the
+argument above is answering a question that does not exist.
+
+### Why the check said otherwise, which is the part worth keeping
+
+The `fetch --tags --prune` ran **minutes before the push that created it**. The negative was true when it was
+taken and false by the time it was written down.
+
+That is a failure mode this session has not had before, and it is not the usual one. It is not a vacuous check,
+a miscalibrated control or an unverified claim — the command was right, the output was read correctly, and the
+conclusion followed. **A negative result about a remote is true only as of its fetch.** On a branch somebody
+else is pushing to, "I fetched and it is not there" is a statement about a moment, and writing it into a
+document converts it into a statement about the world. The tell was available and ignored: the push that
+followed was rejected non-fast-forward, which is the same fact arriving a second time.
+
+### The branch is shared, and the second reading of that was wrong too
+
+The first account of the merge said the remote *"carried a session's worth of work I did not have — including
+'A path's spelling reached `Class.forName`, and Windows said so'"*. **Also false, and checked this time rather
+than inferred from the commit log.** Seventeen commits were new to my history by SHA, and the merge added
+**no content at all** beyond my own two files: `BinaryVersionCodec.java` is byte-identical at both ends, the
+`Class.forName` guard was already present at `82ed5255`, and `repository-server` and the integration module
+report the same 1,132 and 1,467 tests as before the merge.
+
+What the remote held were **duplicate commit objects** — the same changes, already in my tree, re-committed
+and re-merged on the other session's line. Two sessions pushing and pulling the same branch produce exactly
+that: five "Merge branch 'X' of … into X" commits and a parallel copy of each change. It is why the merge was
+clean and why nothing moved.
+
+**"New commits" and "new work" are different questions**, and `git log HEAD..origin/branch` answers only the
+first. The diff answers the second, and it is one command further on.
+
+### What is now true, and the gap arithmetic
+
+`LAST_GREEN` is `a901f886`, the entry above carries the matching heading, and the guard derives the gap rather
+than taking anyone's word for it. Its javadoc records the fetch-timing mistake at the constant, since that is
+where a future reader will look when they wonder why the anchor moved to a merge commit.
+
+### What this still cannot say
+
+**Nothing about this branch's head being green on Windows.** `a901f886` is a merge of my work up to
+`82ed5255` with that other session's — so unlike the previous entry's claim, it *does* contain this session's
+eleven commits of HTTP, session and contract changes. What it does not contain is the two commits since, which
+are the anchor move and this correction. Both are documentation and one test constant, so the risk is slight;
+"slight" is not "none" and the Windows build is the one gate this environment cannot run.
+
+**Nothing about why Windows went green.** The likely cause is on the other session's side and is theirs to
+describe.
+
+**Windows is green** — last green `a901f88`, 1 ledger entries ago.
