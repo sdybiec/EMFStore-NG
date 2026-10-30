@@ -27197,3 +27197,61 @@ a test that asserts nothing about it would pass unnoticed, which is the next que
 asked here.
 
 **Windows is green** — last green `1c13949`, 1 ledger entries ago.
+
+## 2026-10-30 — certificate rotation, and a test that asserted less than its own javadoc claimed
+
+Integration tests **1,470 / 0 / 59**, docs-tagged **108 / 0 / 0**. No production change: rotation works and had
+no witness, on any of the three ports.
+
+### The gap, named one entry ago and closed here
+
+`Node.reloadTls()` and `POST /admin/node/tls-reload` exist so a certificate can be rotated without a restart:
+each configured port holds a `ReloadableSslContext` and the reload swaps them. **No test asserted it on any
+port.** The launcher states the failure it fears, in the comment on wiring the command only when something is
+rotatable: *"an operator told the certificate was reloaded when nothing changed, which is discovered when the
+old one expires and the reassuring log line is months old."*
+
+That sentence says what to test: not whether the call returns, but whether it **reads**.
+
+### No second certificate needed, which is why this was cheap
+
+The obvious test rotates to a different cert and watches the port serve it; that needs two keystores and the
+repository ships one. **Re-reading is observable without a second cert**: point the node at a copy, delete the
+copy, call the reload. A reload that genuinely re-reads must fail; one that returns happily is reusing a
+context it already holds, which is the operator-reassured-by-a-no-op failure in the form it can be caught in.
+The positive half is required too — a reload with the file present must leave the ports serving, or "it
+re-reads" would also be satisfied by a reload that destroys the connector.
+
+### The injection that passed, and what it exposed
+
+Written first as one test: all three ports from one keystore, reload with the file present, then delete and
+require a throw. Green. Then the injection — stop the **repository** port re-reading — and **it stayed green.**
+
+The reload swaps all three contexts from the same path, so with the repository port broken the admin or binary
+port threw on the deleted file and the assertion was satisfied by a port other than the broken one. The claim
+the test could support was *"some configured port re-reads"*; its javadoc said *"every TLS port"*. A gap between
+a test's assertion and its own stated claim, which is the shape this session has now found in its own work
+four times, and the only instrument that has ever caught it is injecting.
+
+So the re-read is now checked with exactly **one** port TLS at a time — three launches, for the one reason that
+matters: with a single context to swap, the throw can only have come from the port under test. Re-injected, it
+fails naming *"the repository port's tls-reload succeeded with its keystore deleted"*.
+
+The combined test stays, with the claim it can actually support: all three ports serve, and one reload call
+leaves all three serving. That is the launcher's *"shared by whichever server binds that socket, so
+Node.reloadTls can swap all of them at once"*, which also had no test.
+
+### What this cannot say
+
+**Nothing about a rotated certificate actually being served.** The assertion is that the path is re-read, not
+that a new identity reaches the handshake. Proving that needs a second keystore — generating one in-test, which
+is a piece of work and a dependency on key generation in the build — and it is the stronger claim, still open.
+
+**Nothing about the admin route.** `POST /admin/node/tls-reload` is wired to this same `Runnable` and the route
+itself is driven only by the operator-reads sweep, which asks for a status rather than an effect. The
+`Runnable` is what carries the behaviour and it is now asserted.
+
+**Nothing about a reload under load.** The swap happens while connections are open; nothing here holds one
+across it.
+
+**Windows is green** — last green `1c13949`, 2 ledger entries ago.
