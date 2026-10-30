@@ -27369,3 +27369,78 @@ means a run reports one broken port rather than all of them.
 **Nothing new about expiry or in-flight connections** — both still only reasoned about, as recorded last entry.
 
 **Windows is green** — last green `1c13949`, 4 ledger entries ago.
+
+## 2026-10-30 — two claims in the last three entries were false: a test I never looked for
+
+Integration tests **1,471 / 0 / 59**, docs-tagged **108 / 0 / 0**. No production change. This corrects the
+framing of three entries; the tests they added keep their value, and the javadocs that asserted the false
+history are fixed.
+
+### What was false
+
+`TlsRotationOnALaunchedNodeTest` has existed in `it/launch/` throughout. It boots a node with **all three
+ports TLS including Hessian**, drives the Hessian port over TLS, rotates through the operator route
+(`admin.reloadTls()`), asserts the `node-tls-reload` audit record, asserts every port keeps serving, and has a
+second test for a node with no certificate **refusing the rotation rather than reporting one**.
+
+Against that:
+
+- *"of the three transports a node can expose, the binary one was the only one whose TLS had no evidence
+  behind it … never once connected to"* — **false.** That test connects to it over TLS and asserts it serves.
+- *"No test asserted [rotation] on any of the three ports"* — **false.** That test rotates all three, through
+  the operator surface, and even covers the reassuring-no-op case I described as unasserted.
+
+### Why the search missed it, twice, in two different ways
+
+**The binary-TLS claim rested on a name scan.** The config-key probe reported
+`vellum.hessian.tls.keystore` as named by no Java test. That was *true* — and the inference from it was wrong,
+because `TlsRotationOnALaunchedNodeTest` builds its `ServerLauncher.Config` **positionally**: the keystore is
+the eighteenth argument and no key name appears anywhere in the file. **Name-matching cannot see positional
+construction.** I confirmed the keys appeared in "exactly two files" with a grep for `hessianTls`, which a
+positional call does not contain either, and read two confirmations of the same blind spot as corroboration.
+
+**The rotation claim rested on nothing.** I grepped `reloadTls` in `ServerLauncher.java` and asserted that no
+test covered it. The test tree was never searched. That is not a subtle failure.
+
+### The irony is in that test's own javadoc
+
+It explains the instrument this whole session has been using, and the sentence is about this exact mistake:
+*"asking 'does anything mention this?' and asking 'does the composition root build one?' are different
+questions, and only the first had been asked."* It was written about `ReloadableSslContext` being referenced
+but never constructed. I failed by asking a **third** bad question — *does any test mention this key's name?* —
+and the file that would have told me so was the one I did not open.
+
+### What the three new tests actually add, which is less than claimed and not nothing
+
+- **Binary port TLS in isolation**, with the other two ports plaintext so a failure cannot be a general TLS
+  problem, plus the **negative half**: a plaintext Hessian client cannot drive the port. The existing test has
+  all three TLS at once and no plaintext-refusal.
+- **The re-read property**, per port: delete the configured keystore and the reload must refuse. The existing
+  test uses the same keystore on both sides of the reload, so it cannot distinguish a reload that re-reads from
+  one that reuses the context it holds.
+- **The identity actually changing**: serves B, refuses A. The existing test asserts the ports *survive* a
+  rotation, never that what they present afterwards is different.
+
+Three real properties. The work stands; the claims about what preceded it do not, and the javadocs now say so
+at the point a reader would otherwise be misled.
+
+### The methodological finding, which is the part worth keeping
+
+The probe that started this — *which config keys does no test name?* — is **not a coverage instrument**, and
+the same day's two runs of it demonstrate both failure directions. Per-file it under-reported, counting a parse
+assertion as effect coverage because its file launched nodes elsewhere. Per-method it over-reported **34 of 76
+keys**, which by this project's own standard (a rule firing on most is reporting a category error) is the tell:
+`vellum.repository.tls.keystore` was on that list while a launching test exercises it positionally.
+
+A key's name is not its coverage, in either direction. The question "is this key's effect asserted" is not
+reachable by matching strings, and the honest conclusion is to stop asking it that way rather than to tune the
+regex — which is what the 45% was saying before I had a name for it.
+
+### What this cannot say
+
+**Nothing about whether other claims in this session rest on the same mistake.** Two did. The scans that
+produced the composition-setter and route findings resolved *receivers* and *contracts* rather than names, and
+the admin-CORS defect was confirmed by a launched-node test rather than by a grep — but "I checked differently"
+is an argument, and the only reason these two were caught is that an unrelated probe surfaced a filename.
+
+**Windows is green** — last green `1c13949`, 5 ledger entries ago.

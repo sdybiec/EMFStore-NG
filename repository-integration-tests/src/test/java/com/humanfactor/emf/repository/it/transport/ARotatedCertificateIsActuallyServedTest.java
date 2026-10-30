@@ -34,6 +34,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * claim: re-reading a path says nothing about whether the identity the port presents afterwards is the new one.
  * A reload could read the file, parse it, and install nothing.
  *
+ * <p>{@code TlsRotationOnALaunchedNodeTest} does not close it either: it rotates every port on a live node and
+ * asserts each keeps <b>serving</b>, with the same keystore on both sides of the reload, so the identity it
+ * presents afterwards is never compared to anything.
+ *
  * <p>That gap was recorded as open, with the reason: it needs a <b>second certificate</b>, and the repository
  * ships one keystore. The cost was overestimated. {@code keytool} is part of the JDK the tests already run on,
  * so generating a second identity is a process spawn and not a build dependency — and this module already

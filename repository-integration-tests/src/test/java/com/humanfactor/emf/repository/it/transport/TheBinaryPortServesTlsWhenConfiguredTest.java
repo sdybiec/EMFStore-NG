@@ -38,15 +38,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code vellum.hessian.tls.keystore} and {@code vellum.hessian.tls.password}, and they appeared in exactly two
  * files in the whole repository: the key registry and {@code ServerLauncher}.
  *
- * <p>The repository port's TLS keystore and the admin port's both have tests —
- * {@code ServerLauncherTest.theRepositoryPortServesHttpsWhenaKeystoreIsConfigured} and its admin twin. So of
- * the three transports a node can expose, the <b>binary</b> one was the only one whose TLS had no evidence
- * behind it: parsed, validated, handed to {@code ReloadableSslContext}, and never once connected to.
+ * <p><b>The conclusion drawn from that was wrong, and is corrected here rather than quietly dropped.</b> This
+ * javadoc originally said the binary port's TLS "had no evidence behind it … never once connected to".
+ * {@code TlsRotationOnALaunchedNodeTest} had been connecting to it over TLS and asserting it serves, since
+ * before this test was written. The scan was right that no test <em>names</em> those keys and the inference was
+ * wrong: that test builds its {@code ServerLauncher.Config} <b>positionally</b>, so the keystore reaches the
+ * eighteenth argument and no key name appears anywhere. <b>Name-matching cannot see positional construction.</b>
  *
- * <p>That is a thinner claim than the half-wires this session has been chasing — the code was not wrong, it was
- * unwitnessed — and it is the kind of gap where "configured" and "working" diverge quietly. A keystore of the
- * wrong type, a context built but not installed on the connector, a protocol mismatch: each fails only when
- * somebody turns it on, and the first person to turn it on is in production by definition.
+ * <p>What this test does add, which that one does not: the binary port TLS <b>in isolation</b> — the other two
+ * ports plaintext, so a failure here cannot be a general TLS problem — and the <b>negative half</b>, that a
+ * plaintext Hessian client cannot drive the port. Without the second, "it works over TLS" would also be true of
+ * a port still serving cleartext beside it.
  *
  * <h2>What is asserted</h2>
  *

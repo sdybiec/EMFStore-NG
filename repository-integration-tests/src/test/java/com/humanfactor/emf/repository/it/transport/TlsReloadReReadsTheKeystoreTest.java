@@ -38,8 +38,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * Certificate rotation without a restart is what {@code Node.reloadTls()} and the
  * {@code POST /admin/node/tls-reload} route exist for: each configured port holds a
- * {@code ReloadableSslContext} and the reload swaps them. <b>No test asserted it on any of the three ports.</b>
- * Named as a gap when the binary port's TLS got its first test, and closed here.
+ * {@code ReloadableSslContext} and the reload swaps them.
+ *
+ * <p><b>This javadoc claimed "no test asserted it on any of the three ports", and that was false.</b>
+ * {@code TlsRotationOnALaunchedNodeTest} rotates all three on a live node through the operator route, asserts
+ * the {@code node-tls-reload} audit record, asserts every port keeps serving afterwards, and covers a node with
+ * no certificate refusing the rotation rather than reporting one. The claim was made without grepping the test
+ * tree for {@code reloadTls} at all — only {@code ServerLauncher} was searched.
+ *
+ * <p>What is genuinely new here is narrower and worth having: that test proves the ports <b>survive</b> a
+ * reload. It does not change the keystore, so it cannot distinguish a reload that re-reads the configured path
+ * from one that reuses the context it already holds — which is the operator-reassured-by-a-no-op failure. That
+ * is what this adds, per port.
  *
  * <p>The launcher states the failure it is worried about, in the comment on wiring the command only when
  * something is rotatable: *"an operator told the certificate was reloaded when nothing changed, which is
