@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 
 // Kept on one line: the directive below suppresses the error on the line that follows it, and splitting this
 // import across two put the untyped-module error on the second, where nothing covered it.
 // @ts-expect-error — plain .mjs loader, shared by the parity harnesses and the tier runner; no types published.
-import { linkedPackages, moduleOfJar, serverDistSourceDirs, serverDistStaleness, staleDependencyDists, staleLinkedDists } from "../../vellum-engine-mergecore/parity/freshness.mjs";
+import { engineBundleSources, engineBundleStaleness, linkedPackages, moduleOfJar, serverDistSourceDirs, serverDistStaleness, staleDependencyDists, staleLinkedDists } from "../../vellum-engine-mergecore/parity/freshness.mjs";
 
 /**
  * **The third freshness surface: the `file:`-linked package dists.**
@@ -293,5 +293,123 @@ describe("serverDistSourceDirs, against this checkout", () => {
   it("does not reach repository-client, which the dist does not package", () => {
     const dirs: string[] = serverDistSourceDirs();
     expect(dirs.some((d) => d.includes(`repository-client${sep}src${sep}main`))).toBe(false);
+  });
+});
+
+/**
+ * **The first freshness surface, and the last of the three to get a test.**
+ *
+ * A stale engine bundle is the worst of the three to run against: the five parity harnesses compare Java bytes
+ * against JavaScript bytes, so a bundle two rebuilds old means the parity corpus agrees with an engine nobody
+ * is shipping, and agrees loudly. The rule itself had no test — the previous entry closed the server dist's and
+ * recorded this one as still open.
+ *
+ * <h2>What is worth asserting here is not the comparison</h2>
+ *
+ * `source.at <= newestUnder(bundle).at` is one line and hard to get wrong. The fragile parts are the **source
+ * list**, which is hand-written and silently narrows when a path stops existing, and the two properties that
+ * read like accidents and are decisions: the pom being an input, and whole source roots rather than the
+ * transpile closure.
+ */
+describe("engineBundleSources, against this checkout", () => {
+  /**
+   * **The floor, and the same vacuity as the server dist's by a different route.** `newestOf` skips a path that
+   * is not there, so a renamed module or a relocated source root drops an input with nothing saying so: the
+   * guard narrows, keeps passing, and stops watching whatever left. With all four gone it answers `at: 0` and
+   * the bundle is never stale.
+   */
+  it("names four inputs and every one of them exists", () => {
+    const sources: string[] = engineBundleSources();
+    expect(sources).toHaveLength(4);
+    for (const path of sources) expect(existsSync(path), `${path} is no longer in the checkout`).toBe(true);
+  });
+
+  /**
+   * The pom is in the list because `vellum-engine-mergecore`'s antrun `replace` rules rewrite the copied
+   * sources, so editing it changes what the transpiler sees without any `.java` file changing. It is the one
+   * input a tidying pass would remove as "not a source", which is why it is named rather than counted.
+   */
+  it("includes the pom, whose antrun rules change what gets transpiled", () => {
+    expect(engineBundleSources().some((p: string) => p.endsWith(`vellum-engine-mergecore${sep}pom.xml`))).toBe(true);
+  });
+});
+
+describe("engineBundleStaleness, over a built bundle", () => {
+  /** A bundle directory at `bundleAt`, and source files at `srcAt`, both in seconds. */
+  function built({ srcAt, bundleAt }: { srcAt: number; bundleAt: number }) {
+    const root = mkdtempSync(join(tmpdir(), "vellum-bundle-"));
+    const bundle = join(root, "bundle");
+    mkdirSync(bundle, { recursive: true });
+    const out = join(bundle, "engine.js");
+    writeFileSync(out, "");
+    utimesSync(out, bundleAt, bundleAt);
+
+    const write = (name: string) => {
+      const at = join(root, name);
+      writeFileSync(at, "");
+      utimesSync(at, srcAt, srcAt);
+      return at;
+    };
+    const core = write("core.java");
+    const pom = write("pom.xml");
+    return { bundle, core, pom, sources: [core, write("client.java"), pom] };
+  }
+
+  it("says nothing when the bundle was built after its sources", () => {
+    const b = built({ srcAt: 1_000, bundleAt: 2_000 });
+    expect(engineBundleStaleness(b.bundle, b.sources)).toBeNull();
+  });
+
+  it("names the source that aged it and the rebuild that fixes it", () => {
+    const b = built({ srcAt: 2_000, bundleAt: 1_000 });
+    expect(engineBundleStaleness(b.bundle, b.sources)).toEqual({
+      what: "the transpiled engine bundle",
+      source: b.core,
+      hint: "mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package -DskipTests",
+    });
+  });
+
+  /**
+   * **The pom alone ages the bundle**, which is the half that would disappear if the list were narrowed to
+   * things that look like sources. The two `.java` files here are older than the bundle, so only the pom can
+   * make this stale.
+   */
+  it("is stale when only the pom moved, no source file having changed", () => {
+    const b = built({ srcAt: 1_000, bundleAt: 2_000 });
+    utimesSync(b.pom, 3_000, 3_000);
+    expect(engineBundleStaleness(b.bundle, b.sources)).toEqual({
+      what: "the transpiled engine bundle",
+      source: b.pom,
+      hint: "mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package -DskipTests",
+    });
+  });
+
+  /**
+   * **The over-refusal is deliberate, so it is pinned.** The rule watches whole `src/main/java` roots rather
+   * than the include/exclude closure the pom declares, so a file the transpiler never reads still refuses the
+   * tier. The tempting optimisation — narrow it to the transpiled set — means a second copy of the pom's rules
+   * in JavaScript that can drift silently, against a cost of one ~18-second rebuild. A test that only ever
+   * aged a transpiled file would leave that trade undefended.
+   */
+  it("refuses on a file inside a watched root even when nothing transpiles it", () => {
+    const root = mkdtempSync(join(tmpdir(), "vellum-bundle-"));
+    const bundle = join(root, "bundle");
+    mkdirSync(bundle, { recursive: true });
+    const out = join(bundle, "engine.js");
+    writeFileSync(out, "");
+    utimesSync(out, 2_000, 2_000);
+
+    const sourceRoot = join(root, "repository-core", "src", "main", "java");
+    mkdirSync(join(sourceRoot, "server", "internal"), { recursive: true });
+    const untranspiled = join(sourceRoot, "server", "internal", "NeverTranspiled.java");
+    writeFileSync(untranspiled, "");
+    utimesSync(untranspiled, 3_000, 3_000);
+
+    expect(engineBundleStaleness(bundle, [sourceRoot])?.source).toBe(untranspiled);
+  });
+
+  /** The documented convention, shared with the server dist's rule: a missing artifact is the caller's to report. */
+  it("reports nothing for a bundle that was never built", () => {
+    expect(engineBundleStaleness(join(tmpdir(), "vellum-no-such-bundle"), [])).toBeNull();
   });
 });

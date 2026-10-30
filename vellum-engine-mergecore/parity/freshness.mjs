@@ -61,18 +61,42 @@ const BUNDLE_REBUILD = "mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore c
  * `client.src`, and its own), plus the pom itself — whose antrun `replace` rules rewrite the copied sources, and
  * so change what the transpiler sees without any source file changing.
  *
+ * <h2>Whole source roots, deliberately, and the pom is not an afterthought</h2>
+ *
+ * These are the entire `src/main/java` trees and not the narrower include/exclude closure the pom declares, so
+ * the rule over-refuses on files the transpiler never reads. That is the documented trade: the alternative is a
+ * second copy of the pom's rules in JavaScript, which can drift silently, and over-refusing costs one ~18-second
+ * rebuild. The pom belongs in the list for a reason that is easy to tidy away — it is not a source file, so a
+ * pass cleaning up "sources" would drop it, and the antrun rewrites mean a pom edit alone changes what gets
+ * transpiled.
+ *
+ * <p><b>Hand-written, which is why the test asserts they all exist.</b> {@link newestOf} skips a path that is
+ * not there, so a renamed module or a moved source root narrows this list in silence and the guard stops
+ * watching whatever left it — the same vacuity the server dist's jar mapping has, reached by a different route.
+ */
+export function engineBundleSources(root = REPO_ROOT) {
+  return [
+    join(root, "repository-core/src/main/java"),
+    join(root, "repository-client/src/main/java"),
+    join(root, "vellum-engine-mergecore/src/main/java"),
+    join(root, "vellum-engine-mergecore/pom.xml"),
+  ];
+}
+
+/**
+ * Is the transpiled bundle behind the sources it was built from?
+ *
+ * <p>Parameterised for the reason the server dist's rule was moved: a rule that can only be run against the real
+ * checkout can only be exercised in the states a container happens to be in, and `engineBundleStaleness` was the
+ * last of the three surfaces with no test at all.
+ *
  * @returns {{what: string, source: string, hint: string} | null} the staleness, or null when the bundle is current
  *          or absent (absent is not this module's problem — callers report a missing bundle themselves)
  */
-export function engineBundleStaleness() {
-  if (!existsSync(BUNDLE_DIR)) return null;
-  const source = newestOf([
-    join(REPO_ROOT, "repository-core/src/main/java"),
-    join(REPO_ROOT, "repository-client/src/main/java"),
-    join(REPO_ROOT, "vellum-engine-mergecore/src/main/java"),
-    join(REPO_ROOT, "vellum-engine-mergecore/pom.xml"),
-  ]);
-  if (source.at <= newestUnder(BUNDLE_DIR).at) return null;
+export function engineBundleStaleness(bundle = BUNDLE_DIR, sources = engineBundleSources()) {
+  if (!existsSync(bundle)) return null;
+  const source = newestOf(sources);
+  if (source.at <= newestUnder(bundle).at) return null;
   return { what: "the transpiled engine bundle", source: source.path, hint: BUNDLE_REBUILD };
 }
 

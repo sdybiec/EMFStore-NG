@@ -27818,3 +27818,90 @@ moved rule is reached through `requirePrereqs` on every browser tier, and a refa
 the same mistake one level up.
 
 **Windows is unchanged** — last green `1c13949`, 10 ledger entries ago.
+
+## 2026-10-30 — the third freshness surface, and a fragility that turned out to be guarded already
+
+The previous entry closed the server dist's rule and named what was left: *"`engineBundleStaleness` remains
+asserted by nothing, and it is the surface whose staleness corrupts the Java-vs-JS parity corpus."* All three
+now have tests. This one was the worst of the three to be running blind against — the five parity harnesses
+compare Java bytes to JavaScript bytes, so a stale bundle makes the corpus agree, loudly and in detail, with an
+engine nobody is shipping.
+
+### The analogy that did not hold, checked rather than followed
+
+The server dist's rule was fragile at a version-coupled string: a jar name whose qualifier the pattern does not
+know is dropped silently. The engine bundle's rule opens with the same shape —
+`BUNDLE_DIR = …/target/vellum-engine-mergecore-0.2.3`, a hardcoded version, and if it names a directory that no
+longer exists the rule returns null and goes dark.
+
+**It is already guarded, and the guard is better than a test would be.** `ReleaseGate`'s step 6 derives
+version-bearing artifact paths from the real artifact ids in the poms rather than matching a bare version
+pattern, and its `--self-test` anchors a `Case` on this exact file — *"a version-bearing artifact path",
+`vellum-engine-mergecore/parity/freshness.mjs`*. Its comment records the omission being closed: five files hard-code
+that directory, and *"twenty-two CI checks, broken by a correct version bump, with every stated version in
+perfect agreement."* Nothing to add. Recorded because the analogy to the jar mapping pointed the other way and
+following it would have produced a redundant test and an entry claiming a gap that was closed months ago —
+which is precisely the decayed-claim failure the previous entry is about, arrived at from the opposite
+direction.
+
+### What is worth asserting is not the comparison
+
+`source.at <= newestUnder(bundle).at` is one line and hard to get wrong. Three other things are not.
+
+**The source list is hand-written.** Four paths, and `newestOf` skips a path that is not there — so a renamed
+module or a relocated source root drops an input in silence, the rule keeps passing, and it stops watching
+whatever left. With all four gone it answers `at: 0` and the bundle is never stale again. Same vacuity as the
+jar mapping's, reached by a different route, and the floor is the same answer.
+
+**The pom is an input, and it is the one a tidying pass removes.** It is not a source file; it is in the list
+because `vellum-engine-mergecore`'s antrun `replace` rules rewrite the copied sources, so editing the pom
+changes what the transpiler sees without any `.java` file changing. A test that named only `.java` inputs would
+leave that defensible against nobody. So it is asserted twice: that the list contains it, and that a pom edge
+*alone* — both `.java` files older than the bundle — makes the bundle stale.
+
+**The over-refusal is a decision.** The rule watches whole `src/main/java` roots rather than the narrower
+include/exclude closure the pom declares, so a file the transpiler never reads still refuses the tier.
+`CLAUDE.md` states the trade: the alternative is a second copy of the pom's rules in JavaScript that can drift
+silently, against a cost of one ~18-second rebuild. A test that only ever aged a transpiled file would pass
+while the behaviour quietly narrowed, so there is one that ages a file under a watched root with nothing
+transpiling it and requires the refusal to name that file.
+
+### Two injections watched
+
+1. The pom dropped from `engineBundleSources` → 2 red: the floor at *"expected [ …(3) ] to have a length of 4"*
+   and the named-input test.
+2. `newestOf` stops recursing a directory and stats it instead → 3 red, and the informative one is the
+   over-refusal test, which fails because the refusal names the *root* rather than the file inside it. Two of
+   the server dist's tests go with it, which is the right blast radius for a change to a shared primitive.
+
+Still no manifest rows, for the structural reason the previous entry established: `replay-falsifications.py`
+runs `mvn` only.
+
+### What this cannot say
+
+**Nothing about the bundle's contents.** This is a rule about mtimes. That the transpiled engine is *correct* is
+the parity harnesses' claim, and the only thing established here is that they refuse to make it against an old
+bundle.
+
+**Nothing about the pom's include closure actually matching.** The over-refusal test pins that the rule is
+*wider* than the transpiled set. Whether the pom's includes are what the design intends is untouched, and a
+narrowing of the pom would not be noticed by anything here.
+
+**The 4 is a hand-maintained count, like the server dist's 3.** A legitimate change to the engine's inputs
+fails this test and the fix is to edit a number — the weakness this project has watched drift four times. It
+buys the silent-shrink case and nothing else, and that is the whole of the argument for it.
+
+**`staleArtifacts` itself is still not asserted, and the reason is the one the last entry hit.** All three
+surfaces are now covered individually; that the composition *calls* all three is a separate claim, and it is
+the same shape as this branch's composition-setter finding — one root is necessary and not sufficient. It
+cannot be closed from here: the composition lives in `e2e/harness.mjs`, which imports `playwright` from its own
+`package.json`, and `vellum-client-web`'s vitest tier cannot import it. Closing it means a test tier inside
+`e2e`, which is a new check and therefore a decision rather than a fix.
+
+**No sweep and no torture run at this commit.** The interval is one JavaScript module, one test file and this
+document. What ran: `freshness.test.ts` 31, the whole `vellum-client-web` vitest tier 515 across 38 files, the
+client typecheck, the by-hand pre-flight returning `[]`, and `run-parity.mjs` 32/32 — the last because
+`requireFreshEngineBundle` is the real caller of the function whose signature changed, and a refactor nothing
+exercised would be the same mistake the previous entry is about.
+
+**Windows is unchanged** — last green `1c13949`, 11 ledger entries ago.
