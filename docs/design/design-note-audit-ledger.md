@@ -27013,3 +27013,69 @@ are the anchor move and this correction. Both are documentation and one test con
 describe.
 
 **Windows is green** — last green `a901f88`, 1 ledger entries ago.
+
+## 2026-10-30 — the authenticate-before-parse question, answered and closed
+
+Docs-tagged **108 / 0 / 0**. No production change. This entry closes a decision that had been carried open
+across three entries, and records two things measured on the way.
+
+### Closed: the twenty routes that answer 4xx before authenticating are not a disclosure
+
+`EveryDocumentedRouteRefusesAnUnissuedSessionTest` tolerates any 4xx other than 401 for a guarded route, and
+the reason was that demanding 401 everywhere would mean asking every handler to authenticate before it parses
+— *"a real position, but a behaviour change across twenty routes, which is a decision to raise and not a test
+to assert."* It was raised and then carried, which is how a question becomes furniture.
+
+**Measured instead.** Every one of those bodies was captured against a launched node with an unissued session:
+
+| What the caller learns | Examples |
+|---|---|
+| The shape of its **own request** | `VersionId must be non-empty`, `expected JSON object, got null`, `ModelElementId must be non-empty`, `stateDigest requires a version query parameter` |
+| Nothing about the server | no project is named, no existence is confirmed or denied, no user, tenant, quota, version or configuration value appears in any of the eighteen |
+
+Every message describes the request the caller just sent, and every rule it reveals is **already published in
+`openapi.yaml`**, which is what an outside client is generated from. So the ordering costs nothing an attacker
+did not have, and the decision closes as **no action**: authenticate-before-parse would be tidier and buys
+nothing here. If a handler ever reports something about *server state* before the access check, that is a
+different finding and the 5xx assertion is not what would catch it.
+
+That is the useful shape of this: a raised decision is not closed by being raised, and the thing that closed it
+was one probe printing eighteen response bodies.
+
+### Measured and raised: an unknown path answers 400, not 404
+
+The dispatch fallthrough is `throw new IllegalArgumentException("no route: " + method + " /" + …)`, and the
+status mapper renders `IllegalArgumentException` as **400**. So every unrouted path on the repository port
+answers 400 — a well-formed request to an endpoint that does not exist, reported as a malformed request.
+
+Nothing documents either answer: `openapi.yaml` carries a single `"404"` and no `NotFound` response component,
+and says nothing about unknown routes. So this contradicts no published promise, which is exactly why it is
+**raised rather than taken** — changing it alters the answer to every unrouted request on the port, and the
+contract offers no side to be right on. Worth a decision because 400 and 404 are distinguished by clients,
+proxies and dashboards, and "fix your request" is unhelpful advice for "that endpoint is not here".
+
+### A limit of `OpenApiCoverageTest`, found by the same probe
+
+`POST /blobs` and `GET /blobs/{hash}` answer `no route` on a node with no `vellum.blob.dir`, because the
+dispatch arm is guarded by `blobs != null` — correct, and the launcher says why: *a standalone server should
+not silently accept file bytes it has nowhere durable to put.*
+
+But `OpenApiCoverageTest` asserts that **every contract route is actually served**, and it passes. It derives
+its route set from the dispatch **source** by pattern, which its own javadoc states — so a route that is
+present in the source and *conditionally* unrouted at runtime satisfies it. **"Served" there means "appears in
+the dispatch table", not "answers".** Not a defect in that tier: it catches a route deleted from the server and
+left in the contract, which is what it was built for. It is a limit worth having written down, because a reader
+who takes "actually served" at face value would conclude something stronger than the check can support.
+
+### What this cannot say
+
+**Nothing about bodies on the admin port.** The same probe there needs a valid operator session to get past
+401, and that sweep is destructive — the standing limit on that surface.
+
+**Nothing about the 403 bodies.** Nineteen routes refuse on authorization under a live session, and what those
+say is a separate question from what an *unauthenticated* caller learns.
+
+**Nothing about whether 404 would be better in practice.** The argument above is from convention and from how
+clients treat the two codes; it is not a measurement, and the decision is the owner's.
+
+**Windows is green** — last green `a901f88`, 2 ledger entries ago.
