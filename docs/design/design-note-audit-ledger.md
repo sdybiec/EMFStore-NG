@@ -27079,3 +27079,52 @@ say is a separate question from what an *unauthenticated* caller learns.
 clients treat the two codes; it is not a measurement, and the decision is the owner's.
 
 **Windows is green** — last green `a901f88`, 2 ledger entries ago.
+
+## 2026-10-30 — Windows green at `1c13949`, and this one covers the session's production work
+
+Reported green by the project owner. Docs-tagged **108 / 0 / 0**. No production change: the anchor moves and
+the previous entry's hedge is discharged.
+
+### The second green of the day, and what it reaches that the first did not
+
+`a901f886` was a merge commit whose coverage I could state only partially, and the entry recording it closed
+by refusing to claim more: *"it does contain this session's eleven commits of HTTP, session and contract
+changes. What it does not contain is the two commits since."* Both of those were documentation and one test
+constant, and one of them is now the anchor.
+
+`1c13949a` is **mine**, resolvable, pushed, and an ancestor of the head with exactly **one** commit after it —
+`8e84e4d7`, a ledger entry. So the hedge is down to a single documentation commit, and the green now covers
+every production change this session made: the admin allowlist wire, the codec tracer, the correlation echo and
+residency headers, the typed 451, `POST /login`'s missing-field refusal on both ports, the three
+`requiredBase64` sites, and the `sessions.resolve` reordering ahead of each decode.
+
+That is worth stating precisely rather than as "Windows is green", because the useful question about a green is
+never whether it happened but **what it reached** — and this is the first green in this run that reaches the
+Java the session actually changed.
+
+### Two anchor moves in one day
+
+`01067c3` → `a901f886` → `1c13949`. The guard demands both halves each time — the constant and an entry heading
+that matches it — and it refused in between, which is how the first move was caught needing its entry. Moving
+twice is not churn: the gap is *entries since the last green*, so a second green makes the first anchor wrong
+in exactly the way an unmoved anchor would be.
+
+The `a901f886` javadoc paragraph is condensed rather than deleted, keeping the one durable lesson: that hash
+looked unresolvable because a fetch ran minutes before the push that created it. **A negative result about a
+remote is true only as of its fetch.** On a branch somebody else is pushing to, "I checked and it is not there"
+is a statement about a moment rather than about the world — and the rejected non-fast-forward push was the same
+fact arriving a second time, unread.
+
+### What this still cannot say
+
+**Nothing about `8e84e4d7`.** One commit, a ledger entry, and the Windows build has not seen it. The risk is
+as small as it gets and it is not zero, which is the whole reason this section exists in every entry.
+
+**Nothing about why Windows is green.** Still unknown here, and still the other session's to describe — the
+likely cause is its path-spelling work, which was already in my tree before either green.
+
+**Nothing from this environment either way.** The Windows build is the one gate this container cannot run, so
+every green in this document is a report handed in. What the guard checks is that the *gap* is derived; it has
+never checked, and cannot check, that the run happened.
+
+**Windows is green** — last green `1c13949`, 0 ledger entries ago.

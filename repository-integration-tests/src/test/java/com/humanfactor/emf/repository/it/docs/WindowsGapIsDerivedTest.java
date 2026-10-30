@@ -72,17 +72,18 @@ class WindowsGapIsDerivedTest {
      * discarded, and anchoring on a hash nobody else can resolve would turn this derived count back into the
      * unverifiable one the whole class exists to replace.
      *
-     * <p><b>{@code a901f886} satisfies that too, though it took a second look to see it.</b> It is the branch
-     * head on {@code origin} — a merge commit — so the anchor is resolvable by anyone with the repository, which
-     * is the property this constant's history insists on.
+     * <p>Then {@code a901f886} (the branch head on {@code origin}, a merge commit), and now {@code 1c13949} —
+     * an ordinary commit on this branch, pushed and resolvable by anyone with the repository. Two greens a few
+     * hours apart, so the anchor moves twice in a day; that is the mechanism working rather than churn.
      *
-     * <p>Recorded because the first attempt got it wrong in a way worth knowing about: a
-     * {@code fetch --tags --prune} run minutes earlier did not have it, so the hash looked unresolvable and an
-     * argument was written for anchoring on a commit nobody could see. <b>The fetch was simply earlier than the
-     * push.</b> A negative result about a remote is true only as of its fetch, and "I checked" is not the same as
-     * "it is not there" when someone else is pushing to the same branch.
+     * <p>One lesson from the {@code a901f886} move is worth keeping, because it was nearly recorded the wrong
+     * way round. That hash looked <em>unresolvable</em>: a {@code fetch --tags --prune} run minutes earlier did
+     * not have it, and an argument was written for anchoring on a commit nobody could see. <b>The fetch was
+     * simply earlier than the push.</b> A negative result about a remote is true only as of its fetch, and on a
+     * branch somebody else is pushing to, "I checked and it is not there" is a statement about a moment rather
+     * than about the world.
      */
-    static final String LAST_GREEN = "`a901f88`";
+    static final String LAST_GREEN = "`1c13949`";
 
     /** The heading of the entry that recorded the last green Windows run — the anchor the gap is measured from. */
     static final String ANCHOR = "Windows green at " + LAST_GREEN;
