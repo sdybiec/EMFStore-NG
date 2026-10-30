@@ -27511,3 +27511,47 @@ different kind.
 and none was audited here; this looked only at the ones I am responsible for.
 
 **Windows is green** — last green `1c13949`, 6 ledger entries ago.
+
+## 2026-10-30 — the gate green with the new tests, confirmed in the right log the second time
+
+**Sweep: all 53 checks pass, 0 skipped at `3bf3a39f`.** Four test files have been added since the last full
+run, three of them launching nodes and one spawning `keytool`, so the question was not only whether the gate is
+green but whether those run inside it at all.
+
+### Both halves confirmed
+
+All four appear in the sweep's own reactor-tier log (`49-supply-chain-.-mvn_-B_-e_verify.log`), alongside the
+other session's `NoPathSpellingReachesALiteralTest`. So the `keytool` spawn works in the gate, the
+launched-node TLS tests run there, and the path-spelling guard ran **against** the new tests rather than merely
+existing beside them.
+
+### Two small failures on the way, both caught cheaply
+
+**I nearly made a fourth absence claim.** About to write that the docs-tagged guards had verified my new tests
+against the path-spelling guard, I checked instead: that guard carries **no `@Tag`** and never appeared in any
+docs-tagged run. The conclusion survived — the ordinary module run covers it, and that has been green at
+1,471 — but the stated reason would have been wrong. One command, and it is the procedure from the previous
+entry working on its first opportunity.
+
+**And I read the wrong log directory.** `ls -d /tmp/vellum-tiers-* | tail -1` sorts **lexically, not by time**,
+so it returned an older sweep's logs, in which the three TLS tests were legitimately absent — they did not
+exist when that run happened. The report "0" was a true fact about the wrong run. The tell was in the output
+already: the runner prints the directory it is using, and it did not match the one I had searched.
+
+That one is now in `CLAUDE.md`, beside the sentence that sends a reader to those logs in the first place. It is
+the same error shape as the fetch-timing mistake two entries ago — **a true observation about the wrong
+instant, or the wrong artefact, reported as an observation about the subject** — and in both cases the
+contradicting evidence was already on screen.
+
+### What this cannot say
+
+**Nothing about the gated torture tiers.** Unrun since `3d1ecebb`; everything since is tests and documents, and
+no torture class reaches the TLS or route code added here.
+
+**Nothing about the Windows build on this head.** Two commits past the last green, both documentation and one
+javadoc.
+
+**Nothing about how long the new tests take in CI.** They are present in the reactor tier's log; the tier's
+total is one number and this sweep did not isolate them.
+
+**Windows is green** — last green `1c13949`, 7 ledger entries ago.

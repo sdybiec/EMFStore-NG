@@ -357,7 +357,7 @@ more than doubled**; all 5.7 s was process spawn and module resolution, which th
 vitest's does not. The later-sibling check also passed here (`vellum-client-web: test` held at 6.3 → 6.2 s),
 but a sibling is a proxy and the internal timer is the suspect's own statement. It covers nearly the whole
 gate — every vitest tier prints a `Duration`, every Maven tier prints per-class surefire times — and it is one
-`grep` of a log the runner already saved under `/tmp/vellum-tiers-*`.
+`grep` of a log the runner already saved under `/tmp/vellum-tiers-*`. **Take that directory from the line the runner printed, not from the glob:** `ls -d /tmp/vellum-tiers-* | tail -1` sorts lexically, not by time, and a container with several sweeps in it will hand you an older run's logs — which read exactly like the current one's. That cost a wrong answer about which tests a sweep had executed, noticed only because the run's own summary names its directory and the two did not match.
 
 Read that 2.24× as an **existence claim and not a floor**: a ratio that large has been *observed* on a
 few-second tier with no possible cause, which licenses "a 2.24× on a 5-second tier is not evidence" and does
