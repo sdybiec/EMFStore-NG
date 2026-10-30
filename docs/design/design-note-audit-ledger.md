@@ -27598,3 +27598,59 @@ would have corrupted a fifteen-minute measurement to check a markdown rewrap, an
 have left the tree dirty across a long run for no benefit.
 
 **Windows is green** — last green `1c13949`, 8 ledger entries ago.
+
+## 2026-10-30 — what the session's new tests cost, and why the standalone number was the misleading one
+
+Docs-tagged **108 / 0 / 0**. No production change. This closes a gap the last entry stated it could not speak
+to — *"nothing about how long the new tests take in CI"* — with a measurement rather than another estimate.
+
+### The numbers, from the module run's own per-class times
+
+Eight tests added this session, measured inside the 1,471-test module run:
+
+| Test | Warm |
+|---|---|
+| `AnAuthenticatedOperatorCannotFaultTheAdminPortTest` | 2.575 s |
+| `ARotatedCertificateIsActuallyServedTest` | 1.871 s |
+| `AnAuthenticatedCallerCannotFaultThePortTest` | 0.407 s |
+| `TlsReloadReReadsTheKeystoreTest` | 0.357 s |
+| `EveryDocumentedRouteRefusesAnUnissuedSessionTest` | 0.216 s |
+| `CipherSpansReachTheTraceTest` | 0.076 s |
+| `TheBinaryPortServesTlsWhenConfiguredTest` | 0.061 s |
+| `AllowedOriginsReachBothPortsTest` | 0.028 s |
+
+**5.6 seconds for all eight**, against a module that takes minutes. The answer to "what do they cost in CI" is
+nothing worth managing.
+
+### The 0.061 s looked wrong, and the instinct to disbelieve it was the error
+
+A test that launches a node, logs in, shares a project over TLS on the binary port and then requires a
+plaintext client to fail, in **61 milliseconds**, reads as a test that did not run. The log says one test, zero
+failures, 0.061 s. Run on its own it takes **1.66 s** — and the difference, **27×**, is entirely cold class
+loading of Jetty, Hessian and TLS, all of which the suite has already paid for by the time it reaches test
+1,400.
+
+So the number to distrust was the one from `-Dtest=X`, which is the number every one of these tests was written
+against. Had the standalone figures been reported as "what they cost", every one would have been overstated by
+roughly an order of magnitude.
+
+**The exception is a process spawn, and it is the only one here that matters.**
+`ARotatedCertificateIsActuallyServedTest` calls `keytool` twice and costs 1.871 s warm, because a subprocess
+does not get cheaper in a warm JVM. That is why it is the second-slowest of the eight despite doing less I/O
+than several of the others, and why it would be the one to reconsider if this list ever needed trimming.
+
+Both halves are now in `CLAUDE.md`'s Timing section, beside the fifth reading, which is the same theme one
+layer up: a clock that includes setup the subject does not own.
+
+### What this cannot say
+
+**Nothing about their cost on CI's hardware.** These are this container's warm times. The ratio between them is
+the transferable part; the absolutes are not, which is the first line of that whole section.
+
+**Nothing about the admin sweep's 2.575 s.** It is the slowest of the eight and no part of it was attributed —
+one node launch, fifteen authenticated reads and a session check, in some proportion this did not measure.
+
+**Nothing about ordering effects.** A test's warm time depends on what ran before it; all eight sit late in one
+module run, and none was measured in another position.
+
+**Windows is green** — last green `1c13949`, 9 ledger entries ago.

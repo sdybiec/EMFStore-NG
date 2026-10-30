@@ -363,6 +363,15 @@ container with several sweeps in it hands you an older run's logs — which read
 That cost a wrong answer about which tests a sweep had executed, noticed only because the run's own summary
 names its directory and the two did not match.
 
+**And the same trap one layer down, for a single test rather than a tier: `-Dtest=X` is not what X costs.**
+`TheBinaryPortServesTlsWhenConfiguredTest` reads **0.061 s** in the module run and **1.66 s** run on its own —
+**27×**, all of it cold class loading of Jetty, Hessian and TLS that the suite has already paid for by the time
+it reaches test 1,400. The standalone number nearly got reported as the test's cost, and it would have been
+wrong by more than an order of magnitude. Judge a test's weight from the module run's per-class surefire time,
+never from the targeted run used to write it. The exception is a test that **spawns a process**: the one here
+that calls `keytool` twice costs 1.871 s warm, because a process spawn does not get cheaper in a warm JVM, and
+it is the only one of eight new tests above half a second.
+
 Read that 2.24× as an **existence claim and not a floor**: a ratio that large has been *observed* on a
 few-second tier with no possible cause, which licenses "a 2.24× on a 5-second tier is not evidence" and does
 not license any statement about where the noise floor sits. One sample cannot establish a bound — that is what
