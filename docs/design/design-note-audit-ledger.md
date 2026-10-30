@@ -27905,3 +27905,103 @@ client typecheck, the by-hand pre-flight returning `[]`, and `run-parity.mjs` 32
 exercised would be the same mistake the previous entry is about.
 
 **Windows is unchanged** — last green `1c13949`, 11 ledger entries ago.
+
+## 2026-10-30 — correcting a claim about the module system, and closing the gap it had fenced off
+
+**The previous two entries both rest on something false.** They say `vellum-client-web`'s vitest tier cannot
+import `e2e/harness.mjs`, because the harness imports `playwright` and playwright is declared in
+`vellum-client-web/e2e/package.json` rather than the parent's. It imports fine. One throwaway test settles it:
+
+```
+✓ probe > can the client tier import the e2e harness at all?   872ms
+```
+
+Node resolves a bare specifier from the directory of the **file that wrote it**, not from whatever imported that
+file, so `playwright` resolves out of `e2e/node_modules` no matter who pulls the harness in. The test's own
+location never mattered.
+
+### What that invalidates, precisely
+
+The server dist entry said the rule was *"not merely untested but **untestable**: it was computed inline in
+`vellum-client-web/e2e/harness.mjs`, which imports `playwright` from `e2e/package.json` and not the parent's, so
+nothing in `vellum-client-web`'s vitest tier could import it."* **The reason is wrong and the verdict was right
+for a different reason.** The rule was a local inside another function, so it had no name to call — extracting
+it was necessary. Moving it to `parity/freshness.mjs` was not: exporting it from the harness would have worked
+just as well. The move still stands on the grounds the entry gave first — the module's own opening paragraph
+already described that rule as living there, and the three rules in one place is one implementation instead of
+two — but it was a preference dressed up as a constraint.
+
+The engine bundle entry went further and turned the false claim into a closed door: *"It cannot be closed from
+here… `vellum-client-web`'s vitest tier cannot import it. Closing it means a test tier inside `e2e`, which is a
+new check and therefore a decision rather than a fix."* There is no decision. It is closed below, in the
+existing tier, with nothing added to the gate.
+
+Both commit messages carry the wrong sentence. They are pushed, the branch is shared, and a force-push to fix
+prose is worse than the prose — the same call as the `keystone`/`keystore` subject typo earlier in this session.
+The correction lives here.
+
+### The cause is the one this session has already corrected twice
+
+Two reachability claims were corrected earlier on this branch: a name scan blind to **positional construction**,
+and one blind to **method references**. The procedure written afterwards says, in its own words, *prefer an
+injection* — and a claim about whether an import resolves is the cheapest injection in the repository. I reasoned
+about module resolution instead of running `await import`, in the one area where this branch's record says
+reasoning is not good enough. Three instances now, all of them claims about what can reach what.
+
+### The gap, closed
+
+`staleArtifacts` is the pre-flight `CLAUDE.md` tells every session to run and the function `requirePrereqs`
+calls on behalf of every browser tier. All three rules it composes now have tests; that the composition
+**calls** all three was asserted by nothing, which is this branch's composition-setter finding in miniature —
+one root is necessary and not sufficient.
+
+The failure it guards is silent in the worst direction. A surface dropped from the pre-flight shortens an array;
+the tier then starts and reports a green result about code that is not in the tree.
+
+**The rules are mocked, and that is the point rather than a shortcut.** On a fresh tree every rule answers
+"fresh", so a dropped call site and a clean checkout produce the identical empty array — a composition test
+against the real rules could not tell them apart. Sentinels make the call sites the only thing under test.
+
+### Four injections, one per wire
+
+Each surface was dropped from `staleArtifacts` in turn, because a single injection can be satisfied by another
+wire — exactly the vacuity the composition-setter work was about:
+
+| dropped | red |
+|---|---|
+| `serverDistStaleness` | the composition test |
+| `engineBundleStaleness` | the composition test |
+| `dependencyDistStaleness` | the composition test and both `reads` tests |
+| `relative(REPO, resolve(REPO, d))` → absolute paths | the normalisation test alone |
+
+The fourth is worth having separately: `dependencyDistStaleness` keys its graph on repo-relative directory
+names, so absolute paths match no package and the rule checks nothing **while still answering `[]`** — the
+under-refusal the dists' own tests name as the one that would not be deliberate.
+
+A fifth attempt is recorded because it was not a result: appending `// INJECTED` to the end of the
+`for (const s of …)` line commented out `)) stale.push(s);` and three tests failed with *"Failed to parse source
+for import analysis"*. A syntax error is not a falsification, and a red that does not name the behaviour is not
+evidence about it. `node --check` on the patched file before the run is the whole fix.
+
+### What this cannot say
+
+**Nothing about the order being right.** The three surfaces come back in the order the code pushes them, and
+that order is pinned so a reordering is visible — not asserted to be correct. Nothing in the tree argues for it,
+and the deepest-first rule `CLAUDE.md` records is about rebuilds *within* the dists' refusal, not across the
+three.
+
+**Nothing about `requirePrereqs`.** The composition is covered; its one production caller — which decides
+between SKIP and failure, and which is where the lenient override is read — is still asserted by nothing. That
+is the next layer out and the same shape again.
+
+**Nothing about the rest of the harness.** `buildAssets`, the reverse proxy and the server launch are exercised
+by the browser tiers and by nothing smaller, which is a real gap and a much larger one than this.
+
+**No production change in this commit.** `harness.mjs` is byte-identical to the previous commit; the diff is one
+new test file and this document. So no browser tier was owed and none was run — what ran is the whole
+`vellum-client-web` vitest tier, 519 across 39 files, the client typecheck, and the by-hand pre-flight returning
+`[]`.
+
+**No sweep and no torture run.** Nothing in the interval is reachable from Java.
+
+**Windows is unchanged** — last green `1c13949`, 12 ledger entries ago.
