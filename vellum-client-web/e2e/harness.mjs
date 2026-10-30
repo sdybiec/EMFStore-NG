@@ -15,7 +15,7 @@ import { spawn, execSync } from "node:child_process";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { OVERRIDE, dependencyDistStaleness, describe, engineBundleStaleness, lenient, newestOf, newestUnder }
+import { OVERRIDE, dependencyDistStaleness, describe, engineBundleStaleness, lenient, serverDistStaleness }
   from "../../vellum-engine-mergecore/parity/freshness.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -29,18 +29,18 @@ export const SKIP = 2;
 /**
  * The prebuilt artifacts these harnesses run against, and the sources each is built from.
  *
- * The server dist's inputs are derived from the jars the dist actually contains rather than a hand-kept list: a
- * `<module>-<version>.jar` in `lib/` that matches a sibling module directory contributes that module's `src/main`.
- * If the dist starts packaging another module, this notices without being edited.
+ * <p><b>None of the three rules is implemented here any more</b>, and the two that moved went for the same
+ * reason. The engine bundle's left first: it belongs beside the loader every consumer of the transpiled engine
+ * calls ({@link ../../vellum-engine-mergecore/parity/freshness.mjs}), because while it was here the engine-soak
+ * tier and the five parity harnesses were unguarded — engine-soak ran green against a stale bundle while
+ * browser-storage and multi-process refused to start. The server dist's rule followed, and the reason is one
+ * level sharper: a rule only this file can reach is a rule no test can reach. This module imports
+ * `playwright`, declared in this directory's own `package.json` and not the parent's, so `vellum-client-web`'s
+ * vitest tier could not import it to check anything — one of the three surfaces was untestable by
+ * construction. Sharing the module rather than the logic keeps one implementation: a second copy is a thing to
+ * keep in step, not a proof.
  *
- * The engine bundle's rule is **not** here. It lives beside the loader every consumer of the transpiled engine
- * calls ({@link ../../vellum-engine-mergecore/parity/freshness.mjs}), because it was originally here and that left
- * the engine-soak tier and the five parity harnesses unguarded — engine-soak ran green against a stale bundle while browser-storage and multi-process refused to
- * start. Sharing the module rather than the logic keeps one implementation: a second copy is a thing to keep in
- * step, not a proof.
- */
-/**
- * Exported for one reason: `CLAUDE.md` tells a reader to call it as a pre-flight, because the three freshness
+ * <p>Exported for one reason: `CLAUDE.md` tells a reader to call it as a pre-flight, because the three freshness
  * surfaces refuse a tier in under a second and a screen of red reads exactly like a defect. That line was
  * written naming this function while it was still module-private, so the documented command failed with
  * `h.staleArtifacts is not a function` the first time anyone ran it. Exporting it is the smaller of the two
@@ -59,16 +59,8 @@ export function staleArtifacts(reads) {
   // `buildAssets` pass nothing, because they rebuild the only dist they read.
   for (const s of dependencyDistStaleness(reads.map((d) => relative(REPO, resolve(REPO, d))))) stale.push(s);
 
-  const libDir = join(SERVER_DIST, "lib");
-  const distInputs = readdirSync(libDir)
-    .filter((jar) => jar.endsWith(".jar"))
-    .map((jar) => join(REPO, jar.replace(/-\d[^-]*(-SNAPSHOT)?\.jar$/, ""), "src/main"))
-    .filter((src) => existsSync(src));
-  const distBuiltAt = newestUnder(libDir).at;
-  const distSource = newestOf(distInputs);
-  if (distSource.at > distBuiltAt) {
-    stale.push({ what: "the server dist", source: distSource.path, hint: "mvn -pl repository-dist -am package -DskipTests" });
-  }
+  const dist = serverDistStaleness();
+  if (dist) stale.push(dist);
 
   const engine = engineBundleStaleness();
   if (engine) stale.push(engine);

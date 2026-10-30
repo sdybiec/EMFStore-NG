@@ -76,6 +76,72 @@ export function engineBundleStaleness() {
   return { what: "the transpiled engine bundle", source: source.path, hint: BUNDLE_REBUILD };
 }
 
+export const SERVER_DIST = join(REPO_ROOT, "repository-dist/target/vellum-server");
+
+const DIST_REBUILD = "mvn -pl repository-dist -am package -DskipTests";
+
+/**
+ * The module a packaged jar was built from — `repository-core-0.2.3.jar` → `repository-core`.
+ *
+ * <p><b>This is the version-coupled half of the server dist's rule, and it is exported to be tested rather than
+ * read.</b> A qualifier the pattern does not know (`-RC1`, `.Final`) leaves the version on the name, no
+ * directory matches it, and the caller's `existsSync` filter drops that module — so the dist's inputs shrink
+ * silently and its guard goes dark over whatever it dropped. That is the failure this repository's own rule
+ * calls the only one that is never fine: runs, reports success, verifies nothing. The population floor in
+ * `freshness.test.ts` is what makes it loud, and it is a floor rather than a list for the usual reason.
+ */
+export function moduleOfJar(jar) {
+  return jar.replace(/-\d[^-]*(-SNAPSHOT)?\.jar$/, "");
+}
+
+/**
+ * The module source roots the server dist is built from, derived from the jars it actually contains: a
+ * `<module>-<version>.jar` in `lib/` that names a sibling module directory contributes that module's
+ * `src/main`. If the dist starts packaging another module this notices without being edited.
+ *
+ * <p>Three today — `repository-core`, `repository-h2`, `repository-server`. Not `repository-client`, which is
+ * why editing it leaves this surface fresh and the engine bundle stale; the two rules watch different trees and
+ * that is the distinction `CLAUDE.md` records.
+ */
+export function serverDistSourceDirs(dist = SERVER_DIST, root = REPO_ROOT) {
+  const libDir = join(dist, "lib");
+  if (!existsSync(libDir)) return [];
+  return readdirSync(libDir)
+    .filter((jar) => jar.endsWith(".jar"))
+    .map((jar) => join(root, moduleOfJar(jar), "src/main"))
+    .filter((src) => existsSync(src));
+}
+
+/**
+ * Is the packaged server older than the modules it was built from?
+ *
+ * <h2>Why this lives here now, and not where it was written</h2>
+ *
+ * It was computed inline in `vellum-client-web/e2e/harness.mjs`, which this module's own opening paragraph
+ * already described as the odd one out — "the server dist, through {@link newestOf}, from the e2e harness" —
+ * while claiming to hold the rules for all three JavaScript-side surfaces. The move makes that sentence true,
+ * and it is not tidying: the harness imports `playwright`, which is declared in `vellum-client-web/e2e`'s own
+ * `package.json` and not the parent's, so **nothing in `vellum-client-web`'s vitest tier could import the
+ * harness to test this**. One of the three surfaces was therefore untestable by construction, and the ledger
+ * entry that declined to test `staleArtifacts` said its three computations were "covered by `freshness.test.ts`
+ * at the level below" — true of the dist links, and not of this one or the engine bundle's.
+ *
+ * <p><b>Absent is null, like the engine bundle's.</b> The inline version called `readdirSync` on `lib/` with no
+ * existence check, which is safe in `requirePrereqs` — it skips on a missing `lib/` before it gets here — and
+ * not safe in the pre-flight `CLAUDE.md` tells a reader to run by hand on any tree. Reporting nothing for an
+ * artifact that is not there is the sibling rule's documented convention, and callers report a missing dist
+ * themselves.
+ *
+ * @returns {{what: string, source: string, hint: string} | null}
+ */
+export function serverDistStaleness(dist = SERVER_DIST, root = REPO_ROOT) {
+  const libDir = join(dist, "lib");
+  if (!existsSync(libDir)) return null;
+  const source = newestOf(serverDistSourceDirs(dist, root));
+  if (source.at <= newestUnder(libDir).at) return null;
+  return { what: "the server dist", source: source.path, hint: DIST_REBUILD };
+}
+
 /** Renders one staleness for a console, paths relative to the repo root. */
 export function describe({ what, source, hint }, label = "STALE") {
   return `${label}: ${what} is older than its sources\n`

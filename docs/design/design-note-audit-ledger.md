@@ -27654,3 +27654,167 @@ one node launch, fifteen authenticated reads and a session check, in some propor
 module run, and none was measured in another position.
 
 **Windows is green** — last green `1c13949`, 9 ledger entries ago.
+
+## 2026-10-30 — auditing the ledger's own absence claims: none false, four decayed, and one that cost a near-duplicate
+
+The previous audit corrected three false absence claims and closed by naming what it had not looked at:
+*"Forty-odd earlier entries make similar statements and none was audited here; this looked only at the ones I
+am responsible for."* This is that audit. The expectation going in was more of the same disease. It is not what
+is there.
+
+### What was checked, and what that excludes
+
+The candidate set is 186 lines matching an absence vocabulary. Most are not claims about the tree at all —
+they are this file reasoning *about* absence ("a gap recorded in prose is still a gap nothing checks", "a
+justification for a gap is exactly the kind of claim nothing checks"), which is the subject and not an
+instance. Narrowing to **present-tense claims with a global subject** — `nothing asserts`, `no test covers`,
+`nothing in the tree` — leaves about 45, of which roughly a sixth name something concrete enough to check by
+grepping the tree. Those are what was checked.
+
+**Zero were false when written.** The three corrected last time remain the only false ones, and all three were
+mine. That is the finding, and it is worth stating as a negative because the audit was commissioned on the
+opposite guess.
+
+### The earlier entries are safer than mine were, and the difference is grammatical
+
+Almost every absence claim in this file lives under a *"What this cannot say"* heading and is scoped to the
+entry rather than to the repository: *"is not a claim this makes"*, *"untouched here"*, *"not a claim about two
+readers racing"*. A claim scoped that way **cannot decay**, because what an entry asserted is fixed forever.
+The three I had to correct were scoped to the tree — "no test asserts rotation on any port" — and a claim about
+the tree is false the moment someone else works nearby, or was false all along and nobody searched.
+
+The cleanest demonstration is the oldest one checked. An entry from the RCP tier says *"Nothing asserts the
+warning reaches a user. … whether the Merge Wizard or the Update dialog shows a soft warning, and how, is
+untouched here"*. `MergeDescriptionsTest` exists and tests the description builder — and the claim is still
+exactly true, because it was about the dialog and said so. The scoping did the work.
+
+### Four claims have decayed, and nothing in the tree says so
+
+A decayed claim is true when written and false later. Different cause from a false one, different fix, and
+the same effect on a reader:
+
+| claim | written | closed by | gap |
+|---|---|---|---|
+| "No partition-scoped read exists … nothing reads it for its purpose" (twice, two entries) | `e6f15c45` | `07815ec9`, step 3's wire verb | 1 day |
+| "nothing asserts that an in-memory node answers `scoped: false` cleanly … still unwritten, still cheap" | `4d5cd56f` | `AnInMemoryNodeDeclinesScopedReadsCleanlyTest` | 3 hours |
+| "Nothing about eviction … nothing asserts that it still scopes" | `83176c7f` | `a_snapshot_evicted_between_reads_is_reloaded_and_still_scopes`, in `0d9bab56` | 9 hours |
+| "Nothing about concurrency … not a claim about two readers racing" | `83176c7f` | `concurrent_readers_each_get_their_own_partition`, same commit | 9 hours |
+
+The eviction row is the one that earns the entry. **I went to close that gap and got as far as reading the
+cache's miss branch before finding the test already written**, with the non-admission branch and the
+concurrency case beside it. The harm an outdated "cannot say" bullet does was a prediction in the previous
+entry; it is now an observation, and the observation is that the bullets read as a worklist because that is
+what they are for.
+
+### An error inside the audit, which is the part worth keeping
+
+The first reading of this had **five** decayed claims. One of the two struck off was *"Nothing asserts that it
+still does"*, about a CI job setting `POSTGRES_URL`: `EnvGatedSuitesAreWiredTest` names that variable, so it
+looked like a four-hour decay. It landed in **the same commit as the sentence** — the entry goes on to say so
+two paragraphs later. The claim is motivation for the guard the entry ships, which is the ordinary and correct
+shape, and reading the grep result without reading on would have put a false finding in an audit of false
+findings. Searching for the subject is step one; reading what the entry does about it is step two, and step one
+alone is what produced all three of the original errors.
+
+### The guard that is not being built
+
+A rule suggests itself: refuse the global phrasings inside *"What this cannot say"* sections, since that is
+where standing gap claims live, and the scope is structural rather than a judgement about prose. It is not
+worth building. The RCP bullet above has a global *headline* and a scoped *body*, and it is the best-written
+claim in the set — a grep would refuse it. An instrument that reddens the good instances of the thing it is
+policing is a worse instrument than the convention written down, so this is **raised and not taken**: the rule
+is *write "this run does not assert X", never "nothing asserts X"*, and it is enforced by reading.
+
+### The one claim still true, which is now closed
+
+*"`staleArtifacts` is now callable and its answer was right once; no test asserts what it returns. Its three
+computations are covered by `freshness.test.ts` at the level below, which is why this is a note and not a new
+gap."* The first half is still true. **The second half was wrong**, and it is the justification that made the
+gap acceptable — the shape this file elsewhere names as exactly the kind of claim nothing checks.
+
+`freshness.test.ts` imports three functions, all of them the `file:`-linked dists' rule. Of the three freshness
+surfaces, that is **one**. The engine bundle's rule is untested. The server dist's rule was not merely untested
+but **untestable**: it was computed inline in `vellum-client-web/e2e/harness.mjs`, which imports `playwright`
+from `e2e/package.json` and not the parent's, so nothing in `vellum-client-web`'s vitest tier could import it.
+A rule only one file can reach is a rule no test can reach.
+
+So the server dist's rule moved to `parity/freshness.mjs`, beside the engine bundle's, which that module's own
+opening paragraph had been describing as living elsewhere — "the server dist, through `newestOf`, from the e2e
+harness" — while claiming to hold the rules for all three. The sentence is now true.
+
+### The fragile part was the part nobody could see
+
+The rule derives the dist's inputs from the jars the dist contains: strip the version off
+`repository-core-0.2.3.jar`, look for a sibling `repository-core/src/main`, keep it if it exists. Three
+modules today — `repository-core`, `repository-h2`, `repository-server`, and deliberately not
+`repository-client`, which is why editing that one leaves this surface fresh and the engine bundle stale.
+
+`-SNAPSHOT` is the only qualifier the pattern knows. Checked rather than argued:
+`moduleOfJar("repository-core-0.2.3-RC1.jar")` returns the filename unchanged, no directory matches it, the
+`existsSync` filter drops the module, and **the guard goes dark over whatever it dropped**. With every jar
+dropped, `newestOf([])` answers `at: 0` and the rule returns null for every tree — which is indistinguishable
+from a fresh dist, and is this repository's own named worst case: runs, reports success, verifies nothing.
+Fifteen browser tiers would start trusting a dist nothing had checked.
+
+That is why the important assertion in the ten added is a **population floor** — at least three module source
+roots, `repository-core` and `repository-server` among them — and not any of the behavioural ones. The
+injection proves the ordering: with `moduleOfJar` returning its argument, five tests go red and **the
+fresh-tree test stays green**, because a dead guard returns exactly what a fresh dist returns. Nothing except
+the floor and the fires-when-stale case distinguishes the two.
+
+Widening the pattern to accept arbitrary qualifiers would change what a guard computes, so it is **raised and
+not taken**; the behaviour is pinned as it stands with the cost written beside it.
+
+### Two injections watched, and no manifest row
+
+1. `moduleOfJar` returns its argument → 5 red, including the floor at *"expected 0 to be greater than or equal
+   to 3"*.
+2. the existence check removed from `serverDistStaleness`, restoring the inline shape → the never-built case
+   fails with `ENOENT: no such file or directory, scandir '…/lib'`.
+
+The second also settles a claim this entry would otherwise have had to make without evidence. The inline
+version called `readdirSync` on `lib/` with no existence check, which is safe where it was called from —
+`requirePrereqs` skips on a missing `lib/` before reaching it — and not safe in the by-hand pre-flight
+`CLAUDE.md` tells every session to run on any tree. Rather than assert the crash, the old shape was
+reinstated and the crash observed. Absent is now null, which is the engine bundle rule's documented convention.
+
+**Neither is a manifest row, and the reason is structural rather than a budget judgement.**
+`replay-falsifications.py` runs `mvn -pl <module> -Dtest=<subject> test` and nothing else; all 436 rows name a
+Maven module. A vitest subject cannot be expressed, so **every JavaScript guard in the gate is outside the
+manifest's reach** — the three freshness surfaces, the sixteen npm tiers' assertions, all of it. That is a limit
+of the instrument worth knowing and was not written down anywhere.
+
+### Found in passing
+
+`staleArtifacts` carried **two consecutive javadoc blocks**, so the first — the one describing the artifacts and
+why the engine bundle's rule lives elsewhere — was silently detached from the function and rendered nowhere.
+Same defect as the orphaned `maxBlobBytes` javadoc earlier in this session, and the second instance in a week.
+Merged into one block.
+
+### What this cannot say
+
+**Nothing about the ~140 candidate lines that were not checked.** The subset audited is present-tense,
+globally-scoped, and concrete enough to grep. Claims scoped to an entry were read for form and not verified
+against the tree, on the argument that they cannot decay — which is an argument, not a check.
+
+**One candidate was left unchecked rather than guessed.** *"`OppositeMetadataTest` covers the recorder minting
+it for a single edit; nothing covers both together"* — `ConflictSurfaceOppositesTest` names
+`NotificationTranslator` in the test tree, and whether it covers the recorder *under contention* needs the test
+read, not the grep. Recorded as unchecked.
+
+**Nothing about the engine bundle's rule, which is still untested.** This entry establishes that two of three
+surfaces were uncovered and closes one. `engineBundleStaleness` remains asserted by nothing, and it is the
+surface whose staleness corrupts the Java-vs-JS parity corpus.
+
+**No claim that the floor is the right floor.** Three is what this dist packages today. A dist that legitimately
+dropped to two modules would fail this test, and the fix would be to edit the number — which is a
+hand-maintained count of the kind this project has watched drift four times. It is a floor and not a list, and
+that is the most that can be said for it.
+
+**No sweep and no torture run at this commit.** The interval is one JavaScript module, one test file and this
+document. What ran: `freshness.test.ts` (24), the whole `vellum-client-web` vitest tier (508 in 38 files), the
+by-hand pre-flight returning `[]`, and `run-cors-exposure.mjs` 15/15 in a real browser — the last because the
+moved rule is reached through `requirePrereqs` on every browser tier, and a refactor nothing exercised would be
+the same mistake one level up.
+
+**Windows is unchanged** — last green `1c13949`, 10 ledger entries ago.
