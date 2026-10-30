@@ -27255,3 +27255,69 @@ itself is driven only by the operator-reads sweep, which asks for a status rathe
 across it.
 
 **Windows is green** — last green `1c13949`, 2 ledger entries ago.
+
+## 2026-10-30 — a rotated certificate is served, and the same probe mistake for the third time
+
+Integration tests **1,471 / 0 / 59**. No production change: rotation works end to end and now has a witness.
+
+### The claim the last entry could not make
+
+`TlsReloadReReadsTheKeystoreTest` proves the reload **re-reads the path**, by deleting the file and requiring a
+refusal. That leaves the obvious question unanswered: a reload can read a file, parse it, and install nothing.
+Re-reading is not rotating.
+
+I recorded that gap as needing a second certificate, which the repository does not ship, and called it *"a piece
+of work and a dependency on key generation in the build"*. **That was an overestimate.** `keytool` is part of
+the JDK the tests already run on, so a second identity is a process spawn — and this module already spawns
+processes in two other tests. The thing that made it look expensive was assuming the dependency had to be a
+library.
+
+### Asserted through trust, so nothing is waved through
+
+The obvious instrument is a socket that accepts any certificate and reports what it was shown. This does not
+use one, and that is better than a convenience: `Tls.fromKeyStore` installs **both** key and trust managers
+from one PKCS#12, so a client built from keystore A trusts exactly A. "Which identity is this port serving"
+becomes a pair of connections that must succeed and fail the right way round, with no verification disabled
+anywhere.
+
+Four steps, and the third is the one that makes the rest mean anything:
+
+1. Serving A: a client trusting A is served, one trusting B is refused.
+2. The file on disk is replaced by B and **nothing is reloaded** — A must still be served. Without this, a port
+   that re-read its keystore on every connection would pass the whole test while having no rotation mechanism
+   at all.
+3. `reloadTls()`.
+4. Serving B — **and A now refused.** A context that accumulated key managers instead of replacing them would
+   serve both, and only the refusal catches it; a revoked certificate would otherwise stay acceptable for the
+   life of the process.
+
+Falsified with the failure the javadoc names: a reload that reads the keystore and discards it reddens step 4.
+
+### The third time this session, the same probe mistake
+
+The first run of that injection produced an **error, not a failure** — again. The handshake threw inside the
+argument to `assertEquals`, so the comparison never ran and a stack replaced the sentence.
+
+This is now the third occurrence: the cross-origin tier, then the binary-port TLS test, now this one. Each time
+the fix was local and each time the next test made it again. The pattern is sharper than "harden the probe",
+and worth stating as a rule: **wrapping the comparison is not wrapping the call.** A probe that can throw has to
+be converted *at the probe*, which is why the helper here returns a boolean — `served(port, trust)` — rather
+than returning a value and throwing on refusal. With a boolean probe the mistake is not available to make.
+
+That is the useful form of a lesson that three javadocs and two ledger entries failed to transfer: not a
+warning to remember, but a signature that cannot express the error.
+
+### What this cannot say
+
+**Nothing about the admin or binary ports' rotation.** The reload swaps all three contexts and the per-port
+re-read test covers all three, but *serving the new identity* is asserted on the repository port only. The
+other two would be two more launches of the same shape; the mechanism is shared, which is an argument and not
+a test.
+
+**Nothing about a connection held across the swap.** Both probes connect fresh. What happens to a session
+mid-stream when its context is replaced is unasked.
+
+**Nothing about expiry.** The generated certificates are valid for two days and the test never advances a
+clock, so "the old one expires" — the scenario the launcher's comment is about — is still only reasoned about.
+
+**Windows is green** — last green `1c13949`, 3 ledger entries ago.
