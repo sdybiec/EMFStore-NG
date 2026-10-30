@@ -27321,3 +27321,51 @@ mid-stream when its context is replaced is unasked.
 clock, so "the old one expires" — the scenario the launcher's comment is about — is still only reasoned about.
 
 **Windows is green** — last green `1c13949`, 3 ledger entries ago.
+
+## 2026-10-30 — the rotation claim extended to all three ports, closing an argument
+
+Integration tests **1,471 / 0 / 59**, docs-tagged **108 / 0 / 0**. No production change. The test count does
+not move: the single-port rotation test became a three-port one inside the same method.
+
+### Closing the thing the last entry called an argument
+
+That entry asserted a rotated certificate is served — on the **repository port only** — and said of the other
+two: *"the mechanism is shared, which is an argument and not a test."* Writing that sentence is the reason to
+go back and remove it. The mechanism being shared is exactly the kind of claim this session has watched fail:
+the per-port re-read test exists because a shared `reloadTls` Runnable satisfied a deletion assertion through
+a sibling port while the port under test was broken.
+
+So the rotation is now driven for each of the three, one TLS port at a time, with each case asserting the full
+four-step sequence: the original identity served and the other refused; the file replaced with **no** reload
+and the original still served; the reload; then the new identity served and the original **refused**.
+
+Each port is probed over its own protocol, because serving means answering rather than accepting a socket —
+HTTPS login for the repository and admin ports, and for the binary port a session taken from the repository
+port (plaintext in that case, since exactly one port is TLS) followed by a Hessian call over TLS.
+
+**Attribution proven rather than assumed**: breaking only the *admin* port's reload — read the keystore, install
+nothing — reddens with `ADMIN: after a reload the port does not serve the rotated certificate`, and the
+repository case passes before it. A shared-mechanism argument would have let that defect hide behind either
+sibling.
+
+### What it cost, which is the reason to do it
+
+Two keystores generated once and reused across three launches; the whole test runs in about three seconds. The
+expensive part was never the ports — it was `keytool`, and that is paid once. Having already built the generator
+and the boolean probe in the previous commit, closing this was about twenty lines. **A gap left as "an argument"
+when the instrument for closing it already exists is a gap left out of habit.**
+
+### What this cannot say
+
+**Nothing about two ports rotating together.** Each case configures one TLS port, deliberately, so that a
+refusal is attributable. Whether one `reloadTls()` swaps two configured contexts in the same call is covered
+only by the re-read test, which shows each re-reads, and by the combined serving test, which shows all three
+keep serving across a reload — neither watches two identities change at once.
+
+**Nothing about which port failed when more than one is broken.** The three cases share a test method, so it
+stops at the first and names that port. Fail-fast with an accurate name was preferred to collecting, and it
+means a run reports one broken port rather than all of them.
+
+**Nothing new about expiry or in-flight connections** — both still only reasoned about, as recorded last entry.
+
+**Windows is green** — last green `1c13949`, 4 ledger entries ago.
