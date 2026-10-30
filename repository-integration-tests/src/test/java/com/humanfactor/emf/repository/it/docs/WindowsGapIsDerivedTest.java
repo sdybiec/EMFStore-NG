@@ -67,12 +67,22 @@ class WindowsGapIsDerivedTest {
      * disagree. Moving it is the intended way to reset the gap, and the entry that moves it has to exist in the
      * ledger with a matching heading or {@link #newestGap} refuses rather than deriving 0.
      *
-     * <p>Was {@code 10a013e} until 2026-10-28. The replacement is deliberately a commit that is <b>on
-     * origin</b>: the run itself was on an unpushed local merge whose other parent has been discarded, and
-     * anchoring on a hash nobody else can resolve would turn this derived count back into the unverifiable one
-     * the whole class exists to replace. The ledger entry that moves it says so in those terms.
+     * <p>Was {@code 10a013e} until 2026-10-28, then {@code 01067c3}. That replacement was deliberately a commit
+     * that is <b>on origin</b>: the run itself was on an unpushed local merge whose other parent had been
+     * discarded, and anchoring on a hash nobody else can resolve would turn this derived count back into the
+     * unverifiable one the whole class exists to replace.
+     *
+     * <p><b>{@code a901f88} does not satisfy that, and the exception is recorded rather than hidden.</b> It was
+     * reported green by the project owner and is <b>not resolvable in this clone</b> — not as a local object and
+     * not on any of the five branches {@code origin} offers after a full {@code fetch --tags --prune}. The
+     * reason to move the anchor anyway is that the alternative is worse: leaving it at {@code 01067c3} makes
+     * every future status line assert a last-green commit that is no longer the last green, and a line that is
+     * false is not improved by being checkable. So the gap stays derived and the <em>anchor's</em> provenance is
+     * now a report rather than a commit — which is a weaker claim than this class was built for, and says so
+     * here so the next reader does not have to rediscover it. Re-point this at the on-origin hash as soon as the
+     * commit is pushed.
      */
-    static final String LAST_GREEN = "`01067c3`";
+    static final String LAST_GREEN = "`a901f88`";
 
     /** The heading of the entry that recorded the last green Windows run — the anchor the gap is measured from. */
     static final String ANCHOR = "Windows green at " + LAST_GREEN;

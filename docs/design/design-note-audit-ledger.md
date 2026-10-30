@@ -26899,3 +26899,54 @@ building — `DocReadingTestsAreTaggedTest` ties *tests* to the documents they r
 and is about the tests.
 
 **Windows is unchanged** — last green `01067c3`, 44 ledger entries ago.
+
+## 2026-10-30 — Windows green at `a901f88`, and an anchor whose provenance is a report
+
+Reported green by the project owner. Docs-tagged **108 / 0 / 0**. No production change: this moves the
+`WindowsGapIsDerivedTest` anchor and records what the move costs.
+
+### The reset, and the mechanism working as designed
+
+The gap in every status line is *entries since the entry that recorded the last green*, so resetting it means
+two edits that have to agree: `LAST_GREEN` in the guard, and an entry heading containing
+*"Windows green at `<commit>`"*. Moving the constant alone made the guard **error** rather than derive zero —
+*"no entry heading contains …"* — which is the anti-vacuity half of that class doing its job. This entry is the
+other half, so the count resets here.
+
+### What the move costs, stated because it contradicts a decision in the guard's own javadoc
+
+`a901f88` **is not resolvable in this clone.** Checked rather than assumed: not as a local object, and not
+after `git fetch origin --tags --prune` against the five branches `origin` offers. So the anchor is now a hash
+this repository cannot see.
+
+That is precisely the condition the previous anchor move avoided on purpose. Its javadoc says the replacement
+was *"deliberately a commit that is on origin … anchoring on a hash nobody else can resolve would turn this
+derived count back into the unverifiable one the whole class exists to replace."* Two days later the same
+situation is being handled the other way, which deserves an argument rather than a silent edit:
+
+- **Leaving it at `01067c3` is worse.** Every future status line would assert a last-green commit that is no
+  longer the last green. A line that is *false* is not improved by being *checkable*, and the gap would keep
+  counting from a superseded event — the same class of wrong as the drifted word ordinals, arrived at by
+  arithmetic instead of by typing.
+- **What is actually weakened is narrow.** The *gap* stays derived: both ends are still in the document and the
+  guard still recomputes it. What is no longer verifiable is the **anchor's provenance** — it is a report rather
+  than a commit anyone here can resolve. That is a weaker claim than the class was built for, and the javadoc
+  now says so at the constant, so the next reader does not rediscover it by trying to `git show` it.
+- **The remedy is one line and belongs to whoever has the commit.** Push `a901f88`, or hand over the on-origin
+  hash for that run, and both halves are verifiable again.
+
+### What the green does and does not say
+
+**It says the Windows build passed at `a901f88`.** That is the first green recorded since `01067c3`, and the
+status line below is the first to reset rather than accumulate.
+
+**It does not say this branch's head is green on Windows.** I cannot tell whether `a901f88` contains any of the
+work since the last green, because I cannot resolve it — so it cannot be read as covering this session's
+eleven commits of HTTP, session and contract changes. Attributing a green to a head it may not include is
+exactly the inference the ledger's own standing instruction warns about: *a table of passes under a commit
+message about something those checks never reach invites exactly the wrong inference.*
+
+**And nothing about why it went green.** No Windows-specific defect was found or fixed here; the gap closing is
+an observation handed in, not a result this branch produced.
+
+**Windows is green** — last green `a901f88`, 0 ledger entries ago.
