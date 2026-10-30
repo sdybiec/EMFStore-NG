@@ -229,7 +229,16 @@ class SessionScopedRepositoryCarriesEveryEndpointCallTest {
      * the trap, and the trap's own description is behavioural: *"the method exists, it is public, it returns the
      * right type, and it does the wrong thing."* An override that delegates to something unsecured, or to the
      * secured service with a session it invented, is overridden, is green up there, and has no access control.
-     * Nothing asserted otherwise for any call but one ({@code aDeclaredMetamodelReachesTheGuardedService}).
+     * <p><b>This paragraph claimed "nothing asserted otherwise for any call but one", and that was false.</b>
+     * {@code HessianSessionExpiryTest.everyRouteRefusesAnExpiredSessionWithoutARefresher} asserts four calls —
+     * {@code sync().headOf}, {@code projects().listProjects}, {@code metamodels().catalogNsUris} and
+     * {@code checkout} — refuse an <em>expired</em> session, which is an unresolvable session and therefore the
+     * same property this test generalises. The claim was made from reading one file and concluding about the
+     * tree.
+     *
+     * <p>What this adds over it is completeness and locality: <b>every</b> method of every served interface
+     * rather than four representative ones, driven in-process on the adapter rather than over Hessian, plus the
+     * ordering assertion below. A defect in the twentieth method is what four representatives cannot see.
      *
      * <p>So: build the adapter on a session that was never issued, drive <b>every</b> method of every surface it
      * serves, and require {@link com.humanfactor.emf.repository.security.AuthenticationException} from each.

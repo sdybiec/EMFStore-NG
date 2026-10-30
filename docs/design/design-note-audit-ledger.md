@@ -27444,3 +27444,70 @@ the admin-CORS defect was confirmed by a launched-node test rather than by a gre
 is an argument, and the only reason these two were caught is that an unrelated probe surfaced a filename.
 
 **Windows is green** — last green `1c13949`, 5 ledger entries ago.
+
+## 2026-10-30 — auditing my own absence claims: a third one was false, and the pattern has a name now
+
+Docs-tagged **108 / 0 / 0**, `repository-server` green. No production change. The previous entry closed by
+saying it could not tell whether other claims this session rest on the same mistake. This is that audit.
+
+### What was checked, and how, because the *how* is the whole lesson
+
+The failure mode is asserting absence from a search that cannot see presence. So each claim was re-checked by
+looking for **tests of the subject** — by class name, and by the exception or observable the behaviour would
+produce — rather than for the claim's own wording.
+
+**Holds: the cipher spans.** Nineteen test files touch `EncryptingVersionCodec` and not one names a tracer; the
+only two that do are the test added for this. Combined with `cipher.seal` appearing in production source alone,
+that is two independent angles on the same absence, neither of them a search for the phrase I had written.
+
+**False: the adapter's session delegation.** The javadoc said *"nothing asserted otherwise for any call but
+one."* `HessianSessionExpiryTest.everyRouteRefusesAnExpiredSessionWithoutARefresher` asserts **four** calls —
+`sync().headOf`, `projects().listProjects`, `metamodels().catalogNsUris`, `checkout` — refuse an **expired**
+session. An expired session is an unresolvable session, so that is the same property, asserted before this
+session started.
+
+The claim came from reading **one file** and concluding about the tree. Not a tooling blind spot this time, and
+not a grep that could not see positional construction: just a scope error, stated as a fact.
+
+**Still adds something**, which is why the test stays and the javadoc is corrected rather than the test
+deleted: every method of every served interface instead of four representatives, in-process on the adapter
+rather than over Hessian, plus the ordering assertion. A defect in the twentieth method is exactly what four
+representatives cannot see.
+
+### Three false absence claims in one session, by three different routes
+
+- **The binary port's TLS**: a name scan that cannot see positional construction, confirmed by a second grep
+  with the same blind spot.
+- **Rotation**: no search of the test tree at all.
+- **The adapter's delegation**: one file read, whole tree concluded.
+
+Three different mistakes with one shape, and the common factor is not the tool — it is that **"nothing asserts
+this" was treated as a conclusion rather than as a claim needing its own evidence.** Every other claim in this
+session was held to an injection. These three were held to a grep, and the greps were all I had looked at.
+
+### The remedy, stated as a procedure because the lesson has not transferred on its own
+
+Three javadocs and two ledger entries have already recorded "check before claiming" in some form, and the
+claims kept being made. So, concretely, before writing that nothing asserts X:
+
+1. Search for the **subject**, not the sentence: the class under test, the exception it would raise, the metric
+   or header it would emit.
+2. Search the **test tree** explicitly. Two of the three failures above skipped this step entirely.
+3. Prefer an **injection**: break X and see what goes red. That answers "what covers this" directly, and it is
+   what every claim in this session that survived was built on.
+4. If none of those was done, write *"I did not find a test for X"* — which is true — rather than *"nothing
+   asserts X"*, which is a statement about the repository.
+
+Step 4 is the cheap one and would have caught all three.
+
+### What this cannot say
+
+**Nothing about claims outside the session's own tests.** The audit covered the absence claims I made about
+coverage. Findings verified by injection — the admin allowlist, the quota-less setters, the route defects, the
+`requiredBase64` 500s — were not re-examined, because an injection that reddens a named test is evidence of a
+different kind.
+
+**Nothing about absence claims in the rest of the ledger.** Forty-odd earlier entries make similar statements
+and none was audited here; this looked only at the ones I am responsible for.
+
+**Windows is green** — last green `1c13949`, 6 ledger entries ago.
