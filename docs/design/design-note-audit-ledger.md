@@ -27128,3 +27128,72 @@ every green in this document is a report handed in. What the guard checks is tha
 never checked, and cannot check, that the run happened.
 
 **Windows is green** — last green `1c13949`, 0 ledger entries ago.
+
+## 2026-10-30 — the one transport whose TLS nothing had ever connected to
+
+Integration tests **1,468 / 0 / 59**. No production change: the binary port's TLS works and had no witness.
+
+### Found by counting, not by reading
+
+`VellumConfigKeys` declares **76** keys. Scanning every Java test for each key's constant, its dotted name and
+its `VELLUM_*` environment spelling leaves **three** that no test names at all:
+
+- `vellum.ui.dir` — driven by a browser tier (`run-spa-server-ui.mjs`), so covered where it belongs. The scan
+  reports it only because it looked at Java.
+- `vellum.hessian.tls.keystore` and `vellum.hessian.tls.password` — present in exactly **two files in the
+  repository**: the key registry and `ServerLauncher`.
+
+The repository port's TLS keystore and the admin port's each have a test. So of the three transports a node can
+expose, the **binary** one was the only one whose TLS had no evidence: parsed, validated, handed to
+`ReloadableSslContext`, and never once connected to.
+
+### A thinner claim than this session's other findings, and worth being clear about
+
+The code was not wrong. Nothing was half-wired, no javadoc overstated anything, and the capability works — the
+test passed on its first run. **It was unwitnessed, which is a different defect class from unwired**, and the
+reason it is worth a test anyway is that TLS is where "configured" and "working" diverge quietly: a keystore of
+the wrong type, a context built but not installed on the connector, a protocol mismatch. Each fails only when
+somebody turns it on, and on this surface the first person to turn it on is in production by definition.
+
+The test asserts the Hessian keystore **alone** — the other two ports stay plaintext, so a failure cannot be a
+general TLS problem — then shares a project over the binary port and reads the version back, and requires that
+a **plaintext** Hessian client cannot drive the same port. Without that second half, "it works over TLS" would
+also be true of a port still serving cleartext beside it.
+
+### The injection, and a weakness it exposed in my own test first
+
+Falsified against the **launcher's** wiring rather than the test's config, so what is proven is that the port
+serves the keystore and not merely that the config records it: forcing `hessianTlsContext` to null reddens it.
+
+The first run of that injection produced an **error, not a failure** — a handshake exception escaping with a
+stack where a sentence belonged. That is precisely the weakness hardened out of the cross-origin tier earlier
+in this session, reproduced from scratch a few hours later: *the regression a half of a test exists to catch is
+the one that otherwise prints least.* The TLS call is now wrapped so a refused handshake becomes a named
+assertion saying the keystore is parsed and the port is not serving it. Re-injected: one failure, with that
+sentence.
+
+Worth noticing that the lesson did not transfer on its own. It was written down in a test javadoc and in the
+ledger, and the next test still had to learn it by being injected. **A lesson in the record is not a lesson in
+the hand** — which is an argument for injecting every new guard rather than for writing better notes.
+
+### No manifest row
+
+The budget is at **367 of 367** and this is the third commit running to record a falsification here instead.
+Consistent with those: the failure is loud, the capability is newly witnessed rather than newly fixed, and
+arguing the ceiling up for a first-witness test would spend the headroom the quota and conformance decisions
+may yet need.
+
+### What this cannot say
+
+**Nothing about certificate rotation on that port.** `hessianTlsContext.reload(...)` exists and runs from the
+config-reload path; this test connects once. Rotation is asserted for neither of the other two ports either, so
+it is a gap in the same shape one level along, and now named.
+
+**Nothing about client certificate authentication.** The javadoc on these keys calls the binary port an
+internal, trusted-network surface that carries no per-call identity; mutual TLS is not claimed and not tested.
+
+**Nothing about the other 73 keys' behaviour.** The scan asks only whether a test *names* a key. A key named by
+a test that asserts nothing about it would pass unnoticed, which is the next question on this axis and is not
+asked here.
+
+**Windows is green** — last green `1c13949`, 1 ledger entries ago.
