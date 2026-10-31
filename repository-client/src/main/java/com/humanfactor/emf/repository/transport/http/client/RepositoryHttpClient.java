@@ -11,6 +11,8 @@ import com.humanfactor.emf.repository.validate.ConformanceSchema;
 import com.humanfactor.emf.repository.validate.ConformanceSchemaCodec;
 import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.client.progress.Cancellation;
+import com.humanfactor.emf.repository.client.progress.SafePoint;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.api.BlobRef;
@@ -305,8 +307,31 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     public VersionId share(String projectId, Project initial, LogMessage log, String metamodelId, String contentType,
                            String containmentFeatures,
                            com.humanfactor.emf.repository.progress.WorkCounter counter) {
+        return share(projectId, initial, log, metamodelId, contentType, containmentFeatures, counter,
+                Cancellation.NONE);
+    }
+
+    /**
+     * {@link #share(String, Project, LogMessage, String, String, String, com.humanfactor.emf.repository.progress.WorkCounter)},
+     * stoppable at {@code SafePoint.BEFORE_THE_PROJECT_IS_SENT}.
+     *
+     * <p>The check sits <b>between the encode and the dispatch</b>, which is the one instant in a share where
+     * stopping costs nothing: the encoded map is in this client's memory and the server has not been told
+     * anything. That constant's own note argues why, and why no later point in a share qualifies.
+     *
+     * <p>A press during the encode is therefore honoured here rather than mid-loop — the encode is in
+     * {@code repository-core}, which cannot see {@code client.progress}, and the counter it does call must not
+     * throw. The consequence is a stop that lands at the end of the encode instead of during it, which the
+     * safe point states.
+     */
+    public VersionId share(String projectId, Project initial, LogMessage log, String metamodelId, String contentType,
+                           String containmentFeatures,
+                           com.humanfactor.emf.repository.progress.WorkCounter counter,
+                           Cancellation stop) {
+        Map<String, Object> encoded = WireCodec.encodeProject(initial, counter);
+        Cancellation.guarded(stop).stopIfRequested(SafePoint.BEFORE_THE_PROJECT_IS_SENT);
         Map<String, Object> resp = post("/projects/" + seg(projectId) + "/share",
-                Json.obj("initial", WireCodec.encodeProject(initial, counter), "log", WireCodec.encodeLog(log),
+                Json.obj("initial", encoded, "log", WireCodec.encodeLog(log),
                         "metamodel", metamodelId, "contentType", contentType,
                         "containment", containmentFeatures));
         return VersionId.of((String) resp.get("version"));

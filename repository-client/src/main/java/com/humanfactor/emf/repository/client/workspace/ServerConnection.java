@@ -74,6 +74,24 @@ public interface ServerConnection {
         return share(projectId, initial, log);
     }
 
+    /**
+     * {@link #share(String, Project, LogMessage, WorkCounter)}, stoppable where stopping is free.
+     *
+     * <p>The default ignores the request, which is the honest answer and not a stub: a binding offers a stop
+     * only where it has a point at which stopping leaves nothing behind, and
+     * {@code SafePoint.BEFORE_THE_PROJECT_IS_SENT} is one the HTTP binding has and the in-process binding does
+     * not. Over HTTP the encode finishes in this client and the request has not gone; in process the encode
+     * <em>is</em> the write behind the store, so by the time the call returns the moment has passed.
+     *
+     * <p>That asymmetry is the opposite way round from the counting, where both bindings report. Neither is an
+     * oversight: one is about where the work happens, this is about where abandoning it costs nothing.
+     */
+    default VersionId share(String projectId, Project initial, LogMessage log,
+                            com.humanfactor.emf.repository.progress.WorkCounter counter,
+                            com.humanfactor.emf.repository.client.progress.Cancellation stop) {
+        return share(projectId, initial, log, counter);
+    }
+
     /** Binding over a session-carrying {@link RepositoryHttpClient} (spec §13.6). */
     static ServerConnection http(RepositoryHttpClient client) {
         return new ServerConnection() {
@@ -87,6 +105,12 @@ public interface ServerConnection {
             @Override public VersionId share(String projectId, Project initial, LogMessage log,
                                              com.humanfactor.emf.repository.progress.WorkCounter counter) {
                 return client.share(projectId, initial, log, null, null, null, counter);
+            }
+
+            @Override public VersionId share(String projectId, Project initial, LogMessage log,
+                                             com.humanfactor.emf.repository.progress.WorkCounter counter,
+                                             com.humanfactor.emf.repository.client.progress.Cancellation stop) {
+                return client.share(projectId, initial, log, null, null, null, counter, stop);
             }
         };
     }

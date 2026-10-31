@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.emf.workspace;
 
 import com.humanfactor.emf.repository.client.ChangeRecorder;
+import com.humanfactor.emf.repository.client.progress.Cancellation;
 import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
@@ -50,6 +51,9 @@ public final class EmfWorkspace {
     /** Where a checkout says how far it has got, or {@code ProgressSink.NONE}. See {@link #reportingTo}. */
     private final ProgressSink progress;
 
+    /** Whether the user has asked a share to stop, or {@code Cancellation.NONE}. See {@link #stoppableBy}. */
+    private final Cancellation stop;
+
     private EmfWorkspace(ServerConnection connection, String clientId, Clock clock,
                          Function<XMIResource, ChangeRecorder> recording, String declaredMetamodelId) {
         this(connection, clientId, clock, recording, declaredMetamodelId, ProgressSink.NONE);
@@ -58,12 +62,19 @@ public final class EmfWorkspace {
     private EmfWorkspace(ServerConnection connection, String clientId, Clock clock,
                          Function<XMIResource, ChangeRecorder> recording, String declaredMetamodelId,
                          ProgressSink progress) {
+        this(connection, clientId, clock, recording, declaredMetamodelId, progress, Cancellation.NONE);
+    }
+
+    private EmfWorkspace(ServerConnection connection, String clientId, Clock clock,
+                         Function<XMIResource, ChangeRecorder> recording, String declaredMetamodelId,
+                         ProgressSink progress, Cancellation stop) {
         this.connection = connection;
         this.clientId = clientId;
         this.clock = clock;
         this.recording = recording;
         this.declaredMetamodelId = declaredMetamodelId;
         this.progress = progress == null ? ProgressSink.NONE : progress;
+        this.stop = stop == null ? Cancellation.NONE : stop;
     }
 
     /**
@@ -83,7 +94,25 @@ public final class EmfWorkspace {
      * {@code ServerConnection.checkout(String, WorkCounter)} says why the second is not a gap.
      */
     public EmfWorkspace reportingTo(ProgressSink sink) {
-        return new EmfWorkspace(connection, clientId, clock, recording, declaredMetamodelId, sink);
+        return new EmfWorkspace(connection, clientId, clock, recording, declaredMetamodelId, sink, stop);
+    }
+
+    /**
+     * This workspace, with {@code cancellation} able to stop a share at its one declared safe point.
+     *
+     * <p>Additive like {@link #reportingTo}, and for the same reason: a new instance rather than a setter,
+     * because a caller who can stop their own publish must not silently gain the power to stop somebody else's.
+     *
+     * <p><b>It stops a share and nothing else today.</b> A checkout offers no safe point — its cost is the
+     * server's decode, and there is no instant on this side where abandoning leaves nothing behind — so passing
+     * a cancellation here does not make one stoppable. {@code SafePoint} is the closed set, and what it does not
+     * list it does not offer; the workbench's own binding implements {@code ProgressSink} and
+     * {@code Cancellation} together, so the seam being wired for one operation and not the other is visible
+     * there rather than hidden.
+     */
+    public EmfWorkspace stoppableBy(Cancellation cancellation) {
+        return new EmfWorkspace(connection, clientId, clock, recording, declaredMetamodelId, progress,
+                cancellation);
     }
 
     /** Bind a connection with default identity ({@link #DEFAULT_CLIENT_ID}) and the system clock. */
@@ -175,6 +204,6 @@ public final class EmfWorkspace {
     public EmfWorkspaceProject share(String projectId, Project seed, EPackage metamodel, String message,
                                      String resourceName) {
         return EmfWorkspaceProject.share(connection, projectId, seed, metamodel, message, resourceName, clientId,
-                clock, recording, declaredMetamodelId, progress);
+                clock, recording, declaredMetamodelId, progress, stop);
     }
 }

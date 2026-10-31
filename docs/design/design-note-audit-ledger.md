@@ -28848,3 +28848,129 @@ with the pre-flight returning `[]`, and the docs-tagged pass.
 encode *reports*, and the three injections show the reporting is the only behaviour that moves.
 
 **Windows is unchanged** — last green `1c13949`, 21 ledger entries ago.
+
+## 2026-10-31 — a share can be stopped, at the one instant where stopping is free
+
+The previous entry named this as the remaining half and framed it as an open question: *"interrupting a share
+part-way is also a question about what the server does with a half-received payload."* The seam had already
+answered it, and reading it before writing anything is what kept this from being wrong.
+
+### The design decided the scope, not me
+
+`Cancellation` is not a boolean anyone may consult. Three rules in its own note and `SafePoint`'s:
+
+- **Declared safe points only**, from a closed enum, with `SafePointsAreDeclaredTest` failing both a constant
+  nothing reaches and a call site that consults cancellation any other way.
+- **Stopping abandons, it never undoes** — and *"no safe point is declared at a place where something would
+  need to be"*.
+- **Every constant states its consequence**, because *"a cancel that sometimes silently means neither 'stopped'
+  nor 'undone' is worse than no cancel at all, because the user will believe it."*
+
+So the question was not "can a share be interrupted" but "is there an instant in a share where abandoning
+leaves nothing behind". There is exactly one: after the project has been encoded and **before the request
+carrying it is dispatched**. The encoded form is a map in the client's memory, the seed project belongs to the
+caller and was only read, no local state has been written. `BEFORE_THE_PROJECT_IS_SENT`, and its consequence is
+the strongest of the three constants — the other two leave something behind and say so; this one leaves nothing.
+
+### Both asymmetries, and they run opposite ways
+
+| | counting | cancelling |
+|---|---|---|
+| HTTP binding | yes — the client-side JSON encode | **yes** — encode finished, request not sent |
+| in-process binding | yes — the binary encode, with a free denominator | **no** — the encode *is* the write |
+
+Neither is an oversight and both are now stated where someone will look: one is about where the work happens,
+the other about where abandoning it costs nothing. In process the instant the safe point names has passed by
+the time the call returns, so that binding leaves the default in place and a requested stop is ignored — which
+a test asserts, so the asymmetry is on record rather than inferred from silence.
+
+### Two limits written down instead of papered over
+
+**A press during the encode is honoured at the end of it.** The encode loop is `WireCodec`'s, in
+`repository-core`, which cannot see `client.progress` — ADR 0001, the rule that put `WorkCounter` in core — and
+the counter it does call is contractually forbidden from throwing: *"What a producer may assume is that a
+counter does not throw."* Cancelling from inside the loop would mean either breaking that contract or adding a
+cancellation primitive to core, which `Cancellation`'s note calls a larger commitment not to be made on the
+strength of a button label. So the stop lands before any bytes leave, and the safe point says so.
+
+**`checkout` gains nothing.** Its cost is the server's decode; there is no instant on the client side where
+abandoning leaves nothing behind, so `stoppableBy` makes a share stoppable and nothing else. Written into that
+method's javadoc, because a builder that takes a cancellation and silently applies it to one operation is worse
+than one that says which.
+
+### The falsification tests the design rather than the code
+
+Three injections, one red test each: the check removed, the HTTP binding's override removed, and — the one
+worth having — **the check moved after the POST.** Present, but in the wrong place. The throw still happens, so
+an `assertThrows`-only test would have passed it; what fails is the server assertion, with
+`expected: <false> but was: <true>` and the message *"promise is a lie and a stop the user cannot trust is worse
+than no stop at all."*
+
+That assertion is read through a **second client**, because asking the abandoned one would be asking the thing
+under test. It is the consequence sentence checked against the server rather than inferred from the exception,
+which is the only way to know the sentence is true.
+
+### Two mistakes, both caught by something other than me
+
+**A replacement string matched `checkout` as well as `share`** — the two signatures end identically — and gave
+`checkout` a cancellation it must not have. The compiler caught it at both call sites. Recorded because the
+edit would have been invisible in review: a parameter added to a method whose javadoc argues it should not have
+one.
+
+**`SafePointsAreDeclaredTest` refused the call site** because `.stopIfRequested(` and the constant were on
+separate lines and its scan is line-scoped. The guard was right to refuse — a check whose argument is off the
+line is a check a reader cannot confirm names a declared point — and the fix was imports and one line. Worth
+noting that the guard's message named the rule rather than the formatting, which is why it took one read rather
+than a bisect.
+
+### A manifest anchor broke, and the pre-flight for it exists
+
+`FalsificationManifestTest.everyRowStillResolvesAgainstTheTree` failed: `safe-point-unreached`'s anchor occurred
+0 times. That row's injection appends a declared-but-unreached constant to the enum, and it was anchored on the
+line that used to **end** the constant list — `… the next sync carries it");`. Adding a constant after it turned
+that `);` into `),`, so the address stopped resolving.
+
+**The failure is ordinary; not running the check is not.** `CLAUDE.md` gives the pre-flight and predicts how the
+news arrives: *"an anchor is invisible while you are editing the line it points at, which is why that news
+arrives late and from a module you were not working in. Ask before instead of after:
+`python3 docs/design/tools/replay-falsifications.py --anchors [path ...]`."* It arrived exactly so — late, from
+`FalsificationManifestTest`, in a module I was not working in, after a seven-minute run. One command before the
+edit would have cost a second.
+
+Re-anchored on the line that now ends the list, with the injection's meaning unchanged, and **replayed rather
+than merely re-addressed**: `1 reproduced, 0 not`, *"red, naming the injected defect"*, which is what earns the
+`verified` date its move to today. A row whose address has rotted proves nothing and says nothing about it; a
+row re-anchored without a replay is an address with no claim behind it.
+
+<p>There is a coincidence worth recording: of 367 rows the one that broke is the one whose whole subject is
+adding a safe point that nothing reaches. The row most sensitive to this change was the row about this kind of
+change.
+
+### What this cannot say
+
+**Nothing about the browser tier.** `vellum-client-web/src/progress/safe-points.ts` mirrors the Java constants
+and `SafePointsAreDeclaredTest` compares browser → Java, so the browser may hold a subset — it holds one of the
+three. No entry was added there: the browser has no call site for this point, and both files warn that a
+declared point nothing reaches is a comment with an enum around it.
+
+**Nothing about a stop during the request itself.** That is `THE DISPATCHED REQUEST`, argued against by name in
+`SafePoint` before this change and still argued against: stopping there undoes nothing and only chooses to stop
+listening.
+
+**Nothing about the workbench actually offering the button.** `BackgroundWork.MonitorSink` implements
+`ProgressSink` and `Cancellation` together, so the binding is ready, but no workbench action calls
+`stoppableBy` — the same shape the retry safe point is already recorded as having, *"built and not reachable
+from the workbench"*.
+
+**No full sweep.** What ran: the share class 7/7, `SafePointsAreDeclaredTest` 3/3, `repository-client` 252,
+`repository-clientkit` 477, `repository-clientkit-emf` 302, the `transpiled-engine` workflow 8/8 against the
+rebuilt bundle, the integration module at **1481 tests with the one manifest failure above and nothing else**,
+the three guards re-run green afterwards (17), the docs-tagged pass, and the pre-flight returning `[]`.
+
+**Nothing about the other 366 rows.** `--anchors` reports all of them resolving, and the three that address
+the files touched here were already fine. That is an address check, not a replay: the full manifest was not
+replayed at this commit.
+
+**No torture run.** The gated classes reach neither the HTTP client's share nor the EMF workspace.
+
+**Windows is unchanged** — last green `1c13949`, 22 ledger entries ago.

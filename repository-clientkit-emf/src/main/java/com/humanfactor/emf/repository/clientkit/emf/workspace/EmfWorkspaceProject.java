@@ -11,6 +11,7 @@ import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.client.workspace.SyncNotConvergedException;
 import com.humanfactor.emf.repository.client.workspace.SyncRetry;
 import com.humanfactor.emf.repository.client.workspace.WorkspaceProject;
+import com.humanfactor.emf.repository.client.progress.Cancellation;
 import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.humanfactor.emf.repository.progress.WorkCounter;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
@@ -146,7 +147,7 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                                      Function<XMIResource, ChangeRecorder> recording,
                                      String declaredMetamodelId) {
         return share(conn, projectId, seed, metamodel, message, resourceName, clientId, clock, recording,
-                declaredMetamodelId, ProgressSink.NONE);
+                declaredMetamodelId, ProgressSink.NONE, Cancellation.NONE);
     }
 
     /**
@@ -176,7 +177,7 @@ public final class EmfWorkspaceProject implements AutoCloseable {
     static EmfWorkspaceProject share(ServerConnection conn, String projectId, Project seed, EPackage metamodel,
                                      String message, String resourceName, String clientId, Clock clock,
                                      Function<XMIResource, ChangeRecorder> recording,
-                                     String declaredMetamodelId, ProgressSink progress) {
+                                     String declaredMetamodelId, ProgressSink progress, Cancellation stop) {
         ProgressSink sink = ProgressSink.guarded(progress);
         WorkCounter encoding = ProgressSink.counting("Publishing the project", sink);
         int[] encoded = {0};
@@ -194,7 +195,7 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                             encoded[0] += units;
                             encoding.worked(units);
                         }
-                    });
+                    }, stop);
         } finally {
             sink.done();
         }

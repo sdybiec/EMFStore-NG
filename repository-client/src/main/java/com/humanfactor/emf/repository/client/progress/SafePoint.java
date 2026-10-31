@@ -66,7 +66,36 @@ public enum SafePoint {
      */
     BETWEEN_RETRY_ATTEMPTS(
             "while waiting to retry",
-            "nothing was sent on this attempt and your local work is untouched — the next sync carries it");
+            "nothing was sent on this attempt and your local work is untouched — the next sync carries it"),
+
+    /**
+     * After a project has been encoded for publishing and <b>before the request carrying it is dispatched</b>.
+     *
+     * <p>Free in the strongest sense of the three, and that is why it is here rather than anywhere else in a
+     * share: at this instant the server has not been told anything. The encoded form is a map in this client's
+     * memory, the seed project belongs to the caller and was only read, and no local state has been written —
+     * so there is nothing on either side to undo. The other two points leave something behind and say so; this
+     * one leaves nothing.
+     *
+     * <p><b>It is the only point in a share where that is true</b>, which is the argument for stopping here and
+     * against stopping anywhere later. A request already dispatched is the case {@code THE DISPATCHED REQUEST}
+     * is argued against in the class note above: stopping undoes nothing and only chooses to stop listening.
+     *
+     * <p><b>The cost, stated rather than hidden: a stop is noticed at the end of the encode, not during it.</b>
+     * The encode is one loop in {@code repository-core}'s {@code WireCodec}, which cannot see this package —
+     * ADR 0001, the rule that put {@code WorkCounter} in core — and the counter it does call is contractually
+     * forbidden from throwing, so there is no existing seam for a check inside the loop. On a large project the
+     * press is therefore honoured once the encode finishes and before any bytes leave. Making it finer means a
+     * cancellation primitive in core, which {@code Cancellation}'s own note calls a larger commitment that
+     * should not be made on the strength of a button label.
+     *
+     * <p>The in-process binding offers no stop at all, for a reason rather than an omission: there the encode
+     * <em>is</em> the write, behind the store, so the moment this point exists has already passed by the time
+     * the call returns.
+     */
+    BEFORE_THE_PROJECT_IS_SENT(
+            "before sending the project to the server",
+            "nothing was sent and no project was created — the project you were publishing is untouched");
 
     private final String where;
     private final String consequence;

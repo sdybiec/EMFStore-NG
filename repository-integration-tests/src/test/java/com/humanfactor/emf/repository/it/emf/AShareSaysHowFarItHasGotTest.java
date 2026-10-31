@@ -2,10 +2,13 @@ package com.humanfactor.emf.repository.it.emf;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.humanfactor.emf.repository.cli.InProcessServerConnection;
+import com.humanfactor.emf.repository.client.progress.OperationAbandoned;
 import com.humanfactor.emf.repository.client.progress.ProgressSink;
+import com.humanfactor.emf.repository.client.progress.SafePoint;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspace;
@@ -217,6 +220,59 @@ class AShareSaysHowFarItHasGotTest {
                         "the share completed and returned its root version despite a sink that throws from "
                                 + "every method");
             }
+        }
+    }
+
+    /**
+     * <b>A stop asked for before the project is sent abandons it, and nothing reaches the server.</b>
+     *
+     * <p>The consequence sentence {@code SafePoint.BEFORE_THE_PROJECT_IS_SENT} shows the user is *"nothing was
+     * sent and no project was created"*, and that is the half a user has to believe — so it is asserted against
+     * the server rather than inferred from the throw. The project list is read over a second client, because
+     * asking the abandoned one would be asking the thing under test.
+     *
+     * <p>The press is honoured at the end of the encode, not during it, which the safe point states and this
+     * does not pretend otherwise: the cancellation here is requested from the start.
+     */
+    @Test
+    void a_stop_before_the_request_abandons_the_share_and_creates_nothing() throws Exception {
+        EPackage library = libraryMetamodel();
+        Project seed = gutenberg(library, BOOKS);
+
+        try (ServerLauncher.Node node = ServerLauncher.launch(plainHttp())) {
+            OperationAbandoned abandoned = assertThrows(OperationAbandoned.class,
+                    () -> EmfWorkspace.of(overHttp(node)).stoppableBy(() -> true)
+                            .share("library", seed, library, "initial import"),
+                    "a share with a stop already requested must abandon rather than publish");
+            assertEquals(SafePoint.BEFORE_THE_PROJECT_IS_SENT, abandoned.safePoint(),
+                    "and it must name the point it stopped at, since that is what carries the sentence the "
+                            + "user is shown");
+
+            RepositoryHttpClient onlooker = new RepositoryHttpClient(
+                    java.net.URI.create("http://localhost:" + node.repositoryPort()), HttpClient.newHttpClient());
+            onlooker.login("admin", "admin");
+            assertFalse(onlooker.listProjects().contains("library"),
+                    "the safe point promises the user that nothing was sent and no project was created. If the "
+                            + "project exists, that promise is a lie and a stop the user cannot trust is worse "
+                            + "than no stop at all");
+        }
+    }
+
+    /**
+     * The in-process binding offers no stop, and that is the default rather than a stub: there the encode is the
+     * write behind the store, so the instant the safe point names has passed by the time the call returns.
+     * Asserted so the asymmetry is a decision on record and not something a reader has to infer from silence.
+     */
+    @Test
+    void in_process_a_requested_stop_does_not_abandon_the_share() throws Exception {
+        EPackage library = libraryMetamodel();
+        Project seed = gutenberg(library, BOOKS);
+
+        try (EmfWorkspaceProject shared = EmfWorkspace.of(inProcessOverH2()).stoppableBy(() -> true)
+                .share("library", seed, library, "initial import")) {
+            assertEquals("library", shared.projectId(),
+                    "the in-process share completes despite a requested stop, because it has no point at which "
+                            + "abandoning would leave nothing behind");
         }
     }
 
