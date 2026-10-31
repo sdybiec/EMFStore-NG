@@ -122,6 +122,13 @@
                     <include>com/humanfactor/emf/repository/editsession/**/*.java</include>
                     <include>com/humanfactor/emf/repository/validate/**/*.java</include>
                     <include>com/humanfactor/emf/repository/transport/WireCodec.java</include>
+                    <!-- WireCodec.encodeProject counts the elements it encodes, which is how a share reports
+                         its progress (the publish-side counterpart of the checkout's decode counter). The
+                         counter interface has to come with it or the transpile fails on an unresolved package.
+                         It is two methods with no-op defaults and no JDK surface, and it lives in core
+                         precisely so every tier that does the work can share it; the transpiled bundle is one
+                         of those tiers. -->
+                    <include>com/humanfactor/emf/repository/progress/WorkCounter.java</include>
                     <include>com/humanfactor/emf/repository/transport/Json.java</include>
                     <include>com/humanfactor/emf/repository/transport/TransportException.java</include>
                     <include>com/humanfactor/emf/repository/transport/VersionSummary.java</include>

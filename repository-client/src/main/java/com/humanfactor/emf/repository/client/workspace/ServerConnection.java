@@ -54,6 +54,26 @@ public interface ServerConnection {
     /** Publish a new project, returning its root version (spec §6.1). */
     VersionId share(String projectId, Project initial, LogMessage log);
 
+    /**
+     * {@link #share}, counting the elements encoded on the way — and <b>the mirror image of
+     * {@link #checkout(String, WorkCounter)} in which binding can answer.</b>
+     *
+     * <p>A checkout's cost is the server's decode, so the in-process binding counts it and the HTTP binding
+     * reports nothing: one response arrives and there is no progress to observe. A share's cost is the encode of
+     * the whole project graph, and over HTTP <em>that runs in the client</em> — so here it is the HTTP binding
+     * that overrides and the in-process one that cannot, because in-process hands the {@code Project} straight
+     * to the service and the encode happens past the call, in {@code BinaryVersionCodec}, where only
+     * {@code CurrentWork} reaches and only on the decode side.
+     *
+     * <p>So the default ignores the counter, which is the honest answer for a binding that cannot report rather
+     * than a gap to be filled later — the same sentence the checkout overload uses, pointing the other way.
+     * Counting the in-process encode is a separate change to the server codec and is not pretended at here.
+     */
+    default VersionId share(String projectId, Project initial, LogMessage log,
+                            com.humanfactor.emf.repository.progress.WorkCounter counter) {
+        return share(projectId, initial, log);
+    }
+
     /** Binding over a session-carrying {@link RepositoryHttpClient} (spec §13.6). */
     static ServerConnection http(RepositoryHttpClient client) {
         return new ServerConnection() {
@@ -62,6 +82,11 @@ public interface ServerConnection {
             @Override public CheckoutResult checkoutVersion(String projectId, VersionId version) { return client.checkoutVersion(projectId, version); }
             @Override public VersionId share(String projectId, Project initial, LogMessage log) {
                 return client.share(projectId, initial, log);
+            }
+
+            @Override public VersionId share(String projectId, Project initial, LogMessage log,
+                                             com.humanfactor.emf.repository.progress.WorkCounter counter) {
+                return client.share(projectId, initial, log, null, null, null, counter);
             }
         };
     }

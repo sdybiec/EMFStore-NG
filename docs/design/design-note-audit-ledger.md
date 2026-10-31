@@ -28632,3 +28632,120 @@ previous two entries left their open edges too.
 re-run green and the docs-tagged pass is 111.
 
 **Windows is unchanged** — last green `1c13949`, 19 ledger entries ago.
+
+## 2026-10-31 — a share says how far it has got, and the mirror of the checkout's counter
+
+Asked which long operations would benefit from a monitor, the survey put `share` first: client-side work, a
+natural unit, an existing seam, a binding that already does cancellation, and a measured sibling to calibrate
+against. This is that, built.
+
+### The inversion is the whole design
+
+`ServerConnection.checkout(String, WorkCounter)` already settled the hard question and settled it the other
+way round: the **in-process** binding counts a checkout and the **HTTP** binding deliberately reports nothing,
+because the decode happens on the server and one response arrives — *"inventing units from the bytes received
+would measure the 1.4–2.0% that S-09 identified as H2 and produce a bar that finishes in half a second."*
+
+A share is that sentence reflected. Its cost is the encode of the whole project graph, and
+`RepositoryHttpClient.share` runs that encode **in the client** — so here the HTTP binding overrides and the
+in-process one cannot, since in-process hands the `Project` straight to the service and the encode happens past
+the call, in `BinaryVersionCodec`, which only `CurrentWork` reaches and only on the decode side. Both defaults
+are "ignore the counter", and in both directions that is the honest answer for a binding that cannot report
+rather than a gap to be filled later.
+
+### Phase two was already built and being handed NONE
+
+`EmfWorkspaceProject.build` has begun a "Building the model" task against an element total since the checkout
+work landed. The share path called it with `ProgressSink.NONE` and `ProgressSink.UNKNOWN`, so **publishing a
+large project reported nothing while the identical materialisation on the checkout path reported twice.** Most
+of the gap was a sink that was never threaded through; the encode is the new half.
+
+### How phase two gets a real total from a phase one that states none
+
+`WireCodec.encodeProject` does not call `expecting`. `Project` offers `elementIds()` and no `size()`, and the
+only route to a denominator is a pre-walk of every id whose sole output is that number — the cost a progress bar
+must not add to the wait it describes, which is the refusal the checkout path already records.
+
+So it counts one unit per element, and **the caller tallies what it is told**: by the time the share returns the
+tally *is* the element count, which is the total phase two needs. The checkout reaches the same place from the
+other end, reading the number the decode states in `expecting`. Neither walks the ids. A zero tally — the
+in-process case, where nothing reported — becomes `UNKNOWN` and not 0, because a bar with a zero denominator is
+a bar that is instantly complete.
+
+### Four injections, each on its own wire
+
+| injected | red |
+|---|---|
+| `build(…, NONE, UNKNOWN)` — **the state this commit changes** | both the HTTP and in-process tests |
+| `counter.worked(1)` removed from the encode | the HTTP two-phase test |
+| the HTTP binding's override removed | the HTTP two-phase test |
+| the zero-tally `UNKNOWN` fallback removed | the in-process test, alone |
+
+The fourth is the control that makes the fallback non-vacuous, and the first is the defect itself.
+
+### Two mistakes of mine, both found by the build rather than by review
+
+**`WireCodec` is inside the transpile closure, which I did not check before editing it.** The engine bundle
+failed with *"package com.humanfactor.emf.repository.progress does not exist"*: the pom copies a named subset of
+`repository-core` into `target/browser-src` and `WireCodec.java` is in it by name, while `progress/` is not.
+Adding `progress/WorkCounter.java` to the includes is the fix and is the right one — the interface is two
+methods with no-op defaults and no JDK surface, and `ProgressSink`'s own note says it lives in core *precisely*
+so every tier doing the work can share it, the transpiled bundle being one of those tiers. Worth recording
+because the freshness guard's over-refusal hid nothing here: the guard said the bundle was stale, which was
+true, and the *transpile* is what said the change did not fit. `client.src` includes only
+`client/*.java`, so `ServerConnection` and `RepositoryHttpClient` are not transpiled and raised no such problem.
+
+**Then the comment explaining that include contained `--`, which XML forbids inside a comment**, and the pom
+stopped parsing — `"The build could not read 1 project"`. Caught in one build; recorded because it is the third
+time this session that prose added to explain a mechanism broke the mechanism, after the release-gate literal
+quoted inside its own correction and the needle in `InvocationInventoryTest`'s javadoc.
+
+### A claim checked instead of asserted
+
+The new `share` javadoc says there is no shorter counting overload because the chain delegates by passing
+`null` and a four-argument `(…, WorkCounter)` would make those calls ambiguous. **That was tested, not
+reasoned**: adding one produced `reference to share is ambiguous` at exactly the
+`share(projectId, initial, log, null)` line. Written down because this morning a different justification of
+mine was invented and had to be reverted, and the difference between the two is one compile.
+
+### No manifest row, and the reason is the core-tier test
+
+The candidate line is `counter.worked(1)` — one statement in a hot loop, which an optimiser can remove while
+leaving the encode correct, with the end-to-end test three modules away. That is close to the manifest's own
+criterion for a row. It does not clear it, because the **core-tier test added here sits in the same module as
+the line**: `WireCodecTest.encodeProjectCountsEveryElementAndClaimsNoTotal` runs for anyone editing
+`WireCodec`, so the defect cannot go silent for the person most likely to cause it. The in-force ceiling is 92
+minutes against 367 rows, which is capacity, so a row would also have meant arguing the ceiling to 93 — and the
+argument would have had to omit the mitigation I had just written.
+
+### Cost
+
+**0.123 s warm** for the four tests in the module run, against **1.331 s** run on their own — the `-Dtest=X`
+overstatement at about 11×, on a class whose work is four node launches the suite has already paid the JVM for.
+The core-tier pair is inside `WireCodecTest`'s 0.141 s for eighteen tests.
+
+### What this cannot say
+
+**Nothing about the in-process encode.** It is left uncounted and the default says so. Counting it means
+teaching `BinaryVersionCodec.encode` to consult `CurrentWork`, which the decode already does — a separate
+change to the server codec, and a symmetric one worth doing if anyone shares large projects through the CLI.
+
+**Nothing about cancellation.** `BlobService.uploadPending` takes a `Cancellation` beside its sink and this does
+not; the workbench's `MonitorSink` implements both, so the binding is ready and the seam is not. Interrupting a
+share part-way is also a question about what the server does with a half-received payload, which is why it is
+named here rather than added.
+
+**Nothing about the other candidates from the survey.** `fetchUpdate` still has no parameter to begin the
+indeterminate task `ProgressSink`'s javadoc prescribes for it, `BlobService.open` still has neither sink nor
+cancellation, and the operator-side campaign machinery is still wired to two types and startable only from
+`AdminCli`.
+
+**No sweep.** The gate was not run end to end at this commit; what ran is the whole `transpiled-engine` workflow
+8/8 against the rebuilt bundle — all five parity harnesses and the 79-scenario soak, which is the set a
+`repository-core` change most endangers — the four touched modules (378 + 252 + 477 + 302), the integration
+module at 1478/0/0/59, and the by-hand pre-flight returning `[]`.
+
+**No torture run.** The gated classes do not reach `WireCodec`'s encode or the clientkit-emf share path, and the
+diff contains no change to the merge, conflict or persistence code they exercise.
+
+**Windows is unchanged** — last green `1c13949`, 20 ledger entries ago.

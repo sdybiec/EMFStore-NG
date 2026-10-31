@@ -145,9 +145,63 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                                      String message, String resourceName, String clientId, Clock clock,
                                      Function<XMIResource, ChangeRecorder> recording,
                                      String declaredMetamodelId) {
-        VersionId root = conn.share(projectId, seed, new LogMessage(clientId, clock.instant(), message));
+        return share(conn, projectId, seed, metamodel, message, resourceName, clientId, clock, recording,
+                declaredMetamodelId, ProgressSink.NONE);
+    }
+
+    /**
+     * {@link #share}, reporting both phases of the wait to {@code progress} — the publish-side counterpart of
+     * {@link #checkout}'s two tasks.
+     *
+     * <h2>Two costs again, and the same handover</h2>
+     *
+     * A share pays the encode of the whole project graph and then the EMF materialisation over the same graph.
+     * The second phase was <b>already instrumented</b> — {@code build} begins "Building the model" against an
+     * element total — and this method used to hand it {@code ProgressSink.NONE} and
+     * {@code ProgressSink.UNKNOWN}, so a publish of a quarter-million-element project reported nothing while the
+     * identical work on the checkout path reported twice. Wiring the sink through was most of the gap; the
+     * encode is the new half.
+     *
+     * <h2>How phase two gets a real total out of a phase one that states none</h2>
+     *
+     * {@code WireCodec.encodeProject} refuses a pre-walk for a denominator, so phase one is honestly
+     * indeterminate. But the counter is told {@code worked(1)} per element, so <b>tallying what it is told
+     * yields the element count by the time the share returns</b> — and that is the total phase two needs. The
+     * checkout path reaches the same place from the other direction, taking the number the decode states in
+     * {@code expecting}. Neither walks the ids to produce it.
+     *
+     * <p>{@code done()} from a {@code finally}, as {@code ProgressSink} requires: a share that throws half-way
+     * must not leave a bar running.
+     */
+    static EmfWorkspaceProject share(ServerConnection conn, String projectId, Project seed, EPackage metamodel,
+                                     String message, String resourceName, String clientId, Clock clock,
+                                     Function<XMIResource, ChangeRecorder> recording,
+                                     String declaredMetamodelId, ProgressSink progress) {
+        ProgressSink sink = ProgressSink.guarded(progress);
+        WorkCounter encoding = ProgressSink.counting("Publishing the project", sink);
+        int[] encoded = {0};
+        VersionId root;
+        try {
+            root = conn.share(projectId, seed, new LogMessage(clientId, clock.instant(), message),
+                    new WorkCounter() {
+                        @Override
+                        public void expecting(int units) {
+                            encoding.expecting(units);
+                        }
+
+                        @Override
+                        public void worked(int units) {
+                            encoded[0] += units;
+                            encoding.worked(units);
+                        }
+                    });
+        } finally {
+            sink.done();
+        }
+        // Zero means the binding reported nothing -- the in-process one, which cannot see the encode -- and
+        // UNKNOWN is then the honest total for phase two rather than a bar that is instantly complete.
         return build(conn, projectId, seed, root, metamodel, resourceName, clientId, clock, recording,
-                declaredMetamodelId, ProgressSink.NONE, ProgressSink.UNKNOWN);
+                declaredMetamodelId, sink, encoded[0] == 0 ? ProgressSink.UNKNOWN : encoded[0]);
     }
 
     private static EmfWorkspaceProject build(ServerConnection conn, String projectId, Project base, VersionId version,

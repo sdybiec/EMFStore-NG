@@ -316,4 +316,55 @@ class WireCodecTest {
         assertEquals("quote:\" backslash:\\ newline:\n tab:\t", ((java.util.Map<?, ?>) v).get("s"));
         assertEquals(List.of("a", 1L, false), ((java.util.Map<?, ?>) v).get("arr"));
     }
+
+    /**
+     * This tier's half of the share's progress seam: the encode counts one unit per element and states no
+     * total.
+     *
+     * <p>Structured the way {@code ACheckoutSaysHowFarItHasGotTest} describes for the read side — each tier
+     * proves its own half, and only a test with every tier on its classpath can show that a bar moves. The
+     * encode is the half that lives here.
+     *
+     * <p><b>{@code expecting} must not be called</b>, and that is the assertion with teeth. {@code Project}
+     * exposes {@code elementIds()} and no {@code size()}, so the only way to a denominator is a pre-walk of
+     * every id whose sole output is that number — a cost a progress bar must not add to the wait it describes.
+     * A future edit that "improves" this by stating a total has paid for exactly that walk, and the recorder
+     * below is what notices.
+     */
+    @Test
+    void encodeProjectCountsEveryElementAndClaimsNoTotal() {
+        InMemoryProject project = new InMemoryProject();
+        for (int i = 0; i < 7; i++) {
+            project.addElement(ModelElement.create(ModelElementId.fromString("e" + i), "Thing"));
+        }
+        int[] worked = {0};
+        int[] expectings = {0};
+        WireCodec.encodeProject(project, new com.humanfactor.emf.repository.progress.WorkCounter() {
+            @Override
+            public void expecting(int units) {
+                expectings[0]++;
+            }
+
+            @Override
+            public void worked(int units) {
+                worked[0] += units;
+            }
+        });
+
+        assertEquals(7, worked[0], "one unit per element encoded, which is what lets a caller tally the "
+                + "element count without walking the ids itself");
+        assertEquals(0, expectings[0], "and no denominator is stated: there is none to state without a "
+                + "pre-walk, and ProgressSink.counting turns a counter that works without expecting into an "
+                + "honest indeterminate task");
+    }
+
+    /** The uncounted form is the ordinary one and must be unchanged by the overload above. */
+    @Test
+    void encodeProjectWithoutACounterEncodesTheSameThing() {
+        InMemoryProject project = new InMemoryProject();
+        project.addElement(ModelElement.create(ModelElementId.fromString("b0"), "Book"));
+        assertEquals(WireCodec.encodeProject(project, com.humanfactor.emf.repository.progress.WorkCounter.NONE),
+                WireCodec.encodeProject(project),
+                "the one-argument form must differ from the counting form only in what it reports");
+    }
 }

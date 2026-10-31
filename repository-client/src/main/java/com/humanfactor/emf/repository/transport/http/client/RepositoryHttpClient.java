@@ -284,8 +284,29 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
      */
     public VersionId share(String projectId, Project initial, LogMessage log, String metamodelId, String contentType,
                            String containmentFeatures) {
+        return share(projectId, initial, log, metamodelId, contentType, containmentFeatures,
+                com.humanfactor.emf.repository.progress.WorkCounter.NONE);
+    }
+
+    /**
+     * {@link #share(String, Project, LogMessage, String, String, String)}, counting the elements encoded on the
+     * way — the publish-side counterpart of {@code ServerConnection.checkout(String, WorkCounter)}.
+     *
+     * <p>The encode runs here, in the client, so unlike a checkout over this same transport there is real work
+     * on this side of the wire to report. {@code WireCodec.encodeProject} says what it counts and why it states
+     * no total.
+     *
+     * <p><b>The counter is the last parameter of the longest form, and there is no shorter counting overload
+     * on purpose.</b> This chain delegates by passing {@code null} for each value it does not carry —
+     * {@code share(id, initial, log)} calls {@code share(id, initial, log, null)} — so a four-argument
+     * {@code (…, WorkCounter)} would make those existing calls ambiguous between it and the {@code String}
+     * form. Adding the parameter where nothing passes {@code null} leaves the chain alone.
+     */
+    public VersionId share(String projectId, Project initial, LogMessage log, String metamodelId, String contentType,
+                           String containmentFeatures,
+                           com.humanfactor.emf.repository.progress.WorkCounter counter) {
         Map<String, Object> resp = post("/projects/" + seg(projectId) + "/share",
-                Json.obj("initial", WireCodec.encodeProject(initial), "log", WireCodec.encodeLog(log),
+                Json.obj("initial", WireCodec.encodeProject(initial, counter), "log", WireCodec.encodeLog(log),
                         "metamodel", metamodelId, "contentType", contentType,
                         "containment", containmentFeatures));
         return VersionId.of((String) resp.get("version"));

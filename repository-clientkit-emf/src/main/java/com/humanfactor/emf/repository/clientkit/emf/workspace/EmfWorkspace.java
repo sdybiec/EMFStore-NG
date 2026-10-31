@@ -175,6 +175,6 @@ public final class EmfWorkspace {
     public EmfWorkspaceProject share(String projectId, Project seed, EPackage metamodel, String message,
                                      String resourceName) {
         return EmfWorkspaceProject.share(connection, projectId, seed, metamodel, message, resourceName, clientId,
-                clock, recording, declaredMetamodelId);
+                clock, recording, declaredMetamodelId, progress);
     }
 }

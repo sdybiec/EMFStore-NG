@@ -60,11 +60,40 @@ public final class WireCodec {
     // ---- Project ---------------------------------------------------------------
 
     public static Map<String, Object> encodeProject(Project project) {
+        return encodeProject(project, com.humanfactor.emf.repository.progress.WorkCounter.NONE);
+    }
+
+    /**
+     * {@link #encodeProject(Project)}, counting the elements encoded on the way — the publish side of the wait
+     * {@code ServerConnection.checkout(String, WorkCounter)} describes on the read side.
+     *
+     * <h2>Why this side can be counted when the checkout's cannot</h2>
+     *
+     * The two are mirror images and the mirror inverts which binding can report. A checkout's cost is the
+     * server's decode, so the HTTP binding sees one response and has nothing to observe. A share's cost is
+     * <em>this loop</em>, which runs in the client that called it — so over HTTP the units are on the near side
+     * of the wire and a bar over them is measuring the work rather than the bytes.
+     *
+     * <h2>It counts and never states a total, deliberately</h2>
+     *
+     * {@code expecting} is not called, because {@link Project#elementIds()} is an {@code Iterable} with no
+     * {@code size()} and the only way to a denominator is a pre-walk of every id — which on the projects this
+     * exists for is a quarter of a million iterations whose sole output is a number. The same refusal
+     * {@code EmfWorkspaceProject.checkout} records, and {@code ProgressSink.counting} already turns a counter
+     * that works without expecting into an honest indeterminate task rather than dropping the units.
+     *
+     * <p>The caller learns the count anyway, by tallying what it is told: after this returns, the units reported
+     * <em>are</em> the element count, which is what lets a second phase have a real total. That is the whole
+     * reason this reports per element rather than once at the end.
+     */
+    public static Map<String, Object> encodeProject(
+            Project project, com.humanfactor.emf.repository.progress.WorkCounter counter) {
         List<Object> elements = new ArrayList<>();
         for (ModelElementId id : project.elementIds()) {
             // For reading: this encodes a whole project and never edits one, and a lazy project keeps whatever
             // `element` hands out (ADR 0017 §4.4).
             elements.add(encodeElement(project.elementForReading(id)));
+            counter.worked(1);
         }
         return Json.obj("elements", elements);
     }
