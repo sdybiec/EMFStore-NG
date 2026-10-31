@@ -28005,3 +28005,104 @@ new test file and this document. So no browser tier was owed and none was run �
 **No sweep and no torture run.** Nothing in the interval is reachable from Java.
 
 **Windows is unchanged** — last green `1c13949`, 12 ledger entries ago.
+
+## 2026-10-31 — requirePrereqs, and a javadoc that claimed more than the convention it defines
+
+The previous entry named this as the next layer out: *"The composition is covered; its one production caller —
+which decides between SKIP and failure, and which is where the lenient override is read — is still asserted by
+nothing."* Eight tests now, and a wording fix in the function that defines the convention.
+
+### What looked like a defect and was not
+
+`requirePrereqs` exits `SKIP` (2) for a missing prerequisite and 1 for a stale one, and its javadoc called the
+first *"not a failure"*. Both consumers disagree. `run-ci-tiers.mjs` is categorical —
+`const status = code === 0 ? "PASS" : "FAIL"` — and `browser-e2e.yml` has a comment of its own calling exit 2
+*"a CI failure"*. A contradiction between a documented intent and every caller is usually the interesting kind.
+
+**It is not a contradiction; the javadoc is just the unqualified version.** `run-spa-two-client.mjs` states the
+real rule, and three sibling runners carry it verbatim:
+
+> Exit 2 for a genuine "prerequisite absent" skip, matching `harness.mjs`'s convention. A human running this by
+> hand reads the `SKIP:` line and does not look at the code; CI reads only the code, and a skip there means the
+> workflow's build steps did not produce what they claim to — **which must not read as a pass**.
+
+So the 2-versus-1 distinction is for the reader of the log and both are red, which is right: in CI a missing
+server dist is a defect in the build steps, not a reason to go green. The harness's own javadoc is where that
+convention is *defined*, and it was the one copy that dropped the qualification. Fixed there, quoting the
+sibling that had it right, with both consumers named so the next reader does not have to re-derive this. A
+behaviour change was considered and is not warranted — the code is correct and the sentence was not.
+
+This is the second time in two days that the authoritative copy of a rule was the stale one: the server dist's
+rule was described as living in `parity/freshness.mjs` by that module's own header while it was implemented in
+the harness. **A definition is not more reliable than its copies for being the definition.**
+
+### What is asserted, and the one that is not about either code
+
+Three of the eight pin the specific codes and messages, including that a refusal names the artifact, the source
+file that aged it and the command — the javadoc records that a stale dist cost "a real debugging detour" because
+`no route: POST …` reads as a client bug. One pins the override: `VELLUM_SKIP_FRESHNESS=1` must warn, must not
+exit, and must print `WARN` rather than `STALE`, since a `STALE` line beside a tier that ran anyway is the worst
+of both.
+
+The one worth having beyond those is the **invariant**: whatever a prerequisite failure does, it must not let
+the tier run and must not report success. The code-specific tests catch a code changing; they cannot express a
+branch that stops exiting at all — a `return` added for a "harmless" case, or a fourth prerequisite written
+without the exit. That is the difference between a test per instance and a test of the property, and the third
+injection below is what separates them.
+
+### Three injections
+
+| injected | red |
+|---|---|
+| the missing branch exits 1 instead of `SKIP` | both skip tests, and the different-codes test |
+| `lenient()` replaced by `false` | the override test, alone |
+| the missing branch prints and does **not** exit | both skip tests **and the invariant test** |
+
+The third is the one that earns the invariant its place: the two skip tests would have gone red on their own,
+but only the invariant test says *why* that matters — the tier proceeds.
+
+### An error in the fixture, caught by the assertion it was written for
+
+The stale fixture's `source` was a repo-relative path, and `describe` renders every path through
+`relative(REPO_ROOT, source)` — so the refusal came out as
+`newer: vellum-client-web/vellum-client-web/src/endpoint.ts`. The fixture was wrong, not the renderer: the real
+rules all build absolute paths. Worth recording because the assertion that caught it now also covers the
+relativising, which exists for a Windows reason — a `/`-spelled literal never matches a `\`-separated path, and
+`describe`'s own comment says that is the shape of three of the six defects the Windows build was added to
+catch.
+
+### A loose end from the audit, now closed
+
+The absence-claim audit left one candidate explicitly unchecked rather than guessed:
+*"`OppositeMetadataTest` covers the recorder minting it for a single edit; nothing covers both together"*, with
+the note that `ConflictSurfaceOppositesTest` names `NotificationTranslator` and whether it covers the recorder
+*under contention* needed the test read rather than the grep. Read: it names the recorder in **a javadoc
+sentence** — *"In production `NotificationTranslator` fills it from …"* — and drives the overlay directly in all
+six of its tests. The claim is accurate as written and the gap is still open. One of the audited claims checked
+out as true, which is the outcome the audit had no instance of until now.
+
+### What this cannot say
+
+**Nothing about the rest of the harness, which is the larger gap.** `buildAssets`, the reverse proxy and
+`startServer` are exercised by the browser tiers and by nothing smaller. That is a real hole and this does not
+touch it.
+
+**Nothing about `run-ci-tiers.mjs`' reading of the code.** That a non-zero exit becomes `FAIL` is quoted here
+from one line of source, not asserted. The runner is the thing that turns these codes into a verdict, and it
+remains asserted by nothing — the same shape one layer further out again, which is where this chain stops being
+worth following.
+
+**Nothing about the `java -version` branch.** It exits `SKIP` like the other two and is not covered: reaching it
+means making `execSync` throw, and the invariant test does not include it, so a `return` added there would go
+unnoticed. Cheap, and deliberately left — naming it is more honest than a test that mocks the last reachable
+thing in the function.
+
+**The mocks are load-bearing.** This container has a built dist and bundle, so neither failure branch is
+reachable without making `existsSync` lie and a rule report staleness. The injections are the whole argument
+that these are claims about the code; without them this file would be eight assertions about `vi.mock`.
+
+**No sweep and no torture run.** The interval is one comment in a JavaScript file, one new test file and this
+document. What ran: the whole `vellum-client-web` vitest tier, 527 across 40 files, the client typecheck, the
+by-hand pre-flight returning `[]`, and `run-cors-exposure.mjs` 15/15 in a real browser.
+
+**Windows is unchanged** — last green `1c13949`, 13 ledger entries ago.

@@ -68,14 +68,22 @@ export function staleArtifacts(reads) {
 }
 
 /**
- * Exits with the SKIP code (not a failure) if a build prerequisite is missing, printing how to produce it — and
- * **fails** if one is present but older than the sources it was built from.
+ * Exits with the SKIP code if a build prerequisite is missing, printing how to produce it — and exits 1 if one is
+ * present but older than the sources it was built from.
  *
  * Missing and stale are different problems and get different exits on purpose. A missing artifact means this tree
- * cannot run the exercise, which is a fine reason to skip. A stale one means it *will* run, against something that
- * is not the code under test, and report a result that looks real: a browser calling a route the running server was
- * built before gets `no route: POST …`, which reads as a client bug. That cost a real debugging detour, so it is a
- * hard failure naming the artifact, the source file that outdates it, and the command that fixes it.
+ * cannot run the exercise, which is a fine reason for a *person* to stop here. A stale one means it *will* run,
+ * against something that is not the code under test, and report a result that looks real: a browser calling a
+ * route the running server was built before gets `no route: POST …`, which reads as a client bug. That cost a
+ * real debugging detour, so it is a hard failure naming the artifact, the source file that outdates it, and the
+ * command that fixes it.
+ *
+ * <p><b>Neither code is a pass, and this javadoc used to imply otherwise</b> — it called the SKIP exit "not a
+ * failure" with no qualification, where the convention it defines is stated properly by the harnesses that
+ * follow it: *"A human running this by hand reads the SKIP: line and does not look at the code; CI reads only
+ * the code, and a skip there means the workflow's build steps did not produce what they claim to — which must
+ * not read as a pass."* `run-ci-tiers.mjs` agrees by construction (`code === 0 ? "PASS" : "FAIL"`), and so does
+ * `browser-e2e.yml`'s own comment. The distinction between 2 and 1 is for the reader of the log; both are red.
  *
  * `VELLUM_SKIP_FRESHNESS=1` downgrades it to a warning, for the case where you are deliberately testing an old
  * server against a new client.
