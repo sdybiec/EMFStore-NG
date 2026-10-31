@@ -98,7 +98,7 @@ class EveryVersionLiteralIsRewrittenByTheBumpTest {
     @Test
     void everyVersionBearingLiteralSitsWhereTheBumpWillRewriteIt() throws IOException {
         Path root = repoRoot();
-        Map<String, Set<String>> rules = bumpRules(root);
+        Map<String, Set<String>> rules = bumpRules(root).byPrefix();
         assertTrue(rules.size() >= 2,
                 "parsed only " + rules.keySet() + " filename rules out of the bump profile. Either the profile "
                         + "lost them -- in which case a release no longer rewrites built-artifact names at all -- "
@@ -153,25 +153,70 @@ class EveryVersionLiteralIsRewrittenByTheBumpTest {
      * <p>Each rule's {@code includes} is a comma-separated Ant pattern list such as
      * {@code **}{@code /*.mjs,**}{@code /*.ts}; only the extension is taken from it, because that is the only
      * part the comparison needs and parsing Ant globs properly would be a second implementation of Ant.
+     *
+     * <p><b>So the raw patterns come back too, and the test asserts the precondition that makes this reading
+     * exact</b> — see {@link #theScanStillUnderstandsHowTheBumpRulesAreScoped}. Taking the extension is faithful
+     * only while every pattern is whole-tree; a pattern narrowed by directory would be read as covering its
+     * extension everywhere, and the guard would then accept a literal the bump misses. That weakness was
+     * recorded as open when this class landed. Asserting the precondition closes it without implementing Ant,
+     * which is the trade this repository makes elsewhere for the same reason the engine bundle's guard watches
+     * whole source roots rather than the pom's include closure.
      */
-    private static Map<String, Set<String>> bumpRules(Path root) throws IOException {
+    private record BumpRules(Map<String, Set<String>> byPrefix, List<String> patterns) { }
+
+    private static BumpRules bumpRules(Path root) throws IOException {
         String pom = Files.readString(root.resolve("pom.xml"), StandardCharsets.UTF_8);
         Map<String, Set<String>> rules = new LinkedHashMap<>();
+        List<String> patterns = new ArrayList<>();
         Matcher each = BUMP_RULE.matcher(pom);
         while (each.find()) {
             Matcher includes = RULE_INCLUDES.matcher(pom);
             Set<String> extensions = new LinkedHashSet<>();
             if (includes.find(each.end())) {
                 for (String pattern : includes.group(1).split(",")) {
-                    int dot = pattern.lastIndexOf('.');
+                    String trimmed = pattern.trim();
+                    patterns.add(trimmed);
+                    int dot = trimmed.lastIndexOf('.');
                     if (dot >= 0) {
-                        extensions.add(pattern.substring(dot).trim());
+                        extensions.add(trimmed.substring(dot));
                     }
                 }
             }
             rules.put(each.group(1), extensions);
         }
-        return rules;
+        return new BumpRules(rules, patterns);
+    }
+
+    /** {@code **}{@code /*.ext} and nothing narrower — the shape under which taking the extension is exact. */
+    private static final Pattern WHOLE_TREE = Pattern.compile("\\*\\*/\\*\\.[A-Za-z0-9]+");
+
+    /**
+     * <b>The precondition, asserted rather than assumed.</b>
+     *
+     * <p>The test above compares a file's extension against the extensions a rule's {@code includes} mentions.
+     * That is exact while every pattern covers the whole tree, and wrong in the permissive direction the moment
+     * one does not: {@code includes="vellum-client-web/**}{@code /*.ts"} mentions {@code .ts}, so every `.ts`
+     * literal anywhere would be read as rewritable while the bump touched one directory. An under-refusing
+     * freshness-style guard is the failure this whole family exists to prevent, and it would have been silent.
+     *
+     * <p>No rule is written that way today, so this fails only if someone narrows one — at which point the
+     * honest answer is that the scan's model no longer describes the rules, and the message says so rather than
+     * leaving a future reader to find out from a broken release.
+     */
+    @Test
+    void theScanStillUnderstandsHowTheBumpRulesAreScoped() throws IOException {
+        List<String> patterns = bumpRules(repoRoot()).patterns();
+        assertTrue(patterns.size() >= 4,
+                "parsed only " + patterns + " include patterns out of the bump profile, so the check below has "
+                        + "almost nothing to verify and the scan's model is unverified");
+
+        List<String> narrowed = patterns.stream().filter(p -> !WHOLE_TREE.matcher(p).matches()).toList();
+        assertEquals(List.of(), narrowed,
+                "a bump rule is scoped to something narrower than an extension across the whole tree, and this "
+                        + "class reads only the extension -- so it would report those files' literals as "
+                        + "rewritable everywhere while the bump rewrote them in one place. Either widen the rule "
+                        + "or teach this scan to match the pattern against each path, which means matching Ant "
+                        + "globs: " + narrowed);
     }
 
     /** Directories with nothing to say about either half, pruned rather than walked and filtered. */

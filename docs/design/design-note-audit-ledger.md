@@ -28485,3 +28485,80 @@ different routes. The three injections are recorded here instead.
 sweep standing for everything else. The gate itself was re-run: green at 0.2.3.
 
 **Windows is unchanged** — last green `1c13949`, 17 ledger entries ago.
+
+## 2026-10-31 — the precondition that makes yesterday's reading exact, and the under-refusal demonstrated
+
+The previous entry shipped a guard and recorded its own weakness in the same breath: *"Only the extension is
+taken from each rule's `includes`… A rule narrowed by directory rather than by extension —
+`includes="vellum-client-web/**/*.ts"` — would be read as covering every `.ts`, so the test would accept a
+literal the bump misses. No rule is written that way today and the floor does not see that shape."* One commit
+is a short enough interval to close it in.
+
+### Asserting the precondition instead of implementing Ant
+
+The simple reading is exact **while every pattern covers the whole tree**, and wrong in the permissive
+direction the moment one does not. So the condition under which it is exact is now asserted:
+`theScanStillUnderstandsHowTheBumpRulesAreScoped` requires every `includes` pattern to match
+`**`&#47;`*.<ext>` and nothing narrower.
+
+That is the same trade the engine bundle's guard makes — watch whole source roots rather than reimplement the
+pom's include closure, because the second copy drifts silently — applied to the scan's own model rather than to
+its subject. If someone narrows a rule, the honest answer is that this scan no longer describes the rules, and
+the message says exactly that rather than leaving a future reader to learn it from a broken release.
+
+### The falsification is the part worth keeping, because it demonstrates the under-refusal
+
+Two things injected at once, which is what makes it a demonstration rather than an assertion:
+
+1. the `.java` rule narrowed to `repository-clientkit/**/*.java`, and
+2. a `.java` file in `repository-integration-tests` naming the server jar — **outside** the narrowed directory.
+
+Result: the precondition test fails naming the pattern, and **the main test reports nothing at all** — zero
+mentions of that literal in its output. The bump would have missed it, the gate would have passed it while the
+version matched, and the guard shipped yesterday would have called it rewritable. So the under-refusal is real
+rather than hypothetical, and the new test is the only thing between it and a broken release.
+
+The floor fires too: with both `includes` attributes respelled, *"parsed only [] include patterns"*, and the
+main test's own rules floor goes with it.
+
+### A question closed by reading, with its stakes corrected
+
+An earlier entry left this open: *"Nothing about `run-ci-tiers.mjs`' reading of the code… The runner is the
+thing that turns these codes into a verdict, and it remains asserted by nothing."* It came up for real: the
+sweep two commits ago printed `1 of 53 check(s) FAILED` and the wrapper reported **exit 0**, which — if the
+runner were the thing CI believes — would be a gate that goes green with red tiers.
+
+It is not. Line 208 is `process.exit(1)`, immediately after the FAILED summary, and the apparent 0 is fully
+explained: the run was piped through `tail`, and a pipeline's status is the last command's. Two independent
+facts agreeing, rather than one line of source read on its own — which is the standard this session has had to
+be held to twice.
+
+**And the stakes were overstated when that gap was recorded.** `run-ci-tiers.mjs` is not itself a gate tier:
+`--list` shows the tiers as the Maven and node commands the workflows run, and the runner is what *derives*
+that list from the YAML. CI invokes the tiers, not the runner. So an exit-code defect there would mislead a
+developer reading a local sweep, not turn a CI run green — a real cost, and a smaller one than the entry
+implied. **Recorded without a test**, because the behaviour is one line in a developer tool and a test of it
+would be the reassurance the manifest's own rule warns against.
+
+### Cost
+
+**6.448 s warm for the two tests**, against 6.882 s for one of them yesterday: the new test only reads the
+reactor pom, so it is nearly free. Those two numbers are one sample each and the difference is inside the band
+this file has measured as uninformative, so nothing is claimed from their order.
+
+### What this cannot say
+
+**Nothing about Ant glob semantics, still.** The precondition means the scan never has to know them. It also
+means a legitimate narrowing of a bump rule now fails a test — correctly, and with the remedy named, but it is
+a refusal rather than an understanding, and whoever narrows a rule will have to teach this scan to match paths.
+
+**Nothing about `excludes`.** Each rule carries one (`**/node_modules/**,**/target/**,**/dist/**` on the
+JavaScript rule) and this reads only `includes`. An `excludes` narrowed to carve out a directory would reopen
+exactly the hole the precondition closes, from the other side, and nothing here would see it. Smaller than the
+`includes` case — an exclusion has to name a path that holds a literal to matter — and left open deliberately
+rather than guessed at.
+
+**No sweep and no torture run.** The interval is one test method and this document. The gate was re-run green,
+and the docs-tagged pass is 111.
+
+**Windows is unchanged** — last green `1c13949`, 18 ledger entries ago.
