@@ -28106,3 +28106,98 @@ document. What ran: the whole `vellum-client-web` vitest tier, 527 across 40 fil
 by-hand pre-flight returning `[]`, and `run-cors-exposure.mjs` 15/15 in a real browser.
 
 **Windows is unchanged** — last green `1c13949`, 13 ledger entries ago.
+
+## 2026-10-31 — the fourth freshness surface had a sixth jar and a five-module guard
+
+Three surfaces now have tests. The fourth is the one the JavaScript guards cannot see: the Vellum jars in the
+local Maven repository, which the Tycho build resolves instead of taking from the reactor, guarded by an antrun
+`<uptodate>` in `repository-rcp/pom.xml`'s `validate` phase. **Its module list was one short, and the missing
+one had been missing for as long as it has existed.**
+
+### Found by asking whether a list matches its own stated rule
+
+The guard's comment said: *"Every `com.humanfactor.emf.*` bundle named by a `Require-Bundle` header under
+`repository-rcp`."* That is a derivation, so it can be run. Running it does not produce the five modules
+underneath it — it does not produce a usable set at all:
+
+- The RCP bundles name Vellum by **`Import-Package`** almost throughout: 36 packages across nine manifests.
+  Exactly **two** `Require-Bundle` headers mention `com.humanfactor.emf`.
+- Resolving those 36 packages to owning module directories yields **nine** modules, because
+  `com.humanfactor.emf.repository.clientkit` is a **six-way split package** — which is why this repository has
+  a `check-split-packages.py` tier — so directory ownership over-attributes badly.
+
+So the manifests are the wrong authority. The right one is the **target definition**, because it decides which
+jars exist as bundles at all: `com.vellum.workbench.target`'s first Maven location, the `missingManifest="error"`
+one, the location that holds *our* jars rather than the third-party ones. It wraps **six**:
+
+```
+repository-core  repository-client  repository-clientkit
+repository-clientkit-emf  repository-clientkit-samples  repository-server
+```
+
+The guard watched five. **`repository-clientkit-samples` was unguarded** — and it is genuinely consumed:
+`com.vellum.workbench.emf`'s manifest imports `com.humanfactor.emf.repository.clientkit.samples`, a package
+owned by that module alone. Edit it, run the Tycho tier, and the tier resolves the installed jar and passes,
+which is word for word the failure the guard's own message describes.
+
+### Proven against the real build, in both directions
+
+Not inferred from the pom. `mvn -o -Ptycho -pl repository-rcp validate` runs the antrun execution and nothing
+else expensive — 5.3 s:
+
+- With the sixth module added: **BUILD SUCCESS**, six `requireFresh` calls.
+- Then one file under `repository-clientkit-samples/src/main` touched: **BUILD FAILURE**, *"repository-clientkit-samples
+  is newer in the working tree than the jar installed in the local repository … this build would test the
+  installed copy and pass."* The mtime was restored and validate is green again.
+
+Before the fix that same condition was silent. Two cheap checks were made first, because a fix to a guard can
+break the build it guards: the pom parses, and the jar exists at the coordinate the macro builds
+(`~/.m2/repository/com/humanfactor/emf/repository-clientkit-samples/0.2.3/…`), installed by the same
+`mvn install` as the other five.
+
+### Derived, so it cannot drift again
+
+The list is now reconciled against the target definition by
+`SdkJarsAreBundlesTest#theFreshnessGuardWatchesEveryJarTheTargetPlatformWraps`. That class was already the right
+home: its subject is *"the two places that believe so agree about which jars those are"*, it already parses the
+owned-jars location, and reusing `ownedJarsInTargetPlatform` means no second copy of that parse — which is the
+rule this project keeps for exactly this kind of guard.
+
+**It catches the direction the pom could not.** The antrun macro already fails when a listed module's `src/main`
+has gone, with *"Update the module list in repository-rcp/pom.xml"* — so removal was defended. **Addition was
+not**, and addition is the silent direction: a new SDK module wrapped into the target platform and not added to
+the guard leaves the Tycho tier resolving its installed copy, green, forever. An equality rather than a
+containment, so a stale entry left after a module is dropped fails too.
+
+Three injections: the sixth entry removed (**the historical state**, and it fails naming
+`repository-clientkit-samples`); a bogus `repository-h2` entry added (fails the other way); the `requireFresh`
+spelling changed (the floor fires with *"found only [] … either the guard was removed … or this scan stopped
+matching"*, not a confusing set mismatch). The floor's 5 is hand-maintained and does only that one job, and it is
+ordered before the equality rather than after because removing a single entry leaves five and still reaches the
+equality — so unlike `EnvGatedSuitesAreWiredTest`'s first version, this floor cannot steal the blame from the
+defect the test exists to report.
+
+### What this cannot say
+
+**Nothing about the Tycho tier itself.** The `validate` phase ran, which is where the guard lives. The two Tycho
+tiers — compile, resolve against the target platform, run the SWTBot subset — did not, and nothing here needed
+them.
+
+**Nothing about the other three freshness surfaces' module lists.** The server dist derives its inputs from the
+jars it packages and the engine bundle's four source roots are hand-written with a floor; neither was
+re-examined against a target-definition-style authority, because neither has one.
+
+**Nothing about whether the target definition itself is complete.** It is treated as the authority here. That
+the six jars it wraps are the six the RCP bundles actually need is asserted by the Tycho resolution, not by
+this.
+
+**The `Import-Package` analysis is diagnostic only.** The nine-module figure is what made the pom's comment
+unusable as a rule; it is not a claim that nine modules need guarding, and the split-package over-attribution is
+exactly why it is not.
+
+**No sweep and no torture run.** The interval is one pom comment plus one line, one test method, and this
+document. What ran: `SdkJarsAreBundlesTest` 4/4, the docs-tagged pass, `mvn -o -Ptycho -pl repository-rcp
+validate` three times (green, red on an injected staleness, green again), and the by-hand pre-flight returning
+`[]`.
+
+**Windows is unchanged** — last green `1c13949`, 14 ledger entries ago.

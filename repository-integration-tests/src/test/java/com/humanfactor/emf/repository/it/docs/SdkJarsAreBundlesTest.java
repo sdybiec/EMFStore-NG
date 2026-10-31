@@ -220,6 +220,76 @@ class SdkJarsAreBundlesTest {
         }
     }
 
+    /**
+     * <b>And the freshness guard watches exactly those jars — a third set, in a fourth file.</b>
+     *
+     * <h2>What this found</h2>
+     *
+     * {@code repository-rcp/pom.xml} runs an antrun {@code <uptodate>} per module in its {@code validate} phase,
+     * refusing the Tycho build when a module's {@code src/main} is newer than the jar installed in
+     * {@code ~/.m2}. Its own message says why that matters: *"The RCP bundles resolve it from there, not from the
+     * reactor, so this build would test the installed copy and pass."* It listed <b>five</b> modules. The target
+     * platform's owned-jars location wraps <b>six</b>, and the sixth —
+     * {@code repository-clientkit-samples}, whose {@code com.humanfactor.emf.repository.clientkit.samples}
+     * package {@code com.vellum.workbench.emf} imports — was unguarded for as long as it has been in that
+     * location. Edit that module, run the Tycho tier, and the tier resolves the installed jar and passes.
+     *
+     * <h2>Why the target file is the authority and the manifests are not</h2>
+     *
+     * The pom's comment said the list was "every {@code com.humanfactor.emf.*} bundle named by a
+     * {@code Require-Bundle} header under {@code repository-rcp}", which describes neither the rule nor the tree.
+     * The RCP bundles name Vellum by {@code Import-Package} almost throughout — 36 packages, and resolving them
+     * to owning modules yields <em>nine</em>, because {@code com.humanfactor.emf.repository.clientkit} is a
+     * six-way split package and directory ownership over-attributes it. Exactly two {@code Require-Bundle}
+     * headers mention Vellum at all.
+     *
+     * <p>So the derivation is from the target definition, which is the file that decides which jars exist as
+     * bundles in the first place — the same source the test above already reconciles against, read with the same
+     * helper rather than a second copy of it.
+     *
+     * <h2>Which direction this catches</h2>
+     *
+     * The pom already defends removal: a module whose {@code src/main} has gone fails with *"Update the module
+     * list in repository-rcp/pom.xml"*. Nothing defended <b>addition</b>, which is the direction that goes
+     * silent — a new SDK module added to the target platform and not to the guard leaves the Tycho tier
+     * resolving an installed copy of it, green. An equality rather than a containment, so a stale entry left
+     * behind after a module is dropped fails too.
+     *
+     * <p>The floor's <b>5</b> is hand-maintained and does one job: catch the scan matching nothing, which would
+     * otherwise compare the wrapped jars against an empty list and read as "the guard was deleted". It is not a
+     * claim about the population — the equality is, and it is what catches a single entry going missing, which
+     * is the realistic drift and the historical defect. Ordered floor-first here rather than finding-first
+     * because removing one entry leaves five and reaches the equality, so the floor cannot steal the blame the
+     * way {@code EnvGatedSuitesAreWiredTest}'s did.
+     */
+    @Test
+    void theFreshnessGuardWatchesEveryJarTheTargetPlatformWraps() throws IOException {
+        Path root = repoRoot();
+        List<String> wrapped = ownedJarsInTargetPlatform(root);
+        assertTrue(!wrapped.isEmpty(),
+                "no missingManifest=\"error\" location found, so this comparison has nothing on one side");
+
+        String rcpPom = Files.readString(root.resolve(Path.of("repository-rcp", "pom.xml")), StandardCharsets.UTF_8);
+        Matcher guarded = Pattern.compile("<requireFresh module=\"([^\"]+)\"/>").matcher(rcpPom);
+        List<String> watched = new ArrayList<>();
+        while (guarded.find()) {
+            watched.add(guarded.group(1));
+        }
+        assertTrue(watched.size() >= 5,
+                "found only " + watched + " requireFresh entries in repository-rcp/pom.xml — either the guard was "
+                        + "removed, in which case the Tycho tier can test installed jars and pass, or this scan "
+                        + "stopped matching its spelling, in which case it agrees with anything");
+
+        wrapped.sort(String::compareTo);
+        watched.sort(String::compareTo);
+        assertEquals(wrapped, watched,
+                "the jars the target platform wraps as our own bundles and the modules repository-rcp checks for "
+                        + "freshness are different sets. A jar wrapped but unwatched is the bad direction and it "
+                        + "is silent: the RCP bundles resolve that module from ~/.m2, so an edit to it leaves the "
+                        + "Tycho tier testing the installed copy and reporting a pass. Wrapped: " + wrapped
+                        + ", watched: " + watched);
+    }
+
     private static Path repoRoot() {
         Path dir = Path.of("").toAbsolutePath();
         while (dir != null && !Files.exists(dir.resolve("docs/design/README.md"))) {

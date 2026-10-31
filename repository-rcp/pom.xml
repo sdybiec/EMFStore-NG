@@ -151,12 +151,27 @@
                               message="@{module} is newer in the working tree than the jar installed in the local repository, or was never installed. The RCP bundles resolve it from there, not from the reactor, so this build would test the installed copy and pass. Run:  mvn -B install -DskipTests"/>
                       </sequential>
                     </macrodef>
-                    <!-- Every com.humanfactor.emf.* bundle named by a Require-Bundle header under repository-rcp. -->
+                    <!-- Every com.humanfactor.emf artifact the target definition wraps as one of OUR bundles -
+                         that is, the first Maven location in com.vellum.workbench.target, the one with
+                         missingManifest="error". Those are the jars the RCP bundles resolve from the local
+                         repository rather than from the reactor, which is the whole reason this check exists.
+                         SdkJarsAreBundlesTest#theFreshnessGuardWatchesEveryJarTheTargetPlatformWraps derives the
+                         list from that location and fails if it disagrees with this one; do not edit either half
+                         alone.
+
+                         The comment here used to say "named by a Require-Bundle header", which described
+                         neither the rule nor the tree: the RCP bundles name Vellum by Import-Package almost
+                         throughout (36 packages across nine modules, one of which is a six-way split package),
+                         and exactly two Require-Bundle headers mention it. Deriving from the manifests
+                         therefore over-attributes; the target definition is the authority, because it is what
+                         decides which jars exist as bundles at all. repository-clientkit-samples was missing
+                         from this list for as long as it has been in that location. -->
                     <requireFresh module="repository-core"/>
                     <requireFresh module="repository-client"/>
                     <requireFresh module="repository-server"/>
                     <requireFresh module="repository-clientkit"/>
                     <requireFresh module="repository-clientkit-emf"/>
+                    <requireFresh module="repository-clientkit-samples"/>
                   </target>
                 </configuration>
               </execution>
