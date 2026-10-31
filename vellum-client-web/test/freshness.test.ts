@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 
 // Kept on one line: the directive below suppresses the error on the line that follows it, and splitting this
 // import across two put the untyped-module error on the second, where nothing covered it.
 // @ts-expect-error — plain .mjs loader, shared by the parity harnesses and the tier runner; no types published.
-import { engineBundleSources, engineBundleStaleness, linkedPackages, moduleOfJar, serverDistSourceDirs, serverDistStaleness, staleDependencyDists, staleLinkedDists } from "../../vellum-engine-mergecore/parity/freshness.mjs";
+import { REPO_ROOT, engineBundleSources, engineBundleStaleness, linkedPackages, moduleOfJar, serverDistSourceDirs, serverDistStaleness, staleDependencyDists, staleLinkedDists } from "../../vellum-engine-mergecore/parity/freshness.mjs";
 
 /**
  * **The third freshness surface: the `file:`-linked package dists.**
@@ -318,9 +318,8 @@ describe("engineBundleSources, against this checkout", () => {
    * guard narrows, keeps passing, and stops watching whatever left. With all four gone it answers `at: 0` and
    * the bundle is never stale.
    */
-  it("names four inputs and every one of them exists", () => {
+  it("names inputs that all exist", () => {
     const sources: string[] = engineBundleSources();
-    expect(sources).toHaveLength(4);
     for (const path of sources) expect(existsSync(path), `${path} is no longer in the checkout`).toBe(true);
   });
 
@@ -331,6 +330,47 @@ describe("engineBundleSources, against this checkout", () => {
    */
   it("includes the pom, whose antrun rules change what gets transpiled", () => {
     expect(engineBundleSources().some((p: string) => p.endsWith(`vellum-engine-mergecore${sep}pom.xml`))).toBe(true);
+  });
+
+  /**
+   * **Derived from the pom, which retires the hand-maintained count this block used to assert.**
+   *
+   * The rule's javadoc says the list is "the three source roots `vellum-engine-mergecore/pom.xml` names
+   * (`core.src`, `client.src`, and its own), plus the pom itself". That is a derivation, so it can be run —
+   * which is how the RCP freshness guard's five-against-six was found one commit ago, on a list whose stated
+   * derivation turned out not to describe the tree.
+   *
+   * <p>Run here it checks out. The pom declares three `*.src` properties: `core.src` and `client.src`, which
+   * the `maven-resources-plugin` copies into `${browser.src}`, and `browser.src` itself, which resolves under
+   * `${project.build.directory}` and is the copy's *output* rather than an input. `add-source` then adds only
+   * `${browser.src}`, so the engine module's own `src/main/java` is an input by Maven's default source
+   * directory rather than by anything the pom says — which is why the javadoc calls it "its own" and why it
+   * cannot be derived from a property.
+   *
+   * <p>So the set is pinned as an equality with **no number in it**: the non-generated `*.src` properties the
+   * pom declares, plus the module's own source root, plus the pom. A third module added to the transpile — a
+   * realistic change, since the engine already pulls from two — arrives as a new property and fails this
+   * immediately, where before it would have left the guard quietly not watching it.
+   */
+  it("watches exactly the pom's non-generated source roots, its own sources, and the pom", () => {
+    const engineDir = join(REPO_ROOT, "vellum-engine-mergecore");
+    const pom = readFileSync(join(engineDir, "pom.xml"), "utf8");
+
+    const declared = [...pom.matchAll(/<([a-zA-Z0-9_.]+\.src)>([^<]+)<\/\1>/g)].map((m) => ({
+      name: m[1] as string,
+      value: m[2] as string,
+    }));
+    expect(declared.length, "no `*.src` properties found in the engine pom, so this derivation compares "
+      + "against nothing and would agree with any list").toBeGreaterThanOrEqual(2);
+
+    // `${project.build.directory}` means target/: a copy's destination, not a source anyone edits.
+    const inputs = declared
+      .filter((p) => !p.value.includes("${project.build.directory}"))
+      .map((p) => resolve(p.value.replace("${project.basedir}", engineDir)));
+    expect(inputs.length, "every `*.src` property looks generated, so nothing was derived").toBeGreaterThanOrEqual(2);
+
+    const expected = [...inputs, join(engineDir, "src", "main", "java"), join(engineDir, "pom.xml")].sort();
+    expect([...engineBundleSources()].sort()).toEqual(expected);
   });
 });
 

@@ -28201,3 +28201,85 @@ validate` three times (green, red on an injected staleness, green again), and th
 `[]`.
 
 **Windows is unchanged** — last green `1c13949`, 14 ledger entries ago.
+
+## 2026-10-31 — the same method on the engine bundle's list: it checks out, and is now derived anyway
+
+The previous entry found the RCP freshness guard one jar short by a method rather than by luck: **take a guard
+whose justification is a stated derivation, run the derivation, and compare.** This applies it to the one
+remaining list of that shape — the engine bundle's source roots, whose javadoc says it is *"the three source
+roots `vellum-engine-mergecore/pom.xml` names (`core.src`, `client.src`, and its own), plus the pom itself"*.
+
+**It checks out. There is no defect here**, which is the result worth recording as clearly as the last one — a
+method that only gets written up when it finds something is a method nobody can calibrate.
+
+### What running it showed
+
+The pom declares three `*.src` properties and the third is not an input:
+
+| property | value | role |
+|---|---|---|
+| `core.src` | `${project.basedir}/../repository-core/src/main/java` | copied into the transpile |
+| `client.src` | `${project.basedir}/../repository-client/src/main/java` | copied into the transpile |
+| `browser.src` | `${project.build.directory}/browser-src` | the copy's **destination** |
+
+`maven-resources-plugin` copies the first two into `${browser.src}`, antrun's `replace` rewrites tokens there,
+and `build-helper`'s `add-source` adds `${browser.src}` and nothing else. So the engine module's own
+`src/main/java` is an input by **Maven's default source directory**, not by anything the pom says — which is
+exactly why the javadoc calls it "its own" and why it cannot come from a property. Four inputs, each with a
+distinct reason, and the hand-written list was right.
+
+### Derived anyway, which retires a number I had flagged
+
+Yesterday's entry conceded the weak part of that block: *"The 4 is a hand-maintained count, like the server
+dist's 3. A legitimate change to the engine's inputs fails this test and the fix is to edit a number — the
+weakness this project has watched drift four times. It buys the silent-shrink case and nothing else."*
+
+That is now unnecessary. The rule is *"every `*.src` property the pom declares whose value does not point under
+`${project.build.directory}`, plus the module's own source root, plus the pom"*, asserted as an **equality with
+no number in it**. `toHaveLength(4)` is gone.
+
+The change it catches is a realistic one, not a hypothetical: the engine already transpiles two modules, and a
+third joining arrives as a new property. Before this, that property would have been copied into the transpile
+while the freshness guard went on watching two of three — the bundle fresh by its own reckoning and stale in
+fact, which is the silent half of the failure the guard exists for.
+
+### Three injections
+
+| injected | result |
+|---|---|
+| an `h2.src` property added to the pom | equality fails, naming `repository-h2/src/main/java` as missing from the guard |
+| `core.src` dropped from `engineBundleSources` | equality fails the other way |
+| the pom's `.src` properties renamed `.sources` | the floor fires — *"no `*.src` properties found in the engine pom, so this derivation compares against nothing and would agree with any list"* |
+
+The third is the one that keeps this from being a test of its own regex. A derivation that silently extracts
+nothing agrees with whatever it is compared against, which is the shape of every vacuous guard in this file's
+history.
+
+**Both pom injections preserved its mtime** (`stat -c %y` before, `touch -d` after), because the pom is one of
+the four inputs the guard watches: reverting it by `cp` alone would have aged the engine bundle and cost an
+~18-second rebuild before anything else could run. `staleArtifacts([])` returned `[]` after each round, which is
+how that was confirmed rather than assumed.
+
+### What this cannot say
+
+**Nothing about the include/exclude closure.** The guard watches whole source roots and the pom declares a
+narrower transpiled set; this derives the *roots*, not the closure. Deriving the closure would mean a second
+copy of the pom's include rules in JavaScript, which `CLAUDE.md` rules out for a stated reason, and the
+deliberate over-refusal is pinned by its own test.
+
+**Nothing about `browser.src` being genuinely generated.** It is excluded because its value names
+`${project.build.directory}`, which is a reading of the property rather than a check that nothing hand-edits
+`target/browser-src`. The pom's own comment records a file that was once left behind there and still
+transpiled, so that directory is not entirely inert — but a stale copy in a build directory is a different
+problem from a freshness list, and this does not touch it.
+
+**Nothing about the server dist's 3 or the dists-link graph.** The server dist derives its inputs from the jars
+it packages, so it has no stated list to reconcile; its floor of 3 stays hand-maintained, and no
+target-definition-style authority exists for it. That is now the last of the four surfaces with a typed number
+in a test.
+
+**No sweep and no torture run**, and no production change: the diff is one test file and this document. What
+ran: `freshness.test.ts` 32, the whole `vellum-client-web` vitest tier 528 across 40 files, the client
+typecheck, and the by-hand pre-flight returning `[]` after each injection round.
+
+**Windows is unchanged** — last green `1c13949`, 15 ledger entries ago.
