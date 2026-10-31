@@ -13,7 +13,7 @@ import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProjec
 import com.humanfactor.emf.repository.launch.ServerLauncher;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.RepositoryService;
-import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.server.persistence.JdbcPersistenceProvider;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 
 import java.net.http.HttpClient;
@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.h2.jdbcx.JdbcDataSource;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.resource.ResourceSet;
@@ -66,6 +67,8 @@ class AShareSaysHowFarItHasGotTest {
     private static final int BOOKS = 500;
     private static final int ELEMENTS = 576;
 
+    private static int dbSeq;
+
     private final EmfModelMapper mapper = new EmfModelMapper();
 
     @Test
@@ -97,23 +100,63 @@ class AShareSaysHowFarItHasGotTest {
     }
 
     /**
-     * <b>The control that makes the indeterminate fallback non-vacuous.</b>
+     * <b>In process both phases report too, and the encode states a real total — which the HTTP one cannot.</b>
      *
-     * <p>In process there is no client-side encode to count, so the counter is never called and
-     * {@code ProgressSink.counting} never begins a task — one bar, not two. What matters is the total the
-     * second phase then gets: a tally of zero must become {@link ProgressSink#UNKNOWN} and not 0, because a bar
-     * whose denominator is zero is a bar that is instantly complete, which is the exact failure the HTTP
-     * checkout's note refuses in the other direction.
+     * <p>The same operation reports better here, for a reason that is about the format rather than the
+     * transport: {@code BinaryVersionCodec.writeProject} must count the elements before it writes any, because
+     * the count goes in the header, so {@code expecting} costs nothing. {@code WireCodec.encodeProject} has no
+     * header and {@code Project} has no {@code size()}, so over HTTP the only honest answer is indeterminate.
+     *
+     * <p><b>The exact element count is also the control on the sizing pass.</b> A JDBC insert runs the writer
+     * twice — once through {@code VersionCodec.sizeOf} to size the buffer, once to fill it — and that default
+     * silences the counter for the first. Without the suppression this task would report {@code 2 x ELEMENTS}
+     * against a denominator of {@code ELEMENTS}, so the equality below is what stands between the seam and a
+     * bar that reaches 200%.
+     *
+     * <p>H2 rather than the in-memory provider, for the mirror of the reason the checkout test gives: the
+     * in-memory provider keeps the {@code Version} object it was handed, so nothing is ever encoded and the
+     * loop under test never runs.
      */
     @Test
-    void in_process_the_encode_reports_nothing_and_the_model_bar_stays_indeterminate() throws Exception {
+    void in_process_both_phases_report_and_the_encode_states_a_real_total() throws Exception {
         EPackage library = libraryMetamodel();
         Project seed = gutenberg(library, BOOKS);
         Recording sink = new Recording();
 
-        ServerConnection conn = InProcessServerConnection.of(
-                new RepositoryService(new InMemoryPersistenceProvider()));
-        try (EmfWorkspaceProject shared = EmfWorkspace.of(conn).reportingTo(sink)
+        try (EmfWorkspaceProject shared = EmfWorkspace.of(inProcessOverH2()).reportingTo(sink)
+                .share("library", seed, library, "initial import")) {
+            assertEquals("library", shared.projectId(), "the reported share produced the project");
+        }
+
+        assertEquals(List.of("Publishing the project", "Building the model"), sink.begun,
+                "two tasks here as well: the binary encode behind the store and then the EMF materialisation");
+        assertEquals(ELEMENTS, sink.totalFor("Publishing the project"),
+                "and this encode CAN state its denominator, because the blob header demands the count anyway");
+        assertEquals(ELEMENTS, sink.workedUnderTask("Publishing the project"),
+                "counted to exactly the element count -- not twice it. An insert runs this writer twice, for "
+                        + "sizeOf and then for the write, and VersionCodec.sizeOf silences the counter for the "
+                        + "first; without that this reads 2 x ELEMENTS against a total of ELEMENTS");
+        assertEquals(ELEMENTS, sink.totalFor("Building the model"),
+                "and the model phase takes the same number across");
+    }
+
+    /**
+     * <b>The control that makes the indeterminate fallback non-vacuous.</b>
+     *
+     * <p>Both shipped bindings now report, so the fallback needs a binding that does not: this one leaves
+     * {@code ServerConnection}'s four-argument default in place, which is what any third binding — or a test
+     * double — gets for free. The counter is then never called, {@code ProgressSink.counting} never begins a
+     * task, and what matters is the total the second phase gets. A tally of zero must become
+     * {@link ProgressSink#UNKNOWN} and not 0, because a bar whose denominator is zero is instantly complete.
+     */
+    @Test
+    void a_binding_that_cannot_report_leaves_the_model_bar_indeterminate() throws Exception {
+        EPackage library = libraryMetamodel();
+        Project seed = gutenberg(library, BOOKS);
+        Recording sink = new Recording();
+        ServerConnection silent = cannotReport(inProcessOverH2());
+
+        try (EmfWorkspaceProject shared = EmfWorkspace.of(silent).reportingTo(sink)
                 .share("library", seed, library, "initial import")) {
             assertEquals("library", shared.projectId(), "the share still produced the project");
         }
@@ -207,6 +250,47 @@ class AShareSaysHowFarItHasGotTest {
         int workedUnderTask(String task) {
             return worked.get(begun.indexOf(task));
         }
+    }
+
+    /**
+     * In process over H2, so the share really encodes a blob.
+     *
+     * <p>The mirror of the checkout test's note: the in-memory provider keeps the {@code Version} object it is
+     * handed, so there is no blob and nothing to count, and a test built on it would have recorded only
+     * "Building the model" — correct for a store that never encodes anything and silent about the wait this
+     * seam exists to report.
+     */
+    private static ServerConnection inProcessOverH2() {
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL("jdbc:h2:mem:shareprogress" + dbSeq++ + ";DB_CLOSE_DELAY=-1");
+        return InProcessServerConnection.of(new RepositoryService(new JdbcPersistenceProvider(ds)));
+    }
+
+    /**
+     * {@code delegate} with the counting overload <b>not</b> overridden — a binding that cannot report.
+     *
+     * <p>Written as a delegating wrapper rather than a hand-built stub so that the only difference from a real
+     * connection is the one under test. Every method forwards; the four-argument {@code share} is simply left
+     * to {@code ServerConnection}'s default, which is what a third binding gets for free.
+     */
+    private static ServerConnection cannotReport(ServerConnection delegate) {
+        return new ServerConnection() {
+            @Override
+            public com.humanfactor.emf.repository.api.RepositoryEndpoint endpoint() {
+                return delegate.endpoint();
+            }
+
+            @Override
+            public com.humanfactor.emf.repository.api.CheckoutResult checkout(String projectId) {
+                return delegate.checkout(projectId);
+            }
+
+            @Override
+            public com.humanfactor.emf.repository.version.VersionId share(
+                    String projectId, Project initial, com.humanfactor.emf.repository.change.LogMessage log) {
+                return delegate.share(projectId, initial, log);
+            }
+        };
     }
 
     /** A plaintext node: the encode under test is client-side, so nothing here needs TLS or a durable store. */

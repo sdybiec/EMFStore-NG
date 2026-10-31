@@ -225,7 +225,23 @@ public interface VersionCodec {
      */
     default long sizeOf(String projectId, Version version) throws IOException {
         CountingSink counting = new CountingSink();
-        encodeTo(counting, projectId, version);
+        // Silenced for the work counter, and this is not a detail. The insert path runs this writer TWICE --
+        // once here to size the buffer, once in `encodeTo` to fill it -- and `BinaryVersionCodec.writeProject`
+        // reports the elements it encodes to whatever counter is ambient. Both passes reporting against one
+        // denominator is a bar that reaches 200%, which is the kind of dishonesty the whole seam exists to
+        // refuse. So the sizing pass reports nothing and the writing pass reports everything.
+        //
+        // The cost of that choice, stated rather than hidden: a bar sits still through the sizing pass and then
+        // runs to completion through the write, so it starts late. The alternative was a denominator of twice
+        // the element count, which would have been a number nobody could check against the project.
+        //
+        // `enter` restores the prior counter rather than clearing it, so an outer share stays reported after
+        // this returns.
+        try (com.humanfactor.emf.repository.progress.CurrentWork.Scope quiet =
+                     com.humanfactor.emf.repository.progress.CurrentWork.enter(
+                             com.humanfactor.emf.repository.progress.WorkCounter.NONE)) {
+            encodeTo(counting, projectId, version);
+        }
         return counting.written();
     }
 

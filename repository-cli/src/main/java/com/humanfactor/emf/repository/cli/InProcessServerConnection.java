@@ -56,6 +56,28 @@ public final class InProcessServerConnection {
             @Override public VersionId share(String projectId, Project initial, LogMessage log) {
                 return service.share(projectId, initial, log).id();
             }
+
+            /**
+             * {@inheritDoc}
+             *
+             * <p>The same ambient route as {@link ServerConnection#checkout(String, WorkCounter)} above, in the
+             * other direction: a share's cost is the <em>encode</em>, which over this binding runs on this
+             * thread past the call, so {@code CurrentWork} carries the counter to
+             * {@code BinaryVersionCodec.writeProject} without {@code RepositoryService},
+             * {@code VersioningEngine} or the codec interfaces taking a progress argument.
+             *
+             * <p><b>Both bindings can report a share, for different work.</b> Over HTTP the client encodes to
+             * JSON before the request, so {@code WireCodec.encodeProject} is the loop; in process the client
+             * hands the {@code Project} over and the binary encode behind the store is the loop. Two encodes,
+             * two bindings, one counter interface — the arrangement {@code WorkCounter}'s own note argues for.
+             * A checkout has no such pair: its cost is only ever the server's decode.
+             */
+            @Override public VersionId share(String projectId, Project initial, LogMessage log,
+                                             WorkCounter counter) {
+                try (CurrentWork.Scope scope = CurrentWork.enter(counter)) {
+                    return service.share(projectId, initial, log).id();
+                }
+            }
         };
     }
 }

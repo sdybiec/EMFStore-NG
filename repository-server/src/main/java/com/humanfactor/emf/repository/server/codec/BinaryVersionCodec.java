@@ -1379,20 +1379,55 @@ public final class BinaryVersionCodec implements VersionCodec {
      * because encoding a project is not editing one and a lazy project keeps whatever {@code element} hands out —
      * so encoding through it would make the library resident to write it, which is the cost being removed.
      */
+    /**
+     * <b>Counts what it encodes, to whatever counter is ambient</b> (S-09, T-14.45) — the encode side of
+     * {@link #readProject(DataInputStream, ElementSpans, WorkCounter)}, and what lets an in-process share report
+     * its wait.
+     *
+     * <p>Ambient rather than a parameter, which is the arrangement {@code writeVersion} states two methods up
+     * for {@code CurrentPartitioning} and calls "the same arrangement the work counter has, and the reason
+     * neither {@code sizeOf} nor {@code encodeTo} grew a parameter". So the counter arrives through
+     * {@link CurrentWork} from whichever edge opened a scope — {@code InProcessServerConnection.share} — and
+     * nothing between it and here carries a progress argument.
+     *
+     * <p><b>{@code expecting} is free here, unlike on the JSON side.</b> This writer has to count the elements
+     * before it writes any, because the count goes in the header — so the denominator is a number already in
+     * hand rather than a pre-walk added for the bar. {@code WireCodec.encodeProject} has no header and no
+     * {@code size()}, which is why the share over HTTP is honestly indeterminate and this one is not: the same
+     * operation reports better in process, because the format happens to demand the number anyway.
+     *
+     * <p>The stride and the flushed remainder are {@code readProject}'s, for its reasons: a call per element
+     * would be a quarter of a million virtual calls to deliver what no display can draw, and a project of 1,500
+     * elements must not report 1,000 and stop.
+     *
+     * <p><b>The sizing pass does not reach this with a counter.</b> {@code VersionCodec.sizeOf} runs this same
+     * writer to measure the blob and silences the counter while it does, or an insert would report twice and the
+     * bar would reach 200%. That suppression is stated there.
+     */
     private static void writeProject(DataOutputStream out, Project project) throws IOException {
+        WorkCounter counter = CurrentWork.current();
         Iterable<ModelElementId> ids = project.elementIds();
         int count = 0;
         for (ModelElementId ignored : ids) {
             count++;
         }
         out.writeInt(count);
+        counter.expecting(count);
         ByteBackedProject backed = project instanceof ByteBackedProject ? (ByteBackedProject) project : null;
+        int sinceReport = 0;
         for (ModelElementId id : ids) {
             if (backed != null && backed.unchangedFromBase(id)) {
                 out.write(backed.bytes(), backed.baseOffsetOf(id), backed.baseLengthOf(id));
             } else {
                 writeElement(out, project.elementForReading(id));
             }
+            if (++sinceReport == ELEMENTS_PER_REPORT) {
+                counter.worked(sinceReport);
+                sinceReport = 0;
+            }
+        }
+        if (sinceReport > 0) {
+            counter.worked(sinceReport);
         }
     }
 

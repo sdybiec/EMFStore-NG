@@ -28749,3 +28749,102 @@ module at 1478/0/0/59, and the by-hand pre-flight returning `[]`.
 diff contains no change to the merge, conflict or persistence code they exercise.
 
 **Windows is unchanged** — last green `1c13949`, 20 ledger entries ago.
+
+## 2026-10-31 — the in-process encode counts too, and the pass that would have doubled it
+
+The previous entry left this named as the symmetric half: *"Counting it means teaching
+`BinaryVersionCodec.encode` to consult `CurrentWork`, which the decode already does."* Done. Two things about it
+were not visible from outside the codec.
+
+### The route was already decided, by a comment two methods up
+
+`writeVersion` reads `CurrentPartitioning.current()` and says why:
+
+> An explicit argument wins, so `encodeFormat5` stays the direct route and this is the default source — **the
+> same arrangement the work counter has, and the reason neither `sizeOf` nor `encodeTo` grew a parameter.**
+
+So `writeProject` reads `CurrentWork.current()` and `InProcessServerConnection.share` opens the scope, exactly
+as its own `checkout` override does. Nothing between the client and the loop carries a progress argument, which
+is the property that sentence was protecting.
+
+### The binary encode has a free denominator and the JSON one never will
+
+`writeProject` must count the elements before it writes any, because the count goes in the blob header — so
+`expecting` costs nothing here. `WireCodec.encodeProject` has no header and `Project` has no `size()`, so the
+wire share is honestly indeterminate and this one is not.
+
+**The same operation therefore reports better in process than over HTTP, and that is a fact about the format
+rather than the transport.** Worth writing down because the asymmetry looks like an oversight and is not: anyone
+trying to make the two bars alike would be adding a pre-walk to the JSON side for a number the binary side gets
+for nothing.
+
+### The insert runs the writer twice, and the test says so in numbers
+
+`VersionCodec.sizeOf` encodes to a counting sink to size the buffer before `encodeTo` fills it — the same
+comment above records it. An ambient counter in `writeProject` therefore reported **both** passes against one
+denominator. The injection is the clearest in this session: with the suppression removed the in-process test
+fails with
+
+```
+expected: <576> but was: <1152>
+```
+
+exactly twice the element count, which is a bar at 200%. `sizeOf` now silences the counter for its own pass,
+which `CurrentWork.enter` supports because it restores the prior value rather than clearing it.
+
+**The cost of that choice is stated in the comment rather than hidden:** the bar sits still through the sizing
+pass and then runs to completion, so it starts late. The alternative was a denominator of twice the element
+count, which nobody could check against the project. A late start is a bar that is wrong about *when*; a 200%
+bar is wrong about *what*.
+
+### The tests were restructured, because the previous commit's assertion was correct then and wrong now
+
+That entry's in-process test asserted **no** publishing task — the honest default for a binding that could not
+report. It can now, so that test became the positive case: a real total from `expecting`, and `worked` landing
+on exactly `ELEMENTS`, which is the control that catches the double pass.
+
+The zero-tally-to-`UNKNOWN` fallback needed a new subject, since both shipped bindings now report. It moved to a
+**bare `ServerConnection` that leaves the four-argument default in place** — a delegating wrapper, so the only
+difference from a real connection is the one under test. That is what any third binding gets for free, and it is
+the fallback's real subject rather than a binding that happens not to have been wired yet.
+
+H2 rather than the in-memory provider, for the mirror of the reason the checkout test gives: the in-memory
+provider keeps the `Version` object it is handed, so nothing is ever encoded and the loop under test never runs.
+
+### A green build that tested nothing, caught by reading the skip count
+
+The Postgres tier was run by hand because this is the JDBC blob-writing path and `sizeOf` feeds `BlobBuffer`'s
+sizing. The first invocation reported **`Tests run: 22, Skipped: 22`** and `BUILD SUCCESS`. Those classes gate on
+`@EnabledIfEnvironmentVariable(POSTGRES_URL)`, and `ci-tiers.mjs`'s `envFor` supplies that from the workflow's
+own `env:` block — a by-hand `mvn` does not. `CLAUDE.md`'s line that *"the runner supplies a matching default
+URL, so nothing needs exporting by hand"* is true of the runner and not of the command.
+
+This is the failure `ci-tiers.mjs` already documents having made once: *"all five tests self-skipped, Maven
+exited 0 and the check printed PASS — and it printed PASS more confidently once a database was running here,
+because the port probe then succeeded."* Exported by hand from `supply-chain.yml`'s values, the tier runs
+**22/0/0/0**, including the cached-partitioned class that exercises the `sizeOf` weighing this commit changed.
+The exit code said nothing either time; the skip count said everything.
+
+### What this cannot say
+
+**Nothing about a bar's behaviour across the two passes on a large project.** The sizing pass is silent, so the
+wait a reader sees is the second half of a two-pass encode. On the 500-element fixture that is milliseconds; on
+a quarter-million-element project it is a real stall before anything moves, and no measurement here says how
+long. S-09 measured the decode, not the encode, and nobody has measured this one.
+
+**Nothing about cancellation**, still. The share takes no `Cancellation` on either binding, and in process the
+question is sharper than over HTTP: a half-written blob behind a store is the server's problem, not a dropped
+request.
+
+**Nothing about the commit path, which now also reports.** `writeProject` is reached by every snapshot write, so
+a commit inside an ambient scope would count too. No caller opens one around a commit today, and the behaviour
+is harmless where it would — but it is a consequence of the ambient route rather than a thing anyone asked for.
+
+**No sweep.** What ran: the share class 5/5, `repository-server` 1132/0/0/23, `repository-cli` 8/8, the
+integration module **1479/0/0/59**, the Postgres tier 22/0/0/0 against a real cluster, the server dist rebuilt
+with the pre-flight returning `[]`, and the docs-tagged pass.
+
+**No torture run.** The gated classes drive merge, conflict and persistence behaviour; this changes what the
+encode *reports*, and the three injections show the reporting is the only behaviour that moves.
+
+**Windows is unchanged** — last green `1c13949`, 21 ledger entries ago.
