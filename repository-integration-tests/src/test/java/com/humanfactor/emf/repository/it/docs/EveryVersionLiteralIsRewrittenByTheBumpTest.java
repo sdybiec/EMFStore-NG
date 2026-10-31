@@ -95,6 +95,9 @@ class EveryVersionLiteralIsRewrittenByTheBumpTest {
     /** The {@code includes} of the fileset that follows a rule. */
     private static final Pattern RULE_INCLUDES = Pattern.compile("includes=\"([^\"]+)\"");
 
+    /** The {@code excludes} of that same fileset. */
+    private static final Pattern RULE_EXCLUDES = Pattern.compile("excludes=\"([^\"]+)\"");
+
     @Test
     void everyVersionBearingLiteralSitsWhereTheBumpWillRewriteIt() throws IOException {
         Path root = repoRoot();
@@ -162,12 +165,13 @@ class EveryVersionLiteralIsRewrittenByTheBumpTest {
      * which is the trade this repository makes elsewhere for the same reason the engine bundle's guard watches
      * whole source roots rather than the pom's include closure.
      */
-    private record BumpRules(Map<String, Set<String>> byPrefix, List<String> patterns) { }
+    private record BumpRules(Map<String, Set<String>> byPrefix, List<String> patterns, List<String> excluded) { }
 
     private static BumpRules bumpRules(Path root) throws IOException {
         String pom = Files.readString(root.resolve("pom.xml"), StandardCharsets.UTF_8);
         Map<String, Set<String>> rules = new LinkedHashMap<>();
         List<String> patterns = new ArrayList<>();
+        List<String> excluded = new ArrayList<>();
         Matcher each = BUMP_RULE.matcher(pom);
         while (each.find()) {
             Matcher includes = RULE_INCLUDES.matcher(pom);
@@ -182,13 +186,22 @@ class EveryVersionLiteralIsRewrittenByTheBumpTest {
                     }
                 }
             }
+            Matcher excludes = RULE_EXCLUDES.matcher(pom);
+            if (excludes.find(each.end())) {
+                for (String pattern : excludes.group(1).split(",")) {
+                    excluded.add(pattern.trim());
+                }
+            }
             rules.put(each.group(1), extensions);
         }
-        return new BumpRules(rules, patterns);
+        return new BumpRules(rules, patterns, excluded);
     }
 
     /** {@code **}{@code /*.ext} and nothing narrower — the shape under which taking the extension is exact. */
     private static final Pattern WHOLE_TREE = Pattern.compile("\\*\\*/\\*\\.[A-Za-z0-9]+");
+
+    /** {@code **}{@code /<dir>/**} — a whole-directory exclusion, the only shape this scan can account for. */
+    private static final Pattern EXCLUDED_DIR = Pattern.compile("\\*\\*/([^/*]+)/\\*\\*");
 
     /**
      * <b>The precondition, asserted rather than assumed.</b>
@@ -202,10 +215,24 @@ class EveryVersionLiteralIsRewrittenByTheBumpTest {
      * <p>No rule is written that way today, so this fails only if someone narrows one — at which point the
      * honest answer is that the scan's model no longer describes the rules, and the message says so rather than
      * leaving a future reader to find out from a broken release.
+     *
+     * <h2>And the same claim from the other side, which the first version left open</h2>
+     *
+     * The previous entry recorded it: *"this reads only `includes`, not `excludes`, and an `excludes` narrowed
+     * to carve out a directory would reopen the same hole from the other side."* It would — a directory the bump
+     * refuses to touch, still walked by this scan, makes every literal inside it look rewritable.
+     *
+     * <p>The asymmetry is why it needed its own treatment rather than the same regex. An {@code includes}
+     * narrowed <em>by directory</em> is the defect; an {@code excludes} <b>is</b> a directory by nature —
+     * `**`&#47;`node_modules/**` and the rest — so the question is not whether it names one but whether this
+     * scan already prunes the one it names. Both of the bump's exclusions resolve to directories in
+     * {@link #PRUNED}, so the two agree today, and an exclusion added for a directory the walk still enters
+     * fails here with the remedy named.
      */
     @Test
     void theScanStillUnderstandsHowTheBumpRulesAreScoped() throws IOException {
-        List<String> patterns = bumpRules(repoRoot()).patterns();
+        BumpRules parsed = bumpRules(repoRoot());
+        List<String> patterns = parsed.patterns();
         assertTrue(patterns.size() >= 4,
                 "parsed only " + patterns + " include patterns out of the bump profile, so the check below has "
                         + "almost nothing to verify and the scan's model is unverified");
@@ -217,6 +244,26 @@ class EveryVersionLiteralIsRewrittenByTheBumpTest {
                         + "rewritable everywhere while the bump rewrote them in one place. Either widen the rule "
                         + "or teach this scan to match the pattern against each path, which means matching Ant "
                         + "globs: " + narrowed);
+
+        assertTrue(parsed.excluded().size() >= 3,
+                "parsed only " + parsed.excluded() + " exclude patterns, so the agreement checked below is "
+                        + "between this scan and almost nothing");
+
+        List<String> unaccounted = new ArrayList<>();
+        for (String pattern : parsed.excluded()) {
+            Matcher dir = EXCLUDED_DIR.matcher(pattern);
+            if (!dir.matches()) {
+                unaccounted.add(pattern + " (not a whole-directory exclusion)");
+            } else if (!PRUNED.contains(dir.group(1))) {
+                unaccounted.add(pattern + " (a directory this scan still walks)");
+            }
+        }
+        assertEquals(List.of(), unaccounted,
+                "a bump rule excludes something this scan does not account for. The scan walks the tree itself, "
+                        + "so a directory the bump refuses to rewrite but the walk still enters makes every "
+                        + "version literal inside it look rewritable -- the same under-refusal as a narrowed "
+                        + "include, reached from the other side. Add the directory to PRUNED here, or teach this "
+                        + "scan to evaluate the exclusion against each path: " + unaccounted);
     }
 
     /** Directories with nothing to say about either half, pruned rather than walked and filtered. */

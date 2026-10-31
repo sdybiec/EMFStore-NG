@@ -28562,3 +28562,73 @@ rather than guessed at.
 and the docs-tagged pass is 111.
 
 **Windows is unchanged** — last green `1c13949`, 18 ledger entries ago.
+
+## 2026-10-31 — the other side of the same precondition, and the under-refusal shown on a real literal
+
+The previous entry closed the `includes` half and named what it left: *"this reads only `includes`, not
+`excludes`, and an `excludes` narrowed to carve out a directory would reopen the same hole from the other
+side."* Closed, and the guard's model now has no named gaps.
+
+### The asymmetry is why it needed its own treatment
+
+An `includes` narrowed **by directory** is the defect — the scan reads only the extension, so it would call
+every file of that extension rewritable. An `excludes` **is** a directory by nature: `**`&#47;`node_modules/**`
+and the rest. So the question is not whether it names a directory but whether this scan already prunes the one
+it names. Both of the bump's exclusions resolve into {@code PRUNED}, so the two agree today.
+
+**And that is what lets the main test ignore excludes entirely.** In Ant an exclusion beats an inclusion, which
+a model comparing extensions alone cannot represent — but it never has to: the precondition guarantees the walk
+never *reaches* an excluded file, so there is nothing for the comparison to get wrong. The assertion is not a
+substitute for modelling precedence; it is the condition under which precedence cannot arise.
+
+### Demonstrated on real content rather than a probe
+
+The injection excludes `**`&#47;`repository-clientkit/**` from the `.java` rule. That directory holds
+`ChildProcessLauncherTest`, which carries **the one real `.java` version literal in the tree** — the server
+jar's name, one of the sixteen surfaces the release gate lists. So the injection makes the bump genuinely stop
+maintaining a literal that is really there, and:
+
+- the precondition test fails, naming *"`**`&#47;`repository-clientkit/**` (a directory this scan still
+  walks)"*;
+- the main test **reports nothing** — zero mentions of that file.
+
+No synthetic fixture was needed to show the hole, which is the strongest form this demonstration has taken: the
+bump would have skipped a real literal, the gate would have passed it while the version matched, and the guard
+would have called it rewritable.
+
+Two more injections: a file-glob exclusion (`**`&#47;`*.generated.java`) fails as *"not a whole-directory
+exclusion"*, since the scan cannot account for that shape at all; and both `excludes` attributes respelled fires
+the floor with *"parsed only [] exclude patterns"*.
+
+### A change made on a false premise and reverted before committing
+
+While adding the second pattern I also "fixed" the first, anchoring `RULE_INCLUDES` on a non-letter so that
+`excludes="` could not be read as an includes list — with a javadoc paragraph explaining that `excludes=`
+contains `includes=`. **It does not**; the two share no substring in that position, and the original anchor was
+already correct. The edit was harmless and its justification was invented, which in a file whose whole subject
+is guards justified by stated derivations is the worse half. Reverted rather than kept, and recorded because
+nothing would have caught it: the tests pass either way.
+
+### Cost
+
+**6.313 s warm for the two tests**, against 6.448 s and 6.882 s at the two previous steps — three samples inside
+the band this file calls uninformative, which is what should be expected, since the additions only read the
+reactor pom. The targeted run read **11.44 s**, nearly double the warm figure: the `-Dtest=X` overstatement
+again, on a class whose cost is dominated by a tree walk the suite has already warmed.
+
+### What this cannot say
+
+**Nothing about Ant's semantics, still, and now deliberately nothing.** Both preconditions exist so the scan
+never needs them. The cost is that a legitimate narrowing of either attribute fails a test rather than being
+understood, with the remedy named — which is the trade, not an oversight.
+
+**Nothing about a rule with no fileset at all.** Both current rules carry one; a `replaceregexp` with a bare
+`file=` attribute, as the target-definition rule has, is not matched by the rule pattern and so is invisible
+here. That is correct for the target file — it is a single named path with its own gate rule — and it means a
+future filename rule written that way would be unguarded. Named rather than guessed at, which is where the
+previous two entries left their open edges too.
+
+**No sweep and no torture run.** The interval is one test method's second half and this document. The gate was
+re-run green and the docs-tagged pass is 111.
+
+**Windows is unchanged** — last green `1c13949`, 19 ledger entries ago.
