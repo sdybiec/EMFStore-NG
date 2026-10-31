@@ -274,6 +274,19 @@ The round trip caught it: a bump out and back has to leave the tree byte-identic
 the setter**, because two executions in one phase run in declaration order and a refused bump must not have
 rewritten 62 files already.
 
+**Writing a jar name or bundle directory anywhere makes that file a release surface, and the gate cannot tell
+you so until the version moves.** The gate asks whether every stated version *agrees now*, so a literal joining
+one of this project's artifact ids to the current version passes — and breaks at the next release, because the
+Ant half rewrites only two patterns: the engine bundle's own directory across `**/*.mjs,**/*.ts,**/*.js`, and
+the server jar's name across `**/*.java`. Anything else — a core jar in a `.ts` fixture, a bundle path in a new
+script — is a surface nothing maintains. **The only check that sees it is a bump round trip**, and it is cheap:
+`mvn -Pbump -Dnewversion=<next> validate`, run the gate, bump back, run the gate again, confirm `git status` is
+clean. Two of the four `0.2.3` literals this caught were in **doc comments**, one of them in the sentence
+explaining the literal it had just replaced — a scanner's needle has to stay out of the prose about the needle,
+which is the note `InvocationInventoryTest` already carries. Prefer `<module>-<version>` placeholders, or a name
+that is not one of ours; a surface removed needs no tooling to maintain it. Then rebuild the engine bundle: the
+round trip churns 72 poms' mtimes and the bundle guard will refuse on `vellum-engine-mergecore/pom.xml`.
+
 Three things bite in order:
 
 - `mvn versions:set` also rewrites `project.build.outputTimestamp` to the moment it runs. That is a

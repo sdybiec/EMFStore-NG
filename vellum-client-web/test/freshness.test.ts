@@ -181,10 +181,36 @@ describe("linkedPackages, against this checkout", () => {
  * module directory becomes an mtime — and that chain is the whole of what can break. A few temp directories
  * with explicit mtimes cost milliseconds and no build, and they cover the part the described form cannot.
  */
+/**
+ * **A jar-name fixture in a test is a release surface, and this file learned that the expensive way.**
+ *
+ * `ReleaseGate` derives version-bearing artifact paths from the real artifact ids in the poms, so a literal
+ * joining one of those ids to a version reads as a *stated version* that disagrees with the project's. The
+ * first version of this block gave the temp-tree fixtures a version of their own and spelled a `-SNAPSHOT`
+ * qualifier against a real module name, and it failed the gate in four places —
+ * caught by a sweep, invisible to the vitest tier, the typecheck and the docs pass. `CLAUDE.md`'s Releasing
+ * section says so already: the gate lists surfaces "including ones its own docstring does not mention (the JS
+ * bundle-directory references, **a jar-name fixture in a test**)".
+ *
+ * <p><b>Stating the current version would have been the wrong fix, and that is the part worth knowing.</b> It
+ * passes the gate today — the gate asks whether every stated version *agrees now* — and breaks at the next
+ * release, because the bump's Ant half rewrites `vellum-engine-mergecore-*` across `.mjs`/`.ts`/`.js` and
+ * `repository-server-*` across `.java`, and nothing rewrites one of our artifact ids inside a `.ts` file. A
+ * green gate is necessary and not sufficient for a new release surface; only a bump round trip shows whether
+ * anything maintains it.
+ *
+ * <p>So no fixture here joins one of this project's artifact ids to a version. `widget` and `gadget` are not
+ * ours and `9.9.9` tracks nothing, which keeps this file off the surface list altogether — a surface removed
+ * needs no tooling to maintain it. The regex under test never looks at the name, so nothing is lost; and the
+ * **real** jar names are covered where they cannot go stale, by `serverDistSourceDirs, against this checkout`
+ * below, which reads whatever the built dist actually contains and spells no version at all.
+ */
 describe("moduleOfJar", () => {
   it("maps a packaged jar back to the module that built it", () => {
-    expect(moduleOfJar("repository-core-0.2.3.jar")).toBe("repository-core");
-    expect(moduleOfJar("repository-core-0.2.3-SNAPSHOT.jar")).toBe("repository-core");
+    expect(moduleOfJar("widget-9.9.9.jar")).toBe("widget");
+    // `widget`, not a real module name, for the reason above: this is the qualifier our jars carry during
+    // development, and spelling it against a real artifact id is what failed the release gate.
+    expect(moduleOfJar("widget-9.9.9-SNAPSHOT.jar")).toBe("widget");
   });
 
   it("strips the version from a third-party jar too, digits in the name and all", () => {
@@ -203,7 +229,7 @@ describe("moduleOfJar", () => {
    * two blocks down is what makes the day it matters loud instead of silent.
    */
   it("does NOT strip a qualifier it does not know, which is what the population floor below exists for", () => {
-    expect(moduleOfJar("repository-core-0.2.3-RC1.jar")).toBe("repository-core-0.2.3-RC1.jar");
+    expect(moduleOfJar("widget-9.9.9-RC1.jar")).toBe("widget-9.9.9-RC1.jar");
   });
 });
 
@@ -230,15 +256,15 @@ describe("serverDistStaleness, over a built dist", () => {
   }
 
   it("says nothing when the dist was packaged after its modules' sources", () => {
-    const t = tree({ jars: ["repository-core-1.0.0.jar"], modules: ["repository-core"], srcAt: 1_000, distAt: 2_000 });
+    const t = tree({ jars: ["widget-9.9.9.jar"], modules: ["widget"], srcAt: 1_000, distAt: 2_000 });
     expect(serverDistStaleness(t.dist, t.root)).toBeNull();
   });
 
   it("names the source file that aged it and the one command that rebuilds it", () => {
-    const t = tree({ jars: ["repository-server-1.0.0.jar"], modules: ["repository-server"], srcAt: 2_000, distAt: 1_000 });
+    const t = tree({ jars: ["gadget-9.9.9.jar"], modules: ["gadget"], srcAt: 2_000, distAt: 1_000 });
     expect(serverDistStaleness(t.dist, t.root)).toEqual({
       what: "the server dist",
-      source: join(t.root, "repository-server", "src", "main", "Thing.java"),
+      source: join(t.root, "gadget", "src", "main", "Thing.java"),
       hint: "mvn -pl repository-dist -am package -DskipTests",
     });
   });
@@ -251,12 +277,12 @@ describe("serverDistStaleness, over a built dist", () => {
    */
   it("counts only jars that name a module directory in the checkout", () => {
     const t = tree({
-      jars: ["repository-core-1.0.0.jar", "jetty-server-12.0.36.jar", "slf4j-api-2.0.16.jar"],
-      modules: ["repository-core"],
+      jars: ["widget-9.9.9.jar", "jetty-server-12.0.36.jar", "slf4j-api-2.0.16.jar"],
+      modules: ["widget"],
       srcAt: 1_000,
       distAt: 2_000,
     });
-    expect(serverDistSourceDirs(t.dist, t.root)).toEqual([join(t.root, "repository-core", "src", "main")]);
+    expect(serverDistSourceDirs(t.dist, t.root)).toEqual([join(t.root, "widget", "src", "main")]);
   });
 
   /**

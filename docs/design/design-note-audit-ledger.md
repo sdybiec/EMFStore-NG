@@ -28283,3 +28283,102 @@ ran: `freshness.test.ts` 32, the whole `vellum-client-web` vitest tier 528 acros
 typecheck, and the by-hand pre-flight returning `[]` after each injection round.
 
 **Windows is unchanged** — last green `1c13949`, 15 ledger entries ago.
+
+## 2026-10-31 — the sweep earned its sixteen minutes: I had broken the release gate, four times over
+
+Six commits had accumulated since the last full sweep, every entry among them closing with *"no sweep and no
+torture run at this commit"*. One of those commits edited `repository-rcp/pom.xml` and its own entry recorded
+that **the two Tycho tiers did not run**, which is the sort of gap that is cheap to leave and cheap to close.
+Closed: **52 of 53 pass**, and the one failure is mine.
+
+### What failed
+
+`tools/ReleaseGate.java`, with four disagreements, all of them in `vellum-client-web/test/freshness.test.ts`
+— the file from two commits ago:
+
+```
+vellum-client-web/test/freshness.test.ts (repository-core-?)    says '0.2.3-SNAPSHOT', expected '0.2.3'
+vellum-client-web/test/freshness.test.ts (repository-core-?)    says '1.0.0', expected '0.2.3'
+vellum-client-web/test/freshness.test.ts (repository-server-?)  says '1.0.0', expected '0.2.3'
+vellum-client-web/test/freshness.test.ts (repository-core-?)    says '1.0.0', expected '0.2.3'
+```
+
+The gate derives version-bearing artifact paths from the real artifact ids in the poms, so a temp-tree fixture
+named for one of our modules and given a version of its own reads as a **stated version of this project** that
+disagrees with every other. Nothing I had run could see it: the vitest tier, the typecheck and the docs pass all
+passed, three times each, across two commits.
+
+**`CLAUDE.md` had already told me.** Its Releasing section says the gate lists every surface *"including ones
+its own docstring does not mention (the JS bundle-directory references, **a jar-name fixture in a test**)"*. I
+was writing tests, not releasing, and read the sentence as trivia about the gate rather than a constraint on
+fixtures.
+
+### The first fix was wrong, and the way it was wrong is the finding
+
+The obvious repair is to state the current version, exactly as `ChildProcessLauncherTest`'s server-jar fixture
+does. It makes the gate green. **It would also have broken the next release**, and nothing in the gate would have
+said so, because the gate asks whether every stated version *agrees now*. The bump's Ant half rewrites exactly
+two patterns — the engine bundle's own directory across `**/*.mjs,**/*.ts,**/*.js`, and the server jar's name
+across `**/*.java`. One of our artifact ids inside a `.ts` file matches neither. The fixture would have agreed
+on the day it was written and disagreed on the day someone tagged.
+
+**So a green gate is necessary and not sufficient for a new release surface, and the only check that sees the
+difference is a bump round trip.** Run here for the first time on this branch:
+
+| step | result |
+|---|---|
+| gate at 0.2.3 | green |
+| `mvn -Pbump -Dnewversion=0.2.4 validate` | 72 files rewritten |
+| gate at 0.2.4 | **red** — `parity/freshness.mjs (repository-core-?) says '0.2.3'` |
+| bump back to 0.2.3 | tree byte-identical but for the files under edit |
+
+That red is a **second** surface I had added, one commit earlier and one layer deeper: `moduleOfJar`'s own doc
+comment in `parity/freshness.mjs` named a module's jar with a literal version. At 0.2.3 it agreed by
+coincidence. Only the bump exposed it.
+
+### And then the explanation contained the thing it explained
+
+The replacement sentence said *"this line read `<that literal>`"* — and failed the gate identically, on the
+prose about the literal. **Three of this session's defects now have that shape**, and the ledger already carries
+the rule for the other two: `InvocationInventoryTest` went red because a new guard's javadoc quoted the
+annotation text it was scanning for, and the lesson recorded then was *"keeping the needle out of the prose"*.
+It generalises to every scanner, the release gate included, and it did not transfer until it cost a third round.
+
+### Where it ended
+
+No fixture and no comment in either file now joins one of this project's artifact ids to a version. `widget` and
+`gadget` are not ours and `9.9.9` tracks nothing, so **both files are off the surface list entirely** — a
+surface removed needs no tooling to maintain it, which is strictly better than one more entry in an Ant rule.
+Nothing is lost: the real jar names are covered by `serverDistSourceDirs, against this checkout`, which reads
+whatever the built dist contains and spells no version at all.
+
+Verified the way the mistake taught: gate green at 0.2.3, bump to 0.2.4, **gate green at 0.2.4**, bump back,
+gate green again, `git status` showing only the two files under edit, and both of them byte-identical through
+the round trip — which is the proof that neither is a surface rather than an argument that neither should be.
+
+The round trip also re-confirmed the bump profile's own designed invariant, and cost one thing worth noting: it
+churns 72 poms' mtimes, so the engine-bundle guard refused afterwards naming
+`vellum-engine-mergecore/pom.xml` — **the guard doing exactly what the pom's presence in its input list is for,
+on a pom edit with no source file changed**, which is the property the previous commit's test pins. Rebuilt;
+`run-parity.mjs` 32/32 against the rebuilt bundle.
+
+### What this cannot say
+
+**Nothing about the other 52 tiers at the fixed tree.** They passed at `26459bb3`, whose only difference from
+this commit is fixture strings and comments in two files that nothing else reads, plus a `CLAUDE.md` paragraph.
+That is an argument, not a re-run, and it is the same kind of argument this file elsewhere accepts for a
+documents-only interval.
+
+**Nothing about the torture tiers**, which `--all` does not cover and which no change in this interval can
+reach — the diff is one `.ts` file, one `.mjs` doc comment and two markdown files, with zero `.java`.
+
+**Nothing about whether other files carry unmaintained surfaces.** The round trip proves the tree is complete
+*now*, at one version step. It does not enumerate which files would break under a different bump, and the gate
+cannot be asked that question without bumping.
+
+**The runner's exit code says nothing here.** The sweep was piped through `tail`, so the `0` reported was
+`tail`'s and not the runner's; the FAIL line in its own summary is what mattered. Two further commands in this
+session had their exit codes read through a pipe the same way before it was noticed. Redirect to a file when the
+code matters.
+
+**Windows is unchanged** — last green `1c13949`, 16 ledger entries ago.

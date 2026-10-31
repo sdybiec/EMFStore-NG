@@ -105,7 +105,18 @@ export const SERVER_DIST = join(REPO_ROOT, "repository-dist/target/vellum-server
 const DIST_REBUILD = "mvn -pl repository-dist -am package -DskipTests";
 
 /**
- * The module a packaged jar was built from — `repository-core-0.2.3.jar` → `repository-core`.
+ * The module a packaged jar was built from — `<module>-<version>.jar` → `<module>`.
+ *
+ * <p>Spelled with placeholders, and this doc comment may not hold an example. It once named a real module's
+ * artifact id joined to a literal version, which made the file a <b>release surface</b>: `ReleaseGate` derives
+ * version-bearing artifact paths from the real artifact ids in the poms, and the bump's Ant half rewrites only
+ * the engine bundle's own directory across `.mjs`/`.ts`/`.js`. So the literal agreed with the project while the
+ * version happened to match and disagreed the moment it moved — green gate, broken release, and a bump round
+ * trip is the only thing that shows it.
+ *
+ * <p>The replacement sentence then quoted the literal it had just removed, and failed the gate identically. A
+ * scanner's needle must stay out of the prose about the needle; `InvocationInventoryTest` has the same note for
+ * the same reason. See the `moduleOfJar` block in `vellum-client-web/test/freshness.test.ts` for the long form.
  *
  * <p><b>This is the version-coupled half of the server dist's rule, and it is exported to be tested rather than
  * read.</b> A qualifier the pattern does not know (`-RC1`, `.Final`) leaves the version on the name, no
