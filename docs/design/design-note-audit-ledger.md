@@ -28382,3 +28382,106 @@ session had their exit codes read through a pipe the same way before it was noti
 code matters.
 
 **Windows is unchanged** — last green `1c13949`, 16 ledger entries ago.
+
+## 2026-10-31 — the round trip, as a guard: a version literal nothing will rewrite is now caught at the current version
+
+The previous entry ended with a rule written into `CLAUDE.md` and nothing enforcing it: *"the only check that
+sees it is a bump round trip"*. That is the shape this file has a name for — **a gap recorded in prose is still
+a gap nothing checks** — and it had just cost a sixteen-minute sweep plus two rounds of debugging. So it is a
+guard now, and it asks the round trip's question without rewriting 72 files.
+
+### The question, and why the gate cannot ask it
+
+`ReleaseGate` asks whether every stated version **agrees now**. Nothing asks whether anything will *keep* it
+agreeing. The bump's Ant half rewrites exactly two filename patterns — the engine bundle's own directory across
+`**/*.mjs,**/*.ts,**/*.js`, and the server jar's name across `**/*.java` — so a literal joining one of this
+project's artifact ids to the current version in any other position is a surface nothing maintains. It passes
+the gate on the day it is written and fails on the day someone tags.
+
+**And one case of that is structural rather than accidental: the gate scans `.json`, and no bump rule covers
+that extension at all.** Any artifact-version literal in a `.json` file is unmaintainable by construction. That
+was not found by inspection of my own mistake; it fell out of putting the two sides side by side.
+
+### Both sides derived, and the scope is the gate's
+
+The artifact ids come from the module poms by the gate's own anchor — an `<artifactId>` following a
+`</parent>`, so the root aggregator is not one, giving **44**. The files are the five extensions the gate scans,
+minus the two exclusions it applies: `tools/`, and the three vendored EMF example bundles with foreign version
+lines. The bump's rules are read from the reactor pom rather than restated, so a third pattern added there
+widens what the test accepts with no edit here.
+
+Mirroring the gate's exclusions was not tidiness. The first version of the scan omitted them and reported
+`tools/ReleaseGate.java` as carrying an unmaintained literal — true of the text, and the gate skips `tools/`
+deliberately, so the finding was **this test being stricter than the release process**. A guard that refuses
+what the authority permits is noise. The literal in question is a historical example in a comment, at `0.1.0`,
+and it is fine.
+
+On the tree as it stands: **10 literals in scope, 10 rewritable, 0 bare** — the guard starts green with no
+exclusions of its own.
+
+### Two readers of one authority, which is not a second copy of a list
+
+`ReleaseGate` is a single-file tool outside any module's source path and cannot be imported, so the id
+derivation is repeated. That is the arrangement this repository already chose for the browser tier counts — a
+Java reader and a TypeScript reader of one published figure, *so that a drifting parser turns one of them red* —
+and the difference that matters is that both read the poms and neither hand-keeps anything.
+
+Folding the check into `ReleaseGate` would be the better home, and it is **raised rather than taken**: it would
+make the release gate refuse trees it accepts today, which is a change to what an existing check asserts.
+
+### Three injections, two of them the real defects
+
+| injected | result |
+|---|---|
+| a core jar in the `.ts` fixture — **the actual defect from two commits ago** | red: *"vellum-client-web/test/freshness.test.ts says repository-core-0.2.3"* |
+| an artifact-version literal in a new `.json` file | red, naming the file — the structural hole |
+| the bump rule's `match` respelled `[0-9.]+` | the floor fires: *"parsed only []"* |
+
+The first is the point of the whole exercise: **this test would have failed the moment that fixture was
+written**, at the current version, with no sweep and no round trip.
+
+A fourth attempt was not a result. Renaming `<replaceregexp` without its closing tag left the pom malformed and
+Maven answered `Non-parseable`; a build that cannot read the pom is not a falsification of anything. That is
+the **second** injection this session broken by editing a delimiter rather than a value — the first commented
+out the rest of a `for` line in JavaScript. Check the file still parses before believing a red.
+
+### Cost, and what the numbers do not say
+
+**6.882 s warm**, which is about a fifth of the docs-tagged pass and the largest single entry in it. A content
+scan has to read every `.mjs`, `.js`, `.ts`, `.java` and `.json` in a 48-module reactor, and that is
+irreducible.
+
+The first version was worse and the reason is worth keeping: it used two `Files.walk` streams with per-path
+filters, which is the idiom the sibling scans in this package use, and **`Files.walk` cannot prune** — it visits
+every entry under `node_modules` and `.git` and only then discards them. `walkFileTree` returns `SKIP_SUBTREE`.
+One traversal now serves both halves.
+
+**That change is principled and the measurement does not establish it.** Warm, the class read 7.876 s before
+and 6.882 s after: **0.87×**, comfortably inside the band this file has measured as uninformative at one sample
+per side. The docs pass total moved 43.4 s → 36.9 s, which is a wall clock across two runs and exactly the
+comparison the Timing section forbids. So the justification is that pruning is strictly less work, not that it
+was observed to be faster — the fifth time this project's own timing rules have landed on a number of mine.
+
+### What this cannot say
+
+**Nothing about markdown, deliberately.** Both the gate and the bump exclude it, and the bump's own comment
+gives the reason: a CHANGELOG "names versions that already shipped and must not be rewritten". A version in
+prose is not a surface.
+
+**Nothing about whether a covered literal is correct today.** That is precisely what `ReleaseGate` does, and
+duplicating it here would be the second copy this entry argues against.
+
+**Nothing about Ant glob semantics.** Only the extension is taken from each rule's `includes`; parsing Ant
+patterns properly would be a second implementation of Ant. A rule narrowed by directory rather than by
+extension — `includes="vellum-client-web/**/*.ts"` — would be read as covering every `.ts`, so the test would
+accept a literal the bump misses. No rule is written that way today and the floor does not see that shape.
+
+**No falsification-manifest row.** It is a Maven test, so a row is possible here where the JavaScript guards
+could not have one. It does not earn its seconds by the manifest's own criterion: the assertions name the defect
+directly and the subject — two regexes over the reactor pom — is not something several callers reach by
+different routes. The three injections are recorded here instead.
+
+**No sweep and no torture run.** The interval is one new test and this document, with the previous commit's
+sweep standing for everything else. The gate itself was re-run: green at 0.2.3.
+
+**Windows is unchanged** — last green `1c13949`, 17 ledger entries ago.

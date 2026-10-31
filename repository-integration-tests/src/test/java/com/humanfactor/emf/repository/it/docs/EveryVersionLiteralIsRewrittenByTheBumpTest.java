@@ -1,0 +1,240 @@
+package com.humanfactor.emf.repository.it.docs;
+
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.nio.file.attribute.BasicFileAttributes;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * <b>Every version literal the release gate checks is one the bump can rewrite.</b>
+ *
+ * <h2>The hole this closes, which cost a sweep and a round trip to find</h2>
+ *
+ * {@code ReleaseGate} asks whether every stated version <em>agrees now</em>. That is not the same question as
+ * whether anything will still agree after a release. A literal joining one of this project's artifact ids to
+ * the current version passes the gate on the day it is written and fails on the day someone tags, because the
+ * bump's Ant half rewrites exactly two filename patterns:
+ *
+ * <ul>
+ *   <li>the engine bundle's own directory, across {@code **}{@code /*.mjs,**}{@code /*.ts,**}{@code /*.js}</li>
+ *   <li>the server jar's name, across {@code **}{@code /*.java}</li>
+ * </ul>
+ *
+ * Anything else is a surface nothing maintains: a core jar named in a {@code .ts} fixture, a bundle path in a
+ * new script, or — structurally, and not merely as an accident waiting to happen — <b>any literal at all in a
+ * {@code .json} file</b>, since the gate scans {@code .json} and no bump rule covers that extension.
+ *
+ * <p>Two such surfaces were added to this repository in one afternoon and neither the vitest tier, the
+ * typecheck nor the docs pass could see either. The gate caught the first only because its version happened
+ * not to match; the second agreed by coincidence and took a bump round trip to expose. <b>This test is the
+ * cheap version of that round trip</b>: it asks the same question without rewriting 72 files, and it would have
+ * failed on both the moment they were written.
+ *
+ * <h2>Both sides are derived, and the scope is the gate's rather than one of this test's choosing</h2>
+ *
+ * The artifact ids come from the module poms by the gate's own anchor — an {@code <artifactId>} after a
+ * {@code </parent>}, so the root aggregator is not one — and the files are the five extensions the gate scans,
+ * minus the two exclusions it applies: {@code tools/}, which is why the gate does not flag the historical
+ * example in its own source, and the three vendored EMF example bundles that carry foreign version lines.
+ *
+ * <p><b>Deliberately a second reader of one authority, which is not the same as a second copy of a list.</b>
+ * {@code ReleaseGate} is a single-file tool outside any module's source path and cannot be imported, so the
+ * derivation is repeated here. Both derive from the poms; neither hand-keeps anything. That is the arrangement
+ * this repository already chose for the browser tier counts — a Java reader and a TypeScript reader of one
+ * published figure, so that a drifting parser turns one of them red — and the floors below are what make a
+ * parser that silently stops matching fail rather than agree.
+ *
+ * <p>The rules are read from the root pom rather than restated, for the same reason. A third pattern added to
+ * the bump widens what this test accepts, automatically and with no edit here.
+ *
+ * <h2>What it does not assert</h2>
+ *
+ * Markdown is out of scope in both the gate and the bump, and that is deliberate on the bump's side — its own
+ * comment says a CHANGELOG "names versions that already shipped and must not be rewritten". So a version in
+ * prose is not a surface, and this test says nothing about one.
+ *
+ * <p>It also does not check that a covered literal is <em>correct</em> today. That is exactly what the gate
+ * does, and duplicating it here would be the second copy this class's own javadoc argues against.
+ */
+@Tag("docs")
+class EveryVersionLiteralIsRewrittenByTheBumpTest {
+
+    /** The gate's anchor: a module's own artifactId is the one that follows its {@code </parent>}. */
+    private static final Pattern MODULE_ARTIFACT =
+            Pattern.compile("(?s)</parent>\\s*<artifactId>([^<]+)</artifactId>");
+
+    /** The file extensions {@code ReleaseGate} scans for version-bearing artifact paths. */
+    private static final List<String> SCANNED = List.of(".mjs", ".js", ".ts", ".java", ".json");
+
+    /** The gate's own exclusions, mirrored so this test cannot be stricter than the release process. */
+    private static final Set<String> FOREIGN = Set.of(
+            "repository-rcp/org.eclipse.emf.examples.library",
+            "repository-rcp/org.eclipse.emf.examples.library.edit",
+            "repository-rcp/org.eclipse.emf.examples.library.editor");
+
+    /** One {@code <replaceregexp match="<prefix>-\d+\.\d+\.\d+" …>} in the bump profile. */
+    private static final Pattern BUMP_RULE = Pattern.compile(
+            "<replaceregexp\\s+match=\"([A-Za-z0-9.\\-]+?)-\\\\d\\+\\\\\\.\\\\d\\+\\\\\\.\\\\d\\+\"");
+
+    /** The {@code includes} of the fileset that follows a rule. */
+    private static final Pattern RULE_INCLUDES = Pattern.compile("includes=\"([^\"]+)\"");
+
+    @Test
+    void everyVersionBearingLiteralSitsWhereTheBumpWillRewriteIt() throws IOException {
+        Path root = repoRoot();
+        Map<String, Set<String>> rules = bumpRules(root);
+        assertTrue(rules.size() >= 2,
+                "parsed only " + rules.keySet() + " filename rules out of the bump profile. Either the profile "
+                        + "lost them -- in which case a release no longer rewrites built-artifact names at all -- "
+                        + "or this scan stopped matching their spelling, in which case it accepts everything. "
+                        + "The rules are in the `bump` profile in the reactor pom.");
+
+        Tree tree = walkOnce(root);
+        Set<String> artifacts = tree.artifactIds();
+        assertTrue(artifacts.size() >= 20,
+                "found only " + artifacts.size() + " module artifact ids, so the pattern below matches almost "
+                        + "nothing and this test would pass on a tree full of unmaintained literals");
+
+        Pattern naming = Pattern.compile("(" + alternation(artifacts) + ")-(\\d+\\.\\d+\\.\\d+(?:-SNAPSHOT)?)");
+        List<String> unmaintained = new ArrayList<>();
+        int covered = 0;
+
+        for (Path file : tree.scanned()) {
+            String relative = RepoPaths.slashed(root.relativize(file));
+            if (relative.startsWith("tools/") || FOREIGN.stream().anyMatch(relative::startsWith)) {
+                continue;
+            }
+            String extension = relative.substring(relative.lastIndexOf('.'));
+            Matcher hit = naming.matcher(Files.readString(file, StandardCharsets.UTF_8));
+            while (hit.find()) {
+                if (rules.getOrDefault(hit.group(1), Set.of()).contains(extension)) {
+                    covered++;
+                } else {
+                    unmaintained.add(relative + " says " + hit.group(1) + "-" + hit.group(2));
+                }
+            }
+        }
+
+        assertTrue(covered >= 5,
+                "only " + covered + " rewritable version literal(s) found in " + SCANNED + ". The tree has "
+                        + "always had several -- the engine bundle directory in six scripts, the server jar in "
+                        + "one test -- so a count this low means the scan is looking in the wrong place and a "
+                        + "clean result from it means nothing");
+
+        assertEquals(List.of(), unmaintained,
+                "a version literal names one of this project's artifacts in a file no bump rule rewrites. It "
+                        + "agrees with the project today, which is all ReleaseGate asks, and it will disagree on "
+                        + "the day someone tags -- a green gate and a broken release. Either move the literal to "
+                        + "a file an existing rule covers, replace it with a <module>-<version> placeholder or a "
+                        + "name that is not one of ours, or add a rule to the `bump` profile in the reactor pom: "
+                        + unmaintained);
+    }
+
+    /**
+     * The bump's filename rules as {prefix → extensions}. Read from the pom so that adding a third rule widens
+     * what the test above accepts without anyone editing this file.
+     *
+     * <p>Each rule's {@code includes} is a comma-separated Ant pattern list such as
+     * {@code **}{@code /*.mjs,**}{@code /*.ts}; only the extension is taken from it, because that is the only
+     * part the comparison needs and parsing Ant globs properly would be a second implementation of Ant.
+     */
+    private static Map<String, Set<String>> bumpRules(Path root) throws IOException {
+        String pom = Files.readString(root.resolve("pom.xml"), StandardCharsets.UTF_8);
+        Map<String, Set<String>> rules = new LinkedHashMap<>();
+        Matcher each = BUMP_RULE.matcher(pom);
+        while (each.find()) {
+            Matcher includes = RULE_INCLUDES.matcher(pom);
+            Set<String> extensions = new LinkedHashSet<>();
+            if (includes.find(each.end())) {
+                for (String pattern : includes.group(1).split(",")) {
+                    int dot = pattern.lastIndexOf('.');
+                    if (dot >= 0) {
+                        extensions.add(pattern.substring(dot).trim());
+                    }
+                }
+            }
+            rules.put(each.group(1), extensions);
+        }
+        return rules;
+    }
+
+    /** Directories with nothing to say about either half, pruned rather than walked and filtered. */
+    private static final Set<String> PRUNED = Set.of("node_modules", "target", "dist", ".git");
+
+    /**
+     * One traversal for both halves, <b>pruning</b> rather than filtering.
+     *
+     * <p>Written first with two {@code Files.walk} streams and the usual per-path filters, which is the idiom
+     * the sibling scans in this package use, and it cost <b>7.9 s warm</b> — about a fifth of the whole
+     * docs-tagged pass, for a check that reads eleven literals. {@code Files.walk} cannot prune: it visits every
+     * entry under {@code node_modules} and {@code .git} and only then discards them, so almost all of that time
+     * was spent enumerating directories whose contents are thrown away. {@code walkFileTree} can say
+     * {@code SKIP_SUBTREE}, and the same answer comes back in a fraction of it.
+     */
+    private record Tree(Set<String> artifactIds, List<Path> scanned) { }
+
+    private static Tree walkOnce(Path root) throws IOException {
+        Set<String> ids = new LinkedHashSet<>();
+        List<Path> scanned = new ArrayList<>();
+        Files.walkFileTree(root, new java.nio.file.SimpleFileVisitor<Path>() {
+            @Override
+            public java.nio.file.FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                return PRUNED.contains(dir.getFileName().toString())
+                        ? java.nio.file.FileVisitResult.SKIP_SUBTREE
+                        : java.nio.file.FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public java.nio.file.FileVisitResult visitFile(Path file, BasicFileAttributes attrs)
+                    throws IOException {
+                String name = file.getFileName().toString();
+                if (name.equals("pom.xml")) {
+                    Matcher stated = MODULE_ARTIFACT.matcher(Files.readString(file, StandardCharsets.UTF_8));
+                    if (stated.find()) {
+                        ids.add(stated.group(1));
+                    }
+                } else if (SCANNED.stream().anyMatch(name::endsWith)) {
+                    scanned.add(file);
+                }
+                return java.nio.file.FileVisitResult.CONTINUE;
+            }
+        });
+        return new Tree(ids, scanned);
+    }
+
+    /** Longest first, so {@code repository-clientkit-emf} is not matched as {@code repository-clientkit}. */
+    private static String alternation(Set<String> artifacts) {
+        return artifacts.stream()
+                .sorted(Comparator.comparingInt(String::length).reversed().thenComparing(x -> x))
+                .map(Pattern::quote)
+                .reduce((a, b) -> a + "|" + b)
+                .orElseThrow();
+    }
+
+    private static Path repoRoot() {
+        Path dir = Path.of("").toAbsolutePath();
+        while (dir != null && !Files.exists(dir.resolve("docs/design/README.md"))) {
+            dir = dir.getParent();
+        }
+        if (dir == null) {
+            throw new IllegalStateException("cannot locate the repository root from " + Path.of("").toAbsolutePath());
+        }
+        return dir;
+    }
+}
