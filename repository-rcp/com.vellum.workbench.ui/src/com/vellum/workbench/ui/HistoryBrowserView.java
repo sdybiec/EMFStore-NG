@@ -334,9 +334,13 @@ public final class HistoryBrowserView extends ViewPart {
                 history.addChangeListener(changeListener);
                 boundProject = project;
                 // The pull is off the display thread; the binding above is not, and must not be. showFor runs for
-                // every selection that lands on a project, so a modal dialog would be wrong — and supersession
-                // matters more here than anywhere else in the workbench, because clicking down a list of projects
-                // used to queue one history pull per click and paint them in whatever order they returned.
+                // every selection that lands on a project, so a modal dialog would be wrong. Supersession keeps
+                // clicking down a list of projects from painting one history per click in whatever order they
+                // returned — but only the intermediate paint: this render is `ignored -> applyRows()`, which
+                // re-reads the field below, so a stale pull repaints whatever is bound NOW. Measured, because
+                // this comment used to claim supersession mattered here more than anywhere in the workbench:
+                // with the generation check deleted the whole UI suite still passes. The lasting state is held
+                // by the identity check in clearHistory, not by the seam.
                 //
                 // `pulled` is captured: detachHistory() may replace the field while this is in flight, and a stale
                 // pull must refresh the model it was given rather than the one that is current when it lands.

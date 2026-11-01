@@ -30250,3 +30250,86 @@ all: naming the one real class fails the build in `samples.extlibrary.tests`, wh
 two injection rounds, the docs-tagged pass and the release gate.
 
 **Windows is unchanged** — last green `1c13949`, 35 ledger entries ago.
+
+## 2026-11-01 — the real views, and a view-level test that the injection showed to be vacuous
+
+The gap the last entry left: *"these four tests drive the seam directly… that a selection change in
+`HistoryBrowserView` supersedes its predecessor's read is still only argued."* Closing it was the task. **It did
+not close, and the reason is a property of the views rather than a limit of the attempt.** Nothing is committed
+from the attempt but the findings and two corrected comments.
+
+### The measurement that framed it, taken from the previous commit's injection round
+
+With the generation check deleted — supersession gone entirely — **all 97 tests in the workbench UI bundle
+passed**, every live view test among them. Only the seam's own test noticed. So the question was not whether a
+view-level test would be nice; it was which of the eight production call sites could notice at all.
+
+### Three of the eight cannot, by construction
+
+A stale render is only observable when what is rendered came from *that* read, and three call sites hand their
+render a value re-derived from state the newer read shares. `HistoryBrowserView.showFor` and `refresh` render
+`ignored -> applyRows()`, which re-reads the bound model; `ModelRepositoriesView.listBoundServersAsync` computes
+`currentRoots()` from view state on the worker. A stale render at any of them repaints what is bound *now*.
+`showFor`'s failure path is the tell: `clearHistory` checks `history == stale` **by hand**, which is supersession
+written out longhand precisely because that one has to hold when the render is dropped.
+
+### So the element-scope filter was the subject, and it passed with the check deleted
+
+The filter's value is per-read (a filtered row list) and its render also writes the subtitle — a stale render
+would *relabel* the view with an element the user has moved off. A test raced two scopes through the real view,
+holding the first read inside an interposed `HistoryGateway` until the second had rendered. It passed. Then the
+injection: **with the generation check removed it passed again**, in 1.32 s, while the seam test went red beside
+it. A test that cannot fail when the thing it tests is deleted is not evidence, so it was deleted rather than
+committed.
+
+Why it cannot work, read back from the code: `scopeToElement` calls `showFor` first, which detaches and
+re-pulls, so the filter that follows runs against a model with no rows; when the pull lands the model's change
+listener calls `applyRows()` again and a second filter renders after it. **The view re-renders itself, so a stale
+paint is corrected rather than persisting.** Supersession prevents the *intermediate* paint — and an intermediate
+paint is exactly what a test cannot observe without racing it.
+
+**What this run cannot say** is which of two things happened under the injection: a late re-render overwrote the
+stale paint, or the stale render never ran for some third reason. The assertion was taken one drain after the
+release, and the two are indistinguishable from outside. It does not change the conclusion — an insensitive
+assertion is insensitive either way — but the mechanism is one sample short of established.
+
+### Two harness findings worth more than the test was
+
+**A placeholder on screen does not mean a read is in flight.** `HistoryTreeContentProvider` materializes a child
+from `updateElement` against the version summary's *estimated* operation count, with no fetch behind it, so a row
+shows `READING_CHANGES` while nothing has been scheduled. Two attempts to race the per-row change-package reads
+were built on that signal and both timed out; the diagnostics said `[v2]` reads reached the gateway, no
+change-package job existed, and one row had no children at all while the other showed a placeholder.
+
+**A blanket hold parks the read you need.** Holding every arriving `changesBetween` catches more than the one
+read the test armed for, so the hold has to be one-shot — take it and clear it in the same step.
+
+The per-version stream property therefore stays where it is provable: `aReadOnAnotherStreamIsNotSuperseded`, one
+layer down, where two streams can be driven directly. Asserting it at the view would need a seam into the content
+provider that the view does not offer, and inventing one to make a test pass is the worse trade.
+
+### What was committed
+
+The findings, next to the code they are about. `ViewRefresh`'s class note now says what rule 2 is worth —
+*a flicker guard with teeth, not a correctness lock* — with the suite result as its evidence, and points here.
+And `showFor`'s comment, which claimed *"supersession matters more here than anywhere else in the workbench"*,
+now says what is true and names the measurement that corrected it.
+
+### A third finding, from deleting the test: a deleted Tycho test keeps running
+
+The run straight after the deletion reported **98** tests, not 97 — and passed, so nothing looked wrong. The
+source file was gone and `git status` said nothing (it had never been tracked), but
+`com.vellum.workbench.tests/target/classes` still held `HistoryBrowserSupersedesItsOwnReadsTest*.class` and
+tycho-surefire ran them. **A test is deleted from this bundle only when its compiled output is deleted too.**
+
+It is the same family as the stale-jar warning CLAUDE.md already carries for `repository-rcp` — `mvn clean
+install` does not reach the Tycho modules, so their `target/` outlives the reactor's — but it bites in the other
+direction: that one makes a build test fail on a previous version's jars, this one makes a removed test go on
+passing. Worth knowing because the failure is silent and flattering: the count goes **up**, and an inflated
+green reads like a better result than the truth. Clearing those four class files gave the real number.
+
+**No sweep and no torture run.** What ran: the UI tier eight times across this attempt (two harness diagnoses,
+one green with the test, one injection that exonerated nothing, one clean-looking revert that was still running
+the deleted test, and one actually clean at **97 / 0 / 0 / 0**), and the docs-tagged pass.
+
+**Windows is unchanged** — last green `1c13949`, 36 ledger entries ago.

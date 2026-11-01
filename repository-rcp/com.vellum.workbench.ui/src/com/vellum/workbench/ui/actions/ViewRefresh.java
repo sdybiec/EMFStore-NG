@@ -47,6 +47,29 @@ import org.eclipse.swt.widgets.Control;
  * <p>{@code render} and {@code failed} both run on the display thread and may touch widgets. {@code read} runs on
  * a worker and may not — so a caller captures what it needs into locals first, which also makes supersession
  * safe: the read works on what was bound when it started, not on whatever the field holds when it finishes.
+ *
+ * <h2>What rule 2 is worth, measured rather than claimed</h2>
+ * Less than the call sites say, and it is worth knowing before writing another one. With the generation check
+ * deleted — supersession gone entirely — <b>the whole workbench UI suite passes</b>; only the seam's own test
+ * notices. Two reasons, and both are properties of the callers rather than of this class:
+ *
+ * <ul>
+ *   <li><b>Most renders do not consume the read's value.</b> {@code HistoryBrowserView.showFor} and
+ *       {@code refresh} render {@code ignored -> applyRows()}, which re-reads the view's bound model, and
+ *       {@code ModelRepositoriesView} computes its roots from view state on the worker. A stale render there
+ *       repaints what is bound <em>now</em>. {@code showFor}'s failure path says so in code rather than in prose:
+ *       {@code clearHistory} checks {@code history == stale} by hand, because that one has to be right even
+ *       when the render is dropped.</li>
+ *   <li><b>The views re-render themselves.</b> Every path that renders here is also reached from a model change
+ *       listener, so a stale paint is corrected by the next one. What supersession prevents is the
+ *       <em>intermediate</em> paint — a slow answer for a project the user has moved off, visible until
+ *       something else re-renders — not a lasting wrong state.</li>
+ * </ul>
+ *
+ * <p>So this is a flicker guard with teeth, not a correctness lock, and a caller that needs the second thing has
+ * to write it the way {@code clearHistory} does. An attempt to prove rule 2 through the real History Browser is
+ * recorded in the design ledger for 2026-11-01: it passed with the check deleted, which is what a vacuous test
+ * looks like from the outside.
  */
 public final class ViewRefresh {
 
