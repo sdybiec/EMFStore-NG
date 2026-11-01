@@ -29244,3 +29244,156 @@ new tests), a full `mvn install` and an engine-bundle rebuild — owed because r
 tiers, which is the workflow that owns every file changed.
 
 **Windows is unchanged** — last green `1c13949`, 25 ledger entries ago.
+
+## 2026-11-01 — the kit reachability, and the 43 freezes it counted
+
+The previous entry closed by naming what its guard could not see: *"a workbench call that hands
+`session.client()` to something else, or goes through a kit seam holding a client of its own, reaches the same
+send and is invisible here — `ShareActions.shareLocal` and `BlobService.open` are both of that shape, and the
+second is the freeze that prompted all of this."* Built now, on the ask. **The guard did not catch the bug whose
+absence created it; this one does, and the falsification below is that sentence turned into a red test.**
+
+### Why bytecode, settled before any was written
+
+The chain is `OpenAttachmentHandler` → `BlobService.open` → `BlobTransport.getBlob` →
+`RepositoryHttpClient.getBlob` → `HttpClient.send`: four modules, an interface dispatch, and a receiver whose
+type is nowhere on the line that calls it. Three source-level designs were considered and each failed on the
+same thing. Matching blocking method *names* would wrap every `dialog.open()` in the workbench. Building a
+name→type map from Java declarations is a type checker, and `var` defeats it. Deriving the kit's blocking
+surface from bytecode and then matching it at source level still needs receiver types, which is the whole
+problem. Compiled output carries the types, so the walk is arithmetic rather than inference — and
+`it/build/ClassFile.java` was already in the tree, with the project's own argument for reading bytes rather than
+loading classes. It said *"it never touches methods or attributes, because nothing here asks about them"*; now
+something does, so it reads the method table, the `Code` attribute and the bootstrap table, and the two older
+questions are answered from exactly the bytes they were before.
+
+### Three rules, and the third's third clause was found rather than designed
+
+1. **CHA over our own types only.** A call on an interface we declare resolves to every implementation we
+   compile — that is the seam the question is about. Interfaces we do not declare get nothing, and that is the
+   load-bearing half: `Supplier.get` is a JDK interface, so `BackgroundWork.run` does not resolve to the lambdas
+   handed to it, and a helper that runs other people's work does not inherit the reach of all of it.
+2. **A lambda belongs to the method that created it.** `invokedynamic` is followed to the bootstrap's
+   implementation method. Without it a handler could put a round trip in a closure, hand it anywhere at all, and
+   read as clean.
+3. **…unless the creator handed it away** — to one of `BackgroundWork`'s public statics, to a **constructor**, or
+   to **code we do not compile**.
+
+The first two clauses were the design. The third was read off the output: with only clauses one and two the
+inventory was 53 entries and ten of them were nonsense — a tree label provider, two conflict callbacks, a
+shutdown hook — all routing through `PresenceService.get` → `<init>` → a `resync` that posts to a loop. The
+constructor clause came from one line, `ControllerSyncGateway`'s `this(client, projectSpace, client::history)`:
+a method reference **stored**, not run, which made every method that could obtain that gateway read as reaching
+the network. The third clause then retired the rest: a lambda handed to a JDK executor, an SWT `asyncExec` or an
+Eclipse job is handed to a scheduler, and nothing can be known about when it runs. 53 → **43**, and the
+`<init>`-named entries that remain are real — a view registering `this::onSelection` whose callback does fetch
+on the display thread.
+
+**The adjacency rule is forward-looking in a way worth recording.** The lambda a call consumes is the
+`invokedynamic` *immediately* before it, skipping a concatenation bootstrap because that is how the task name in
+`run(shell, "Checking out " + id + "…", () -> …)` gets built. Immediate rather than nearest: a lambda built
+early, stored in a local and used later must not be cut by an unrelated `new` in between.
+
+### What it found
+
+**43 workbench entry points from which a blocking call is reachable on the display thread**, in four clusters
+that need four different answers — which is why they are acknowledged in a data file rather than fixed here:
+
+| cluster | what it needs |
+|---|---|
+| every handler that talks to a server (`*Handler#execute`, `MergeWizard#performFinish`, `ReflectiveModelEditor#init`) | a modal round; what `BackgroundWork` is for, with the apply split where the model is mutated |
+| the history, permissions, repositories, user-management and server-status views | **not** a modal dialog — a view refreshing itself must not steal the workbench. A job and a progressive render |
+| `SyncHandler#execute`, `UpdateHandler#execute` | a design, not a fix. Both are argued in place, at length, in the source |
+| `ConnectHandler`, `StartLocalServerHandler`, `WorkbenchAdvisor#postStartup` | a readiness probe on the thread that paints the splash |
+
+`SyncHandler` is the one that settles whether the inventory is accurate. Its source carries **STILL ON THE
+DISPLAY THREAD** in capitals, with the argument: the server holds a fleet-wide lock across an update-then-commit,
+a worker thread races editing, and hopping the apply back queues that lock behind the SWT event loop. The guard
+found a freeze that the author had already found, written down and decided to keep — which is the best available
+evidence that the other 42 are not noise.
+
+**Checked by reading the chain, not by trusting the set.** Each entry's path through to the socket is printed in
+the failure message, and that is not decoration: *"`WorkspaceLabelProvider.getText` reaches the network"* is a
+claim nobody can act on, and the chain is both the diagnosis and the only way to tell a real path from an
+artefact — which is how the ten above were found. I read the chains for roughly a dozen entries and confirmed
+every one; **I did not read all 43.** The two I can point at as independently corroborated are `SyncHandler` and
+`UpdateHandler`, whose residuals were documented before this guard existed.
+
+### Four injections, each watched fail
+
+- **The defect, and the reason this commit exists.** `OpenAttachmentHandler`'s download put back inline. Red,
+  naming the entry point and printing
+  `[OpenAttachmentHandler.execute, BlobService.open, HttpBlobTransport.getBlob, RepositoryHttpClient.getBlob,
+  exchangeStream, sendStream]` — four modules and the interface dispatch, which is exactly what the previous
+  guard cannot see and exactly the freeze that was shipped for the life of the feature.
+- **A missing module.** `repository-transport-hessian/target/classes` moved aside. This one **failed the first
+  time** and that is the entry's most useful content — see below.
+- **The primitive moved.** `HttpClient.send` → `sendAsync`. Red on the seed assertion: nothing blocks, so every
+  entry point is clean.
+- **The cut broken.** `BackgroundWork` renamed in the test's own constant. Red on the cut-earns-its-keep test:
+  *"the inventory is the same size (0) whether or not work handed to … is credited to the thread it runs on"* —
+  which is the state in which every correctly-backgrounded call is about to be acknowledged as a defect.
+
+### The second injection found a real defect in my own instrument
+
+`CallGraph.unresolved()` was written to be the completeness guard: our own classes a call names that no supplied
+root holds. Removing the Hessian module **changed nothing** — all three tests stayed green and the inventory
+stayed the same size. The reason is the one thing `unresolved` structurally cannot see: `HybridRepositoryClient`
+is reached by **hierarchy**, not by name. Nothing explicitly references it; CHA finds it by enumerating parsed
+subtypes of `RepositoryEndpoint`. With the module gone there is no subtype, no edge, and no name to report.
+**A missing module does not make this answer visibly smaller — it makes an edge that is never drawn.**
+
+So completeness is now asserted against the POMs: every declared module with Java of its own must have compiled
+output. Walking the filesystem for `target/classes` was the obvious version and is wrong for a second reason
+`SerializableScan` already records — *"`target/classes` outlives the build that made it"* — so a profile-only
+module built once on this machine would join the graph for good. The two halves are read differently on purpose:
+the root build's modules exclude anything inside a `<profile>`, because a profile-only module is not this build;
+`repository-rcp`'s are taken from inside its profile, because all nineteen are there.
+
+That check then found its own second defect in one run: `vellum-sdk-emf-sample-editor` declares Java and
+produces no `target/classes`, because its only source is a *test* that runs the EMF editor generator and asserts
+on the output. "Has a `.java` anywhere under `src`" was too loose, and the fix is to ignore `src/test`.
+
+### The workflow, and why the module list went away
+
+The workbench is Tycho-only, so its compiled output does not exist in the ordinary reactor: this check probes
+for it and skips when it is absent — verified both ways, 3 run and 3 skipped — and `rcp-resolve` runs it after
+the Tycho compile that produces it. That workflow's install step listed five modules and carried the comment
+*"Keep this list in step with the guard"*, having already lost a run to `repository-server` not being in that
+closure. It is now the whole reactor, which this check requires and which removes the drift the comment was
+warning about. The gate is **54 checks**, and both halves of CLAUDE.md's count moved with it.
+
+### No manifest row, and this time by the stated rule rather than the budget
+
+The previous entry argued the budget: 367 rows against a capacity of 367. That still holds, but the governing
+rule here is the other one — *"an expensive injection (anything needing a Tycho build) is guarded in its own
+test and recorded in the ledger rather than added as a row."* The decisive injection recompiles the workbench
+bundle, which is seventy-five seconds, so it is a ledger entry by the manifest's own terms. The three
+precondition injections are cheap, and each is already a loud assertion in the same class.
+
+### What this cannot say
+
+**Nothing about a lambda handed to `asyncExec`.** The third cut clause detaches a functional value given to code
+we do not compile, and `Display.asyncExec` runs it straight back on the display thread. That is the price of
+retiring the ten artefacts, it is the one hole the previous guard did not have, and it is a deliberate trade
+rather than an oversight.
+
+**Nothing precise about an overload set or a seam with many implementations.** CHA resolves a call to every
+implementation we compile, so a method reaches the union of them; descriptors that coincide after erasure can
+stand in for one another. Over-approximation in the direction that reports too much, and the printed chain is
+what lets a reader check.
+
+**Nothing about reflection, a service loader, or a bare `Runnable` on a thread.** Invisible, all three.
+
+**Nothing about whether the 43 should be fixed, or in what order.** The file says what is true, the clusters say
+what kind of answer each needs, and both are deliberately short of a plan. Two of the 43 are arguments their
+authors already had and settled.
+
+**Nothing about the `<init>` entries being where the freeze is.** They name the constructor that registered a
+callback, not the callback. The entry clears when the callback stops reaching the wire, which is the right
+behaviour and a confusing label.
+
+**Nothing from the browser or the engine tiers**, which this does not touch, and **no torture run**: the gated
+classes reach neither the workbench nor the graph.
+
+**Windows is unchanged** — last green `1c13949`, 26 ledger entries ago.

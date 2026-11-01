@@ -1,0 +1,71 @@
+# Workbench entry points from which a blocking transport call is reachable on the SWT display thread.
+#
+# DATA, not a verdict. Every line is a place the workbench freezes for the length of a server round trip,
+# derived by DisplayThreadTransportCallsTest from one primitive (java.net.http.HttpClient.send) and the
+# compiled call graph. Nothing here was chosen; the test prints this file's exact replacement when it
+# disagrees with what it finds, and asserts equality in both directions:
+#
+#   a line that APPEARS is a freeze nobody meant to add — move the call off the thread
+#   a line that GOES    is a fix — delete the line in the commit that earned it
+#
+# The list is long because the property is workbench-wide, not because anyone let it rot. Each entry is its
+# own decision about what should happen instead, and they are not the same decision:
+#
+#   handlers (*Handler#execute, MergeWizard#performFinish, ReflectiveModelEditor#init)
+#       a modal round is right; these are what BackgroundWork exists for. Some also mutate the model and
+#       need the round trip and the apply split, as Checkouts#checkout does.
+#   views (*View#createPartControl, #<init>, #onTimer, and the #<init> entries, which are listeners the
+#       constructor registers rather than work it does)
+#       a modal dialog would be WRONG — a view refreshing itself, or a timer tick, must not steal the
+#       workbench. These want a job and a progressive render, which is a bigger change than a wrapper.
+#   SyncHandler#execute and UpdateHandler#execute
+#       argued in place, in the source, at length. Sync holds a fleet-wide lock across an update-then-commit
+#       and its note says why a worker thread is not an improvement; Update's residual apply is named in
+#       BackgroundWork's own javadoc. These are the two entries whose removal needs a design, not a fix.
+#
+# Why the <init> lines name a constructor: a view that registers `this::onSelection` has its callback
+# attributed to the method that created it, which is the constructor. The freeze is in the callback; the
+# entry clears when the callback stops reaching the wire.
+com/vellum/workbench/app/StartLocalServerHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/app/WorkbenchAdvisor#postStartup()V
+com/vellum/workbench/dev/ChangePackageInspectorView#<init>()V
+com/vellum/workbench/dev/ServerStatusView#<init>()V
+com/vellum/workbench/dev/ServerStatusView#createPartControl(Lorg/eclipse/swt/widgets/Composite;)V
+com/vellum/workbench/dev/ServerStatusView#onTimer()V
+com/vellum/workbench/dev/UserManagementView#<init>()V
+com/vellum/workbench/dev/UserManagementView#createPartControl(Lorg/eclipse/swt/widgets/Composite;)V
+com/vellum/workbench/emf/ExportHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/emf/ImportHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/emf/LoadSampleLibraryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/emf/OpenModelHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/emf/OpenVersionHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/emf/ReflectiveModelEditor#init(Lorg/eclipse/ui/IEditorSite;Lorg/eclipse/ui/IEditorInput;)V
+com/vellum/workbench/samples/extlibrary/GenerateExtendedLibraryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/HistoryBrowserView#<init>()V
+com/vellum/workbench/ui/HistoryBrowserView#createPartControl(Lorg/eclipse/swt/widgets/Composite;)V
+com/vellum/workbench/ui/HistoryBrowserView#operationsOf(Lcom/humanfactor/emf/repository/version/VersionId;)Ljava/util/List;
+com/vellum/workbench/ui/ModelRepositoriesView#<init>()V
+com/vellum/workbench/ui/ModelRepositoriesView#createPartControl(Lorg/eclipse/swt/widgets/Composite;)V
+com/vellum/workbench/ui/PermissionsView#<init>()V
+com/vellum/workbench/ui/PermissionsView#createPartControl(Lorg/eclipse/swt/widgets/Composite;)V
+com/vellum/workbench/ui/dialogs/MergeWizard#performFinish()Z
+com/vellum/workbench/ui/handlers/ChangePasswordHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/handlers/ClearElementScopeHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/handlers/CompareVersionsHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/handlers/ConnectHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/handlers/ConnectServerHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/handlers/DeleteProjectHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/handlers/NewProjectHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/handlers/ProjectPropertiesHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/handlers/RemoveTagHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/handlers/ShareHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/handlers/ShowElementHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/handlers/ShowHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/handlers/ShowPermissionsHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/handlers/ShowRemotePermissionsHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/handlers/SyncHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/handlers/TagVersionHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/handlers/UpdateHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
+com/vellum/workbench/ui/services/WorkbenchAutoUpdateReactions#openMergeWizard(Ljava/lang/String;Lcom/humanfactor/emf/repository/clientkit/sync/SyncGateway;Lcom/humanfactor/emf/repository/client/ProjectSpace;)Z
+com/vellum/workbench/ui/services/WorkbenchAutoUpdateReactions#refreshViews()V
+com/vellum/workbench/ui/services/WorkbenchConflictResolution#resolve(Ljava/lang/String;Lcom/humanfactor/emf/repository/clientkit/sync/SyncGateway;Ljava/lang/String;)Z

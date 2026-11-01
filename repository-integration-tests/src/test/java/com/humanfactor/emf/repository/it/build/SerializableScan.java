@@ -68,6 +68,18 @@ final class SerializableScan {
         return out;
     }
 
+    /**
+     * The module directories the build at {@code repoRoot} declares, compiled or not.
+     *
+     * <p>{@link #modulesWithClasses} answers "what did this build compile", which is the right question when the
+     * scan's coverage is allowed to be whatever is there. {@link DisplayThreadTransportCallsTest} needs the other
+     * one — "what should be there" — because a module missing from its call graph does not shrink its answer
+     * visibly: an implementation absent from the hierarchy is an edge that is simply never drawn.
+     */
+    static List<Path> allDeclaredModules(Path repoRoot) throws IOException {
+        return reactorModules(repoRoot, repoRoot);
+    }
+
     /** The module directories the POM at {@code dir} declares outside any profile, transitively. */
     private static List<Path> reactorModules(Path repoRoot, Path dir) throws IOException {
         List<Path> out = new ArrayList<>();

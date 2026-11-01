@@ -79,12 +79,18 @@ jobs:
       # not in that closure** — so on a runner with no previously-installed jar the resolve below
       # failed at `validate` with "repository-server ... was never installed", before the check this
       # workflow calls authoritative ever ran. Verified by removing repository-server from a local
-      # repository and running this workflow's exact command. Keep this list in step with the guard.
-      - name: Install Vellum SDK jars into the local repository
-        run: >
-          mvn -B -e -ntp -DskipTests
-          -pl repository-core,repository-client,repository-server,repository-clientkit,repository-clientkit-emf,repository-clientkit-samples -am
-          install
+      # repository and running this workflow's exact command.
+      #
+      # The list is now the whole reactor, which is both less to maintain and a requirement rather than
+      # a tidy-up. `DisplayThreadTransportCallsTest` builds a call graph across every module to decide
+      # which workbench entry points reach the network, and a module missing from that graph does not
+      # make its answer visibly smaller — an implementation absent from the hierarchy is an edge that is
+      # never drawn, so the inventory comes out shorter and nothing says so. The merge wizard's path runs
+      # through repository-transport-hessian. That check fails on any declared module it finds
+      # uncompiled, and this is the step that satisfies it; the five-module list it replaces was flagged
+      # in this very comment as something to keep in step with a guard, which is the drift it invited.
+      - name: Install the reactor into the local repository
+        run: mvn -B -e -ntp -DskipTests install
 
       # The resolve guard: resolve the target platform and compile every eclipse-plugin (and the
       # feature / product / test-plugin) under the tycho profile. A split package, an unresolved
@@ -93,6 +99,18 @@ jobs:
       # and should not share a red step.
       - name: Tycho resolve + compile (split-package / import guard)
         run: mvn -B -e -ntp -DskipTests -Ptycho -f repository-rcp/pom.xml verify
+
+      # The workbench is the half of this project that runs on the SWT display thread, and the only
+      # place its compiled output exists is after the step above — which is why this check lives here
+      # and not in the ordinary gate, where it probes for the bundles and skips. It reads bytecode
+      # rather than source because the chains it is about cross four modules through an interface
+      # dispatch: the attachment download that froze the workbench for the life of the feature went
+      # OpenAttachmentHandler → BlobService.open → BlobTransport.getBlob → the wire, with nothing on
+      # the calling line to say so, and the source-level guard in the ordinary gate cannot see past the
+      # first hop. Seconds, against the 139 s below, and a different defect from a test failure.
+      - name: Display-thread transport calls (bytecode call graph over the workbench)
+        if: ${{ !cancelled() }}
+        run: mvn -B -e -ntp -pl repository-integration-tests test -Dtest=DisplayThreadTransportCallsTest
 
       # SWTBot drives a real workbench in a forked product launch, so it needs a display. xvfb-run
       # supplies one. (ubuntu-latest ships xvfb, but installing it explicitly keeps the dependency

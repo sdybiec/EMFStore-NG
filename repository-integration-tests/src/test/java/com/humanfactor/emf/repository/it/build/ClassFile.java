@@ -21,16 +21,48 @@ import java.util.Set;
  * removes the trade entirely. Every module's compiled output is just bytes on disk, so the scan reaches the RCP
  * bundles and the samples at no cost and with no dependency at all.
  *
- * <p>Deliberately partial. The parser walks the constant pool, the access flags, the supertypes and the field
- * table, and stops — it never touches methods or attributes, because nothing here asks about them. That is why it
- * is about eighty lines rather than a dependency on ASM.
+ * <p>It used to stop at the field table. The note here read <i>"it never touches methods or attributes, because
+ * nothing here asks about them"</i>, which was true until {@link DisplayThreadTransportCallsTest} asked a third
+ * question — <b>which methods does this one call</b> — and that question needs the method table, the {@code Code}
+ * attribute and the bootstrap table. So the parser now reads those too, and the honest version of the old
+ * sentence is: it reads what three checks ask and no more. It still has no line of ASM in it, and the two
+ * questions above are answered from exactly the bytes they were before.
+ *
+ * <h2>Why the call list is ordered</h2>
+ * {@link Call}s come out in bytecode order, which matters for one caller and would otherwise look like an
+ * implementation detail. A lambda handed to a background-work helper has to be told apart from a lambda handed to
+ * anything else, and in bytecode the only thing linking the two is adjacency: the {@code invokedynamic} that
+ * creates the lambda is the nearest one before the {@code invokestatic} that consumes it. Sorting or de-duplicating
+ * this list destroys that.
  */
 final class ClassFile {
 
     static final int ACC_INTERFACE = 0x0200;
+    static final int ACC_STATIC = 0x0008;
     static final int ACC_SYNTHETIC = 0x1000;
     static final int ACC_ENUM = 0x4000;
     static final int ACC_MODULE = 0x8000;
+
+    /** How a call reaches its target, which decides whether the hierarchy has to be consulted. */
+    enum Kind { STATIC, VIRTUAL, SPECIAL, INTERFACE, DYNAMIC }
+
+    /**
+     * One call instruction. For {@link Kind#DYNAMIC} the target is the bootstrap's <em>implementation</em> method
+     * — the synthetic {@code lambda$…} body, or the method a {@code ::} reference names — rather than the
+     * functional interface, which is what makes a lambda's work attributable to the method that created it. A
+     * dynamic call whose bootstrap names no implementation method (string concatenation is the common one) has a
+     * null owner.
+     */
+    record Call(Kind kind, String owner, String name, String descriptor) {
+    }
+
+    /** One declared method, with its calls in bytecode order. Abstract and native methods have no calls. */
+    record Method(int access, String name, String descriptor, List<Call> calls) {
+
+        boolean isLambdaBody() {
+            return name.startsWith("lambda$");
+        }
+    }
 
     /** Internal name ({@code com/example/Foo}), as the constant pool spells it. */
     final String name;
@@ -38,14 +70,16 @@ final class ClassFile {
     final List<String> interfaces;
     final int accessFlags;
     final Set<String> fieldNames;
+    final List<Method> methods;
 
     private ClassFile(String name, String superName, List<String> interfaces, int accessFlags,
-                      Set<String> fieldNames) {
+                      Set<String> fieldNames, List<Method> methods) {
         this.name = name;
         this.superName = superName;
         this.interfaces = interfaces;
         this.accessFlags = accessFlags;
         this.fieldNames = fieldNames;
+        this.methods = methods;
     }
 
     boolean pinsSerialVersionUid() {
@@ -71,8 +105,14 @@ final class ClassFile {
         int poolCount = u2(b);
         String[] utf8 = new String[poolCount];
         int[] classNameIndex = new int[poolCount];
+        int[] handleReference = new int[poolCount];   // MethodHandle  -> the Methodref it points at
+        int[][] refParts = new int[poolCount][];      // Method/InterfaceMethodref -> {classIndex, nameAndType}
+        int[][] natParts = new int[poolCount][];      // NameAndType   -> {nameIndex, descriptorIndex}
+        int[][] dynamicParts = new int[poolCount][];  // InvokeDynamic -> {bootstrapIndex, nameAndType}
+        int[] tags = new int[poolCount];
         for (int i = 1; i < poolCount; i++) {
             int tag = b.get() & 0xFF;
+            tags[i] = tag;
             switch (tag) {
                 case 1 -> { // Utf8
                     byte[] bytes = new byte[u2(b)];
@@ -80,8 +120,14 @@ final class ClassFile {
                     utf8[i] = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
                 }
                 case 7, 8, 16, 19, 20 -> classNameIndex[i] = u2(b);       // Class / String / MethodType / …
-                case 15 -> b.position(b.position() + 3);                  // MethodHandle
-                case 3, 4, 9, 10, 11, 12, 17, 18 -> b.position(b.position() + 4);
+                case 15 -> {                                              // MethodHandle: kind, then the ref
+                    b.get();
+                    handleReference[i] = u2(b);
+                }
+                case 10, 11 -> refParts[i] = new int[] {u2(b), u2(b)};     // Method / InterfaceMethodref
+                case 12 -> natParts[i] = new int[] {u2(b), u2(b)};         // NameAndType
+                case 17, 18 -> dynamicParts[i] = new int[] {u2(b), u2(b)}; // Dynamic / InvokeDynamic
+                case 3, 4, 9 -> b.position(b.position() + 4);              // Integer / Float / Fieldref
                 case 5, 6 -> {                                            // Long / Double take two pool slots
                     b.position(b.position() + 8);
                     i++;
@@ -114,7 +160,184 @@ final class ClassFile {
                 b.position(b.position() + length);
             }
         }
-        return new ClassFile(thisName, superName, interfaces, access, fields);
+
+        // The method table, and then the class attributes — in that order on disk, which is awkward because
+        // BootstrapMethods is a CLASS attribute and the Code attributes that reference it come first. So the
+        // method bodies are kept as raw bytes here and decoded once the bootstrap table is in hand.
+        int methodCount = u2(b);
+        int[] methodAccess = new int[methodCount];
+        String[] methodName = new String[methodCount];
+        String[] methodDescriptor = new String[methodCount];
+        byte[][] methodCode = new byte[methodCount][];
+        for (int i = 0; i < methodCount; i++) {
+            methodAccess[i] = u2(b);
+            methodName[i] = utf8[u2(b)];
+            methodDescriptor[i] = utf8[u2(b)];
+            for (int a = 0, attrs = u2(b); a < attrs; a++) {
+                String attribute = utf8[u2(b)];
+                int length = b.getInt();
+                int end = b.position() + length;
+                if ("Code".equals(attribute)) {
+                    b.position(b.position() + 4);          // max_stack, max_locals
+                    byte[] code = new byte[b.getInt()];
+                    b.get(code);
+                    methodCode[i] = code;
+                }
+                b.position(end);
+            }
+        }
+
+        int[] bootstrapImplementation = new int[0];        // bootstrap attr index -> MethodHandle pool index
+        for (int a = 0, attrs = u2(b); a < attrs; a++) {
+            String attribute = utf8[u2(b)];
+            int length = b.getInt();
+            int end = b.position() + length;
+            if ("BootstrapMethods".equals(attribute)) {
+                int count = u2(b);
+                bootstrapImplementation = new int[count];
+                for (int i = 0; i < count; i++) {
+                    u2(b);                                  // the bootstrap method handle itself (the metafactory)
+                    int argumentCount = u2(b);
+                    for (int arg = 0; arg < argumentCount; arg++) {
+                        int argument = u2(b);
+                        // The lambda metafactory's second static argument is the implementation method. Found by
+                        // tag rather than by position: a concatenation bootstrap's first argument is a String
+                        // constant, so "take argument 1" would read whatever sat beside it.
+                        if (tags[argument] == 15 && bootstrapImplementation[i] == 0) {
+                            bootstrapImplementation[i] = argument;
+                        }
+                    }
+                }
+            }
+            b.position(end);
+        }
+
+        List<Method> methods = new ArrayList<>(methodCount);
+        for (int i = 0; i < methodCount; i++) {
+            List<Call> calls = methodCode[i] == null ? List.of()
+                    : callsIn(methodCode[i], utf8, classNameIndex, refParts, natParts, dynamicParts,
+                            handleReference, bootstrapImplementation, file);
+            methods.add(new Method(methodAccess[i], methodName[i], methodDescriptor[i], calls));
+        }
+        return new ClassFile(thisName, superName, interfaces, access, fields, methods);
+    }
+
+    /**
+     * Operand byte counts by opcode; {@code -1} for the three whose length is not fixed.
+     *
+     * <p>The table is here because the alternative is not having one. A scan that looks for invoke opcodes without
+     * walking instruction by instruction reads operand bytes as opcodes, and an operand that happens to be
+     * {@code 0xB6} invents a call to whatever the next two bytes index — a false edge, in a graph whose whole
+     * output is which methods reach the wire.
+     */
+    private static final int[] OPERANDS = operandTable();
+
+    private static int[] operandTable() {
+        int[] n = new int[256];
+        for (int op = 0x10; op <= 0x14; op++) {
+            n[op] = op == 0x10 || op == 0x12 ? 1 : 2;      // bipush/ldc take one, sipush/ldc_w/ldc2_w take two
+        }
+        for (int op = 0x15; op <= 0x19; op++) {
+            n[op] = 1;                                      // iload … aload
+        }
+        for (int op = 0x36; op <= 0x3a; op++) {
+            n[op] = 1;                                      // istore … astore
+        }
+        n[0x84] = 2;                                        // iinc
+        for (int op = 0x99; op <= 0xa8; op++) {
+            n[op] = 2;                                      // ifeq … jsr
+        }
+        n[0xa9] = 1;                                        // ret
+        n[0xaa] = -1;                                       // tableswitch
+        n[0xab] = -1;                                       // lookupswitch
+        for (int op = 0xb2; op <= 0xb8; op++) {
+            n[op] = 2;                                      // getstatic … invokestatic
+        }
+        n[0xb9] = 4;                                        // invokeinterface
+        n[0xba] = 4;                                        // invokedynamic
+        n[0xbb] = 2;                                        // new
+        n[0xbc] = 1;                                        // newarray
+        n[0xbd] = 2;                                        // anewarray
+        n[0xc0] = 2;                                        // checkcast
+        n[0xc1] = 2;                                        // instanceof
+        n[0xc4] = -1;                                       // wide
+        n[0xc5] = 3;                                        // multianewarray
+        n[0xc6] = 2;                                        // ifnull
+        n[0xc7] = 2;                                        // ifnonnull
+        n[0xc8] = 4;                                        // goto_w
+        n[0xc9] = 4;                                        // jsr_w
+        return n;
+    }
+
+    private static List<Call> callsIn(byte[] code, String[] utf8, int[] classNameIndex, int[][] refParts,
+                                      int[][] natParts, int[][] dynamicParts, int[] handleReference,
+                                      int[] bootstrapImplementation, Path file) throws IOException {
+        List<Call> calls = new ArrayList<>();
+        int i = 0;
+        while (i < code.length) {
+            int op = code[i] & 0xFF;
+            switch (op) {
+                case 0xb6, 0xb7, 0xb8, 0xb9 -> {
+                    Kind kind = switch (op) {
+                        case 0xb6 -> Kind.VIRTUAL;
+                        case 0xb7 -> Kind.SPECIAL;
+                        case 0xb8 -> Kind.STATIC;
+                        default -> Kind.INTERFACE;
+                    };
+                    calls.add(reference(kind, u2(code, i + 1), utf8, classNameIndex, refParts, natParts,
+                            handleReference));
+                    i += 1 + OPERANDS[op];
+                }
+                case 0xba -> {
+                    int[] dynamic = dynamicParts[u2(code, i + 1)];
+                    int bootstrap = dynamic == null ? -1 : dynamic[0];
+                    int handle = bootstrap >= 0 && bootstrap < bootstrapImplementation.length
+                            ? bootstrapImplementation[bootstrap] : 0;
+                    calls.add(handle == 0 ? new Call(Kind.DYNAMIC, null, null, null)
+                            : reference(Kind.DYNAMIC, handle, utf8, classNameIndex, refParts, natParts,
+                                    handleReference));
+                    i += 5;
+                }
+                case 0xaa -> {                                // tableswitch: pad to 4, then default/low/high
+                    int pad = i + 1 + ((4 - ((i + 1) % 4)) % 4);
+                    int low = (int) u4(code, pad + 4);
+                    int high = (int) u4(code, pad + 8);
+                    i = pad + 12 + 4 * (high - low + 1);
+                }
+                case 0xab -> {                                // lookupswitch: pad to 4, then default/npairs
+                    int pad = i + 1 + ((4 - ((i + 1) % 4)) % 4);
+                    i = pad + 8 + 8 * (int) u4(code, pad + 4);
+                }
+                case 0xc4 -> i += (code[i + 1] & 0xFF) == 0x84 ? 6 : 4;   // wide, wide iinc being the long one
+                default -> {
+                    int operands = OPERANDS[op];
+                    if (operands < 0) {
+                        throw new IOException("opcode " + Integer.toHexString(op) + " of unknown length in " + file);
+                    }
+                    i += 1 + operands;
+                }
+            }
+        }
+        return calls;
+    }
+
+    private static Call reference(Kind kind, int index, String[] utf8, int[] classNameIndex, int[][] refParts,
+                                  int[][] natParts, int[] handleReference) {
+        int ref = handleReference[index] != 0 ? handleReference[index] : index;
+        int[] parts = refParts[ref];
+        if (parts == null) {
+            return new Call(kind, null, null, null);
+        }
+        int[] nat = natParts[parts[1]];
+        return new Call(kind, utf8[classNameIndex[parts[0]]], utf8[nat[0]], utf8[nat[1]]);
+    }
+
+    private static int u2(byte[] b, int at) {
+        return ((b[at] & 0xFF) << 8) | (b[at + 1] & 0xFF);
+    }
+
+    private static long u4(byte[] b, int at) {
+        return ((long) u2(b, at) << 16) | u2(b, at + 2);
     }
 
     private static int u2(ByteBuffer b) {
