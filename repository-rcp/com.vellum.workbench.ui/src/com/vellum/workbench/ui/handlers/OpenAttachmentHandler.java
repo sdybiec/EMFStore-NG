@@ -2,6 +2,7 @@ package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.clientkit.files.Attachment;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.actions.BlobActions;
 import com.vellum.workbench.ui.providers.StructuredEntry;
 import java.io.IOException;
@@ -15,7 +16,8 @@ import org.eclipse.ui.handlers.HandlerUtil;
 
 /**
  * Open an attachment (M9; drill-down {@code vellum-rcp-file-attachments.md}): downloads the selected File node's
- * bytes through {@link BlobService#open} (a lazy fetch — cached after the first read), writes them to a temp file,
+ * bytes through {@link BlobService#open} (a lazy fetch — cached after the first read, so a miss is a round
+ * trip and runs off the display thread), writes them to a temp file,
  * and hands it to the OS default application. A blob that has not been uploaded yet is reported rather than opened.
  */
 public final class OpenAttachmentHandler extends AbstractHandler {
@@ -38,7 +40,20 @@ public final class OpenAttachmentHandler extends AbstractHandler {
                 MessageDialog.openError(shell, "Open Attachment", "This file is not an attachment.");
                 return null;
             }
-            byte[] bytes = blobs.open(attachment); // throws if the blob is not available (not uploaded / offline)
+            // Off the display thread, because this is a network fetch on a cache miss: BlobService.open reads
+            // the local cache and falls through to BlobTransport.getBlob, so opening an attachment nobody on
+            // this client has read yet blocked the event loop for a round trip. It was the only unwrapped
+            // server call left among the blob handlers — the uploads already go through here from
+            // SyncHandler and CommitHandler, and attach/replace do no network at all, since BlobService
+            // records bytes locally and uploadPending is what pushes them.
+            //
+            // `run` and not `reporting`: a download has no denominator to report. BlobTransport is byte[] in,
+            // byte[] out, so the honest rendering is the indeterminate task `run` already opens — and
+            // `reporting`'s own note names the upload as the producer that does know a total. Nor
+            // `abandonable`: there is no declared safe point inside one transport call, and a dialog offering a
+            // stop that only stops listening is the button this design refuses to draw.
+            byte[] bytes = BackgroundWork.run(shell, "Downloading " + attachment.name() + "…",
+                    () -> blobs.open(attachment)); // throws if the blob is unavailable (not uploaded / offline)
             Path temp = Files.createTempFile("vellum-", "-" + attachment.name());
             Files.write(temp, bytes);
             BlobActions.openInDefaultApp(temp);

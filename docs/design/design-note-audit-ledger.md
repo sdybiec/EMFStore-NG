@@ -29050,3 +29050,89 @@ are survey entries rather than findings.
 documents-only interval owes.
 
 **Windows is unchanged** — last green `1c13949`, 23 ledger entries ago.
+
+## 2026-11-01 — the attachment download leaves the display thread, and the choice of utility is the content
+
+The previous entry raised this rather than taking it, and the reason it gave was right: it moves a blocking
+call off the display thread, which changes when a dialog appears and what context an error is raised from.
+Taken now, on the ask.
+
+### The freeze, verified by reading the body rather than the signature
+
+`BlobService.open` reads a local cache and falls through to `BlobTransport.getBlob` on a miss.
+`OpenAttachmentHandler` is an Eclipse handler, so `execute` runs on the display thread — which means opening an
+attachment nobody on that client had read yet blocked the event loop for a server round trip. Not merely
+unreported: `BackgroundWork`'s own note describes the symptom exactly, *"the window manager painted the
+not-responding ghost over it"*.
+
+### Which utility, and why each alternative is wrong
+
+This is the whole of the change and it is a reading of `BackgroundWork`'s javadoc rather than a preference:
+
+- **`run`**, which opens a modal dialog and does `beginTask(taskName, IProgressMonitor.UNKNOWN)`. A download has
+  no denominator — `BlobTransport` is `byte[]` in, `byte[]` out, which is what
+  `client-progress-and-cancellation.md` §4's table already records — so the indeterminate task `run` opens is
+  the honest rendering and there is nothing further to report.
+- **Not `reporting`.** Its own note says what it is for: *"without it the monitor is opened, pinned at
+  indeterminate for the length of the call, and closed. With it, a producer that knows a real denominator —
+  blob upload is the one that does — turns the same dialog into 3 of 7."* Passing a sink here to call
+  `begin(…, UNKNOWN)` would duplicate what the dialog already shows, which is the two-tasks-for-one-wait shape
+  the previous entry's correction was about.
+- **Not `abandonable`.** There is no declared `SafePoint` inside one transport call, and that utility exists for
+  work which consults a cancellation *throughout*. A cancellable dialog over a single round trip offers a stop
+  that only stops listening — the button this design refuses to draw, and the reason `run`'s dialog is
+  uncancellable in the first place.
+
+Three choices, three reasons, none of them "the other one looked heavier".
+
+### The set was wider than the call I had looked at, and narrower than I feared
+
+Checking every blob handler rather than the one the survey named:
+
+| handler | work | state |
+|---|---|---|
+| `SyncHandler`, `CommitHandler` | `blobs::uploadPending` | already through `BackgroundWork` |
+| `AttachHandler`, `ReplaceAttachmentHandler` | `attach` / `replace` | no network — `BlobService` records bytes and `uploadPending` pushes them |
+| `OpenAttachmentHandler` | `open` | **the only unwrapped server call** |
+
+So the download was the odd one out and the uploads were done long ago. That also explains the asymmetry the
+survey flagged as a gap: uploads reach `reporting` because they have a total, and the download needed `run`
+because it has none. The seam was never half-built; the download was simply missed.
+
+### What verified it, and what did not
+
+The RCP jar guard passed first, so the tiers tested this tree rather than installed copies, and then all three
+`rcp-resolve` tiers passed — split packages, the Tycho resolve/compile at 75.8 s, and the SWTBot subset at
+133.7 s. So the handler compiles against the target platform, the bundle still resolves, and the workbench's
+own test suite still runs.
+
+**No new test asserts this handler's threading, and that is the honest limit of this commit.**
+`BackgroundWorkTest` is an SWTBot test covering the *utility* — `theWorkRunsOffTheDisplayThread`, with its own
+vacuity guard that the work ran at all — and nothing covers its callers. A green SWTBot subset says this change
+broke nothing; it does not say the download moved.
+
+**The instrument that would catch the next one is a derived guard, and it is raised rather than built.** The
+shape is a source scan over `com.vellum.workbench.ui.handlers` for calls to blocking client methods outside a
+`BackgroundWork` lambda. The hard half is deriving *blocking*: a hand-maintained list of methods is exactly
+what this project distrusts, and the honest derivation — a client-tier method that reaches a transport — is a
+reachability analysis over two modules. Worth doing and not worth guessing at, so it is named here rather than
+approximated.
+
+### What this cannot say
+
+**Nothing about what the dialog looks like.** Nothing available here renders it. The Tycho tiers compile the
+bundle and run SWTBot; neither shows a reader a dialog, and the previous entry's reason for raising this —
+*"nothing here can see the result"* — is unchanged by having taken it.
+
+**Nothing about the temp-file write or the app launch.** `Files.write` and `BlobActions.openInDefaultApp` stay
+on the display thread. The write is local I/O on bytes already in hand, and the launch hands off to the OS;
+moving either would widen the change without moving a network wait, which was the defect.
+
+**Nothing about the other two survey entries.** The campaign machinery's reachability and `checkoutVersion`'s
+missing counter were asserted from the same kind of reading as the claim corrected in the previous entry, and
+neither has been re-verified.
+
+**No sweep and no torture run.** The interval is one handler and this document; `rcp-resolve` is the workflow
+that owns what changed, and the docs-tagged pass covers the document.
+
+**Windows is unchanged** — last green `1c13949`, 24 ledger entries ago.
