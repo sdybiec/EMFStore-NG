@@ -76,7 +76,7 @@ public final class LoadSampleLibraryHandler extends AbstractHandler {
             return;
         }
         try {
-            VersionId root = ShareActions.shareLocal(session, workspace, node, projectId, "share sample " + projectId);
+            VersionId root = ShareActions.shareInteractively(shell, session, workspace, node, projectId, "share sample " + projectId);
             MessageDialog.openInformation(shell, "Load Example",
                     "Shared " + projectId + " to the server at " + root.value()
                             + ". Commit, Update, Sync, Compare and Permissions are ready to try.");

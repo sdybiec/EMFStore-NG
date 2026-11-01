@@ -14,6 +14,7 @@ import com.humanfactor.emf.repository.clientkit.mapping.MetamodelDistribution;
 import com.humanfactor.emf.repository.clientkit.mapping.ProjectMetamodel;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.progress.WorkCounter;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.VersionId;
 
@@ -98,6 +99,52 @@ public final class WorkspaceActions {
         // decide, before materializing, whether it can already interpret the project. Read from the project's
         // reserved structure when it carries one; else from the binding the caller supplied. Null (heterogeneous, or
         // a family that neither stamps nor supplies a binding) is still allowed — an older server ignores it anyway.
+        SharePlan plan = planShare(connection, node, projectId, message, binding);
+        VersionId root = sendShare(client, projectId, plan, WorkCounter.NONE);
+        recordShared(workspace, projectId, plan, root);
+        return root;
+    }
+
+    /**
+     * Everything a share needs to send, worked out from the project without touching the server.
+     *
+     * <p>A record rather than six locals because the three phases below have to be callable separately, and a
+     * caller that splits them must not re-derive any of this: {@link #planShare} opens the project space, and
+     * doing that twice replays the pending log twice.
+     */
+    public record SharePlan(Project project, LogMessage log, String metamodelId, String contentType,
+                            MetamodelBinding<?> binding, ServerRef origin) {
+    }
+
+    /**
+     * The local half of a share: open the project, read what it says it is, and decide what to send.
+     *
+     * <h2>Why a share is three methods and not one</h2>
+     * {@link #shareLocal} does all three in a row, which is right for a headless caller on one thread and wrong
+     * for a UI that must not freeze. Those three phases belong on <b>different threads</b>, and nothing about
+     * that is visible when they are one method:
+     *
+     * <ul>
+     *   <li>this one <b>opens the project space</b>, which materializes the model by replaying its pending log —
+     *       seconds for a large project, and model work, so it belongs on whatever thread owns the model
+     *       (in the workbench, the display thread, per the single-writer contract);</li>
+     *   <li>{@link #sendShare} is the round trip, and the only part that may leave that thread;</li>
+     *   <li>{@link #recordShared} <b>mutates the workspace</b>, so it comes back.</li>
+     * </ul>
+     *
+     * <p>The workbench's four share actions used to run all three on the display thread because this was one
+     * call and there was no way to take only the middle of it.
+     */
+    public static SharePlan planShare(ServerSession connection, ProjectSpaceView node, String projectId,
+                                      String message, MetamodelBinding<?> binding) {
+        Project project = node.open().project();
+        String author = connection.session().map(UserSession::username).orElse("");
+        LogMessage log = new LogMessage(author, Instant.now(),
+                message == null || message.isBlank() ? "share " + projectId : message);
+        // ADR 0014: the metamodel-neutral content-type (the generalization of the metamodel id) so a checkout can
+        // decide, before materializing, whether it can already interpret the project. Read from the project's
+        // reserved structure when it carries one; else from the binding the caller supplied. Null (heterogeneous, or
+        // a family that neither stamps nor supplies a binding) is still allowed — an older server ignores it anyway.
         String stamped = ProjectMetamodel.contentTypeOf(project);
         String contentType = stamped != null ? stamped
                 : (binding == null ? null : binding.mapper().contentType().format());
@@ -105,12 +152,36 @@ public final class WorkspaceActions {
         // identifier IS that id, so the two cannot disagree about which metamodel the project uses.
         String metamodelId = contentType == null ? ProjectMetamodel.idOf(project)
                 : ContentType.parse(contentType).identifier();
-        VersionId root = client.share(projectId, project, log, metamodelId, contentType);
-        publishBindingArtifact(client, projectId, metamodelId, binding);
-        publishMetamodel(client, projectId, metamodelId, contentType);
-        ServerRef origin = connection.server().ref();
-        workspace.share(projectId, projectId, project, root, origin);
+        return new SharePlan(project, log, metamodelId, contentType, binding, connection.server().ref());
+    }
+
+    /**
+     * The network half of a share: mint the root version, then publish the metamodel the plan names.
+     *
+     * <p><b>Callable off the thread that owns the model, and only under a lock on editing.</b> The encode reads
+     * the whole project, so a concurrent edit would be a race — which is why the workbench runs this behind a
+     * modal round rather than a background refresh, and why this says so rather than leaving it to be inferred.
+     *
+     * <p>{@code counter} is forwarded to the client's counting {@code share}, which reports the encode element by
+     * element. {@link WorkCounter#NONE} for a caller with nothing to report to.
+     */
+    public static VersionId sendShare(RepositoryHttpClient client, String projectId, SharePlan plan,
+                                      WorkCounter counter) {
+        VersionId root = client.share(projectId, plan.project(), plan.log(), plan.metamodelId(),
+                plan.contentType(), null, counter);
+        publishBindingArtifact(client, projectId, plan.metamodelId(), plan.binding());
+        publishMetamodel(client, projectId, plan.metamodelId(), plan.contentType());
         return root;
+    }
+
+    /**
+     * The workspace half of a share: record the SHARED transition at the minted root.
+     *
+     * <p>Mutates the workspace, so it belongs on the thread that owns the model — the writer loop, which in the
+     * workbench is the display thread.
+     */
+    public static void recordShared(WorkspaceView workspace, String projectId, SharePlan plan, VersionId root) {
+        workspace.share(projectId, projectId, plan.project(), root, plan.origin());
     }
 
     /**

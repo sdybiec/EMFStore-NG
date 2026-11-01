@@ -112,7 +112,7 @@ public final class GenerateExtendedLibraryHandler extends AbstractHandler {
             return;
         }
         try {
-            VersionId root = ShareActions.shareLocal(session, workspace, node, projectId, "share sample " + projectId);
+            VersionId root = ShareActions.shareInteractively(shell, session, workspace, node, projectId, "share sample " + projectId);
             MessageDialog.openInformation(shell, "Generate Extended Library",
                     "Shared " + projectId + " to the server at " + root.value()
                             + ". Commit, Update, Sync, Compare and Permissions are ready to try.");

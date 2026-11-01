@@ -25,9 +25,22 @@
 #           / `interactive == false`), which that command documents as opening no dialogs — and a progress
 #           dialog is a dialog. The interactive paths are wrapped; the scripted one is a display-thread
 #           round trip on purpose, and removing the entry would mean changing a stated contract.
-#         - Share, NewProject, LoadSampleLibrary, GenerateExtendedLibrary all go through
-#           WorkspaceActions.shareLocal, which does the network AND records the SHARED transition in the
-#           workspace. Splitting those two is a kit-side change, not a wrapper.
+#         - Share, NewProject, LoadSampleLibrary and GenerateExtendedLibrary are DONE. WorkspaceActions.
+#           shareLocal did the network AND recorded the SHARED transition, so it is now three methods named
+#           by the thread each belongs to: planShare (opens the project space, which replays its pending log
+#           — model work), sendShare (the round trip, the only part that may leave), recordShared (mutates
+#           the workspace, so it comes back). shareLocal still does all three for a headless caller.
+#           ShareActions.shareInteractively is what the four handlers use, and it is the first workbench
+#           caller of the counting `share` overload — the ledger had that recorded as "built and not
+#           reachable from the workbench", so the dialog now reports the encode instead of spinning.
+#           It is a MODAL round and not a ViewRefresh for a reason specific to share: the encode reads the
+#           whole project, so a concurrent edit would race it, and the modal dialog is the lock on editing
+#           that makes the read safe.
+#
+#           ShareActions#shareLocal is on the list BECAUSE of that split, and the entry is true: it runs all
+#           three phases on the calling thread, and fourteen SWTBot tests call it from inside a UI-thread
+#           runnable on purpose — a share that returns before the assertion runs is the point of the test.
+#           Net four entries for one.
 #         - Show*History, Show*Permissions, ClearElementScope, CompareVersions, TagVersion, RemoveTag reach
 #           the wire inside HistoryBrowserView / PermissionsView. They are view fixes wearing handler names.
 #         - StartLocalServer runs LocalServerReaper().reconcile() inline before handing the launch to a Job.
@@ -87,13 +100,10 @@ com/vellum/workbench/app/StartLocalServerHandler#execute(Lorg/eclipse/core/comma
 com/vellum/workbench/app/WorkbenchAdvisor#postStartup()V
 com/vellum/workbench/emf/ExportHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/emf/ImportHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
-com/vellum/workbench/emf/LoadSampleLibraryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/emf/ReflectiveModelEditor#init(Lorg/eclipse/ui/IEditorSite;Lorg/eclipse/ui/IEditorInput;)V
-com/vellum/workbench/samples/extlibrary/GenerateExtendedLibraryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/HistoryBrowserView#operationsOf(Lcom/humanfactor/emf/repository/version/VersionId;)Ljava/util/List;
+com/vellum/workbench/ui/actions/ShareActions#shareLocal(Lcom/vellum/workbench/ui/session/RepositorySession;Lcom/humanfactor/emf/repository/clientkit/WorkspaceView;Lcom/humanfactor/emf/repository/clientkit/ProjectSpaceView;Ljava/lang/String;Ljava/lang/String;)Lcom/humanfactor/emf/repository/version/VersionId;
 com/vellum/workbench/ui/dialogs/MergeWizard#performFinish()Z
-com/vellum/workbench/ui/handlers/NewProjectHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
-com/vellum/workbench/ui/handlers/ShareHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/handlers/SyncHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/handlers/UpdateHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/services/WorkbenchAutoUpdateReactions#openMergeWizard(Ljava/lang/String;Lcom/humanfactor/emf/repository/clientkit/sync/SyncGateway;Lcom/humanfactor/emf/repository/client/ProjectSpace;)Z

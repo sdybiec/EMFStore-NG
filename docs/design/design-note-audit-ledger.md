@@ -29978,3 +29978,101 @@ filter is still the fix for the cost; this is the fix for the freeze.
 `rcp-resolve` tiers twice (93 SWTBot tests, every history test 0 skipped) and the release gate.
 
 **Windows is unchanged** — last green `1c13949`, 32 ledger entries ago.
+
+## 2026-11-01 — the shareLocal split, and a seam built in this session finally getting its caller
+
+The last structural blocker, named three commits ago: *"Share and its three siblings all go through
+`WorkspaceActions.shareLocal`, which does the network AND records the SHARED transition in the workspace.
+Splitting those two is a kit-side change, not a wrapper."* Inventory **15 → 12**.
+
+### Three methods, named by the thread each belongs to
+
+Reading `shareLocal` found **three** phases, not two, and the third is the one that would have bitten a naive
+wrapper:
+
+| phase | what it does | whose thread |
+|---|---|---|
+| `planShare` | `node.open().project()` — **replays the pending log** — then reads the content-type and mints the log message | the thread that owns the model |
+| `sendShare` | `client.share(…)` plus the two metamodel publishes | the only part that may leave it |
+| `recordShared` | `workspace.share(…)` | back on the model's thread |
+
+`node.open()` is the phase that makes "just wrap the whole thing" wrong, and the warning was already in the
+tree: `HistoryBrowserView.showFor` carries a comment saying that opening a project space *"would materialize the
+whole model's snapshot (replaying its pending log) on the UI thread — seconds of freeze for a large model"*. It
+is local work and heavy, so it neither belongs off the writer loop nor gets any faster by moving.
+`shareLocal` still runs all three in a row for a headless caller, unchanged in signature and behaviour, so the
+kit's existing callers and three integration tests did not move.
+
+### The progress seam gets its first workbench caller
+
+`ShareActions.shareInteractively` is what the four handlers now use, and it uses `BackgroundWork.**reporting**`
+rather than `run`: `sendShare` takes a `WorkCounter`, forwards it to the client's counting `share`, and the
+dialog reports the encode element by element instead of spinning.
+
+That closes something this session recorded as open. The counting overload and `ProgressSink.counting` were
+built here earlier, and the ledger entry for them says plainly: *"no workbench action calls `stoppableBy` —
+built and not reachable from the workbench"*. The counting half now is. The bar begins indeterminate and
+resolves once the first batch of elements lands, which is exactly the two-phase shape `counting` was written
+for and which had only ever been exercised by a test.
+
+**Modal and not a `ViewRefresh`, for a reason specific to share**: the encode reads the whole project, so a
+concurrent edit would race it. `BackgroundWork`'s dialog is the lock on editing that makes the read safe — the
+same argument its own note makes for Update and Sync, and the clearest case yet of why the two seams are not
+interchangeable.
+
+### One entry appeared, deliberately, and it is true
+
+`ShareActions#shareLocal` is now on the inventory. Four went and one came, and the arithmetic was chosen rather
+than discovered:
+
+The fourteen SWTBot tests that share a project call `ShareActions.shareLocal` from inside a UI-thread runnable
+**on purpose** — a share that returns before the assertion runs is the point. Three ways to handle that, and the
+two rejected ones are worth recording. Give `ShareActions.shareLocal` a `Shell` and change all fourteen: a
+modal dialog nested inside a `syncExec` that the test thread is blocked on, fourteen times, for no gain in what
+the tests assert. Or put the choice inside one method — `shell == null` means synchronous — which **cannot
+retire the handlers at all**, for the same reason the scripted export path cannot: a conditional inside a shared
+method means the callers still reach the synchronous branch. That one was already learned two commits ago and
+would have been re-learned here.
+
+So the synchronous form stays, the interactive form is separate, and the entry for the synchronous one is
+accurate: it does run all three phases on the calling thread. **Net four for one**, and the list still says
+only true things.
+
+### The same anchor mistake, from the same reader, in the same session
+
+A manifest row broke: `share-publishes-the-definition` anchors on
+`publishBindingArtifact(client, projectId, metamodelId, binding);` and the split moved that line into
+`sendShare`, where it reads `plan.metamodelId(), plan.binding()`. Re-anchored and replayed — *1 reproduced, 0
+not* — which is what CLAUDE.md asks for: *"breaking an anchor is not a mistake — code moves — but it is paid
+for in the same commit."*
+
+**What is worth recording is that this is the second time in this session**, and the first time is written into
+the ledger a dozen entries up, with the remedy quoted: *"CLAUDE.md documents the pre-flight
+`replay-falsifications.py --anchors` and I didn't run it."* I ran it after the four previous commits, each of
+which touched no anchored line, and skipped it on the one commit that edited a kit method body. The pre-flight
+is cheap and the failure arrives six minutes into a module run, from a module the edit was not in — which is
+exactly the asymmetry that paragraph in CLAUDE.md exists to describe, and it still caught me.
+
+The replay also cost a reinstall: it injects and reverts in `repository-clientkit`, one of the five modules the
+RCP freshness guard watches, and a `cp` revert updates mtimes. So the Tycho tiers were re-run after an
+`install`, per the same file's note.
+
+### What this cannot say
+
+**Nothing about the bar actually resolving.** The counting path is wired and nothing observes it: no test reads
+a progress monitor, and `AShareSaysHowFarItHasGotTest` — written earlier in this session — exercises the counter
+through the client, not through the dialog. So "the dialog reports the encode" is a claim about wiring, checked
+by the compiler and by that test one layer down.
+
+**Nothing about `planShare` being cheap.** It is the phase that opens the project space, and it stays on the
+display thread, so a large project still pays that cost there. The freeze that moved is the encode and the
+publish; the replay did not move, and could not without the writer loop moving with it.
+
+**Nothing about the other two `shareLocal` overloads' callers.** The six- and seven-argument kit forms are
+untouched and still used by three integration tests and one flat-graph seam test, which is what kept this
+change additive.
+
+**No sweep and no torture run.** What ran: the class 4/4, `repository-clientkit` and the integration module, the
+docs-tagged pass, all four `rcp-resolve` tiers and the release gate.
+
+**Windows is unchanged** — last green `1c13949`, 33 ledger entries ago.

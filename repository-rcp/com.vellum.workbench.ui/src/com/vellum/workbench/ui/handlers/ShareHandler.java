@@ -56,7 +56,7 @@ public final class ShareHandler extends AbstractHandler {
 
         WorkspaceView workspace = WorkbenchSession.workspaceView();
         try {
-            VersionId root = ShareActions.shareLocal(session, workspace, node, projectId, dialog.message());
+            VersionId root = ShareActions.shareInteractively(shell, session, workspace, node, projectId, dialog.message());
             MessageDialog.openInformation(shell, "Share",
                     "Shared " + projectId + " to the server at " + root.value() + ".");
         } catch (RuntimeException failed) {
