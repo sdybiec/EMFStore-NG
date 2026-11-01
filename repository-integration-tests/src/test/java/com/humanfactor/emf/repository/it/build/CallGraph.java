@@ -40,20 +40,29 @@ import java.util.stream.Stream;
  *       bootstrap's implementation method, so work inside a lambda counts against the method holding the lambda.
  *       Without this a handler could put a round trip in a closure, hand it to anything at all — including
  *       something that runs it right back on the calling thread — and read as clean.</li>
- *   <li><b>…unless the creator handed it away.</b> A method that passes a lambda on is credited with dispatching
- *       the work, not doing it, and three cases say it did: the consumer is one of {@code cutting} (a helper
- *       whose job is to run work on another thread); the consumer is a <b>constructor</b>, which stores what it
- *       is given; or the consumer is code <b>we do not compile</b>, where nothing can be known about when or
- *       on what thread it runs. The lambda is identified by adjacency — the {@code invokedynamic} immediately
- *       before the call that consumes it — which is why {@link ClassFile.Call}s stay in bytecode order.</li>
+ *   <li><b>…unless the creator handed it somewhere that runs it on another thread.</b> Then the creator is
+ *       credited with dispatching the work rather than doing it. Two cases say so: the consumer is a
+ *       <b>constructor</b>, which stores what it is given rather than running it, or the consumer is named in
+ *       {@code cutting} / {@code elsewhere}. <b>Everything else is assumed to run what it is given on the
+ *       calling thread</b>, which is what most consumers of a functional value do — {@code Optional.map},
+ *       {@code Stream.filter}, {@code Map.computeIfAbsent}, an SWT {@code asyncExec}, a JFace listener. The
+ *       lambda is identified by adjacency — the {@code invokedynamic} immediately before the call that consumes
+ *       it — which is why {@link ClassFile.Call}s stay in bytecode order.</li>
  * </ol>
  *
- * <p>The third clause is the one that earns its keep, and it was added after reading what the second left behind.
- * A lambda handed to a JDK executor, an SWT {@code asyncExec} or an Eclipse job is being handed to a scheduler,
- * and crediting its work to the method that wrote it put ten methods on an inventory of display-thread freezes
- * that were nothing of the kind — a label provider, two conflict callbacks, a shutdown hook. The cost is a real
- * blind spot in the other direction: a lambda handed to {@code asyncExec}, which runs it right back on the
- * display thread, is cut by the same clause and its work goes uncounted.</p>
+ * <h2>Why that default, which was the other way round first</h2>
+ * The clause began as "code we do not compile runs it we-know-not-where, so detach it", and that is wrong in the
+ * one direction a guard cannot afford. It silently un-counted everything a toolkit calls back on the <em>same</em>
+ * thread: an SWT {@code Display.asyncExec}, a widget listener, a JFace content provider. Two real freezes were
+ * hiding behind exactly that — a diagnostics *Export Bundle* button whose scrape has a five-second connect
+ * timeout and a five-second read timeout, in two different views.
+ *
+ * <p>Inverted, the failure direction inverts with it. A consumer that really does run work elsewhere and is not
+ * declared makes the graph report work on the method that dispatched it — a freeze that is not one, which is
+ * loud and gets a line added. Under the old default the same omission <em>hid</em> a freeze, which is silent.
+ * **Over-reporting is recoverable and under-reporting is not**, so the list that remains is of things that run
+ * elsewhere, not of things that run here; the first is small and each entry has a contract you can cite, while
+ * the second is every callback API in the platform.</p>
  *
  * <h2>What it over- and under-approximates</h2>
  * Over: CHA resolves a call to every implementation, so a seam with several implementations reaches the union of
@@ -111,12 +120,12 @@ final class CallGraph {
      * @param roots    directories of compiled output
      * @param ourNames internal-name prefixes of the code this project compiles; only these get CHA, and only a
      *                 reference to one of these that is missing from {@code roots} counts as {@link #unresolved}
-     * @param cutting  methods that run work on another thread; a lambda handed to one is detached from its
-     *                 creator (see rule 3 above)
-     * @param sameThread internal-name prefixes of code that runs what it is handed on the <em>calling</em>
-     *                 thread, which exempts it from rule 3's "code we do not compile" clause
+     * @param cutting  our own methods that run work on another thread; a lambda handed to one is detached from
+     *                 its creator (see rule 3 above)
+     * @param elsewhere {@code owner#name} of any other method that runs what it is handed on another thread.
+     *                 Everything not named here is assumed to run it on the <em>calling</em> thread
      */
-    static CallGraph over(List<Path> roots, List<String> ourNames, Set<Ref> cutting, List<String> sameThread)
+    static CallGraph over(List<Path> roots, List<String> ourNames, Set<Ref> cutting, Set<String> elsewhere)
             throws IOException {
         Map<String, ClassFile> classes = new TreeMap<>();
         int read = 0;
@@ -155,7 +164,7 @@ final class CallGraph {
         List<Detachment> detached = new ArrayList<>();
         for (Map.Entry<Ref, List<ClassFile.Call>> entry : bodies.entrySet()) {
             List<ClassFile.Call> calls = entry.getValue();
-            Map<Integer, ClassFile.Call> cut = cutIndices(calls, cutting, ourNames, sameThread);
+            Map<Integer, ClassFile.Call> cut = cutIndices(calls, cutting, elsewhere);
             List<Ref> targets = new ArrayList<>();
             for (int i = 0; i < calls.size(); i++) {
                 ClassFile.Call call = calls.get(i);
@@ -198,12 +207,13 @@ final class CallGraph {
     /**
      * The indices of calls whose target is a lambda that its creator hands away rather than runs.
      *
-     * <p>Two ways that happens and both are needed. One is {@code cutting} — a method whose job is to run work
-     * on another thread. The other is <b>a constructor</b>, because a constructor stores what it is given: the
-     * chain that made this clause necessary is {@code ControllerSyncGateway}'s, whose two-argument form delegates
-     * {@code this(client, projectSpace, client::history)}, and without the clause every method that could ever
-     * obtain that gateway read as reaching the network. It does not: it reaches a <em>field</em> holding a
-     * reference to it, and whoever calls that field is a different question from whoever built the object.
+     * <p>Two ways that happens and both are needed. One is a declared consumer — {@code cutting} for our own
+     * helpers, {@code elsewhere} for anyone else's. The other is <b>a constructor</b>, because a constructor
+     * stores what it is given: the chain that made this clause necessary is {@code ControllerSyncGateway}'s,
+     * whose two-argument form delegates {@code this(client, projectSpace, client::history)}, and without the
+     * clause every method that could ever obtain that gateway read as reaching the network. It does not: it
+     * reaches a <em>field</em> holding a reference to it, and whoever calls that field is a different question
+     * from whoever built the object.
      *
      * <p>The lambda being consumed is the nearest preceding {@code invokedynamic} with a resolved implementation
      * method. "With a resolved implementation" is what skips a string-concatenation bootstrap, which has no
@@ -211,15 +221,14 @@ final class CallGraph {
      * {@code run(shell, "Checking out " + id + "…", () -> …)} is exactly that.
      */
     private static Map<Integer, ClassFile.Call> cutIndices(List<ClassFile.Call> calls, Set<Ref> cutting,
-                                                           List<String> ourNames, List<String> sameThread) {
+                                                           Set<String> elsewhere) {
         Map<Integer, ClassFile.Call> cut = new HashMap<>();
         for (int i = 0; i < calls.size(); i++) {
             ClassFile.Call call = calls.get(i);
             boolean consumes = call.owner() != null
-                    && !ours(call.owner(), sameThread)
                     && ("<init>".equals(call.name())
-                            || !ours(call.owner(), ourNames)
-                            || cutting.contains(new Ref(call.owner(), call.name(), call.descriptor())));
+                            || cutting.contains(new Ref(call.owner(), call.name(), call.descriptor()))
+                            || elsewhere.contains(call.owner() + "#" + call.name()));
             if (!consumes) {
                 continue;
             }
@@ -287,6 +296,20 @@ final class CallGraph {
             for (Ref caller : backward.getOrDefault(pending.poll(), Set.of())) {
                 if (found.add(caller)) {
                     pending.add(caller);
+                }
+            }
+        }
+        return found;
+    }
+
+    /** Everything callable from a method {@code from} accepts, following edges forwards. */
+    Set<Ref> reachableFrom(Predicate<Ref> from) {
+        Set<Ref> found = new TreeSet<>(bodies.keySet().stream().filter(from).toList());
+        Deque<Ref> pending = new ArrayDeque<>(found);
+        while (!pending.isEmpty()) {
+            for (Ref next : forward.getOrDefault(pending.poll(), List.of())) {
+                if (found.add(next)) {
+                    pending.add(next);
                 }
             }
         }

@@ -43,8 +43,19 @@ final class ClassFile {
     static final int ACC_ENUM = 0x4000;
     static final int ACC_MODULE = 0x8000;
 
-    /** How a call reaches its target, which decides whether the hierarchy has to be consulted. */
-    enum Kind { STATIC, VIRTUAL, SPECIAL, INTERFACE, DYNAMIC }
+    /**
+     * How a call reaches its target, which decides whether the hierarchy has to be consulted — plus
+     * {@link #STORE}, which is not a call.
+     *
+     * <p>{@code STORE} marks a reference being put somewhere: a field, a static, a local, an array slot. It is in
+     * this list because adjacency is read off it, and <b>without it adjacency is wrong</b>. A lambda assigned to a
+     * field compiles to {@code invokedynamic} followed by {@code putfield} and nothing else — no consuming call
+     * at all — so on a list of calls alone the next unrelated {@code new} in the same method looks adjacent to
+     * it. That really happened: {@code CopyOnWriteArrayList.<init>} was reported as taking a callback it never
+     * saw, because a listener field was assigned two statements earlier. A {@code STORE} between the two stops
+     * the backward scan, which is the whole of the fix.
+     */
+    enum Kind { STATIC, VIRTUAL, SPECIAL, INTERFACE, DYNAMIC, STORE }
 
     /**
      * One call instruction. For {@link Kind#DYNAMIC} the target is the bootstrap's <em>implementation</em> method
@@ -307,6 +318,12 @@ final class ClassFile {
                 case 0xab -> {                                // lookupswitch: pad to 4, then default/npairs
                     int pad = i + 1 + ((4 - ((i + 1) % 4)) % 4);
                     i = pad + 8 + 8 * (int) u4(code, pad + 4);
+                }
+                case 0xb3, 0xb5, 0x3a, 0x4b, 0x4c, 0x4d, 0x4e, 0x53 -> {
+                    // putstatic, putfield, astore, astore_0..3, aastore: a reference going somewhere. Recorded
+                    // only so adjacency can tell "handed to the next call" from "assigned and left there".
+                    calls.add(new Call(Kind.STORE, null, null, null));
+                    i += 1 + OPERANDS[op];
                 }
                 case 0xc4 -> i += (code[i + 1] & 0xFF) == 0x84 ? 6 : 4;   // wide, wide iinc being the long one
                 default -> {

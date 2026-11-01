@@ -75,25 +75,23 @@ class DisplayThreadTransportCallsTest {
     private static final List<String> OURS = List.of("com/humanfactor/emf/", "com/vellum/");
 
     /**
-     * SWT, which runs what it is handed on the display thread rather than off it.
+     * The declared consumers that run what they are handed on <em>another</em> thread. Everything else runs it
+     * here.
      *
-     * <p>This names the thread the whole check is about, from the other side: {@link #UTILITY} is what leaves the
-     * display thread and this is what <em>is</em> it. SWT is single-threaded by design — {@code Display}'s
-     * {@code asyncExec}, {@code syncExec} and {@code timerExec} run their argument on the UI thread by
-     * definition, and a widget listener is invoked on the thread that created the widget — so a lambda handed to
-     * it has not been handed away in any sense this check cares about, and rule 3's "code we do not compile"
-     * clause must not detach it. One type prefix, no method list, and nothing about it can drift.
+     * <p>This replaced a package prefix, and the reason is JFace. Exempting {@code org/eclipse/swt/} worked
+     * because SWT is single-threaded by design, but the same move cannot be made for JFace: it is genuinely
+     * mixed — {@code ProgressMonitorDialog.run(true, …)} forks, which is the mechanism {@link #UTILITY} is built
+     * on, while a content provider, a label provider and every {@code add…Listener} are invoked while painting,
+     * on the display thread. A package prefix cannot tell those apart, and nor can the functional interface
+     * alone, because {@code Runnable} is what both {@code Display.asyncExec} and {@code new Thread} take.
      *
-     * <p><b>JFace is deliberately not here, and the reason is not timidity.</b> It is genuinely mixed:
-     * {@code ProgressMonitorDialog.run(true, …)} forks, which is the mechanism {@link #UTILITY} is built on, so
-     * exempting {@code org/eclipse/jface/} would credit backgrounded work to the method that backgrounded it —
-     * the exact error the constructor clause was added to undo. What a JFace listener can still hide is not left
-     * to prose either; {@link #theOnlyThingsHidingWorkFromThisScanAreOnesThisProjectHasConsidered} counts it.
+     * <p>So the discriminator is the consumer, and the <b>default is the calling thread</b>. That is the whole
+     * change: under the previous default a consumer nobody had thought about hid a round trip, and under this one
+     * it reports one. Both are wrong answers when the list is incomplete, but the second is loud and the first is
+     * silent, and the list that remains — things that run work elsewhere — is small and each entry has a contract
+     * you can cite, where the list it replaces would be every callback API in the platform.
      */
-    private static final List<String> SAME_THREAD = List.of("org/eclipse/swt/");
-
-    /** The consumers that may detach a transport-reaching lambda, as data rather than as a paragraph. */
-    private static final String HIDDEN = "display-thread-scan-blind-spots.txt";
+    private static final String DETACHED = "detached-callbacks.txt";
 
     /** The workbench, which is the half that runs on the display thread. */
     private static final String WORKBENCH = "com/vellum/workbench/";
@@ -204,57 +202,62 @@ class DisplayThreadTransportCallsTest {
     }
 
     /**
-     * The things that can hide a round trip from this scan, counted instead of described.
+     * Every callback this graph stops following is one the project has written down.
      *
-     * <p>Rule 3 detaches a functional value its creator handed away, and every detachment is work this graph
-     * stops accounting for. The previous entry wrote that down as prose — <em>"a lambda handed to an executor or
-     * a job is invisible"</em> — and prose is not answerable: it names no instance, it cannot tell whether the
-     * blind spot grew, and the one concrete example it gave ({@code Display.asyncExec}) turned out to be
-     * something the scan should never have been blind to at all, which is why SWT is now exempt.
+     * <p>Part of {@link #DETACHED} is an input to the graph, so for those lines the equality below is a
+     * declaration rather than a discovery — which is the point, not a weakness. The <b>constructor</b> clause is
+     * structural and declared nowhere, and that is what this still finds: a constructor that stores a
+     * transport-reaching callback detaches it, and the entry has to be understood before it may be written down.
+     * Both constructor lines in that file arrived this way, and the second of them arrived only once the scope
+     * below was widened.
      *
-     * <p>So the <b>consumers</b> that detach a lambda which reaches the network are a checked-in set. Each one is
-     * a thing that takes work away where this scan loses it, and each is its own question: a worker thread or a
-     * job is a correct hand-off and belongs here forever; a UI callback is a freeze and belongs in the inventory
-     * instead. A new entry means someone has routed a round trip through a scheduler this project has not
-     * thought about, and that is exactly the news worth having — it is the shape the next
-     * {@code OpenAttachmentHandler} would hide behind now that the direct one is caught.
+     * <p>Where the real catch moved to is the inventory. Under the previous default an undeclared consumer
+     * <em>hid</em> a round trip; now it reports one, on the method that dispatched it. So the news about a
+     * scheduler nobody thought about arrives as a new inventory line that looks wrong, and the fix is to add it
+     * here — loud either way, where before it was silent.
      *
-     * <p>Equality in both directions, like the inventory: a consumer that stops hiding anything comes out of the
-     * file. This asserts nothing about whether any entry is <em>right</em> to hide its work — only that nothing
-     * hides work unexamined.
+     * <p>Equality in both directions, like the inventory: an entry that stops detaching anything comes out, so
+     * the file cannot accumulate declarations about code that no longer exists. It asserts nothing about whether
+     * an entry is <em>right</em> to run elsewhere — only that nothing is assumed to without being written down.
      */
     @Test
-    void theOnlyThingsHidingWorkFromThisScanAreOnesThisProjectHasConsidered() throws IOException {
+    void everyCallbackThisGraphStopsFollowingIsOneDeclaredToRunElsewhere() throws IOException {
         CallGraph graph = graph(true);
         Set<CallGraph.Ref> reaching = graph.reaching(this::isBlockingPrimitive);
-        Set<String> hiding = new TreeSet<>();
+        // Reachable FROM the workbench, not merely written in it. The detachment that keeps CommitHandler off
+        // the inventory is SyncEngine's `drainExecutor.execute(this::drainOutbox)`, three modules away in the
+        // kit — so scoping this to workbench-authored detachments would have declared the executors unused and
+        // then demanded their removal, which is how a check ends up arguing with itself.
+        Set<CallGraph.Ref> downstream = graph.reachableFrom(m -> m.owner().startsWith(WORKBENCH));
+        Set<String> detaching = new TreeSet<>();
         for (CallGraph.Detachment detachment : graph.detachments()) {
-            if (reaching.contains(detachment.target()) && detachment.creator().owner().startsWith(WORKBENCH)) {
-                hiding.add(detachment.consumer().owner() + "#" + detachment.consumer().name());
+            boolean mine = detachment.consumer().owner().equals(UTILITY);
+            if (!mine && reaching.contains(detachment.target()) && downstream.contains(detachment.creator())) {
+                detaching.add(detachment.consumer().owner() + "#" + detachment.consumer().name());
             }
         }
 
-        List<String> considered = lines(repoRoot().resolve("repository-integration-tests").resolve("src")
-                .resolve("test").resolve("resources").resolve(HIDDEN));
-        Set<String> appeared = new TreeSet<>(hiding);
-        appeared.removeAll(considered);
-        Set<String> gone = new TreeSet<>(considered);
-        gone.removeAll(hiding);
+        List<String> declared = lines(detachedFile());
+        Set<String> appeared = new TreeSet<>(detaching);
+        appeared.removeAll(declared);
+        Set<String> gone = new TreeSet<>(declared);
+        gone.removeAll(detaching);
 
         assertEquals(Set.of(), appeared,
-                "these take a workbench lambda that reaches the network, and this scan stops following it there "
-                        + "— so a round trip now runs somewhere it is not counted. Decide which it is: a worker "
-                        + "thread or a job is a correct hand-off and the line belongs in " + HIDDEN + "; a UI "
-                        + "callback runs on the display thread and belongs in " + SAME_THREAD + " instead, which "
-                        + "puts the work back on the method that wrote it.\n\nPaste this as the whole file:\n\n"
-                        + String.join("\n", hiding) + "\n");
+                "these take a workbench callback that reaches the network, and this graph stops following it "
+                        + "there without " + DETACHED + " saying it runs elsewhere. A constructor that stores "
+                        + "the callback is the usual reason, and it is only safe when the stored method shows up "
+                        + "as an entry point of its own — check that it is in the inventory under its own name "
+                        + "before writing the line.\n\nPaste this as the whole file:\n\n"
+                        + String.join("\n", detaching) + "\n");
         assertEquals(Set.of(), gone,
-                "these no longer hide any workbench round trip, so the blind spot has shrunk — record it by "
-                        + "removing them.\n\nPaste this as the whole file:\n\n" + String.join("\n", hiding) + "\n");
-        assertFalse(hiding.isEmpty(),
-                "nothing in the workbench hands a transport-reaching lambda to anything, which would mean rule 3 "
-                        + "detaches nothing and this check is asserting over an empty set. More likely the "
-                        + "detachments are no longer recorded.");
+                "these are declared to run work elsewhere and no longer take any workbench callback that reaches "
+                        + "the network, so the declaration is about code that has gone — remove them.\n\n"
+                        + "Paste this as the whole file:\n\n" + String.join("\n", detaching) + "\n");
+        assertFalse(detaching.isEmpty(),
+                "nothing in the workbench hands a transport-reaching callback anywhere this graph stops "
+                        + "following, which would mean rule 3 detaches nothing and this check asserts over an "
+                        + "empty set. More likely the detachments are no longer recorded.");
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -315,7 +318,8 @@ class DisplayThreadTransportCallsTest {
                         + "The workbench is Tycho-only and does not build in the default reactor: run "
                         + "`mvn -DskipTests -Ptycho -f repository-rcp/pom.xml verify` first, which is what the "
                         + "rcp-resolve workflow does before this check.");
-        return CallGraph.over(roots, OURS, credited ? cutMethods(roots) : Set.of(), SAME_THREAD);
+        return CallGraph.over(roots, OURS, credited ? cutMethods(roots) : Set.of(),
+                new TreeSet<>(lines(detachedFile())));
     }
 
     /**
@@ -440,9 +444,17 @@ class DisplayThreadTransportCallsTest {
                 : List.of();
     }
 
+    private static Path detachedFile() {
+        return resource(DETACHED);
+    }
+
     private static Path inventoryFile() {
+        return resource(INVENTORY);
+    }
+
+    private static Path resource(String name) {
         return repoRoot().resolve("repository-integration-tests").resolve("src").resolve("test")
-                .resolve("resources").resolve(INVENTORY);
+                .resolve("resources").resolve(name);
     }
 
     /**

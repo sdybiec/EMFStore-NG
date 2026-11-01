@@ -1,0 +1,56 @@
+# Every consumer past which DisplayThreadTransportCallsTest stops following a transport-reaching callback.
+#
+# DATA. CallGraph credits a lambda's work to the method that created it, so that a round trip cannot be
+# smuggled into a closure. These are the places that stops being true, for one of two reasons, and the
+# inventory beside this file does not count the work at the method that wrote it. Asserted equal in both
+# directions.
+#
+# IT RUNS ELSEWHERE — a real thread, so the work is not on the caller's:
+#
+#   java/util/concurrent/Executor#execute, ExecutorService#execute
+#       SyncEngine's class note says it outright: "the drain runs on an injected Executor (a synchronous one
+#       in tests)". Production wires Executors.newSingleThreadExecutor (SyncEngineService), and
+#       AutoUpdateManager's opener.execute carries the comment "Set up the watch off the writer loop — its
+#       open() may materialize a large model". NOTE what the javadoc also admits: an Executor MAY be
+#       synchronous. This line is a statement about how this project wires them, not about the type, and it
+#       is the one entry here that a change of wiring could falsify.
+#   org/eclipse/core/runtime/jobs/Job#create
+#       an Eclipse job runs on a worker. StartLocalServerHandler's launch and WorkbenchAdvisor's reconnect
+#       both use it correctly; each still appears in the inventory for work it does INLINE alongside the job.
+#   java/lang/Thread#<init>
+#       a thread is a thread. LocalServer hands LocalServer::stopIfRunning to a JVM shutdown hook.
+#
+# IT IS STORED — not run at all, so who runs it later is a different question from who built it:
+#
+#   com/humanfactor/emf/repository/clientkit/sync/ControllerSyncGateway#<init>
+#       `this(client, projectSpace, client::history)`. The method reference goes into a field. This is the
+#       line the whole constructor clause was written for: without it, every method that could obtain that
+#       gateway read as reaching the network.
+#   com/vellum/workbench/ui/HistoryTreeContentProvider#<init>
+#       `new HistoryTreeContentProvider(this::operationsOf)` stores a callback the tree viewer invokes while
+#       painting — on the display thread. Nothing is lost: operationsOf has no workbench caller, so it is an
+#       entry point in its own right and is in the inventory under its own name. The clause relocates the
+#       entry; it does not drop it. Check that relocation before adding any <init> line here.
+#
+# BackgroundWork's own statics are NOT listed: they are derived from the utility's public surface, so a
+# fourth overload is covered by existing rather than by an edit here.
+#
+# A line that APPEARS is a callback this graph has started losing — understand which of the two reasons
+# applies before writing it down. A line that GOES is a declaration about code that no longer exists.
+#
+# THE KEY IS THE DECLARED RECEIVER TYPE, not the hierarchy. A call on a ComboViewer records ComboViewer,
+# so a line naming StructuredViewer does not match it — checked, by declaring the supertype and watching
+# the entry stay put. There is no way round it for code this project does not compile, since there is no
+# hierarchy to walk, and it errs toward FOLLOWING the callback, which is the safe direction: an
+# over-reported freeze is loud, an under-reported one is silent.
+#
+# What this file does NOT need, and deliberately: anything that runs a callback on the CALLING thread.
+# Display.asyncExec, a widget listener, a JFace content provider, Optional.map, Stream.filter — all are
+# followed, because the default is the calling thread. Getting that default the other way round is what
+# hid two real freezes; see the ledger entry for 2026-11-01.
+com/humanfactor/emf/repository/clientkit/sync/ControllerSyncGateway#<init>
+com/vellum/workbench/ui/HistoryTreeContentProvider#<init>
+java/lang/Thread#<init>
+java/util/concurrent/Executor#execute
+java/util/concurrent/ExecutorService#execute
+org/eclipse/core/runtime/jobs/Job#create

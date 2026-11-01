@@ -29507,3 +29507,114 @@ hides work unexamined.
 `rcp-resolve` tiers, and the release gate — plus two Tycho recompiles for the injection and its revert.
 
 **Windows is unchanged** — last green `1c13949`, 27 ledger entries ago.
+
+## 2026-11-01 — JFace, and the default that was the wrong way round
+
+The previous entry left one thing open and named the obstacle: *"JFace is deliberately not exempt, and not out of
+caution: it is mixed. `ProgressMonitorDialog.run(true, …)` forks, which is the mechanism `BackgroundWork` is
+built on, so exempting `org/eclipse/jface/` would credit backgrounded work to the method that backgrounded it."*
+That obstacle is real, and it is why the fix is not an exemption.
+
+### The fix is an inversion, not another exemption
+
+Three discriminators were available and two of them cannot work. **By package**: JFace holds both
+`ProgressMonitorDialog.run`, which forks, and every `add…Listener`, which does not — one prefix cannot separate
+them. **By functional interface**: `Runnable` is what both `Display.asyncExec` and `new Thread` take, so the
+interface does not settle it either. What is left is the **consumer**, and once the discriminator has to be
+per-consumer the only question is which side carries the list.
+
+So the default flipped. Rule 3 used to read *"code we do not compile runs it we-know-not-where, so detach it"*,
+with SWT carved out; it now reads **"everything runs it on the calling thread unless declared otherwise"**. The
+argument is the failure direction, not the size of the list:
+
+| | an undeclared consumer that really does run work elsewhere | an undeclared consumer that runs it here |
+|---|---|---|
+| old default | — | **silently hid a freeze** |
+| new default | reports a freeze that is not one — loud, gets a line | — |
+
+Over-reporting is recoverable and under-reporting is not. And the list that remains — things that run work
+elsewhere — is six lines with a citable contract each, where the list it replaced would have had to be every
+callback API in the platform.
+
+### The answer did not change, which is the strongest thing it could have done
+
+Inverting the default and declaring six consumers produces **exactly the same 44-entry inventory**. The
+intermediate state is the interesting one: with the default flipped and nothing declared it went to **53**, and
+the nine extra entries were precisely the artefacts the old clause had been written to retire —
+`WorkspaceLabelProvider#getText`, `CommitHandler#execute`, both advisors, `ToggleRealtimeHandler`. Declaring
+`Executor#execute` took it back to 44.
+
+**That is the difference between the two designs in one number.** The old clause suppressed those nine by
+guessing from the consumer's *package*; the new one suppresses them because somebody read
+`SyncEngine.requestPush` and found `drainExecutor.execute(this::drainOutbox)` beside a class note saying *"the
+drain runs on an injected Executor"*, and `AutoUpdateManager.resync` with *"Set up the watch off the writer
+loop"*. Same nine entries, one of them an assumption and the other a citation.
+
+The honest caveat is in the file: that note also says *"a synchronous one in tests"*. An `Executor` **may** run
+its argument inline — `Runnable::run` is a legal one — so that line is a statement about how this project wires
+them (`Executors.newSingleThreadExecutor`, in `SyncEngineService`) and not about the type. It is the one
+declaration a change of wiring could falsify, and it says so.
+
+### The JFace hole was real in principle and empty in practice
+
+No JFace method in the workbench hands a transport-reaching callback anywhere today — which is why the
+inventory did not grow. The previous entry's blind-spot file had no JFace line in it, and that was not an
+oversight: there was nothing to put there. So the fix is a change to what the guard *would* catch, and the
+falsification has to construct the case.
+
+**The pair, over one tree that differs by a single line.** A JFace selection listener handed the attachment
+download: `new ComboViewer(shell).addSelectionChangedListener(e -> blobs.open(attachment))`.
+
+- Consumer undeclared (this commit): `OpenAttachmentHandler#execute` appears in the inventory. **Caught.**
+- Identical tree, that one consumer declared as detaching — which is what the previous commit did to *every*
+  consumer it did not compile: **4/4 green. The freeze is invisible.**
+
+A first attempt at this falsification was not a discriminator and is worth recording as a wrong turn: injecting
+the listener into `HistoryBrowserView` went red both ways, because the lambda's body calls
+`HistoryBrowserView.operationsOf` and so remains a static caller of it whether the edge into the lambda is
+followed or not — which stops `operationsOf` being a root under either default. The second injection reaches a
+*kit* method instead, so the only thing it changes is whether `execute` is credited.
+
+### Two defects in my own instrument, both surfaced by widening a scope
+
+**The fourth test was looking in the wrong place.** It reported detachments whose *creator* was a workbench
+class. But the detachment that keeps `CommitHandler#execute` off the inventory is in `repository-clientkit`,
+three modules away — so the check could not see it, and the previous commit's file therefore claimed six
+consumers were all that could hide work when the real number was **eight**: `Executor#execute` and
+`ControllerSyncGateway#<init>` were both invisible to it. Scoped now to detachments **reachable from** the
+workbench, which is what the question actually is.
+
+**And the adjacency rule had a false positive, which that widening exposed.** `CopyOnWriteArrayList#<init>` was
+reported as taking a transport-reaching callback it never saw. The cause is that adjacency was read off a list
+of *calls*, and a lambda assigned to a field compiles to `invokedynamic` followed by `putfield` and no call at
+all — so the next unrelated `new` in the method looked adjacent to it. `ClassFile` now emits a `STORE` marker
+for `putfield`/`putstatic`/`astore`/`aastore`, and the backward scan stops there. This was predicted when
+immediate adjacency was chosen — *"a lambda built early, stored in a local and used later must not be cut"* —
+and the prediction was right about the hazard and wrong about which store would do it.
+
+**Both of these would have gone unnoticed indefinitely.** Neither is visible from the inventory: a false
+detachment removes an entry and a missed detachment adds none. They were found because a test that asserts over
+a derived set had its set widened, which is the argument for having the fourth test at all.
+
+### What this cannot say
+
+**The declaration key is the declared receiver type, not the hierarchy.** A call on a `ComboViewer` records
+`ComboViewer`, so a line naming `StructuredViewer` does not match it — checked, by declaring the supertype and
+watching the entry stay put. Unavoidable for code this project does not compile, since there is no hierarchy to
+walk, and it errs toward following the callback, which is the safe direction.
+
+**Nothing about `ProgressMonitorDialog#run`, which is not declared and does not need to be.** `BackgroundWork`'s
+own lambda is handed to it, so that edge is followed — and it dies immediately at `Supplier.get`, a JDK
+interface which gets no hierarchy analysis. The workbench's own lambda is detached at the `BackgroundWork` call
+site by the derived cut, which is upstream of this. Worth stating because it looks like an omission.
+
+**Nothing about whether an `Executor` is asynchronous at runtime.** See the caveat above; it is a claim about
+this project's wiring.
+
+**Nothing new about the 44.** The inventory is byte-identical to the previous commit's. This commit changes what
+the guard would catch, not what it has caught.
+
+**No sweep and no torture run.** What ran: the class 4/4, the integration module, the docs-tagged pass, all four
+`rcp-resolve` tiers and the release gate, plus three Tycho recompiles for the two injections and the revert.
+
+**Windows is unchanged** — last green `1c13949`, 28 ledger entries ago.
