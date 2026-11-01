@@ -1,6 +1,7 @@
 package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.version.Branch;
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.actions.Checkouts;
 import com.vellum.workbench.ui.session.RepositorySession;
 import java.util.List;
@@ -37,7 +38,10 @@ public final class CheckoutBranchHandler extends AbstractHandler {
 
         List<String> branches;
         try {
-            branches = session.client().branches(projectId);
+            // Off the display thread: a branch listing is a server round trip, and this one runs before any dialog
+            // opens, so an unreachable server froze the workbench with nothing on screen to explain why.
+            branches = BackgroundWork.run(shell, "Listing branches of " + projectId + "…",
+                    () -> session.client().branches(projectId));
         } catch (RuntimeException failed) {
             MessageDialog.openError(shell, "Checkout Branch",
                     "Could not list branches for " + projectId + ".\n\n" + failed.getMessage());

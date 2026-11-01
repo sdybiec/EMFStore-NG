@@ -29136,3 +29136,111 @@ neither has been re-verified.
 that owns what changed, and the docs-tagged pass covers the document.
 
 **Windows is unchanged** — last green `1c13949`, 24 ledger entries ago.
+
+## 2026-11-01 — the derived guard over display-thread transport calls, and the six freezes it found
+
+The previous entry raised this and said what the hard half was: *"deriving blocking: a hand-maintained list of
+methods is exactly what this project distrusts, and the honest derivation — a client-tier method that reaches a
+transport — is a reachability analysis over two modules."* Built now, on the ask. The derivation turned out to be
+cheaper than that sentence feared **and** narrower than it hoped, and both halves are the point of this entry.
+
+### Nothing is named except the two subjects
+
+`TransportCallsLeaveTheDisplayThreadTest` names `RepositoryHttpClient` and `BackgroundWork` and derives
+everything else:
+
+- **Which methods block.** There is exactly one place in this repository where a thread waits for a server: the
+  JDK's blocking `HttpClient.send`, which appears **twice** in `RepositoryHttpClient` — in `attempt` and
+  `sendStream`. A method is blocking iff its body reaches that call, which is a reachability closure over one
+  file: the private request helpers (`get`/`post`/`put`/`delete`/`send`/`exchange`) sit between the public
+  methods and the send, and the closure is what connects them. It yields **65 of 111** methods with no list
+  anywhere.
+- **How the workbench names the client.** The scan's needle is `.client().`, and `client` is read out of
+  `RepositorySession`'s record header as the component whose declared type is the client. A rename moves the
+  guard with it.
+- **Which sources are in scope.** The plugin that contains `BackgroundWork.java`. A new handler there is covered
+  by existing; the test plugin beside it is not, because a test calling the transport on its own thread is doing
+  nothing wrong.
+
+The one imprecision worth recording, because it is the kind that usually goes unnoticed: matching self-calls by
+bare name first classified `scopedCheckoutFallbacks` as blocking. It returns a counter — but its body reads
+`scopedFallbacks.get()`, and `get` is the client's own private HTTP helper. Requiring the name to be
+*unqualified* (no preceding `.`) fixed it, and a precondition test now asserts that `baseUri`, `sessionId`,
+`httpVersion` and `useSession` stay **out** of the set: a closure that swallows its own class makes the guard
+demand a background thread for reading a field, which is the shape that gets a guard deleted rather than fixed.
+
+### It found six, and the sentence that raised it predicted one
+
+The previous commit moved the attachment download and said *"it was the only unwrapped server call left among the
+blob handlers"* — true, and the qualifier was carrying more weight than it looked. Outside the blob handlers:
+
+| where | call | what froze |
+|---|---|---|
+| `Checkouts.checkout` | `client().checkout` | a whole project fetch, from three handlers |
+| `SwitchBranchHandler`, `CheckoutBranchHandler` | `client().branches` | a listing that runs *before* any dialog opens |
+| `Disconnect`, `DisconnectServer`, `RemoveServer` | `client().logout` | a round trip the transport then discards |
+
+The logouts are the ones worth a sentence. `logout()` swallows its own failure — the javadoc's "best-effort" is
+true — and three handlers' comments say so. **Best-effort is about the outcome, not the wait**: disconnecting from
+a server that has gone away still blocked the event loop for the connect timeout, and the comment asserting
+best-effort is exactly what would stop a reader looking further.
+
+`Checkouts.checkout` is the one that could not simply be wrapped. It ends in `WorkspaceView#checkout`, which
+mutates the workspace model — and `BackgroundWork`'s own note forbids that: the single-writer contract serializes
+model mutation with editing, which in this workbench is the display thread. So the round trip and the metamodel
+fetch went behind the dialog and the materialization stayed on the thread, which is the division Update and Sync
+already make and the reason that note exists.
+
+### Three injections, each a different failure
+
+- **The defect.** `SwitchBranchHandler`'s call moved *out* of the lambda while leaving the `BackgroundWork.run(…)`
+  call standing in the method. Red, naming `SwitchBranchHandler.java:53`. That is the injection worth having: a
+  guard that merely checked whether the enclosing method *mentions* the utility would have passed it, and
+  "mentions the wrapper" is the cheap version someone would reach for.
+- **The needle.** `RepositorySession`'s component renamed `client` → `transport`. The population floor fired —
+  *"found only 0 workbench calls … either the accessor is no longer called 'transport()' or the walk found
+  nothing"* — which is the right half to catch, since a real rename would carry the call sites with it and the
+  guard would stay correctly green.
+- **The ground truth.** `http.send(` renamed in both places. Two tests red at once: the seed assertion naming the
+  missing call, and the floor again. A closure with an empty seed classifies the whole transport as local and
+  every call site as fine.
+
+### No manifest row, and the reason is the budget rather than the proof
+
+The manifest is **367 rows against a capacity of 367** — 92 minutes at 15.01 s a row, the ceiling set on
+2026-10-29. One row needs a raise, three days after the last one, and the budget log's own standing refusal is
+that *"the ceiling moved recently"* is not an argument. So the three falsifications above are proven here instead,
+with their messages, and the decay a row would guard against is not silent anyway: the two precondition tests
+fail loudly if the derivation stops deriving. Recorded as a decision rather than an omission, because a guard
+without a row is the thing this project calls unproven and this one is choosing the ledger over the ceiling.
+
+### What this cannot say, and this is the larger half
+
+**It sees only calls made *on* the client.** A workbench call that hands `session.client()` to something else, or
+goes through a kit seam holding a client of its own, reaches the same send and is invisible. Two live examples:
+`ShareActions.shareLocal` passes the client to `WorkspaceActions.shareLocal` — whose own javadoc says *"Runs on
+the caller's thread; wrap in a progress runnable for large projects"*, which is an instruction nobody followed —
+and `BlobService.open`, **the freeze that prompted all of this**. So the guard does not catch the bug whose
+absence created it. Catching those means deciding whether a *kit* method blocks, which is a reachability analysis
+across two more modules against receivers this scan cannot type; it is worth building and is not approximated
+here.
+
+**Nor a local variable.** `RepositoryHttpClient c = session.client(); c.checkout(…)` matches nothing. No such
+call site exists today and the scan cannot say one will not appear.
+
+**Nor whether a lambda's work belongs there.** `BackgroundWork`'s stated rule — no project-model mutation — is the
+one its note argues for and nothing enforces. `Checkouts.checkout` honours it above by hand.
+
+**Nor that the six moved.** Same limit the previous entry recorded for the attachment download: the SWTBot subset
+says the bundle still resolves, compiles and passes, not that a dialog now appears. `BackgroundWorkTest` covers
+the utility, never its callers.
+
+**Nor anything about the other two survey entries.** The campaign machinery's reachability and `checkoutVersion`'s
+missing counter remain asserted from the kind of reading that produced a corrected claim two entries ago.
+
+**No sweep and no torture run.** What ran: the new class 3/3, the docs-tagged pass at 114 (from 111, the three
+new tests), a full `mvn install` and an engine-bundle rebuild — owed because reverting three injections by
+`git checkout` updates mtimes exactly as `cp` does — the pre-flight back to `[]`, and all three `rcp-resolve`
+tiers, which is the workflow that owns every file changed.
+
+**Windows is unchanged** — last green `1c13949`, 25 ledger entries ago.

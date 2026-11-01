@@ -1,5 +1,6 @@
 package com.vellum.workbench.ui.handlers;
 
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.session.RepositoryServerNode;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -25,8 +26,10 @@ public final class DisconnectServerHandler extends AbstractHandler {
         }
         RepositorySession session = node.session();
         if (session != null) {
-            session.client().logout();     // invalidate the session server-side (best-effort)
-            session.connection().logout(); // drop the in-memory session token
+            // Off the display thread, for the reason DisconnectHandler records: a swallowed failure is still a wait.
+            BackgroundWork.run(HandlerUtil.getActiveShell(event), "Disconnecting…",
+                    () -> session.client().logout()); // invalidate the session server-side (best-effort)
+            session.connection().logout(); // drop the in-memory session token (local; no round trip)
             WorkbenchSession.removeRepositorySession(session);
         }
         return null;

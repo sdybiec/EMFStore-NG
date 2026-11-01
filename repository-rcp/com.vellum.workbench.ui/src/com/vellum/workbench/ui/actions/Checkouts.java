@@ -64,6 +64,12 @@ final public class Checkouts {
     /**
      * Checks {@code projectId} out at {@code branch} into the workspace (replacing any prior checkout of the same
      * project), reporting the outcome. One workspace node per project — a branch checkout repoints it.
+     *
+     * <p>Call this from the display thread: the network half runs behind a modal dialog through
+     * {@link BackgroundWork}, and the halves are split exactly where {@code BackgroundWork}'s own note says to
+     * split them. The transport checkout and the metamodel fetch are a server round trip and go behind the dialog;
+     * {@link WorkspaceView#checkout} <b>mutates the workspace model</b>, which the single-writer contract
+     * serializes with editing on this thread, so it stays here — the same division Update and Sync already make.
      */
     public static void checkout(Shell shell, RepositorySession session, String projectId, String branch) {
         WorkspaceView workspace = WorkbenchSession.workspaceView();
@@ -72,8 +78,11 @@ final public class Checkouts {
             return;
         }
         try {
-            CheckoutResult result = session.client().checkout(projectId, branch);
-            ensureMetamodel(session, projectId);
+            CheckoutResult result = BackgroundWork.run(shell, "Checking out " + projectId + "…", () -> {
+                CheckoutResult fetched = session.client().checkout(projectId, branch);
+                ensureMetamodel(session, projectId); // documented callable off the UI thread, and a round trip too
+                return fetched;
+            });
             ServerRef origin = session.connection().server().ref();
             workspace.checkout(projectId, projectId, result, origin);
             MessageDialog.openInformation(shell, "Checkout",

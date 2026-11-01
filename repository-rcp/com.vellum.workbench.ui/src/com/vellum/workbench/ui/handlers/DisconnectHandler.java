@@ -1,9 +1,11 @@
 package com.vellum.workbench.ui.handlers;
 
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
+import org.eclipse.ui.handlers.HandlerUtil;
 
 /**
  * The Disconnect action (M4): ends the active session on the server ({@code POST /logout}, so the token is invalidated
@@ -19,8 +21,12 @@ public final class DisconnectHandler extends AbstractHandler {
     public Object execute(ExecutionEvent event) {
         RepositorySession session = WorkbenchSession.repositorySession();
         if (session != null) {
-            session.client().logout();     // invalidate the session server-side (best-effort)
-            session.connection().logout(); // drop the in-memory session token
+            // Off the display thread: best-effort is about the outcome, not the wait. The transport swallows a
+            // failed logout, but it still waits for the connect timeout first, so disconnecting from a server that
+            // has gone away froze the workbench for exactly as long as it takes to notice.
+            BackgroundWork.run(HandlerUtil.getActiveShell(event), "Disconnecting…",
+                    () -> session.client().logout()); // invalidate the session server-side (best-effort)
+            session.connection().logout(); // drop the in-memory session token (local; no round trip)
             // Drop only the active server (P1 multi-server); any other connected servers remain and one of them
             // becomes active. With a single connection this empties the views exactly as before.
             WorkbenchSession.removeRepositorySession(session);

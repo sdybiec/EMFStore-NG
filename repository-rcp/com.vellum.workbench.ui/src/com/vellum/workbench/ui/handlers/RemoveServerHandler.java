@@ -1,5 +1,6 @@
 package com.vellum.workbench.ui.handlers;
 
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.actions.Checkouts;
 import com.vellum.workbench.ui.session.RepositoryServerNode;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -46,8 +47,9 @@ public final class RemoveServerHandler extends AbstractHandler {
         // Disconnect a connected server before forgetting it, so no live session outlives its definition.
         RepositorySession session = node.session();
         if (session != null) {
-            session.client().logout();
-            session.connection().logout();
+            // Off the display thread, for the reason DisconnectHandler records: a swallowed failure is still a wait.
+            BackgroundWork.run(shell, "Disconnecting…", () -> session.client().logout());
+            session.connection().logout(); // local; no round trip
             WorkbenchSession.removeRepositorySession(session);
         }
         SavedServerRegistry.remove(saved.host(), saved.port());
