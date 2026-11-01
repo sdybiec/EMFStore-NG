@@ -28974,3 +28974,79 @@ replayed at this commit.
 **No torture run.** The gated classes reach neither the HTTP client's share nor the EMF workspace.
 
 **Windows is unchanged** — last green `1c13949`, 22 ledger entries ago.
+
+## 2026-11-01 — correcting a survey claim: the update's fetch is already reported, by the frontend
+
+The survey of long operations that would benefit from a monitor put `share` first and listed three runners-up.
+One of them was wrong, and it was repeated in a *"what this cannot say"* section afterwards, which is where a
+wrong claim does the most damage.
+
+### The claim, and what is actually there
+
+Stated twice: *"`fetchUpdate` still has no parameter to begin the indeterminate task `ProgressSink`'s javadoc
+prescribes for it."* The signature half is true. The conclusion is false — **the task is begun**, by the
+workbench, in `UpdateHandler`:
+
+```java
+progress.begin("Fetching incoming changes", ProgressSink.UNKNOWN);
+PendingUpdate fetched = updating.fetchUpdate();
+progress.done();
+…
+display.syncExec(() -> applied[0] = updating.applyUpdate(fetched, progress));
+```
+
+That is exactly the shape `ProgressSink` prescribes — *"Begin with `UNKNOWN` and begin a second task once the
+number is real"* — with the fetch on a worker and the apply hopped back to the writer loop. The design is
+implemented; it is implemented one layer out from where I looked for it.
+
+**And the layer is arguably the right one.** "Fetching incoming changes" is a user-facing phrase, and the rule
+that keeps `WorkCounter` numeric — *"a server-tier class inventing a user-facing phrase would be a string
+nobody can translate, reword or shorten"* — points the same way here: the frontend owns the words. Had I added
+a sink parameter to `fetchUpdate` and begun a task inside it, the handler's begin and mine would both fire and
+produce **two tasks for one wait**, which is the restart-the-bar failure `ProgressSink.counting` exists to
+prevent. The change I was about to make would have introduced the defect its own seam warns about.
+
+### The cause is the one this session has corrected four times already
+
+I read the signature and concluded about the behaviour, without searching for the caller. That is the same
+mistake as the three absence claims corrected in `683861e4` and `3bf3a39f`, and as the module-resolution claim
+corrected in `c3dc5796` — four instances now, all of them *"X is not wired"* inferred from the place X would
+have been wired if it were wired there. The procedure written after the first three says to search for the
+subject and prefer an experiment; a single grep for `fetchUpdate` outside the client tier was the whole check,
+and the survey did run that grep for `share` and not for this.
+
+**What makes this one worth its own entry rather than a line:** the survey was commissioned as research and
+delivered as an answer to a direct question, so the claim went to a reader who had no way to check it. A wrong
+absence claim inside a ledger entry misleads whoever reads that entry; one inside an answer is load-bearing
+immediately.
+
+### The runner-up that does hold, re-verified rather than restated
+
+`BlobService.open` genuinely has neither sink nor cancellation while `uploadPending` has both, and reading the
+body rather than the signature this time makes it worse than the survey said: it checks a local cache and falls
+through to `transport.getBlob(hash)`, so a cache miss is a **blocking network fetch**. `OpenAttachmentHandler`
+calls it from an Eclipse handler — the display thread — with no `BackgroundWork.reporting` around it, and the
+only `begin(` in the workbench's handlers is `UpdateHandler`'s. So the wait is unreported *and* it freezes the
+UI on a miss.
+
+**Raised rather than taken.** The fix is the pattern `UpdateHandler` already demonstrates — host the call in
+`BackgroundWork.reporting` with an indeterminate task — but it moves a blocking call off the display thread,
+which changes when the dialog appears and what context the error dialog is raised from, and nothing here can
+see the result: the Tycho tiers compile it and run SWTBot, and neither shows a reader what the dialog does.
+That is a workbench behaviour change rather than the seam plumbing the last three commits were, and it should
+be chosen rather than slipped in.
+
+### What this cannot say
+
+**Nothing about the headless update paths.** `VellumCli` and `RealtimeSynchronizer` call `update()`, which
+passes `ProgressSink.NONE` — correct for a path with nobody watching, and not evidence about any other.
+
+**Nothing about the other two runners-up.** The operator-side campaign machinery is still wired to two types
+and startable only from `AdminCli`, and `checkoutVersion` still has no counter overload. Both were asserted
+from the same kind of reading as the claim corrected here; neither has been re-verified, and until one is, they
+are survey entries rather than findings.
+
+**No code changed.** The diff is this document. Nothing ran but the docs-tagged pass, which is what a
+documents-only interval owes.
+
+**Windows is unchanged** — last green `1c13949`, 23 ledger entries ago.
