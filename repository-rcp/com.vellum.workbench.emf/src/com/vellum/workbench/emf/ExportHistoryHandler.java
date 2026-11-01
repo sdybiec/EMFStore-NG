@@ -1,5 +1,6 @@
 package com.vellum.workbench.emf;
 
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.actions.Checkouts;
 import com.vellum.workbench.ui.session.RepositorySession;
 import java.io.IOException;
@@ -73,7 +74,13 @@ public final class ExportHistoryHandler extends AbstractHandler {
         }
         try {
             // Assemble the export (self-contained when the workbench has the project's metamodel) and write it.
-            byte[] fileBytes = HistoryPortability.exportBytes(session, projectId);
+            // Off the display thread when a user is watching: assembling an export reads the whole version
+            // history from the server. The scripted path keeps it inline, because `notify == false` is this
+            // command's contract that it opens no dialogs, and a progress dialog is still a dialog.
+            byte[] fileBytes = notify
+                    ? BackgroundWork.run(shell, "Exporting the history of " + projectId + "…",
+                            () -> HistoryPortability.exportBytes(session, projectId))
+                    : HistoryPortability.exportBytes(session, projectId);
             Files.write(Path.of(target), fileBytes);
 
             if (notify) {

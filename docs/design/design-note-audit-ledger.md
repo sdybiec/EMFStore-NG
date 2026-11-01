@@ -29618,3 +29618,86 @@ the guard would catch, not what it has caught.
 `rcp-resolve` tiers and the release gate, plus three Tycho recompiles for the two injections and the revert.
 
 **Windows is unchanged** — last green `1c13949`, 28 ledger entries ago.
+
+## 2026-11-01 — six handlers off the display thread, and the three that would not go
+
+The inventory file said what this cluster needed: *"a modal round is right; these are what BackgroundWork exists
+for."* Done for the handlers that fit that sentence exactly — **every handler that made its own round trip and
+then only reported.** Inventory **44 → 38**.
+
+| handler | what moved |
+|---|---|
+| `ChangePasswordHandler` | two admin round trips, the re-login that verifies the old password and the change |
+| `ConnectHandler`, `ConnectServerHandler` | `RepositoryConnector.connect` — one wrap, because `connectFrom` is the static both share |
+| `ProjectPropertiesHandler` | `repositories().details`, which ran *before* any dialog opened |
+| `OpenModelHandler`, `OpenVersionHandler` | `client().metamodelOf`, on the path to opening an editor |
+
+The same split every time, and it is the one `BackgroundWork`'s own note prescribes: **only the waiting moves.**
+Connect is the clearest — login then a `/readyz` probe, so a host that is down pays the connect timeout twice —
+and everything after it stays here, because publishing a session repaints the views and that is this thread's
+work.
+
+### One property of the utility was relied on rather than assumed
+
+`storedMetamodelId` is wrapped *inside* the helper, not at its call site, and that is only safe because
+`BackgroundWork.run`'s javadoc promises a `RuntimeException` is rethrown **unchanged, on the display thread**.
+The method's whole contract is `catch (RuntimeException) → return null → prompt instead`, so a wrapper that
+wrapped the exception would have turned every offline lookup into an error dialog instead of a prompt. The note
+in that javadoc exists because Commit's catch block reads the connectivity monitor; this is the second caller to
+depend on it, and it is now said at the call site too.
+
+### Three would not retire, and the guard is what said so rather than me
+
+**`DeleteProjectHandler` did not come off the list.** I expected it to. The chain in the failure message:
+
+```
+DeleteProjectHandler.execute → ModelRepositoriesView.refreshAllAsync → lambda$7
+  → ModelRepositoriesView.refresh → ModelRepositoriesModel.refresh
+  → HttpRepositoryGateway.listProjects → … → HttpClient.send
+```
+
+The delete *is* off the thread; the handler ends by refreshing the repositories view, and that refresh lists
+projects from the server inside an `asyncExec` lambda. **That edge exists only because the previous commit
+closed the asyncExec hole.** Before it, `refreshAllAsync`'s lambda was detached and this handler would have
+read as fixed — so the previous commit is what stops this one over-claiming, which is the first time a guard
+here has constrained its own author in the same week it was built.
+
+**`ExportHistoryHandler` and `ImportHistoryHandler` keep an inline call on purpose.** Both have a scripted path
+— `notify == false`, `interactive == false` — documented as opening no dialogs, and a progress dialog is a
+dialog. The interactive paths are wrapped and the scripted ones are not, so the user-facing freeze is gone and
+the entries stay. Wrapping unconditionally would have retired two lines by quietly changing a stated contract,
+which is the worse trade: the inventory is supposed to be a record of what is true, not of what has been tidied.
+
+### The rest of the cluster, with its reasons now in the file rather than in a commit message
+
+Written into `display-thread-transport-calls.txt` because that is where the next reader will look: Share and its
+three siblings go through `WorkspaceActions.shareLocal`, which does the network *and* records the SHARED
+transition, so splitting them is a kit-side change; the `Show*`/`Tag`/`Compare`/`ClearElementScope` handlers
+reach the wire inside `HistoryBrowserView` and `PermissionsView` and are **view fixes wearing handler names**;
+`StartLocalServerHandler` runs `reconcile()` inline before handing the launch to a `Job`;
+`MergeWizard#performFinish` wants JFace's own `getContainer().run(true, …)`; and `ReflectiveModelEditor#init`
+checks out a version while an editor is opening.
+
+### What this can and cannot say
+
+**What ran, and it is a stronger statement than the earlier commits in this series could make — checked in the
+tier log rather than assumed from the file names.** The SWTBot subset drives these flows, not just the utility:
+`ConnectDialogTest` 1, `ServerConnectInfraTest` 1, `MultiServerRootsLiveTest` 1,
+`DeleteActionEnablementLiveTest` 1, `HistoryExportImportLiveTest` 2, `OpenModelScenarioTest` 2,
+`MetamodelDistributionLiveTest` 2 and `MetamodelDistributionLiveViewTest` 1 — **all 0 skipped**, which is the
+part worth checking, because a Live test that quietly skips is the shape this project keeps finding. So a green
+subset says those flows still work end to end through the wrapped calls. It is still **not** a statement that
+the wait moved: nothing available here observes a dialog.
+
+**No new test asserts any of the six moved.** The instrument that notices is the inventory, and it notices by
+*shrinking* — six lines deleted in the commit that earned them, which is the ratchet working in the direction
+it was built for rather than the direction it has been exercised in until now.
+
+**Nothing about the scripted export path's freeze**, which is real, deliberate and still on the list.
+
+**Nothing about the views**, which is now the larger half of the inventory and blocks four more handlers.
+
+**No sweep and no torture run.** What ran: the class 4/4, the integration module, the docs-tagged pass, all four
+`rcp-resolve` tiers and the release gate.
+
+**Windows is unchanged** — last green `1c13949`, 29 ledger entries ago.

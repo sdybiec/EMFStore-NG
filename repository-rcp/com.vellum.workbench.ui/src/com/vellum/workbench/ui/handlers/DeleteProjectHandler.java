@@ -1,6 +1,7 @@
 package com.vellum.workbench.ui.handlers;
 
 import com.vellum.workbench.ui.ModelRepositoriesView;
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.actions.Checkouts;
 import com.vellum.workbench.ui.session.RepositorySession;
 import org.eclipse.core.commands.AbstractHandler;
@@ -44,7 +45,10 @@ public final class DeleteProjectHandler extends AbstractHandler {
 
         try {
             var sessionId = session.connection().session().orElseThrow().session();
-            session.repositories().deleteProject(sessionId, projectId, confirm.getValue());
+            // Off the display thread: the delete is a round trip. The confirmation above and the report below are
+            // the parts that belong on this thread, and they already were.
+            BackgroundWork.run(shell, "Deleting " + projectId + " on the server…",
+                    () -> session.repositories().deleteProject(sessionId, projectId, confirm.getValue()));
             ModelRepositoriesView.refreshAllAsync(); // re-list so the project drops — without collapsing other roots
             MessageDialog.openInformation(shell, "Delete on server", "Deleted " + projectId + " on the server.");
         } catch (RuntimeException failed) {

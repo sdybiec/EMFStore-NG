@@ -3,6 +3,7 @@ package com.vellum.workbench.ui.handlers;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectDetails;
 import com.humanfactor.emf.repository.security.SessionId;
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.actions.Checkouts;
 import com.vellum.workbench.ui.dialogs.ProjectPropertiesDialog;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -36,7 +37,10 @@ public final class ProjectPropertiesHandler extends AbstractHandler {
         RemoteProjectDetails details;
         try {
             SessionId sessionId = session.connection().session().orElseThrow().session();
-            details = session.repositories().details(sessionId, projectId);
+            // Off the display thread: the properties are read from the server, and this read happens before any
+            // dialog opens — so an unreachable server froze the workbench with nothing on screen to explain why.
+            details = BackgroundWork.run(shell, "Reading the properties of " + projectId + "…",
+                    () -> session.repositories().details(sessionId, projectId));
         } catch (RuntimeException failed) {
             MessageDialog.openError(shell, "Project Properties",
                     "Could not read the properties of '" + projectId + "'.\n\n" + failed.getMessage());

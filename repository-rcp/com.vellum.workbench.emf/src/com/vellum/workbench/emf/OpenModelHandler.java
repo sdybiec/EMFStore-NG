@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.clientkit.mapping.ContentType;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.vellum.workbench.ui.providers.StructuredEntry;
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.lang.reflect.InvocationTargetException;
@@ -71,7 +72,7 @@ public final class OpenModelHandler extends AbstractHandler {
             // The node recorded no registered metamodel. Fall back to the id persisted with the project at share time
             // (ADR 0008 phase 4) before prompting, so a legacy model in a metamodel-tagged project still opens with no
             // prompt. The project is already open, so materializing on open (and, failing all else, the prompt) is cheap.
-            String stored = storedMetamodelId(projectId);
+            String stored = storedMetamodelId(shell, projectId);
             if (stored != null && WorkbenchMetamodels.registry().isRegistered(stored)) {
                 nsUri = stored;
             } else {
@@ -129,13 +130,17 @@ public final class OpenModelHandler extends AbstractHandler {
      * repository session; {@code null} when no session is connected, the project records none, or the lookup fails (a
      * legacy project, or an offline read) — the caller then falls back to prompting.
      */
-    private static String storedMetamodelId(String projectId) {
+    private static String storedMetamodelId(Shell shell, String projectId) {
         RepositorySession session = WorkbenchSession.repositorySession();
         if (session == null) {
             return null;
         }
         try {
-            String id = session.client().metamodelOf(projectId);
+            // Off the display thread: this is a server read on the path to opening an editor, and it runs before
+            // the fallback prompt — so on an unreachable server the workbench froze and then asked a question.
+            // The catch below is unchanged: BackgroundWork rethrows a RuntimeException exactly as it was.
+            String id = BackgroundWork.run(shell, "Looking up the project's metamodel…",
+                    () -> session.client().metamodelOf(projectId));
             return id != null && !id.isBlank() ? id : null;
         } catch (RuntimeException lookupFailed) {
             return null; // offline, or a server that does not record the id — prompt instead

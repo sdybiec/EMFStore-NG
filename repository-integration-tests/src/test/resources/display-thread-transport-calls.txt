@@ -14,6 +14,25 @@
 #   handlers (*Handler#execute, MergeWizard#performFinish, ReflectiveModelEditor#init)
 #       a modal round is right; these are what BackgroundWork exists for. Some also mutate the model and
 #       need the round trip and the apply split, as Checkouts#checkout does.
+#
+#       SIX HAVE GONE: ChangePassword, Connect, ConnectServer, ProjectProperties, OpenModel, OpenVersion —
+#       every handler that made its own round trip and then only reported. What is left of this cluster is
+#       left for a reason, and the reasons are not the same:
+#         - DeleteProject, ImportHistory end by calling ModelRepositoriesView.refreshAllAsync, whose
+#           asyncExec lambda lists projects on the display thread. The handler is fixed; the refresh is the
+#           views cluster below. Read the chain in the failure message and it says so.
+#         - ExportHistory, ImportHistory also keep an INLINE call on their scripted path (`notify == false`
+#           / `interactive == false`), which that command documents as opening no dialogs — and a progress
+#           dialog is a dialog. The interactive paths are wrapped; the scripted one is a display-thread
+#           round trip on purpose, and removing the entry would mean changing a stated contract.
+#         - Share, NewProject, LoadSampleLibrary, GenerateExtendedLibrary all go through
+#           WorkspaceActions.shareLocal, which does the network AND records the SHARED transition in the
+#           workspace. Splitting those two is a kit-side change, not a wrapper.
+#         - Show*History, Show*Permissions, ClearElementScope, CompareVersions, TagVersion, RemoveTag reach
+#           the wire inside HistoryBrowserView / PermissionsView. They are view fixes wearing handler names.
+#         - StartLocalServer runs LocalServerReaper().reconcile() inline before handing the launch to a Job.
+#         - MergeWizard#performFinish wants JFace's own getContainer().run(true, ...), not BackgroundWork.
+#         - ReflectiveModelEditor#init checks out a version while an editor is opening.
 #   views (*View#createPartControl, #<init>, #onTimer, and the #<init> entries, which are listeners the
 #       constructor registers rather than work it does)
 #       a modal dialog would be WRONG — a view refreshing itself, or a timer tick, must not steal the
@@ -42,8 +61,6 @@ com/vellum/workbench/dev/UserManagementView#createPartControl(Lorg/eclipse/swt/w
 com/vellum/workbench/emf/ExportHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/emf/ImportHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/emf/LoadSampleLibraryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
-com/vellum/workbench/emf/OpenModelHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
-com/vellum/workbench/emf/OpenVersionHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/emf/ReflectiveModelEditor#init(Lorg/eclipse/ui/IEditorSite;Lorg/eclipse/ui/IEditorInput;)V
 com/vellum/workbench/samples/extlibrary/GenerateExtendedLibraryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/HistoryBrowserView#<init>()V
@@ -54,14 +71,10 @@ com/vellum/workbench/ui/ModelRepositoriesView#createPartControl(Lorg/eclipse/swt
 com/vellum/workbench/ui/PermissionsView#<init>()V
 com/vellum/workbench/ui/PermissionsView#createPartControl(Lorg/eclipse/swt/widgets/Composite;)V
 com/vellum/workbench/ui/dialogs/MergeWizard#performFinish()Z
-com/vellum/workbench/ui/handlers/ChangePasswordHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/handlers/ClearElementScopeHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/handlers/CompareVersionsHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
-com/vellum/workbench/ui/handlers/ConnectHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
-com/vellum/workbench/ui/handlers/ConnectServerHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/handlers/DeleteProjectHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/handlers/NewProjectHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
-com/vellum/workbench/ui/handlers/ProjectPropertiesHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/handlers/RemoveTagHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/handlers/ShareHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/handlers/ShowElementHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;

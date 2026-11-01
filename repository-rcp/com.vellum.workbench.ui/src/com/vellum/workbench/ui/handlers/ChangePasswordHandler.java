@@ -2,6 +2,7 @@ package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.client.workspace.UserSession;
 import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.dialogs.ChangePasswordDialog;
 import com.vellum.workbench.ui.session.OperatorEndpoints;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -42,12 +43,17 @@ public final class ChangePasswordHandler extends AbstractHandler {
             return null;
         }
         try {
-            // The self-password endpoint lives on the admin surface (a separate port from the repository connection).
-            AdminHttpClient admin = new AdminHttpClient(
-                    OperatorEndpoints.adminBaseFor(session.client().baseUri()), HttpClient.newHttpClient());
-            // Re-authenticate as the user; this also verifies the current password before we send the change.
-            String sessionId = admin.login(username, dialog.currentPassword());
-            admin.useSession(sessionId).changeOwnPassword(dialog.currentPassword(), dialog.newPassword());
+            // Off the display thread: two round trips, to a host that may not answer. The dialogs on either side
+            // of this stay here — only the waiting moves.
+            BackgroundWork.run(shell, "Changing your password…", () -> {
+                // The self-password endpoint lives on the admin surface (a separate port from the repository
+                // connection).
+                AdminHttpClient admin = new AdminHttpClient(
+                        OperatorEndpoints.adminBaseFor(session.client().baseUri()), HttpClient.newHttpClient());
+                // Re-authenticate as the user; this also verifies the current password before we send the change.
+                String sessionId = admin.login(username, dialog.currentPassword());
+                admin.useSession(sessionId).changeOwnPassword(dialog.currentPassword(), dialog.newPassword());
+            });
         } catch (RuntimeException failed) {
             MessageDialog.openError(shell, "Change Password",
                     "Could not change your password.\n\n" + failed.getMessage());

@@ -1,6 +1,7 @@
 package com.vellum.workbench.emf;
 
 import com.vellum.workbench.ui.ModelRepositoriesView;
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.session.RepositoryServerNode;
 import com.vellum.workbench.ui.session.RepositorySession;
 import java.nio.file.Files;
@@ -67,7 +68,13 @@ public final class ImportHistoryHandler extends AbstractHandler {
         try {
             byte[] fileBytes = Files.readAllBytes(Path.of(source));
             // Register a bundled metamodel (if any) and import the history onto the selected server.
-            HistoryPortability.Imported imported = HistoryPortability.importBytes(session, projectId, fileBytes);
+            // Off the display thread when a user is watching, for the reason the export carries; the
+            // scripted path stays inline because `interactive == false` promises no dialogs.
+            String newProjectId = projectId;
+            HistoryPortability.Imported imported = interactive
+                    ? BackgroundWork.run(shell, "Importing " + projectId + " onto " + node.label() + "…",
+                            () -> HistoryPortability.importBytes(session, newProjectId, fileBytes))
+                    : HistoryPortability.importBytes(session, projectId, fileBytes);
             ModelRepositoriesView.refreshAllAsync();
 
             if (interactive) {

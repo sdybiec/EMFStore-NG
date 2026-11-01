@@ -1,5 +1,6 @@
 package com.vellum.workbench.ui.handlers;
 
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.dialogs.ConnectDialog;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
 import com.vellum.workbench.ui.session.EquinoxSecureCredentialStore;
@@ -47,8 +48,15 @@ public final class ConnectHandler extends AbstractHandler {
             return;
         }
         try {
-            RepositorySession session = RepositoryConnector.connect(
-                    dialog.host(), dialog.port(), dialog.tls(), dialog.user(), dialog.password());
+            // Off the display thread, and this is the one with the longest wait of any: Connect logs in and then
+            // probes /readyz, so a host that is down pays the connect timeout twice before anything is reported.
+            // Only the connect moves. Everything below it is local — publishing the session, saving the server
+            // definition, storing the password — and publishing a session repaints the views, which is this
+            // thread's work.
+            RepositorySession session = BackgroundWork.run(shell,
+                    "Connecting to " + dialog.host() + ":" + dialog.port() + "…",
+                    () -> RepositoryConnector.connect(
+                            dialog.host(), dialog.port(), dialog.tls(), dialog.user(), dialog.password()));
             // Append this server as an additional root (P1 multi-server) rather than replacing the current one, so
             // connecting to a second server keeps the first. The newly connected server becomes the active session.
             WorkbenchSession.addRepositorySession(session);
