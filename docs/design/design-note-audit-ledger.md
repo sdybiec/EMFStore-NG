@@ -29814,3 +29814,87 @@ with it, which is all either can say.
 `rcp-resolve` tiers — 93 SWTBot tests, after two red runs — and the release gate.
 
 **Windows is unchanged** — last green `1c13949`, 30 ledger entries ago.
+
+## 2026-11-01 — the dev views, and the cluster that turned out to be three clusters
+
+The previous entry left these untouched and gave two reasons: *"a separate bundle, a developer-facing plugin, and
+`ServerStatusView#onTimer` in particular wants a schedule rather than a refresh."* The second was wrong — `onTimer`
+wants exactly `ViewRefresh` and is the clearest case for it in the workbench — and the first turned out to be the
+only thing holding them back. Inventory **27 → 20**, and every `dev/*` entry has gone.
+
+### The cluster divided three ways, not one
+
+Calling them "the dev views" implied one answer. There were three, and the division is the same one the handler
+and view clusters already drew — *who asked for this work* — applied inside a single bundle:
+
+| | the work | the seam |
+|---|---|---|
+| nobody asked | `ServerStatusView#render`, `ChangePackageInspectorView#correlateToVersion`, `UserManagementView#refresh` | `ViewRefresh` |
+| a dialog was just filled in | the two Export Bundle buttons, the four admin writes, `OperatorSession#signIn` | `BackgroundWork` |
+
+**`ServerStatusView` is the clearest case for `ViewRefresh` anywhere in this workbench, and it is worth saying
+why:** it re-renders on a **timer**. A modal dialog every few seconds would make the workbench unusable, and
+supersession is not a nicety there but the thing that stops a slow `/metrics` scrape from landing after the tick
+that replaced it. `render()` split cleanly because it was already a pure text build with two round trips inside
+it — `statusText(base, correlation)` returns the string, `setBody` touches the widget, and nothing else moved.
+
+### Two things the compiler and the structure decided, not me
+
+**`writeTo` throws `IOException`, so the export split itself.** The first attempt wrapped
+`DiagnosticExport.assemble(…).writeTo(path)` whole and would not compile: `BackgroundWork` takes a `Supplier`,
+which cannot throw a checked exception. The right split was already in the tree — `OpenAttachmentHandler` moves
+the download and leaves `Files.write` on the display thread — so: `assemble` off the thread, because that is the
+`/metrics` scrape with its five-second connect and five-second read timeouts, and `writeTo` on it, because that
+is local I/O on bytes already in hand. **A checked exception pointed at the correct division.**
+
+**`UserManagementView#run` is the single chokepoint for all four admin writes**, so the wrapper went there
+rather than into Create, Reset Password, Enable/Disable and Delete separately. That is one `BackgroundWork` call
+instead of four, and it cost one line in `detached-callbacks.txt` — see below.
+
+### The guard made me declare the helper, which is the right trade stated plainly
+
+`UserManagementView#createPartControl` did **not** retire after the four writes were wrapped, and the chain said
+why: `createPartControl → createUser → lambda$15 → AdminHttpClient.createUser`. The lambda is created in
+`createUser` and handed to `run`, which is one of *ours* — so rule 2 credits it to `createUser`, correctly,
+because the graph cannot know that `run` backgrounds what it is given.
+
+Three ways out, and the choice is worth recording. Inline `BackgroundWork` into each of the four callers: four
+copies of the same call, bought with one fewer line of data. Teach the graph about the helper: it already has
+that mechanism, and it is `detached-callbacks.txt`. Or leave the entry: a freeze that is no longer a freeze,
+sitting on a list whose whole value is that it is true.
+
+So `UserManagementView#run` is declared, with its own javadoc as the citable contract — *"Runs one admin write
+off the display thread, then re-lists."* It is the first entry in that file that is **neither a general-purpose
+utility nor a store**: a one-view helper that really does run work elsewhere. That is the file working as
+intended rather than being bent; the alternative was worse code or a false entry.
+
+### What ran, and what it is worth here
+
+All four `rcp-resolve` tiers pass. **The SWTBot net is thinner for this cluster than for any before it, and the
+numbers say so:** `DeveloperPerspectiveTest` 2, `DiagnosticExportTest` 3, `SpeculationDisplayTest` 5 — all 0
+skipped, but between them they open the perspective and exercise the export *assembly*, not a view's refresh
+cycle. Nothing drives `ServerStatusView`'s timer, nothing clicks a Sync Trace row to watch the inspector
+correlate, and nothing signs in as an operator and lists users. So a green tier here says the bundle resolves,
+compiles and does not break what it did cover — materially less than it said for the handler commit, where the
+tests drove the flows that changed.
+
+### What this cannot say
+
+**Nothing about the timer's interaction with supersession.** `ServerStatusView` now schedules a job every few
+seconds and drops any result a later tick supersedes. That is the design; no test observes it, and the dropped
+read leaves no trace to observe.
+
+**Nothing about `OperatorSession#signIn` being in the right bundle.** It lives under `dev/` and is wrapped here
+because that is where its callers are, but it is reachable from the `ui` bundle too. Fixing it is what retired
+`signInAsOperator`, and whether it belongs where it is was not revisited.
+
+**Nothing about the twenty that remain.** Six of them are the two `HistoryBrowserView` redesigns and the
+handlers blocked on them, four go through `WorkspaceActions.shareLocal`, two are argued in place in their own
+source, and the rest — `StartLocalServerHandler`'s inline `reconcile`, `MergeWizard#performFinish`,
+`ReflectiveModelEditor#init`, the two scripted history paths, `WorkbenchAdvisor#postStartup`, and the two
+auto-update services — each have their reason in the data file.
+
+**No sweep and no torture run.** What ran: the class 4/4, the integration module, the docs-tagged pass, all four
+`rcp-resolve` tiers and the release gate.
+
+**Windows is unchanged** — last green `1c13949`, 31 ledger entries ago.

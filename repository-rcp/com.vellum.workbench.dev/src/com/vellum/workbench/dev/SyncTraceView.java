@@ -2,6 +2,7 @@ package com.vellum.workbench.dev;
 
 import com.humanfactor.emf.repository.clientkit.diag.DiagnosticsRecorder;
 import com.humanfactor.emf.repository.clientkit.diag.TraceEntry;
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -153,7 +154,10 @@ public final class SyncTraceView extends ViewPart {
         }
 
         try {
-            DiagnosticExport.assemble(recorder).writeTo(Path.of(path));
+            // Off the display thread, for the reason ClientHealthView records: the bundle scrapes /metrics.
+            var bundle = BackgroundWork.run(viewer.getControl().getShell(),
+                    "Assembling the diagnostic bundle…", () -> DiagnosticExport.assemble(recorder));
+            bundle.writeTo(Path.of(path)); // local I/O on bytes already in hand, and it throws IOException
         } catch (Exception failed) {
             org.eclipse.jface.dialogs.MessageDialog.openError(viewer.getControl().getShell(),
                     "Export failed", "Could not write the bundle to " + path + ".\n\n" + failed.getMessage());

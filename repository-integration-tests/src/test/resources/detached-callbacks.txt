@@ -17,6 +17,12 @@
 #   org/eclipse/core/runtime/jobs/Job#create
 #       an Eclipse job runs on a worker. StartLocalServerHandler's launch and WorkbenchAdvisor's reconnect
 #       both use it correctly; each still appears in the inventory for work it does INLINE alongside the job.
+#   com/vellum/workbench/dev/UserManagementView#run
+#       a one-view helper rather than a general-purpose utility, which is the only thing separating it from
+#       BackgroundWork and ViewRefresh above. It is the single chokepoint for Create, Reset Password,
+#       Enable/Disable and Delete, and its own javadoc states the contract: "Runs one admin write off the
+#       display thread, then re-lists." Listed rather than inlined four times, because four copies of a
+#       BackgroundWork call would be worse code bought with one fewer line of data.
 #   java/lang/Thread#<init>
 #       a thread is a thread. LocalServer hands LocalServer::stopIfRunning to a JVM shutdown hook.
 #
@@ -49,6 +55,7 @@
 # followed, because the default is the calling thread. Getting that default the other way round is what
 # hid two real freezes; see the ledger entry for 2026-11-01.
 com/humanfactor/emf/repository/clientkit/sync/ControllerSyncGateway#<init>
+com/vellum/workbench/dev/UserManagementView#run
 com/vellum/workbench/ui/HistoryTreeContentProvider#<init>
 java/lang/Thread#<init>
 java/util/concurrent/Executor#execute

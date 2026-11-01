@@ -49,13 +49,18 @@
 #           rows, synchronously, while the viewer paints. It wants a placeholder row that an async fill
 #           replaces — the thing a lazy tree is supposed to do and this one does not.
 #
-#       The com.vellum.workbench.dev views (ServerStatusView, UserManagementView, ClientHealthView,
-#       SyncTraceView, ChangePackageInspectorView) are untouched: a separate bundle, a developer-facing
-#       plugin, and ServerStatusView#onTimer in particular wants a schedule rather than a refresh.
-#       An SWT listener is the same cluster and reads as its registering method: ClientHealthView and
-#       SyncTraceView are here for `export.addListener(SWT.Selection, e -> exportBundle())`, whose
-#       DiagnosticExport.scrapeMetrics has a five-second connect timeout and a five-second request timeout,
-#       so Export Bundle against an unreachable server freezes the workbench for up to ten seconds.
+#       The com.vellum.workbench.dev views are DONE, and they divided three ways rather than one:
+#         - ServerStatusView#render and ChangePackageInspectorView#correlateToVersion and
+#           UserManagementView#refresh are reads nobody asked for — a timer tick, a selection, a part
+#           opening — so ViewRefresh, where supersession is what keeps a slow scrape from landing after the
+#           tick that replaced it. ServerStatusView is the clearest case in the workbench: it re-renders on
+#           a TIMER, so a modal dialog every few seconds would make the workbench unusable.
+#         - the two Export Bundle buttons and the four admin writes follow a dialog the user just filled in,
+#           so BackgroundWork. Export splits assemble (the /metrics scrape) from writeTo (local I/O on bytes
+#           already in hand, and the thing that throws IOException), the same division
+#           OpenAttachmentHandler already makes for Files.write.
+#         - OperatorSession#signIn is an admin login behind a dialog, so BackgroundWork too; it is in the
+#           ui bundle's reach but belongs to this cluster, and fixing it is what retired signInAsOperator.
 #   SyncHandler#execute and UpdateHandler#execute
 #       argued in place, in the source, at length. Sync holds a fleet-wide lock across an update-then-commit
 #       and its note says why a worker thread is not an improvement; Update's residual apply is named in
@@ -66,13 +71,6 @@
 # entry clears when the callback stops reaching the wire.
 com/vellum/workbench/app/StartLocalServerHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/app/WorkbenchAdvisor#postStartup()V
-com/vellum/workbench/dev/ChangePackageInspectorView#<init>()V
-com/vellum/workbench/dev/ClientHealthView#createPartControl(Lorg/eclipse/swt/widgets/Composite;)V
-com/vellum/workbench/dev/ServerStatusView#<init>()V
-com/vellum/workbench/dev/ServerStatusView#createPartControl(Lorg/eclipse/swt/widgets/Composite;)V
-com/vellum/workbench/dev/SyncTraceView#createPartControl(Lorg/eclipse/swt/widgets/Composite;)V
-com/vellum/workbench/dev/UserManagementView#<init>()V
-com/vellum/workbench/dev/UserManagementView#createPartControl(Lorg/eclipse/swt/widgets/Composite;)V
 com/vellum/workbench/emf/ExportHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/emf/ImportHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/emf/LoadSampleLibraryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;

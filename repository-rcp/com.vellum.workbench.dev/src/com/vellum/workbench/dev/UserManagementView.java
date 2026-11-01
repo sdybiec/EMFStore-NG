@@ -2,6 +2,8 @@ package com.vellum.workbench.dev;
 
 import com.humanfactor.emf.repository.api.admin.UserAccount;
 import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
+import com.vellum.workbench.ui.actions.ViewRefresh;
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.List;
@@ -123,13 +125,21 @@ public final class UserManagementView extends ViewPart {
             render();
             return;
         }
-        try {
-            viewer.setInput(operator().listUsers());
-        } catch (RuntimeException failed) {
-            viewer.setInput(List.of());
-            error("Could not list users", failed);
-        }
-        render();
+        // Off the display thread, and not behind a dialog: this runs whenever the operator session changes and
+        // when the part opens, so nothing here was asked for. ViewRefresh supersedes, which is what keeps a slow
+        // listing from landing on top of a newer one after a sign-out and back in.
+        AdminHttpClient bound = operator();
+        ViewRefresh.into(viewer.getControl(), "Listing users…",
+                bound::listUsers,
+                users -> {
+                    viewer.setInput(users);
+                    render();
+                },
+                failed -> {
+                    viewer.setInput(List.of());
+                    error("Could not list users", failed);
+                    render();
+                });
     }
 
     private void createUser() {
@@ -188,9 +198,17 @@ public final class UserManagementView extends ViewPart {
     }
 
     /** Runs one admin mutation, reports any failure, and always re-reads the list (mutations revoke sessions server-side). */
+    /**
+     * Runs one admin write off the display thread, then re-lists.
+     *
+     * <p>The single chokepoint for Create, Reset Password, Enable/Disable and Delete, which is why the wrapper
+     * is here and not in each of the four. BackgroundWork rather than ViewRefresh: every one of them follows a
+     * dialog the user has just filled in, so the modal round is what they asked for — and a write must not race
+     * the listing that reads the same server.
+     */
     private void run(Runnable adminCall, String errorTitle) {
         try {
-            adminCall.run();
+            BackgroundWork.run(getSite().getShell(), errorTitle.replace("Could not ", "") + "…", adminCall);
         } catch (RuntimeException failed) {
             error(errorTitle, failed);
         }

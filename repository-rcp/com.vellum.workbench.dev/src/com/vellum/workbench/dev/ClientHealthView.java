@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.client.health.FileIncidentSink;
 import com.humanfactor.emf.repository.client.health.IncidentRecord;
 import com.humanfactor.emf.repository.client.health.IncidentRecorder;
 import com.humanfactor.emf.repository.client.health.IncidentSink;
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.nio.file.Path;
@@ -330,7 +331,14 @@ public final class ClientHealthView extends ViewPart {
             return;
         }
         try {
-            DiagnosticExport.assemble(WorkbenchSession.diagnostics()).writeTo(Path.of(path));
+            // Off the display thread: assembling the bundle scrapes /metrics, whose client is built with a
+            // five-second connect timeout AND a five-second request timeout — so Export Bundle against a
+            // server that has gone away froze the workbench for up to ten seconds, in the view whose whole
+            // purpose is to be used when something is wrong. BackgroundWork and not ViewRefresh: the user
+            // just chose a file, so the modal round is what they asked for.
+            var bundle = BackgroundWork.run(status.getShell(), "Assembling the diagnostic bundle…",
+                    () -> DiagnosticExport.assemble(WorkbenchSession.diagnostics()));
+            bundle.writeTo(Path.of(path)); // local I/O on bytes already in hand, and it throws IOException
         } catch (Exception failed) {
             MessageDialog.openError(status.getShell(), "Export failed",
                     "Could not write the export to " + path + ".\n\n" + failed.getMessage());

@@ -1,6 +1,7 @@
 package com.vellum.workbench.dev;
 
 import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.session.OperatorEndpoints;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -88,7 +89,10 @@ public final class OperatorSession {
         try {
             AdminHttpClient admin =
                     new AdminHttpClient(URI.create(dialog.adminUrl()), HttpClient.newHttpClient());
-            String sessionId = admin.login(dialog.username(), dialog.password());
+            // Off the display thread: an operator login is a round trip to an admin port that may not be
+            // listening at all. The dialog above and the listeners below stay here.
+            String sessionId = BackgroundWork.run(shell, "Signing in as " + dialog.username() + "…",
+                    () -> admin.login(dialog.username(), dialog.password()));
             client = admin.useSession(sessionId);
             operatorName = dialog.username();
             repositoryBase = repoBase;

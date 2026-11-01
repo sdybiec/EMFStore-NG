@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.clientkit.diag.TraceCorrelation;
 import com.humanfactor.emf.repository.clientkit.diag.TraceEntry;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.Canonization;
+import com.vellum.workbench.ui.actions.ViewRefresh;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.providers.StructuredEntry;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -156,16 +157,22 @@ public final class ChangePackageInspectorView extends ViewPart {
             body.setText("");
             return;
         }
-        try {
-            versionOps = session.client().getChanges(correlation.projectId(), correlation.from(), correlation.to());
-            versionLabel = "change package " + shortId(entry.fromVersion()) + "→"
-                    + shortId(entry.toVersion()) + " · trace " + entry.traceId();
-        } catch (RuntimeException failed) {
-            header.setText("Could not fetch the change package for trace " + entry.traceId() + ".");
-            body.setText(failed.getMessage() == null ? "" : failed.getMessage());
-            return;
-        }
-        render();
+        // Off the display thread: this is a selection handler, so the fetch runs every time a Sync Trace row is
+        // clicked. ViewRefresh supersedes, which is what keeps a click-through down the trace list from painting
+        // an earlier row's change package over a later one's.
+        var client = session.client();
+        ViewRefresh.into(body, "Fetching the change package for trace " + entry.traceId() + "…",
+                () -> client.getChanges(correlation.projectId(), correlation.from(), correlation.to()),
+                operations -> {
+                    versionOps = operations;
+                    versionLabel = "change package " + shortId(entry.fromVersion()) + "→"
+                            + shortId(entry.toVersion()) + " · trace " + entry.traceId();
+                    render();
+                },
+                failed -> {
+                    header.setText("Could not fetch the change package for trace " + entry.traceId() + ".");
+                    body.setText(failed.getMessage() == null ? "" : failed.getMessage());
+                });
     }
 
     private void render() {

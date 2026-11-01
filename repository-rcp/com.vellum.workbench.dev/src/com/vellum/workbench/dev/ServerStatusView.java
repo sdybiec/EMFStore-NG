@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.api.admin.AuditEvent;
 import com.humanfactor.emf.repository.clientkit.diag.TraceCorrelation;
 import com.humanfactor.emf.repository.clientkit.diag.TraceEntry;
 import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
+import com.vellum.workbench.ui.actions.ViewRefresh;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.net.URI;
@@ -118,6 +119,27 @@ public final class ServerStatusView extends ViewPart {
             return;
         }
         URI base = session.client().baseUri();
+        // Off the display thread, and this view is the clearest case for ViewRefresh in the workbench: it
+        // re-renders on a TIMER. A modal dialog every few seconds would make the workbench unusable, and
+        // supersession is what stops a slow scrape from landing after the tick that replaced it.
+        //
+        // `shown` is captured because the read runs on a worker and a selection may move the correlation while
+        // it is in flight.
+        TraceCorrelation shown = correlation;
+        ViewRefresh.into(body, "Reading the server's status…",
+                () -> statusText(base, shown),
+                this::setBody,
+                failed -> setBody("Could not read the server's status.\n\n"
+                        + (failed.getMessage() == null ? failed.toString() : failed.getMessage())));
+    }
+
+    /**
+     * The whole body as text — every server read this view makes, and nothing that touches a widget.
+     *
+     * <p>Split out of {@code render()} so the reads can run on a worker: the metrics scrape and, when signed in,
+     * the operator surface are round trips, and everything else here is string building.
+     */
+    private String statusText(URI base, TraceCorrelation correlation) {
         StringBuilder out = new StringBuilder();
         out.append("Server: ").append(base).append("\n\n");
         if (correlation != null) {
@@ -142,7 +164,7 @@ public final class ServerStatusView extends ViewPart {
                     .append(") ──\n");
             out.append(renderOperator());
         }
-        setBody(out.toString());
+        return out.toString();
     }
 
     private String scrapeMetrics(URI base) {
