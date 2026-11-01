@@ -30167,3 +30167,86 @@ thread is a question this guard does not ask.
 `--anchors` pre-flight (no row anchors any file this commit touched) and the release gate.
 
 **Windows is unchanged** — last green `1c13949`, 34 ledger entries ago.
+
+## 2026-11-01 — the supersession race, and what each injection actually broke
+
+`ViewRefresh` was built over two commits and its supersession had no test. Both entries said so — *"two
+commits of machinery, no test that races two reads"* — and that gap is the one the rest of the seam's evidence
+cannot cover: everything else about it is visible in a diff, while this is a property of two reads and the order
+their results come back in. Four tests in the SWTBot bundle, which is the only place with a real `Display`, a
+real job scheduler and a UI thread already pumping.
+
+### Supersession drops the render, not the read
+
+Worth stating because it changes what every assertion here has to say. The older read runs to completion on its
+worker and its result is thrown away on arrival; nothing is cancelled. So each test asserts that the dropped
+read **ran** as well as that it did not render. A negative about a read that never started would pass against a
+seam that does nothing at all — which is not a hypothetical in this repository: `HistoryTreePrototypeTest` went
+green while asserting less, two commits ago, because it counted a placeholder as a child.
+
+### The negatives are exact, and that is most of the work
+
+"It did not render" is a claim about something that has not happened yet, and a sleep is the usual way of
+pretending otherwise. Two barriers with no gap between them:
+
+1. **The job finished.** A listener on the job manager waits for the read's own job, matched by a task name made
+   unique per test. `done` fires *after* the job body returns, which is after it has posted its `asyncExec` — so
+   the render is queued by the time the latch opens.
+2. **The display drained.** One `syncExec` of nothing afterwards. SWT runs queued `asyncExec` runnables in
+   order, so anything posted before it has run or been dropped by the time it returns.
+
+One assertion cannot be made that way: a read that should never have been *scheduled* has no job to wait for, so
+`anAlreadyDisposedWidgetIsNotEvenRead` is a bounded two-second negative, and says so where it is.
+
+### Falsified by two injections, each predicted before it ran
+
+Not a manifest row: the injection needs a Tycho build under `xvfb` and the manifest is at its wall-clock
+ceiling, which is the case CLAUDE.md says to guard in its own test and record here. Two builds rather than four,
+each carrying two breaks that should hit **disjoint** tests — so the run also checks the four tests do not cover
+for each other.
+
+| injection | predicted red | what the run said |
+|---|---|---|
+| A1 the generation check removed | `theOlderOfTwoRacingReadsIsNotRendered` | **red**: `expected:<[newer]> but was:<[newer, older]>` |
+| A2 the early return stops checking disposal | `anAlreadyDisposedWidgetIsNotEvenRead` | **red**, but as an *error*: `SWT Widget is disposed` |
+| B1 supersession keyed on the control, not the stream | `aReadOnAnotherStreamIsNotSuperseded` | **red**: `expected:<[B, A]> but was:<[B]>` |
+| B2 the second disposal check removed | `aReadWhoseWidgetIsDisposedRendersNothing` | **red**: `expected:<[]> but was:<[answer]>` |
+
+Both predictions held in both directions: under A, tests 2 and 3 stayed green; under B, tests 1 and 4 did. Of
+the 97 tests in that bundle, only the two predicted ones moved in each run.
+
+**A2 failed for a different reason than the one it was written to prove, and that is a finding about the code
+rather than the test.** The expectation was a stray read — the latch opening for a control that was already
+disposed. What happens instead is `SWTException: Widget is disposed`, thrown inside `into` itself: with the
+`isDisposed()` clause gone, `addDisposeListener` and `getDisplay()` are both reached on a dead widget. So that
+clause is load-bearing for *do not touch the widget*, not for *do not read* — and the test is sensitive to it
+either way, since the exception comes back through `onUiThread`. The read-never-ran assertion still earns its
+place: it is what would catch the same mistake written so that nothing throws.
+
+### What this cannot say
+
+**Nothing about the real views.** These four tests drive the seam directly, through an unopened `Shell` used as
+the guard control. That a *selection change* in `HistoryBrowserView` supersedes its predecessor's read is still
+only argued, from the fact that both go through this one method.
+
+**Nothing about the lazy tree's placeholder dance.** `aReadOnAnotherStreamIsNotSuperseded` proves the mechanism
+the tree depends on — per-row streams do not discard each other — not that `HistoryTreeContentProvider` uses it
+correctly. `HistoryTreePrototypeTest` is what covers that, and it ignores the placeholder by name.
+
+**Nothing about cancellation**, because there is none: a superseded read still costs a full round trip. The
+monitor the job is handed goes unused. That is a deliberate shape — the alternative is cancelling a read whose
+answer another viewer may be about to want — but it is a cost, not an absence.
+
+**A stale count found in passing, the fifth on this branch.** The `rcp-resolve` SWTBot step's comment said *"76
+tests / 39 classes"* and the tier runs **106 / 51** (102 / 50 before this commit) — a figure matching neither the
+tier nor any one bundle. Rewritten with the command that re-derives it rather than only corrected.
+
+**And the trap in that same comment caught me with its own mechanism.** It records that `failIfNoTests` defaults
+to true, confirmed with `-Dtest=NoSuchTestXyz`. What it did not say is that this makes `-Dtest` unusable here at
+all: naming the one real class fails the build in `samples.extlibrary.tests`, which has no class of that name,
+*before* the bundle that does has run. One wasted run, and the remedy is now in the comment beside the cause.
+
+**No sweep and no torture run.** What ran: the SWTBot tier clean (97 in that bundle, 106 across the three), the
+two injection rounds, the docs-tagged pass and the release gate.
+
+**Windows is unchanged** — last green `1c13949`, 35 ledger entries ago.

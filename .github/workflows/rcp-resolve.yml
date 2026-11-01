@@ -119,10 +119,23 @@ jobs:
         if: ${{ !cancelled() }}
         run: sudo apt-get update && sudo apt-get install -y xvfb
 
-      # 76 tests / 39 classes. No anti-vacuity floor is needed here, unlike every other tier gated in
-      # this sweep: tycho-surefire's failIfNoTests defaults to true, so a run that matched no tests
-      # fails with "No tests found" rather than reporting an empty green. Confirmed by running this
-      # command with -Dtest=NoSuchTestXyz.
+      # 106 tests / 51 classes across the three test bundles, measured at the commit that added
+      # ViewRefreshDropsASupersededReadTest (from 102 / 50). Treat that as a dated observation and the
+      # surefire reports as the authority -- `grep -c ' -- in ' ` over this step's log, or
+      # `ls repository-rcp/*/target/surefire-reports/*.txt | sed 's|/target.*||' | sort | uniq -c`.
+      # The figure it replaced said 76 / 39 and matched neither the tier nor any one bundle; this is
+      # the fifth hand-maintained count on this branch to drift, so it is written with its own remedy.
+      #
+      # No anti-vacuity floor is needed here, unlike every other tier gated in this sweep:
+      # tycho-surefire's failIfNoTests defaults to true, so a run that matched no tests fails with
+      # "No tests found" rather than reporting an empty green. Confirmed by running this command with
+      # -Dtest=NoSuchTestXyz.
+      #
+      # THE SAME DEFAULT MEANS -Dtest IS UNUSABLE ON THIS REACTOR, which is not obvious from the line
+      # above and cost a run. Naming one real class (-Dtest=ViewRefreshDropsASupersededReadTest) fails
+      # the build in com.vellum.workbench.samples.extlibrary.tests, which has no class of that name --
+      # before the bundle that does has run, so the output says "No tests found" and nothing about the
+      # class under test. Run the whole suite; a clean build plus the launch is under three minutes.
       #
       # The second pass reuses the compiled output from the step above, so it costs 139 s rather than
       # the 2 m 49 s a clean build takes.
