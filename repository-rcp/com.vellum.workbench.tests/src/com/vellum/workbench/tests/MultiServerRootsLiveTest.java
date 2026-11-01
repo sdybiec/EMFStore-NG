@@ -118,8 +118,14 @@ public class MultiServerRootsLiveTest extends WorkbenchBotTest {
         String labelB = "localhost:" + serverB.port();
         assertTrue("a root for server A (" + labelA + ")", hasRoot(tree, labelA));
         assertTrue("a root for server B (" + labelB + ")", hasRoot(tree, labelB));
-        assertTrue("server A's root carries its project", rootHasChild(tree, labelA, projectA));
-        assertTrue("server B's root carries its project", rootHasChild(tree, labelB, projectB));
+        // Waited for rather than asserted outright: the view renders its roots from the saved-server registry at
+        // once and lists each server's projects in the background (ViewRefresh), so the children arrive one round
+        // trip later. The assertion is unchanged — if the project never appears, this still fails, with the same
+        // message — and the wait is the same idiom the two roots above already needed.
+        bot.waitUntil(condition(() -> rootHasChild(tree, labelA, projectA),
+                "server A's root carries its project"));
+        bot.waitUntil(condition(() -> rootHasChild(tree, labelB, projectB),
+                "server B's root carries its project"));
 
         SWTUtils.captureScreenshot("target/screenshots/model-repositories-multi-server.png");
 

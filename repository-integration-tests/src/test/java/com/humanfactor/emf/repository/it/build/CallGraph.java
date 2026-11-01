@@ -232,15 +232,20 @@ final class CallGraph {
             if (!consumes) {
                 continue;
             }
+            // Walk back over the RUN of adjacent lambdas, not just the nearest one. A method can take several
+            // functional arguments and hand all of them away together — ViewRefresh.into takes three, a read, a
+            // render and a failure handler — and cutting only the last of them left the read attributed to the
+            // method that dispatched it, which is how a view that had just been fixed went on reading as frozen.
+            // The walk still stops at the first thing that is not a lambda, so an unrelated one built earlier and
+            // used later is untouched.
             for (int j = i - 1; j >= 0; j--) {
                 ClassFile.Call before = calls.get(j);
-                if (before.kind() == ClassFile.Kind.DYNAMIC && before.owner() == null) {
-                    continue;   // a concatenation bootstrap, which is how the task name gets built
+                if (before.kind() != ClassFile.Kind.DYNAMIC) {
+                    break;
                 }
-                if (before.kind() == ClassFile.Kind.DYNAMIC) {
-                    cut.put(j, call);
+                if (before.owner() != null) {
+                    cut.put(j, call);   // a concatenation bootstrap has none, and is skipped rather than ending it
                 }
-                break;          // adjacency, so an unrelated lambda built earlier and used later is not cut
             }
         }
         return cut;

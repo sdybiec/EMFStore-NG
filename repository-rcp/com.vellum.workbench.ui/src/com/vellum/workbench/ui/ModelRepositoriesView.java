@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.repo.ModelRepositoriesModel;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
 import com.vellum.workbench.ui.actions.RemoteRoles;
+import com.vellum.workbench.ui.actions.ViewRefresh;
 import com.vellum.workbench.ui.logging.PlatformLog;
 import com.vellum.workbench.ui.session.RepositoryServerNode;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -195,8 +196,10 @@ public final class ModelRepositoriesView extends ViewPart {
             }
         }
 
+        // Render the roots at once — saved servers, connected or not, are known without asking anyone — and then
+        // list each connected server's projects in the background. The tree is useful before the listing lands.
         setInput(currentRoots());
-        resolveRolesAsync();
+        listBoundServersAsync(); // and resolveRolesAsync() with it, once the listing has landed — see below
     }
 
     /** Binds one server: a listing model when connected, or a bare saved-server root when disconnected. */
@@ -205,18 +208,57 @@ public final class ModelRepositoriesView extends ViewPart {
             bound.add(new Bound(saved, null, null));
             return;
         }
-        // A per-server listing failure is contained: that server's root renders empty (a stale/unreachable server
-        // never blanks the others), the failure is logged, and a later refresh replaces the empty rows.
+        // Built here and listed later. The construction and the `bound` list are view state, so they belong on
+        // this thread; the listing is a round trip per connected server and does not.
         ModelRepositoriesModel model = new ModelRepositoriesModel(
                 session.connection(), session.repositories(), workspace);
         model.addChangeListener(modelListener);
-        try {
-            model.refresh();
-        } catch (RuntimeException listingUnavailable) {
-            LOG.warn(() -> "Model Repositories listing unavailable for " + session.connection().server().id(),
-                    listingUnavailable);
-        }
         bound.add(new Bound(saved, session, model));
+    }
+
+    /**
+     * Lists every connected server off the display thread, then renders the roots.
+     *
+     * <p>Not behind a modal dialog, because nothing here was asked for: this runs when a session appears, when the
+     * saved-server registry changes, and when a Share nudges the view. One job for all the servers rather than one
+     * each, so the tree repaints once with a consistent catalog instead of flickering per root.
+     *
+     * <p><b>Role resolution runs from here and not from {@code bindSession}, which is where it used to be.</b> It
+     * reads {@code model.entries()}, and before the listing lands there are none — so leaving the call where it
+     * was resolved roles for an empty catalog, every admin-gated command stayed disabled, and two SWTBot tests
+     * timed out waiting for an ADMIN role that nothing was ever going to resolve. The ordering was implicit in
+     * the synchronous listing; making the listing asynchronous made it a thing that has to be said.
+     *
+     * <p>A per-server listing failure stays contained, which is the behaviour this preserves rather than
+     * introduces: that server's root renders empty — a stale or unreachable server never blanks the others — the
+     * failure is logged, and a later refresh replaces the empty rows. It is caught inside the loop for that
+     * reason, so one bad server does not abandon the rest of the catalog.
+     */
+    private void listBoundServersAsync() {
+        List<Bound> listing = List.copyOf(bound);
+        ViewRefresh.into(viewer == null ? null : viewer.getControl(), "Listing server projects…",
+                () -> {
+                    for (Bound b : listing) {
+                        if (!b.connected()) {
+                            continue;
+                        }
+                        try {
+                            b.model().refresh();
+                        } catch (RuntimeException listingUnavailable) {
+                            LOG.warn(() -> "Model Repositories listing unavailable for "
+                                    + b.session().connection().server().id(), listingUnavailable);
+                        }
+                    }
+                    return currentRoots();
+                },
+                roots -> {
+                    setInput(roots);
+                    resolveRolesAsync();
+                },
+                unavailable -> {
+                    setInput(currentRoots());
+                    resolveRolesAsync();
+                });
     }
 
     private static String keyOf(RepositorySession session) {
@@ -274,17 +316,17 @@ public final class ModelRepositoriesView extends ViewPart {
         bound.clear();
     }
 
-    /** Refreshes every connected server; safe to call from the {@code refresh} action. */
+    /**
+     * Refreshes every connected server; safe to call from the {@code refresh} action and from the display thread.
+     *
+     * <p>Off the thread through the same path {@link #bindSession} uses, which is also what makes
+     * {@link #refreshAllAsync} — the hook a Share calls — stop listing projects on the display thread.
+     */
     public void refresh() {
         if (bound.isEmpty()) {
             return;
         }
-        for (Bound b : bound) {
-            if (b.connected()) {
-                b.model().refresh();
-            }
-        }
-        setInput(currentRoots());
+        listBoundServersAsync();
     }
 
     /**

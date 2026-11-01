@@ -2,6 +2,7 @@ package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.HistoryBrowserView;
 import java.util.ArrayList;
 import java.util.List;
@@ -42,7 +43,11 @@ public final class TagVersionHandler extends AbstractHandler {
             return null;
         }
         try {
-            view.tagVersion(version, dialog.getValue().trim());
+            // Off the display thread: tagging is a round trip, and the view has no shell to open a dialog
+            // with — which is why this is wrapped at the handler rather than inside tagVersion.
+            String name = dialog.getValue().trim();
+            BackgroundWork.run(shell, "Tagging " + version.value() + " as " + name + "…",
+                    () -> view.tagVersion(version, name));
         } catch (RuntimeException failed) {
             MessageDialog.openError(shell, "Tag Version",
                     "Could not tag version " + version.value() + ".\n\n" + failed.getMessage());

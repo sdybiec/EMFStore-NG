@@ -2,6 +2,7 @@ package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
 import com.humanfactor.emf.repository.clientkit.history.VersionDiff;
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.HistoryBrowserView;
 import com.vellum.workbench.ui.dialogs.CompareDialog;
 import java.util.ArrayList;
@@ -33,7 +34,9 @@ public final class CompareVersionsHandler extends AbstractHandler {
             return null;
         }
         List<HistoryRow> rows = selectedRows(event);
-        VersionDiff diff = view.compare(rows);
+        // Off the display thread: a comparison fetches the change sets between the chosen versions.
+        VersionDiff diff = BackgroundWork.run(shell, "Comparing the selected versions…",
+                () -> view.compare(rows));
         if (diff == null) {
             MessageDialog.openInformation(shell, "Compare Versions",
                     "Select one version (to see its own changes) or two versions (to compare the range) in the "

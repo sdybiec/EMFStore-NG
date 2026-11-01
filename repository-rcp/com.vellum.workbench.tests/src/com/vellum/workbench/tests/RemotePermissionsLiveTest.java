@@ -103,7 +103,12 @@ public class RemotePermissionsLiveTest extends WorkbenchBotTest {
         SWTBotTree tree = showViewTree("com.vellum.workbench.ui.modelRepositories");
         bot.waitUntil(condition(() -> tree.getAllItems().length >= 1,
                 "the server root did not appear"));
-        selectChild(tree, "localhost:" + server.port(), projectId);
+        // The root appears from the saved-server registry; its projects are listed in the background
+        // (ViewRefresh), so wait for the row to exist before selecting it rather than asserting it already does.
+        String rootLabel = "localhost:" + server.port();
+        bot.waitUntil(condition(() -> hasChild(tree, rootLabel, projectId),
+                "the shared project's row did not appear under " + rootLabel));
+        selectChild(tree, rootLabel, projectId);
         bot.waitUntil(condition(() -> {
             Role role = RemoteRoles.of(projectId);
             return role != null && role.satisfies(Role.ADMIN);
@@ -146,6 +151,21 @@ public class RemotePermissionsLiveTest extends WorkbenchBotTest {
             }
         }
         throw new AssertionError("no child " + childId + " under " + rootLabel);
+    }
+
+    /** Whether {@code childId}'s row is present under {@code rootLabel} — the selectable form of the wait above. */
+    private static boolean hasChild(SWTBotTree tree, String rootLabel, String childId) {
+        for (SWTBotTreeItem root : tree.getAllItems()) {
+            if (root.getText().contains(rootLabel)) {
+                root.expand();
+                for (SWTBotTreeItem child : root.getItems()) {
+                    if (child.getText().contains(childId)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static void executeCommand(String commandId) {

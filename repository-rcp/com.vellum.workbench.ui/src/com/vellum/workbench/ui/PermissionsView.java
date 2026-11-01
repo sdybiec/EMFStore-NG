@@ -4,6 +4,8 @@ import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.acl.HttpAclGateway;
 import com.humanfactor.emf.repository.clientkit.acl.PermissionsModel;
 import com.humanfactor.emf.repository.security.Role;
+import com.vellum.workbench.ui.actions.BackgroundWork;
+import com.vellum.workbench.ui.actions.ViewRefresh;
 import com.vellum.workbench.ui.dialogs.GrantDialog;
 import com.vellum.workbench.ui.providers.StructuredEntry;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -120,8 +122,12 @@ public final class PermissionsView extends ViewPart {
     }
 
     private void applyGrant(String username, Role role) {
+        // BackgroundWork and not ViewRefresh: the user asked for this one thing, having just filled in a dialog,
+        // so a modal round is what it deserves — and the model must not be written while the table reads it.
+        PermissionsModel bound = model;
         try {
-            model.grant(username, role);
+            BackgroundWork.run(shell(), "Granting " + role + " to " + username + "…",
+                    () -> bound.grant(username, role));
             refreshRows();
         } catch (RuntimeException failed) {
             MessageDialog.openError(shell(), "Grant failed", failed.getMessage());
@@ -139,8 +145,10 @@ public final class PermissionsView extends ViewPart {
                     "A project must keep at least one admin; " + username + " is the last one.");
             return;
         }
+        PermissionsModel bound = model;
         try {
-            model.revoke(username);
+            BackgroundWork.run(shell(), "Revoking " + username + "'s access…",
+                    () -> bound.revoke(username));
             refreshRows();
         } catch (RuntimeException failed) {
             MessageDialog.openError(shell(), "Revoke failed", failed.getMessage());
@@ -204,12 +212,21 @@ public final class PermissionsView extends ViewPart {
         this.projectId = projectId;
         model = new PermissionsModel(new HttpAclGateway(session.client()), projectId);
         model.addChangeListener(changeListener);
-        try {
-            model.refresh();
-            setInput(rows());
-        } catch (RuntimeException failed) {
-            setInput(List.of());
-        }
+        // Off the display thread, and NOT behind a modal dialog: this runs for every selection that lands on a
+        // project, so taking the workbench away would punish the user for clicking. ViewRefresh supersedes, which
+        // matters here more than the freeze did — two selections in quick succession used to serialize, and now
+        // the older read's rows are dropped rather than painted over the newer ones.
+        //
+        // `bound` is captured because the read runs on a worker: showFor may rebind `model` while it is in flight,
+        // and the read must work on what it was given rather than on whatever the field holds when it lands.
+        PermissionsModel bound = model;
+        ViewRefresh.into(viewer.getControl(), "Reading permissions for " + projectId + "…",
+                () -> {
+                    bound.refresh();
+                    return new ArrayList<Map.Entry<String, Role>>(bound.grants().entrySet());
+                },
+                this::setInput,
+                unavailable -> setInput(List.of()));
     }
 
     private List<Map.Entry<String, Role>> rows() {

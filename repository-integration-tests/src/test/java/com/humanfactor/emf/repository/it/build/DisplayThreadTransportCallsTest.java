@@ -68,8 +68,18 @@ class DisplayThreadTransportCallsTest {
     private static final String BLOCKING_OWNER = "java/net/http/HttpClient";
     private static final String BLOCKING_CALL = "send";
 
-    /** The utility whose whole purpose is to run work off this thread; its public surface is the cut. */
-    private static final String UTILITY = "com/vellum/workbench/ui/actions/BackgroundWork";
+    /**
+     * The utilities whose whole purpose is to run work off this thread; their public surfaces are the cut.
+     *
+     * <p>Two of them, because a view and a handler want opposite things. {@code BackgroundWork} opens a modal
+     * dialog, which is right for something the user asked for and wrong for a refresh triggered by a selection
+     * landing somewhere. {@code ViewRefresh} runs an Eclipse job, supersedes an older read and drops a render
+     * into a disposed widget. Both are named here and neither is listed method by method — the cut is whatever
+     * public statics they declare, so an overload added to either is covered by existing.
+     */
+    private static final List<String> UTILITIES = List.of(
+            "com/vellum/workbench/ui/actions/BackgroundWork",
+            "com/vellum/workbench/ui/actions/ViewRefresh");
 
     /** The code this project compiles, as the constant pool spells it. */
     private static final List<String> OURS = List.of("com/humanfactor/emf/", "com/vellum/");
@@ -80,7 +90,7 @@ class DisplayThreadTransportCallsTest {
      *
      * <p>This replaced a package prefix, and the reason is JFace. Exempting {@code org/eclipse/swt/} worked
      * because SWT is single-threaded by design, but the same move cannot be made for JFace: it is genuinely
-     * mixed — {@code ProgressMonitorDialog.run(true, …)} forks, which is the mechanism {@link #UTILITY} is built
+     * mixed — {@code ProgressMonitorDialog.run(true, …)} forks, which is the mechanism {@link #UTILITIES} are built
      * on, while a content provider, a label provider and every {@code add…Listener} are invoked while painting,
      * on the display thread. A package prefix cannot tell those apart, and nor can the functional interface
      * alone, because {@code Runnable} is what both {@code Display.asyncExec} and {@code new Thread} take.
@@ -179,7 +189,7 @@ class DisplayThreadTransportCallsTest {
     /**
      * The cut earns its complexity, checked by removing it.
      *
-     * <p>Rule 3 of {@link CallGraph} detaches a lambda handed to {@link #UTILITY} from the method that created
+     * <p>Rule 3 of {@link CallGraph} detaches a lambda handed to one of {@link #UTILITIES} from the method that created
      * it, which is the whole difference between "dispatched the work" and "did the work". If that stopped
      * happening — a renamed utility, a reshaped call, an adjacency rule that no longer finds the lambda — the
      * inventory would quietly grow to include every method that correctly backgrounds its round trip, and the
@@ -192,7 +202,7 @@ class DisplayThreadTransportCallsTest {
         Set<CallGraph.Ref> uncut = displayThreadEntryPoints(graph(false));
         assertTrue(uncut.size() > cut.size(),
                 "the inventory is the same size (" + cut.size() + ") whether or not work handed to "
-                        + UTILITY + " is credited to the thread it runs on. So either nothing in the workbench "
+                        + UTILITIES + " is credited to the thread it runs on. So either nothing in the workbench "
                         + "backgrounds a round trip any more, or the cut has stopped finding the lambdas it is "
                         + "meant to detach — and in the second case every correctly-backgrounded call is about "
                         + "to be acknowledged as a defect.");
@@ -231,7 +241,7 @@ class DisplayThreadTransportCallsTest {
         Set<CallGraph.Ref> downstream = graph.reachableFrom(m -> m.owner().startsWith(WORKBENCH));
         Set<String> detaching = new TreeSet<>();
         for (CallGraph.Detachment detachment : graph.detachments()) {
-            boolean mine = detachment.consumer().owner().equals(UTILITY);
+            boolean mine = UTILITIES.contains(detachment.consumer().owner());
             if (!mine && reaching.contains(detachment.target()) && downstream.contains(detachment.creator())) {
                 detaching.add(detachment.consumer().owner() + "#" + detachment.consumer().name());
             }
@@ -323,24 +333,27 @@ class DisplayThreadTransportCallsTest {
     }
 
     /**
-     * Every public static method of {@link #UTILITY} — the cut, read off the utility rather than written down.
+     * Every public static method of every {@link #UTILITIES} entry — the cut, read off the classes rather than
+     * written down.
      *
-     * <p>A fifth overload added there is covered by existing; a renamed utility empties this set, and the test
+     * <p>An overload added to either is covered by existing; a renamed utility empties this set, and the test
      * above is what notices.
      */
     private Set<CallGraph.Ref> cutMethods(List<Path> roots) throws IOException {
         Set<CallGraph.Ref> cut = new TreeSet<>();
         for (Path root : roots) {
-            Path file = root.resolve(UTILITY + ".class");
-            if (!Files.exists(file)) {
-                continue;
-            }
-            ClassFile utility = ClassFile.read(file);
-            for (ClassFile.Method method : utility.methods) {
-                boolean publicStatic = (method.access() & ClassFile.ACC_STATIC) != 0
-                        && (method.access() & 0x0001) != 0;
-                if (publicStatic && !method.isLambdaBody()) {
-                    cut.add(new CallGraph.Ref(utility.name, method.name(), method.descriptor()));
+            for (String utilityName : UTILITIES) {
+                Path file = root.resolve(utilityName + ".class");
+                if (!Files.exists(file)) {
+                    continue;
+                }
+                ClassFile utility = ClassFile.read(file);
+                for (ClassFile.Method method : utility.methods) {
+                    boolean publicStatic = (method.access() & ClassFile.ACC_STATIC) != 0
+                            && (method.access() & 0x0001) != 0;
+                    if (publicStatic && !method.isLambdaBody()) {
+                        cut.add(new CallGraph.Ref(utility.name, method.name(), method.descriptor()));
+                    }
                 }
             }
         }

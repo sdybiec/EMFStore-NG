@@ -13,6 +13,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.actions.Hashes;
+import com.vellum.workbench.ui.actions.ViewRefresh;
 import com.vellum.workbench.ui.changetree.ChangeTreeLabelProvider;
 import com.vellum.workbench.ui.handlers.CompareVersionsHandler;
 import com.vellum.workbench.ui.providers.StructuredEntry;
@@ -321,14 +322,42 @@ public final class HistoryBrowserView extends ViewPart {
                 // allBranches: the browser renders the whole version graph (every branch + merge), not one branch.
                 history = new HistoryModel(gateway, project.projectId(), Branch.DEFAULT, base, true);
                 history.addChangeListener(changeListener);
-                history.refresh();
                 boundProject = project;
+                // The pull is off the display thread; the binding above is not, and must not be. showFor runs for
+                // every selection that lands on a project, so a modal dialog would be wrong — and supersession
+                // matters more here than anywhere else in the workbench, because clicking down a list of projects
+                // used to queue one history pull per click and paint them in whatever order they returned.
+                //
+                // `pulled` is captured: detachHistory() may replace the field while this is in flight, and a stale
+                // pull must refresh the model it was given rather than the one that is current when it lands.
+                //
+                // applyRows() below still runs now, against a model with no rows yet, and then again when the pull
+                // lands — the model's own change listener calls refreshRowsAsync(). An empty table for the length
+                // of one round trip is the cost, and it is the behaviour a lazy tree already has for its children.
+                HistoryModel pulled = history;
+                ViewRefresh.into(viewer.getControl(), "Reading the history of " + project.projectId() + "…",
+                        () -> {
+                            pulled.refresh();
+                            return null;
+                        },
+                        ignored -> applyRows(),
+                        // A project with no server history (e.g. never shared) shows no history, not an error.
+                        unavailable -> clearHistory(pulled));
             } catch (RuntimeException failed) {
-                // A project with no server history (e.g. never shared) simply shows no history rather than an error.
+                // The binding itself failed — reading the base version, not the server.
                 history = null;
             }
         }
         bindChangeLabels(); // resolve change-row names from the (now) bound project's model, if it is open
+        applyRows();
+    }
+
+    /** Drops {@code stale} if it is still the bound model, after its pull could not reach the server. */
+    private void clearHistory(HistoryModel stale) {
+        if (history == stale) {
+            detachHistory();
+            boundProject = null;
+        }
         applyRows();
     }
 
@@ -354,11 +383,24 @@ public final class HistoryBrowserView extends ViewPart {
         return history != null && history.removeTag(name);
     }
 
-    /** Re-pulls the bound project's history — e.g. after a realtime auto-update advanced the server head. UI-thread. */
+    /**
+     * Re-pulls the bound project's history — e.g. after a realtime auto-update advanced the server head.
+     *
+     * <p>Call from the display thread; the pull itself leaves it. This is the path a realtime update takes, so it
+     * fires without anyone asking and must not open a dialog.
+     */
     public void refresh() {
-        if (history != null) {
-            history.refresh(); // re-pulls and fires the change listener → applyRows()
+        HistoryModel pulled = history;
+        if (pulled == null) {
+            return;
         }
+        ViewRefresh.into(viewer.getControl(), "Re-reading the project's history…",
+                () -> {
+                    pulled.refresh(); // re-pulls and fires the change listener → applyRows()
+                    return null;
+                },
+                ignored -> applyRows(),
+                unavailable -> applyRows());
     }
 
     /**

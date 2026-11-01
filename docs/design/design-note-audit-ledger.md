@@ -29701,3 +29701,116 @@ it was built for rather than the direction it has been exercised in until now.
 `rcp-resolve` tiers and the release gate.
 
 **Windows is unchanged** — last green `1c13949`, 29 ledger entries ago.
+
+## 2026-11-01 — the views, a second seam, and three things only the real tests could tell me
+
+The inventory file said this cluster needed something the previous one did not: *"a modal dialog would be WRONG
+— a view refreshing itself, or a timer tick, must not steal the workbench. These want a job and a progressive
+render, which is a bigger change than a wrapper."* So the first thing built here is the missing seam. Inventory
+**38 → 27**.
+
+### ViewRefresh, and why it is not a flag on BackgroundWork
+
+A handler and a view want opposite things, and the three differences are the three rules:
+
+| | `BackgroundWork` | `ViewRefresh` |
+|---|---|---|
+| the user asked for it | yes — a modal dialog is right | **no** — a selection landed, a timer ticked, an update arrived |
+| can be superseded | no, there is one answer | **yes** — the history of the thing selected *then* stops mattering |
+| can outlive its widget | no, the dialog holds the shell | **yes** — a view can be closed mid-read |
+
+So: an Eclipse `Job` rather than a dialog, a per-control generation counter that **drops** a superseded result,
+and a disposal check in two places. The supersession rule earns its place for a reason worth stating: without
+it, clicking down a list of projects used to serialize one history pull per click, and asynchronously it would
+paint them in whatever order they returned — **a view showing the wrong project's rows is worse than the freeze
+it replaced, because a freeze is at least honest about what it is showing.**
+
+The disposal check is in two places because both are reachable, and the second is the one that matters: the
+`Display` is captured on the display thread *before* the job is scheduled, because `Control.getDisplay()` throws
+on a disposed widget and reading it inside the job would be the exact `SWTException` the method exists to avoid.
+
+### What moved
+
+- **`PermissionsView`** — the grant listing through `ViewRefresh`; grant and revoke through `BackgroundWork`,
+  because those follow a dialog the user just filled in and deserve the modal round.
+- **`ModelRepositoriesView`** — `bind` now builds each server's model and lists *none* of them; one job lists
+  every connected server, so the tree repaints once with a consistent catalog instead of flickering per root. The
+  roots themselves render immediately, because saved servers are known without asking anyone.
+- **`HistoryBrowserView`** — both pulls (`showFor`, `refresh`). The model is bound synchronously and pulled
+  asynchronously, so `boundProject` is set before the job starts and an `OpenVersion` still sees it.
+- **`TagVersionHandler`, `RemoveTagHandler`, `CompareVersionsHandler`** — wrapped at the *handler*, because the
+  view methods they call have no shell. That is the general rule this makes explicit: a write through a view is
+  handler-shaped.
+
+Eleven entries retired and none appeared: the two views' own four, the three handlers above, plus
+`ShowPermissions`, `ShowRemotePermissions`, `DeleteProject` and `WorkbenchAutoUpdateReactions#refreshViews`,
+which were blocked on them.
+
+### The instrument was wrong, and using it is what showed that
+
+`PermissionsView` and `ModelRepositoriesView` **did not retire** on the first run, and the chain said why:
+`showFor → PermissionsView.lambda$10 → PermissionsModel.refresh`. The lambda handed to `ViewRefresh` was not
+cut. The adjacency rule cut *one* lambda per consuming call — the nearest — and `ViewRefresh.into` takes
+**three** functional arguments: a read, a render and a failure handler. Only the last was detached, so the read
+stayed attributed to the method that dispatched it.
+
+Fixed by walking back over the whole **run** of adjacent lambdas rather than the nearest one, stopping at the
+first entry that is not one. This is the third defect in this instrument found by using it rather than by
+reading it, after the `CopyOnWriteArrayList` false detachment and the creator-scoped blind-spot query — and all
+three were in the same few lines of adjacency logic, which is now the part of this guard with the most history
+and the least left to guess at.
+
+### Three things only the SWTBot tier could tell me, and it told me all three
+
+The tier **failed twice** before it passed, and every failure was real.
+
+1. **`MultiServerRootsLiveTest`: "server A's root carries its project".** The roots render at once and the
+   children arrive a round trip later, so an immediate assertion was asserting the old synchronicity. Turned
+   into the `bot.waitUntil(condition(...))` the same test already used for the roots two lines above. The
+   assertion is unchanged and still fails with the same message if the project never appears; what changed is
+   how long it is allowed to take.
+2. **`RemotePermissionsLiveTest`: "no child permissions-scenario under localhost:…"** — the same thing one layer
+   in, where the test *selects* the row rather than asserting it. A `hasChild` wait before `selectChild`.
+3. **The one that was a defect in my change, not in the test.** Both of those then timed out on *"the caller's
+   ADMIN role did not resolve"*. `resolveRolesAsync` reads `model.entries()`, and before the listing lands there
+   are none — so with the listing made asynchronous, role resolution ran against an empty catalog, every
+   admin-gated command stayed disabled, and nothing was ever going to resolve. **The ordering had been implicit
+   in the synchronous listing.** Moved into the render callback, and the reason is written at the call site,
+   because the next person to make something here asynchronous will trip over exactly this.
+
+That third one is the whole argument for running the expensive tier on a change like this. No static guard was
+ever going to catch it: the call graph is perfectly happy with a role resolver that reads an empty list.
+
+### What is left, and why it is a redesign rather than a seam
+
+Both remaining history entries are written into the data file:
+
+- **`applyRows → HistoryModel.rowsInvolving → touches → changesBetween`** — the element-scoped row filter fetches
+  a change set **per row** to decide whether it touches the element, so scoping is N round trips inside a render.
+  It wants a server-side filter or a cached fill. This blocks `HistoryBrowserView#<init>`, `#createPartControl`,
+  `ShowHistoryHandler`, `ShowElementHistoryHandler` and `ClearElementScopeHandler`.
+- **`operationsOf → compareSingle`** — the lazy tree's children callback has to **return** its rows while the
+  viewer paints. It wants a placeholder row that an async fill replaces, which is what a lazy tree is supposed to
+  do and this one does not.
+
+The `com.vellum.workbench.dev` views are untouched: a separate bundle, a developer-facing plugin, and
+`ServerStatusView#onTimer` in particular wants a schedule rather than a refresh.
+
+### What this cannot say
+
+**Nothing about the transient empty state.** `showFor` still calls `applyRows()` immediately, against a model
+with no rows, and again when the pull lands. An empty table for the length of one round trip is the cost, and it
+is the behaviour a lazy tree already has for its children. Nothing here renders a view, so that is reasoning
+rather than observation.
+
+**Nothing about whether supersession is ever exercised.** The generation counter is unfalsified: no test clicks
+two projects fast enough to race two pulls, and nothing here could watch the dropped one.
+
+**Nothing about the manifest change beyond the lint.** `com.vellum.workbench.ui` now imports
+`org.eclipse.core.runtime.jobs`, which it genuinely needs; the split-package lint and the Tycho resolve both pass
+with it, which is all either can say.
+
+**No sweep and no torture run.** What ran: the class 4/4, the integration module, the docs-tagged pass, all four
+`rcp-resolve` tiers — 93 SWTBot tests, after two red runs — and the release gate.
+
+**Windows is unchanged** — last green `1c13949`, 30 ledger entries ago.

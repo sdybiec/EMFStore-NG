@@ -1,6 +1,7 @@
 package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.HistoryBrowserView;
 import java.util.ArrayList;
 import java.util.List;
@@ -59,7 +60,9 @@ public final class RemoveTagHandler extends AbstractHandler {
         }
 
         try {
-            if (!view.removeTag(name)) {
+            // Off the display thread, wrapped at the handler for the reason TagVersionHandler records.
+            if (!BackgroundWork.run(shell, "Removing the tag " + name + "…",
+                    () -> view.removeTag(name))) {
                 MessageDialog.openInformation(shell, "Remove Tag", "The tag '" + name + "' was not found.");
             }
         } catch (RuntimeException failed) {
