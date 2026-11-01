@@ -40,14 +40,15 @@
 #       into a disposed widget. PermissionsView and ModelRepositoriesView are done, and HistoryBrowserView's
 #       two pulls with them.
 #
-#       WHAT IS LEFT IN HistoryBrowserView NEEDS A REDESIGN, NOT A SEAM, and there are two of them:
-#         - applyRows -> HistoryModel.rowsInvolving -> touches -> changesBetween. The element-scoped row
-#           filter fetches a change set PER ROW to decide whether it touches the element, so scoping is N
-#           round trips inside a render. It wants a server-side filter or a cached fill, and it is why
-#           <init>, createPartControl, ShowHistory, ShowElementHistory and ClearElementScope are still here.
-#         - operationsOf -> HistoryModel.compareSingle. The lazy tree's children callback has to RETURN the
-#           rows, synchronously, while the viewer paints. It wants a placeholder row that an async fill
-#           replaces — the thing a lazy tree is supposed to do and this one does not.
+#       HistoryBrowserView's two redesigns are DONE, and both turned out to want the seam after all:
+#         - the element-scoped filter (rowsInvolving asks, PER ROW, whether that version's change set touches
+#           the element — N round trips inside a render) is a read nobody asked for, so ViewRefresh, with the
+#           subtitle saying "filtering…" while it runs.
+#         - the lazy tree's children callback has to RETURN its rows synchronously, so it now answers with ONE
+#           placeholder child (HistoryTreeContentProvider.Fetching, rendered through the label provider's
+#           String.valueOf fallback) and corrects the count when the read lands. Supersession is scoped per
+#           VERSION there, not per control, because expanding two rows must not make the second drop the
+#           first — which is what the stream parameter on ViewRefresh.into exists for.
 #
 #       The com.vellum.workbench.dev views are DONE, and they divided three ways rather than one:
 #         - ServerStatusView#render and ChangePackageInspectorView#correlateToVersion and
@@ -66,6 +67,19 @@
 #       and its note says why a worker thread is not an improvement; Update's residual apply is named in
 #       BackgroundWork's own javadoc. These are the two entries whose removal needs a design, not a fix.
 #
+# ONE LINE HERE IS NOT A FREEZE, and it is the only one: HistoryBrowserView#operationsOf. Its change-set
+# read now runs in a background job — the content provider schedules it — so nothing waits on the display
+# thread for it. It stays because the entry-point rule cannot see that. The rule is "reaches the wire and has
+# no workbench caller", and operationsOf's only caller is a cut lambda, so it reads as a root exactly as it
+# did when the provider invoked it while painting. The graph treats a callback STORED in a constructor and a
+# callback HANDED TO A JOB identically, because both are detachments.
+#
+# What would fix it: detached-callbacks.txt already separates those two cases in prose — "IT RUNS ELSEWHERE"
+# and "IT IS STORED" — and marking that distinction in the DATA would let the scan exclude a method reachable
+# only from the first. Named rather than built, and left as a known false positive rather than hidden: do NOT
+# make it disappear by turning operationsOf into a lambda, because that is the relocation target the
+# HistoryTreeContentProvider#<init> entry in that file depends on.
+#
 # Why the <init> lines name a constructor: a view that registers `this::onSelection` has its callback
 # attributed to the method that created it, which is the constructor. The freeze is in the callback; the
 # entry clears when the callback stops reaching the wire.
@@ -76,15 +90,10 @@ com/vellum/workbench/emf/ImportHistoryHandler#execute(Lorg/eclipse/core/commands
 com/vellum/workbench/emf/LoadSampleLibraryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/emf/ReflectiveModelEditor#init(Lorg/eclipse/ui/IEditorSite;Lorg/eclipse/ui/IEditorInput;)V
 com/vellum/workbench/samples/extlibrary/GenerateExtendedLibraryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
-com/vellum/workbench/ui/HistoryBrowserView#<init>()V
-com/vellum/workbench/ui/HistoryBrowserView#createPartControl(Lorg/eclipse/swt/widgets/Composite;)V
 com/vellum/workbench/ui/HistoryBrowserView#operationsOf(Lcom/humanfactor/emf/repository/version/VersionId;)Ljava/util/List;
 com/vellum/workbench/ui/dialogs/MergeWizard#performFinish()Z
-com/vellum/workbench/ui/handlers/ClearElementScopeHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/handlers/NewProjectHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/handlers/ShareHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
-com/vellum/workbench/ui/handlers/ShowElementHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
-com/vellum/workbench/ui/handlers/ShowHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/handlers/SyncHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/handlers/UpdateHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/services/WorkbenchAutoUpdateReactions#openMergeWizard(Ljava/lang/String;Lcom/humanfactor/emf/repository/clientkit/sync/SyncGateway;Lcom/humanfactor/emf/repository/client/ProjectSpace;)Z

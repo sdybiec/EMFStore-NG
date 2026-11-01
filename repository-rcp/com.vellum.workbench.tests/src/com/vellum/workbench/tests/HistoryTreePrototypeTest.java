@@ -144,11 +144,21 @@ public class HistoryTreePrototypeTest extends WorkbenchBotTest {
 
     // ---- helpers -------------------------------------------------------------------------------------------------
 
-    /** Whether any version row has materialized child (change) rows after being expanded. */
+    /**
+     * Whether any version row has materialized child <em>change</em> rows after being expanded.
+     *
+     * <p>The placeholder is excluded by name, and that is the whole point of the name. A version's change
+     * package is now read in the background, so an expanded row shows one
+     * {@link com.vellum.workbench.ui.HistoryBrowserView#READING_CHANGES} child until the read lands — which is
+     * a child, so counting children alone would have let this test pass on exactly the state that means the
+     * change rows have NOT arrived.
+     */
     private static boolean anyExpandedIntoChanges(SWTBotTree tree) {
         for (SWTBotTreeItem row : tree.getAllItems()) {
-            if (row.getItems().length > 0) {
-                return true;
+            for (SWTBotTreeItem child : row.getItems()) {
+                if (!com.vellum.workbench.ui.HistoryBrowserView.READING_CHANGES.equals(child.getText())) {
+                    return true;
+                }
             }
         }
         return false;

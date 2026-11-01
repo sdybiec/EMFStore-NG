@@ -3,10 +3,13 @@ package com.vellum.workbench.ui;
 import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.vellum.workbench.ui.actions.ViewRefresh;
 import com.vellum.workbench.ui.changetree.ChangeNodes;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.eclipse.jface.viewers.ILazyTreeContentProvider;
 import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.jface.viewers.Viewer;
@@ -18,6 +21,18 @@ import org.eclipse.jface.viewers.Viewer;
  * commit/update tree's {@linkplain ChangeNodes operation subtree}. A version's operations are fetched <em>only when
  * the row is expanded</em> (through the {@link OperationSource}, i.e. {@code HistoryModel.compareSingle}) and cached,
  * so opening the browser costs no per-version change-set calls.
+ *
+ * <h2>The fetch does not happen while the tree paints</h2>
+ * It used to. {@code updateChildCount} is called when a row is expanded and has to answer <em>now</em>, so the
+ * change-set round trip ran on the display thread and expanding a version froze the workbench for its length —
+ * the one entry on the display-thread inventory that a wrapper could not fix, because the platform demands a
+ * synchronous answer.
+ *
+ * <p>So the answer is given immediately and is a lie for one round trip: an unfetched row reports <b>one</b>
+ * child, {@link Fetching}, which renders as its own text through the label provider's {@code String.valueOf}
+ * fallback. The real fetch runs through {@link ViewRefresh}, and when it lands the child count is corrected and
+ * the row refreshed. Supersession is scoped <b>per version</b> rather than per control, because expanding two
+ * rows must not make the second drop the first.
  *
  * <p>The collapsed expander is drawn from the version summary's own operation count ({@code entry().operations()}) —
  * a cheap estimate that needs no fetch. That raw count can differ from the fetched, {@code Canonization}-reduced list
@@ -32,8 +47,18 @@ final class HistoryTreeContentProvider implements ILazyTreeContentProvider {
         List<AbstractOperation> operationsOf(VersionId version);
     }
 
+    /** Stands in for a version's change package while it is being read; rendered by {@code String.valueOf}. */
+    record Fetching(VersionId version) {
+
+        @Override
+        public String toString() {
+            return HistoryBrowserView.READING_CHANGES;
+        }
+    }
+
     private final OperationSource source;
     private final Map<VersionId, List<AbstractOperation>> cache = new HashMap<>();
+    private final Set<VersionId> fetching = new HashSet<>();
     private TreeViewer viewer;
 
     HistoryTreeContentProvider(OperationSource source) {
@@ -44,15 +69,52 @@ final class HistoryTreeContentProvider implements ILazyTreeContentProvider {
     public void inputChanged(Viewer newViewer, Object oldInput, Object newInput) {
         this.viewer = (TreeViewer) newViewer;
         cache.clear(); // a fresh project or element scope: drop any previously fetched change sets
+        fetching.clear();
     }
 
     @Override
     public void updateChildCount(Object element, int currentChildCount) {
-        // Authoritative: called for the input and for a node being expanded — so a version's fetch happens here,
-        // on expand, not for every visible collapsed row.
+        // Called for the input and for a node being expanded, and it has to answer synchronously. For a version
+        // whose change set has not been read yet, the answer is one placeholder child and a fetch in flight.
+        if (element instanceof HistoryRow row && !cache.containsKey(row.entry().id())) {
+            if (currentChildCount != 1) {
+                viewer.setChildCount(element, 1);
+            }
+            fetch(row);
+            return;
+        }
         int count = authoritativeChildCount(element);
         if (count != currentChildCount) {
             viewer.setChildCount(element, count);
+        }
+    }
+
+    /**
+     * Reads {@code row}'s change package off the display thread, then corrects its child count.
+     *
+     * <p>Guarded by {@code fetching} rather than relying on supersession: {@code updateChildCount} is called
+     * again for the same row while the read is in flight — collapsing and re-expanding does it — and two reads
+     * of the same version are waste, not a race.
+     */
+    private void fetch(HistoryRow row) {
+        VersionId id = row.entry().id();
+        if (!fetching.add(id)) {
+            return;
+        }
+        ViewRefresh.into(viewer.getTree(), id, "Reading the change package for " + id.value() + "…",
+                () -> List.copyOf(source.operationsOf(id)),
+                operations -> settle(row, id, operations),
+                // No server history, or a transient failure: the version shows with no changes, which is what
+                // this did before the fetch moved — the behaviour is preserved, only the thread changed.
+                failed -> settle(row, id, List.of()));
+    }
+
+    private void settle(HistoryRow row, VersionId id, List<AbstractOperation> operations) {
+        fetching.remove(id);
+        cache.put(id, operations);
+        if (viewer != null && !viewer.getTree().isDisposed()) {
+            viewer.setChildCount(row, operations.size());
+            viewer.refresh(row);
         }
     }
 
@@ -72,10 +134,13 @@ final class HistoryTreeContentProvider implements ILazyTreeContentProvider {
         return null; // navigation-by-parent (reveal/select) is unused
     }
 
-    /** May fetch a version's change set — only ever asked for the input list or a node the user is expanding. */
+    /** Never fetches now: an unfetched version is handled above, so a cached list is all this needs. */
     private int authoritativeChildCount(Object node) {
         if (node instanceof HistoryRow row) {
-            return operations(row).size();
+            return cache.getOrDefault(row.entry().id(), List.of()).size();
+        }
+        if (node instanceof Fetching) {
+            return 0;
         }
         if (node instanceof LocalRevisionRow local) {
             return local.pending().size();
@@ -91,6 +156,9 @@ final class HistoryTreeContentProvider implements ILazyTreeContentProvider {
         if (node instanceof HistoryRow row) {
             return row.entry().operations();
         }
+        if (node instanceof Fetching) {
+            return 0;
+        }
         if (node instanceof LocalRevisionRow local) {
             return local.pending().size();
         }
@@ -105,7 +173,10 @@ final class HistoryTreeContentProvider implements ILazyTreeContentProvider {
             return index >= 0 && index < list.size() ? list.get(index) : null;
         }
         if (parent instanceof HistoryRow row) {
-            List<AbstractOperation> ops = operations(row);
+            List<AbstractOperation> ops = cache.get(row.entry().id());
+            if (ops == null) {
+                return index == 0 ? new Fetching(row.entry().id()) : null; // the read is in flight
+            }
             return index >= 0 && index < ops.size() ? ops.get(index) : null;
         }
         if (parent instanceof LocalRevisionRow local) {
@@ -113,16 +184,5 @@ final class HistoryTreeContentProvider implements ILazyTreeContentProvider {
             return index >= 0 && index < ops.size() ? ops.get(index) : null;
         }
         return ChangeNodes.childAt(parent, index);
-    }
-
-    /** The version's operations, fetched once on first expansion and cached; a failed fetch yields no children. */
-    private List<AbstractOperation> operations(HistoryRow row) {
-        return cache.computeIfAbsent(row.entry().id(), id -> {
-            try {
-                return List.copyOf(source.operationsOf(id));
-            } catch (RuntimeException failed) {
-                return List.of(); // no server history, or a transient fetch failure — show the version with no changes
-            }
-        });
     }
 }

@@ -54,6 +54,16 @@ import org.eclipse.ui.plugin.AbstractUIPlugin;
  */
 public final class HistoryBrowserView extends ViewPart {
 
+    /**
+     * What a version row shows instead of its change package while that is being read.
+     *
+     * <p>Public, and here rather than on the content provider, for one reason: {@code HistoryTreePrototypeTest}
+     * asserts that a version "expands into change rows", and it checks that by counting children. The
+     * placeholder IS a child, so without a name the test could count it and pass on the thing that means the
+     * rows have not arrived yet. One definition, read from both sides.
+     */
+    public static final String READING_CHANGES = "reading the change package…";
+
     public static final String ID = "com.vellum.workbench.ui.historyBrowser";
 
     private static final int BRANCH_COLUMN = 1; // the Branches column index — owner-drawn as the version graph
@@ -456,13 +466,33 @@ public final class HistoryBrowserView extends ViewPart {
             setContentDescription("");
             return;
         }
-        if (elementScope != null) {
-            setInput(history.rowsInvolving(elementScope));
-            setContentDescription("History of " + elementScopeLabel);
-        } else {
-            setInput(history.rows());
+        if (elementScope == null) {
+            setInput(history.rows()); // already in hand — the pull put them there
             setContentDescription("");
+            return;
         }
+        // Off the display thread, and this is the heaviest read in the workbench. rowsInvolving asks, PER ROW,
+        // whether that version's change set touches the element — one `changesBetween` round trip each — so a
+        // hundred-version history scoped to one element was a hundred calls, all of them while the tree painted.
+        // That is why this one was named a redesign rather than a wrapper, and the redesign turned out to be the
+        // seam the views already had: the filter is a read, nobody asked for it (any change-listener fire
+        // re-runs it), and a later scope must win over an earlier one.
+        //
+        // The subtitle says so while it runs, because N round trips is long enough to need saying.
+        HistoryModel scoped = history;
+        ModelElementId element = elementScope;
+        String label = elementScopeLabel;
+        setContentDescription("History of " + label + " — filtering…");
+        ViewRefresh.into(viewer.getControl(), "Filtering the history to " + label + "…",
+                () -> scoped.rowsInvolving(element),
+                rows -> {
+                    setInput(rows);
+                    setContentDescription("History of " + label);
+                },
+                unavailable -> {
+                    setInput(List.of());
+                    setContentDescription("History of " + label);
+                });
     }
 
     private void detachHistory() {

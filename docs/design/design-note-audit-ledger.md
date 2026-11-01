@@ -29898,3 +29898,83 @@ auto-update services — each have their reason in the data file.
 `rcp-resolve` tiers and the release gate.
 
 **Windows is unchanged** — last green `1c13949`, 31 ledger entries ago.
+
+## 2026-11-01 — the history browser redesign, and the one entry that is no longer a freeze
+
+Two entries were called redesigns rather than wrappers, twice, in two commits. **Both turned out to want the
+seam after all** — one of them with a parameter it did not have. Inventory **20 → 15**.
+
+### The element-scoped filter: the heaviest read in the workbench
+
+`rowsInvolving(element)` loops every row and asks `touches(version, element)`, and `touches` is
+`gateway.changesBetween(projectId, parentOf(version), version)` — **one round trip per row.** A hundred-version
+history scoped to one element was a hundred calls, all of them while the tree painted. That is why it was named
+a redesign.
+
+It is a read nobody asked for (any change-listener fire re-runs it), a later scope must win over an earlier one,
+and a modal dialog over a view refresh is the thing `ViewRefresh` exists to avoid — so it is a `ViewRefresh`,
+and the subtitle says *"filtering…"* while it runs, because N round trips is long enough to need saying. The
+unscoped path renders directly: `history.rows()` is already in hand, put there by the pull.
+
+### The lazy tree: the one place a wrapper genuinely could not work
+
+`ILazyTreeContentProvider.updateChildCount` is called when a row is expanded and **has to answer now**. There is
+no version of "move this off the thread" that also returns a number synchronously.
+
+So the answer is given immediately and is a lie for one round trip: an unfetched version reports **one** child,
+a `Fetching` placeholder, rendered through the label provider's existing `String.valueOf` fallback — no label
+provider changed. The real read runs through `ViewRefresh`, and when it lands the child count is corrected and
+the row refreshed. A `fetching` set guards against the same version being read twice, because
+`updateChildCount` is called again for a row while its read is in flight — collapsing and re-expanding does it
+— and that is waste rather than a race.
+
+**`ViewRefresh` needed a parameter it did not have, and getting it wrong would have been silent.** Supersession
+was scoped per control, which is right for a view with one set of rows and <b>wrong</b> for a lazy tree:
+expanding two version rows would have made the second read drop the first, and the dropped one leaves no trace.
+So `into` now takes a `stream` — what supersession is scoped to, the guard itself by default, each row's version
+id here. The guard still scopes disposal; only supersession got finer.
+
+### The test that would have passed on the placeholder
+
+`HistoryTreePrototypeTest` asserts that a version *"expands into change rows"*, and it checked that by counting
+children. **The placeholder is a child.** So the change had quietly weakened a test into passing on exactly the
+state that means the rows have not arrived — it went green, which is the dangerous kind.
+
+Fixed by naming the placeholder once: `HistoryBrowserView.READING_CHANGES`, public, on the view that owns the
+tree, read from both sides. The test now ignores that child and asserts a real one. **It still passes**, which
+is the thing worth having from this commit: the async fill genuinely delivers change rows, observed by a test
+that waits for them and refuses the placeholder. That is the first time in this series that a redesign's
+behaviour — not just its compilation — has been checked.
+
+### One entry stays and is NOT a freeze, which the data file now says
+
+`HistoryBrowserView#operationsOf` is still listed. Its read now runs in a background job that the content
+provider schedules, so nothing waits on the display thread for it. It stays because the entry-point rule is
+*"reaches the wire and has no workbench caller"*, and its only caller is a cut lambda — so it reads as a root
+exactly as it did when the provider invoked it while painting. **The graph treats a callback stored in a
+constructor and a callback handed to a job identically, because both are detachments.**
+
+What would fix it is already half-built: `detached-callbacks.txt` separates those two cases *in prose* — "IT
+RUNS ELSEWHERE" and "IT IS STORED" — and marking that distinction in the **data** would let the scan exclude a
+method reachable only from the first. Named rather than built.
+
+And the file now warns against the tempting fix: **do not make the entry disappear by turning `operationsOf`
+into a lambda.** It would work, and it would be gaming the metric — that method is the relocation target the
+`HistoryTreeContentProvider#<init>` entry depends on, and that entry's own note says to check the relocation
+before trusting it.
+
+### What this cannot say
+
+**Nothing about supersession, still.** Two commits have now added supersession machinery and neither has a test
+that races two reads. The per-version stream parameter above is reasoned, not observed.
+
+**Nothing about how the placeholder looks.** It renders through a fallback branch nobody designed for it;
+`HistoryTreePrototypeTest` screenshots the expanded tree, and nothing reads the screenshot.
+
+**Nothing about the N round trips being fewer.** They are the same N, now off the display thread. A server-side
+filter is still the fix for the cost; this is the fix for the freeze.
+
+**No sweep and no torture run.** What ran: the class 4/4, the integration module, the docs-tagged pass, all four
+`rcp-resolve` tiers twice (93 SWTBot tests, every history test 0 skipped) and the release gate.
+
+**Windows is unchanged** — last green `1c13949`, 32 ledger entries ago.

@@ -57,9 +57,15 @@ public final class ViewRefresh {
      * reads racing for the same viewer are exactly what supersession is about. Entries are removed when the
      * control is disposed, which is also the only reason a dispose listener is registered here.
      */
-    private static final Map<Control, AtomicLong> GENERATIONS = new ConcurrentHashMap<>();
+    private static final Map<Control, Map<Object, AtomicLong>> GENERATIONS = new ConcurrentHashMap<>();
 
     private ViewRefresh() {
+    }
+
+    /** Reads with supersession scoped to the guard itself — one read at a time for that control. */
+    public static <T> void into(Control guard, String taskName, Supplier<T> read, Consumer<T> render,
+                                Consumer<RuntimeException> failed) {
+        into(guard, guard, taskName, read, render, failed);
     }
 
     /**
@@ -70,18 +76,24 @@ public final class ViewRefresh {
      * selection change is not an occasion to interrupt anyone. Both callbacks are skipped when the read has been
      * superseded or {@code guard} has been disposed.
      *
-     * @param guard    the control whose disposal cancels the render, and whose identity scopes supersession
+     * @param guard    the control whose disposal cancels the render
+     * @param stream   what supersession is scoped to. The guard itself for a view with one set of rows; something
+     *                 finer when a view has <b>independent</b> reads in flight at once, which a lazy tree does —
+     *                 expanding two version rows must not make the second drop the first, so each row's own id is
+     *                 its stream. Getting this wrong is silent, and in exactly the wrong direction: the reads all
+     *                 run and the earlier results are discarded
      * @param taskName what the platform shows in the status line while the read runs
      */
-    public static <T> void into(Control guard, String taskName, Supplier<T> read, Consumer<T> render,
-                                Consumer<RuntimeException> failed) {
+    public static <T> void into(Control guard, Object stream, String taskName, Supplier<T> read,
+                                Consumer<T> render, Consumer<RuntimeException> failed) {
         if (guard == null || guard.isDisposed()) {
             return;
         }
-        AtomicLong generation = GENERATIONS.computeIfAbsent(guard, control -> {
+        Map<Object, AtomicLong> streams = GENERATIONS.computeIfAbsent(guard, control -> {
             control.addDisposeListener(disposed -> GENERATIONS.remove(control));
-            return new AtomicLong();
+            return new ConcurrentHashMap<>();
         });
+        AtomicLong generation = streams.computeIfAbsent(stream, key -> new AtomicLong());
         long mine = generation.incrementAndGet();
         // Read here, on the display thread, while the control is known alive. `Control.getDisplay()` throws on a
         // disposed widget, so reading it inside the job would be the SWTException this method exists to avoid —
