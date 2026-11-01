@@ -74,6 +74,27 @@ class DisplayThreadTransportCallsTest {
     /** The code this project compiles, as the constant pool spells it. */
     private static final List<String> OURS = List.of("com/humanfactor/emf/", "com/vellum/");
 
+    /**
+     * SWT, which runs what it is handed on the display thread rather than off it.
+     *
+     * <p>This names the thread the whole check is about, from the other side: {@link #UTILITY} is what leaves the
+     * display thread and this is what <em>is</em> it. SWT is single-threaded by design — {@code Display}'s
+     * {@code asyncExec}, {@code syncExec} and {@code timerExec} run their argument on the UI thread by
+     * definition, and a widget listener is invoked on the thread that created the widget — so a lambda handed to
+     * it has not been handed away in any sense this check cares about, and rule 3's "code we do not compile"
+     * clause must not detach it. One type prefix, no method list, and nothing about it can drift.
+     *
+     * <p><b>JFace is deliberately not here, and the reason is not timidity.</b> It is genuinely mixed:
+     * {@code ProgressMonitorDialog.run(true, …)} forks, which is the mechanism {@link #UTILITY} is built on, so
+     * exempting {@code org/eclipse/jface/} would credit backgrounded work to the method that backgrounded it —
+     * the exact error the constructor clause was added to undo. What a JFace listener can still hide is not left
+     * to prose either; {@link #theOnlyThingsHidingWorkFromThisScanAreOnesThisProjectHasConsidered} counts it.
+     */
+    private static final List<String> SAME_THREAD = List.of("org/eclipse/swt/");
+
+    /** The consumers that may detach a transport-reaching lambda, as data rather than as a paragraph. */
+    private static final String HIDDEN = "display-thread-scan-blind-spots.txt";
+
     /** The workbench, which is the half that runs on the display thread. */
     private static final String WORKBENCH = "com/vellum/workbench/";
 
@@ -95,11 +116,7 @@ class DisplayThreadTransportCallsTest {
         CallGraph graph = graph(true);
         Set<CallGraph.Ref> found = displayThreadEntryPoints(graph);
 
-        Path inventory = inventoryFile();
-        List<String> acknowledged = Files.exists(inventory)
-                ? Files.readAllLines(inventory, StandardCharsets.UTF_8).stream()
-                        .map(String::strip).filter(line -> !line.isEmpty() && !line.startsWith("#")).toList()
-                : List.of();
+        List<String> acknowledged = lines(inventoryFile());
         List<String> current = found.stream().map(CallGraph.Ref::toString).toList();
 
         Set<String> appeared = new TreeSet<>(current);
@@ -186,6 +203,60 @@ class DisplayThreadTransportCallsTest {
                         + "allows: detaching fewer edges cannot make a method reach less.");
     }
 
+    /**
+     * The things that can hide a round trip from this scan, counted instead of described.
+     *
+     * <p>Rule 3 detaches a functional value its creator handed away, and every detachment is work this graph
+     * stops accounting for. The previous entry wrote that down as prose — <em>"a lambda handed to an executor or
+     * a job is invisible"</em> — and prose is not answerable: it names no instance, it cannot tell whether the
+     * blind spot grew, and the one concrete example it gave ({@code Display.asyncExec}) turned out to be
+     * something the scan should never have been blind to at all, which is why SWT is now exempt.
+     *
+     * <p>So the <b>consumers</b> that detach a lambda which reaches the network are a checked-in set. Each one is
+     * a thing that takes work away where this scan loses it, and each is its own question: a worker thread or a
+     * job is a correct hand-off and belongs here forever; a UI callback is a freeze and belongs in the inventory
+     * instead. A new entry means someone has routed a round trip through a scheduler this project has not
+     * thought about, and that is exactly the news worth having — it is the shape the next
+     * {@code OpenAttachmentHandler} would hide behind now that the direct one is caught.
+     *
+     * <p>Equality in both directions, like the inventory: a consumer that stops hiding anything comes out of the
+     * file. This asserts nothing about whether any entry is <em>right</em> to hide its work — only that nothing
+     * hides work unexamined.
+     */
+    @Test
+    void theOnlyThingsHidingWorkFromThisScanAreOnesThisProjectHasConsidered() throws IOException {
+        CallGraph graph = graph(true);
+        Set<CallGraph.Ref> reaching = graph.reaching(this::isBlockingPrimitive);
+        Set<String> hiding = new TreeSet<>();
+        for (CallGraph.Detachment detachment : graph.detachments()) {
+            if (reaching.contains(detachment.target()) && detachment.creator().owner().startsWith(WORKBENCH)) {
+                hiding.add(detachment.consumer().owner() + "#" + detachment.consumer().name());
+            }
+        }
+
+        List<String> considered = lines(repoRoot().resolve("repository-integration-tests").resolve("src")
+                .resolve("test").resolve("resources").resolve(HIDDEN));
+        Set<String> appeared = new TreeSet<>(hiding);
+        appeared.removeAll(considered);
+        Set<String> gone = new TreeSet<>(considered);
+        gone.removeAll(hiding);
+
+        assertEquals(Set.of(), appeared,
+                "these take a workbench lambda that reaches the network, and this scan stops following it there "
+                        + "— so a round trip now runs somewhere it is not counted. Decide which it is: a worker "
+                        + "thread or a job is a correct hand-off and the line belongs in " + HIDDEN + "; a UI "
+                        + "callback runs on the display thread and belongs in " + SAME_THREAD + " instead, which "
+                        + "puts the work back on the method that wrote it.\n\nPaste this as the whole file:\n\n"
+                        + String.join("\n", hiding) + "\n");
+        assertEquals(Set.of(), gone,
+                "these no longer hide any workbench round trip, so the blind spot has shrunk — record it by "
+                        + "removing them.\n\nPaste this as the whole file:\n\n" + String.join("\n", hiding) + "\n");
+        assertFalse(hiding.isEmpty(),
+                "nothing in the workbench hands a transport-reaching lambda to anything, which would mean rule 3 "
+                        + "detaches nothing and this check is asserting over an empty set. More likely the "
+                        + "detachments are no longer recorded.");
+    }
+
     // ---------------------------------------------------------------------------------------------------------
 
     /**
@@ -244,7 +315,7 @@ class DisplayThreadTransportCallsTest {
                         + "The workbench is Tycho-only and does not build in the default reactor: run "
                         + "`mvn -DskipTests -Ptycho -f repository-rcp/pom.xml verify` first, which is what the "
                         + "rcp-resolve workflow does before this check.");
-        return CallGraph.over(roots, OURS, credited ? cutMethods(roots) : Set.of());
+        return CallGraph.over(roots, OURS, credited ? cutMethods(roots) : Set.of(), SAME_THREAD);
     }
 
     /**
@@ -359,6 +430,14 @@ class DisplayThreadTransportCallsTest {
     private static List<Path> compiledOutputOf(List<Path> modules) {
         return modules.stream().map(m -> m.resolve("target").resolve("classes"))
                 .filter(Files::isDirectory).toList();
+    }
+
+    /** The content lines of a checked-in data file: comments and blanks are commentary, not entries. */
+    private static List<String> lines(Path file) throws IOException {
+        return Files.exists(file)
+                ? Files.readAllLines(file, StandardCharsets.UTF_8).stream().map(String::strip)
+                        .filter(line -> !line.isEmpty() && !line.startsWith("#")).toList()
+                : List.of();
     }
 
     private static Path inventoryFile() {

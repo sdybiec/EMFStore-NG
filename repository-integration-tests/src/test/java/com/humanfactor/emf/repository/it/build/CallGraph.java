@@ -86,15 +86,23 @@ final class CallGraph {
     private final Map<Ref, List<ClassFile.Call>> bodies;
     private final Set<String> unresolved;
     private final int classesRead;
+    private final List<Detachment> detached;
 
     private CallGraph(Map<String, ClassFile> classes, Map<Ref, List<Ref>> forward, Map<Ref, Set<Ref>> backward,
-                      Map<Ref, List<ClassFile.Call>> bodies, Set<String> unresolved, int classesRead) {
+                      Map<Ref, List<ClassFile.Call>> bodies, Set<String> unresolved, int classesRead,
+                      List<Detachment> detached) {
         this.classes = classes;
         this.forward = forward;
         this.backward = backward;
         this.bodies = bodies;
         this.unresolved = unresolved;
         this.classesRead = classesRead;
+        this.detached = detached;
+    }
+
+    /** Every functional value rule 3 detached from its creator. */
+    List<Detachment> detachments() {
+        return detached;
     }
 
     /**
@@ -105,8 +113,11 @@ final class CallGraph {
      *                 reference to one of these that is missing from {@code roots} counts as {@link #unresolved}
      * @param cutting  methods that run work on another thread; a lambda handed to one is detached from its
      *                 creator (see rule 3 above)
+     * @param sameThread internal-name prefixes of code that runs what it is handed on the <em>calling</em>
+     *                 thread, which exempts it from rule 3's "code we do not compile" clause
      */
-    static CallGraph over(List<Path> roots, List<String> ourNames, Set<Ref> cutting) throws IOException {
+    static CallGraph over(List<Path> roots, List<String> ourNames, Set<Ref> cutting, List<String> sameThread)
+            throws IOException {
         Map<String, ClassFile> classes = new TreeMap<>();
         int read = 0;
         for (Path root : roots) {
@@ -141,13 +152,21 @@ final class CallGraph {
 
         Set<String> unresolved = new TreeSet<>();
         Map<Ref, List<Ref>> forward = new TreeMap<>();
+        List<Detachment> detached = new ArrayList<>();
         for (Map.Entry<Ref, List<ClassFile.Call>> entry : bodies.entrySet()) {
             List<ClassFile.Call> calls = entry.getValue();
-            Set<Integer> cut = cutIndices(calls, cutting, ourNames);
+            Map<Integer, ClassFile.Call> cut = cutIndices(calls, cutting, ourNames, sameThread);
             List<Ref> targets = new ArrayList<>();
             for (int i = 0; i < calls.size(); i++) {
                 ClassFile.Call call = calls.get(i);
-                if (cut.contains(i) || call.owner() == null || !ours(call.owner(), ourNames)) {
+                if (call.owner() == null || !ours(call.owner(), ourNames)) {
+                    continue;
+                }
+                if (cut.containsKey(i)) {
+                    ClassFile.Call consumer = cut.get(i);
+                    detached.add(new Detachment(entry.getKey(),
+                            new Ref(call.owner(), call.name(), call.descriptor()),
+                            new Ref(consumer.owner(), consumer.name(), consumer.descriptor())));
                     continue;
                 }
                 if (!classes.containsKey(call.owner())) {
@@ -162,7 +181,18 @@ final class CallGraph {
         Map<Ref, Set<Ref>> backward = new HashMap<>();
         forward.forEach((caller, callees) ->
                 callees.forEach(callee -> backward.computeIfAbsent(callee, k -> new HashSet<>()).add(caller)));
-        return new CallGraph(classes, forward, backward, bodies, unresolved, read);
+        return new CallGraph(classes, forward, backward, bodies, unresolved, read, detached);
+    }
+
+    /**
+     * One functional value that rule 3 detached: who created it, what it runs, and what took it away.
+     *
+     * <p>The {@code consumer} is the field that matters and the reason this is recorded rather than discarded.
+     * Every detachment is work this graph stops accounting for, so the set of consumers is <b>the exact list of
+     * things that can hide a round trip from this scan</b> — and a list computed from the tree is answerable,
+     * where the prose version ("a lambda handed to a scheduler is invisible") is not.
+     */
+    record Detachment(Ref creator, Ref target, Ref consumer) {
     }
 
     /**
@@ -180,11 +210,13 @@ final class CallGraph {
      * implementation method and routinely sits between a lambda and the call that takes it — the task name in
      * {@code run(shell, "Checking out " + id + "…", () -> …)} is exactly that.
      */
-    private static Set<Integer> cutIndices(List<ClassFile.Call> calls, Set<Ref> cutting, List<String> ourNames) {
-        Set<Integer> cut = new HashSet<>();
+    private static Map<Integer, ClassFile.Call> cutIndices(List<ClassFile.Call> calls, Set<Ref> cutting,
+                                                           List<String> ourNames, List<String> sameThread) {
+        Map<Integer, ClassFile.Call> cut = new HashMap<>();
         for (int i = 0; i < calls.size(); i++) {
             ClassFile.Call call = calls.get(i);
             boolean consumes = call.owner() != null
+                    && !ours(call.owner(), sameThread)
                     && ("<init>".equals(call.name())
                             || !ours(call.owner(), ourNames)
                             || cutting.contains(new Ref(call.owner(), call.name(), call.descriptor())));
@@ -197,7 +229,7 @@ final class CallGraph {
                     continue;   // a concatenation bootstrap, which is how the task name gets built
                 }
                 if (before.kind() == ClassFile.Kind.DYNAMIC) {
-                    cut.add(j);
+                    cut.put(j, call);
                 }
                 break;          // adjacency, so an unrelated lambda built earlier and used later is not cut
             }

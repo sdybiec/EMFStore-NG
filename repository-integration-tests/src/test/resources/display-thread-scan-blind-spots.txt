@@ -1,0 +1,40 @@
+# What can hide a workbench round trip from DisplayThreadTransportCallsTest.
+#
+# DATA, not approval. Each line is a method that takes a workbench lambda which reaches the network, and
+# past which this scan stops following it (CallGraph rule 3). Work handed to one of these is work the
+# inventory beside this file does not count at the method that wrote it — so this is the exact set of
+# places the next freeze could hide, computed from the tree rather than described in a paragraph.
+# Asserted equal in both directions:
+#
+#   a line that APPEARS means a round trip has been routed through something nobody has thought about.
+#       Decide which it is. A worker thread or a job is a correct hand-off and the line belongs here; a UI
+#       callback runs on the display thread and belongs in the test's SAME_THREAD instead, which puts the
+#       work back on the method that wrote it.
+#   a line that GOES means the blind spot shrank — remove it.
+#
+# Four shapes exist today, and only the last needs careful reading.
+#
+#   BackgroundWork#run / #reporting / #abandonable
+#       the utility whose entire purpose is to leave the display thread. Detaching its lambda is the point.
+#   org/eclipse/core/runtime/jobs/Job#create
+#       an Eclipse job, which runs on a worker. StartLocalServerHandler's launch and WorkbenchAdvisor's
+#       reconnect both use it correctly; each still appears in the inventory for work it does INLINE
+#       alongside the job, which is the distinction this file is meant to keep visible.
+#   java/lang/Thread#<init>
+#       a bare thread, which is a thread. LocalServer hands `LocalServer::stopIfRunning` to a JVM shutdown
+#       hook; that work does not run on the display thread and never did.
+#   HistoryTreeContentProvider#<init>
+#       the constructor clause, and NOT a thread hand-off at all.
+#       `new HistoryTreeContentProvider(this::operationsOf)` stores a callback the tree viewer later invokes
+#       while painting — on the display thread. Nothing is lost by detaching it: because nothing in the
+#       workbench calls operationsOf, that method becomes an entry point in its own right and is listed in
+#       the inventory under its own name. The clause relocates the entry from the creator to the stored
+#       method; it does not drop it.
+#
+# Nothing here claims an entry is right to hide its work. It claims nothing hides work unexamined.
+com/vellum/workbench/ui/HistoryTreeContentProvider#<init>
+com/vellum/workbench/ui/actions/BackgroundWork#abandonable
+com/vellum/workbench/ui/actions/BackgroundWork#reporting
+com/vellum/workbench/ui/actions/BackgroundWork#run
+java/lang/Thread#<init>
+org/eclipse/core/runtime/jobs/Job#create

@@ -29397,3 +29397,113 @@ behaviour and a confusing label.
 classes reach neither the workbench nor the graph.
 
 **Windows is unchanged** — last green `1c13949`, 26 ledger entries ago.
+
+## 2026-11-01 — the asyncExec hole, and the blind spot turned from prose into data
+
+The previous entry closed with the trade it had made: *"the third cut clause detaches a functional value given to
+code we do not compile, and `Display.asyncExec` runs it straight back on the display thread. That is the price of
+retiring the ten artefacts, it is the one hole the previous guard did not have, and it is a deliberate trade."*
+Closed now, on the ask — and the more useful half of this commit is not the fix but **what replaced the sentence**.
+
+### The fix is one package prefix, and it names the subject from the other side
+
+`SAME_THREAD = ["org/eclipse/swt/"]`. Rule 3's "code we do not compile" clause no longer detaches a lambda handed
+to SWT, because SWT is single-threaded by design: `Display`'s `asyncExec`, `syncExec` and `timerExec` run their
+argument on the UI thread by definition, and a widget listener is invoked on the thread that created the widget.
+The guard already names `BackgroundWork` as what *leaves* the display thread; this names what **is** it. One
+prefix, no method list, nothing in it that can drift.
+
+**JFace is deliberately not exempt, and not out of caution.** It is genuinely mixed:
+`ProgressMonitorDialog.run(true, …)` forks, and that is the mechanism `BackgroundWork` is built on, so exempting
+`org/eclipse/jface/` would credit backgrounded work to the method that backgrounded it — the exact error the
+constructor clause was added to undo. A JFace listener can therefore still hide a round trip, and that is now
+counted rather than conceded; see below.
+
+### The hole's size, measured rather than asserted
+
+The falsification is a **pair of runs over one injected tree**, which is the only way to state a hole's size
+rather than argue it. `OpenAttachmentHandler`'s download replaced by
+`shell.getDisplay().asyncExec(() -> blobs.open(attachment))`:
+
+| | the injected freeze | what the scan said instead |
+|---|---|---|
+| with the exemption | `OpenAttachmentHandler#execute` in the inventory | — |
+| without it (the state this commit changes) | **absent** | four SWT consumers in the blind-spot set |
+
+Those four are the hole: `Display#asyncExec`, `Display#syncExec`, `Display#timerExec` and
+`Button#addListener`. Before this commit the scan was blind to all of them.
+
+### Two real freezes it had been hiding, and one entry that moved
+
+The inventory goes **43 → 44**: two added, one relocated.
+
+**`ClientHealthView#createPartControl` and `SyncTraceView#createPartControl`** are the two, and they are the
+same button in two views: `export.addListener(SWT.Selection, e -> exportBundle())` →
+`DiagnosticExport.assemble` → `scrapeMetrics`, which builds its own `HttpClient` with a **five-second connect
+timeout** and a **five-second request timeout**. So pressing *Export Bundle…* against a server that has gone
+away freezes the workbench for up to ten seconds — in the diagnostics view, whose entire purpose is to be used
+when something is wrong.
+
+**`ServerStatusView#onTimer` left the list, and that is not a loss.** `Display.timerExec(…, this::onTimer)` now
+gives it a workbench caller, so it is no longer a *root*; the entry moved up to `createPartControl`, which was
+already listed. Worth recording because it is counter-intuitive: **un-cutting an edge is monotone in what the
+graph reaches and not in the root set**, so a correct change to the cut can shorten the inventory in one place
+while lengthening it in another. The test asserts equality in both directions precisely so that movement has to
+be looked at.
+
+### The part worth more than the fix: the blind spot is now a checked file
+
+The previous entry's hole was **prose**, and prose is not answerable — it names no instance, it cannot say
+whether the blind spot grew, and the one concrete example it offered turned out to be something the scan should
+never have been blind to at all. So `CallGraph` now records every detachment as (creator, target, **consumer**),
+and a fourth test asserts that the set of consumers which detach a transport-reaching workbench lambda equals
+`display-thread-scan-blind-spots.txt`, both directions.
+
+Six entries, four shapes, and only the last needs reading:
+
+- **`BackgroundWork#run` / `#reporting` / `#abandonable`** — the utility. Detaching its lambda is the point.
+- **`Job#create`** — an Eclipse job, which runs on a worker. `StartLocalServerHandler` and `WorkbenchAdvisor`
+  both use it correctly, and both still appear in the inventory for what they do *inline* beside it, which is
+  the distinction the file exists to keep visible.
+- **`Thread#<init>`** — a bare thread. `LocalServer::stopIfRunning` on a JVM shutdown hook.
+- **`HistoryTreeContentProvider#<init>`** — the constructor clause, and **not a thread hand-off at all**.
+  `new HistoryTreeContentProvider(this::operationsOf)` stores a callback the tree viewer invokes while painting,
+  on the display thread. Nothing is lost: because nothing in the workbench *calls* `operationsOf`, that method
+  becomes an entry point in its own right and is in the inventory under its own name. **The clause relocates the
+  entry from the creator to the stored method; it does not drop it.** That is the same shape as the `onTimer`
+  move above, and noticing it is what makes the constructor clause defensible rather than merely convenient.
+
+A new line in that file means a round trip has been routed through something nobody has thought about, and the
+decision it forces is a real one: a worker or a job belongs in the file, a UI callback belongs in `SAME_THREAD`
+instead. Falsified by injecting `CompletableFuture.runAsync(() -> blobs.open(…))`, which lands as
+`java/util/concurrent/CompletableFuture#runAsync` and is red.
+
+### A slip of mine, recorded because the instrument was right and I was not
+
+I wrote that file with four entries, twice, from my own `grep -oE "…#[a-zA-Z]+$"` over the test output — a
+pattern that silently excludes every `#<init>`, which is two of the six. The test's failure message prints the
+complete file to paste and did so correctly each time; I read my filter instead of its output. That is the same
+error CLAUDE.md's timing section makes about internal timers — *compare the suspect's own statement, not a
+proxy* — one level down, and it cost two rounds on a check whose whole output is a set.
+
+### What this cannot say
+
+**Nothing about a JFace listener.** `ISelectionChangedListener`, `IDoubleClickListener` and their relatives run
+on the display thread and are not exempt, for the `ProgressMonitorDialog` reason above. The residual is not
+conceded, though: any JFace method that takes a transport-reaching lambda appears in the blind-spot file and has
+to be argued. None does today.
+
+**Nothing about reflection, a service loader, or a lambda stored and invoked through a field this scan cannot
+follow** — except that the constructor shape above shows such work usually resurfaces as its own entry point.
+
+**Nothing about where a listener's freeze actually is.** `ClientHealthView#createPartControl` names the method
+that registered the button, not the button's handler. Right behaviour, confusing label, same as the `<init>`
+entries.
+
+**Nothing about whether any blind-spot entry is right to hide its work.** The file asserts only that nothing
+hides work unexamined.
+
+**No sweep and no torture run.** What ran: the class 4/4, the integration module, the docs-tagged pass, all four
+`rcp-resolve` tiers, and the release gate — plus two Tycho recompiles for the injection and its revert.
+
+**Windows is unchanged** — last green `1c13949`, 27 ledger entries ago.

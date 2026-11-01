@@ -18,6 +18,10 @@
 #       constructor registers rather than work it does)
 #       a modal dialog would be WRONG — a view refreshing itself, or a timer tick, must not steal the
 #       workbench. These want a job and a progressive render, which is a bigger change than a wrapper.
+#       An SWT listener is the same cluster and reads as its registering method: ClientHealthView and
+#       SyncTraceView are here for `export.addListener(SWT.Selection, e -> exportBundle())`, whose
+#       DiagnosticExport.scrapeMetrics has a five-second connect timeout and a five-second request timeout,
+#       so Export Bundle against an unreachable server freezes the workbench for up to ten seconds.
 #   SyncHandler#execute and UpdateHandler#execute
 #       argued in place, in the source, at length. Sync holds a fleet-wide lock across an update-then-commit
 #       and its note says why a worker thread is not an improvement; Update's residual apply is named in
@@ -29,9 +33,10 @@
 com/vellum/workbench/app/StartLocalServerHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/app/WorkbenchAdvisor#postStartup()V
 com/vellum/workbench/dev/ChangePackageInspectorView#<init>()V
+com/vellum/workbench/dev/ClientHealthView#createPartControl(Lorg/eclipse/swt/widgets/Composite;)V
 com/vellum/workbench/dev/ServerStatusView#<init>()V
 com/vellum/workbench/dev/ServerStatusView#createPartControl(Lorg/eclipse/swt/widgets/Composite;)V
-com/vellum/workbench/dev/ServerStatusView#onTimer()V
+com/vellum/workbench/dev/SyncTraceView#createPartControl(Lorg/eclipse/swt/widgets/Composite;)V
 com/vellum/workbench/dev/UserManagementView#<init>()V
 com/vellum/workbench/dev/UserManagementView#createPartControl(Lorg/eclipse/swt/widgets/Composite;)V
 com/vellum/workbench/emf/ExportHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
