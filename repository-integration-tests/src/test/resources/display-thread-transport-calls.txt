@@ -80,18 +80,24 @@
 #       and its note says why a worker thread is not an improvement; Update's residual apply is named in
 #       BackgroundWork's own javadoc. These are the two entries whose removal needs a design, not a fix.
 #
-# ONE LINE HERE IS NOT A FREEZE, and it is the only one: HistoryBrowserView#operationsOf. Its change-set
-# read now runs in a background job — the content provider schedules it — so nothing waits on the display
-# thread for it. It stays because the entry-point rule cannot see that. The rule is "reaches the wire and has
-# no workbench caller", and operationsOf's only caller is a cut lambda, so it reads as a root exactly as it
-# did when the provider invoked it while painting. The graph treats a callback STORED in a constructor and a
-# callback HANDED TO A JOB identically, because both are detachments.
+# EVERY LINE HERE IS A FREEZE AGAIN. HistoryBrowserView#operationsOf used to be the exception — a change-set
+# read already running in a background job, listed for two commits because the entry-point rule could not see
+# that. The rule is "reaches the wire and has no workbench caller", and operationsOf's only caller was the
+# field the content provider stored, which is not an edge this graph held at all. A method with no callers is
+# a root.
 #
-# What would fix it: detached-callbacks.txt already separates those two cases in prose — "IT RUNS ELSEWHERE"
-# and "IT IS STORED" — and marking that distinction in the DATA would let the scan exclude a method reachable
-# only from the first. Named rather than built, and left as a known false positive rather than hidden: do NOT
-# make it disappear by turning operationsOf into a lambda, because that is the relocation target the
-# HistoryTreeContentProvider#<init> entry in that file depends on.
+# RULE 4 is what retired it: a callback a constructor stored is run where the storing class invokes that seam,
+# so HistoryTreeContentProvider's ViewRefresh read — the lambda that calls source.operationsOf — is now the
+# caller, and the entry point is the lambda's creator, where the cut already takes it off the thread. The fix
+# is structural and names nothing: the same rule found four more stored seams in the kit and the server (two
+# quota clocks, a stored exception factory, ConformanceAudit's examination) and changed no other entry.
+#
+# The fix this file previously PROPOSED would not have worked, which is worth more than the entry it removed.
+# It read: detached-callbacks.txt separates "IT RUNS ELSEWHERE" from "IT IS STORED", so marking that
+# distinction in the data would let the scan exclude a method reachable only from the first. But operationsOf
+# is detached at HistoryTreeContentProvider#<init> — a STORE, the second half — so that scan would have
+# excluded nothing here. The paragraph had misread which of its own two cases applied, and the proposal only
+# looked right because it was never built. Prefer answering "then who runs it?" to classifying the silence.
 #
 # Why the <init> lines name a constructor: a view that registers `this::onSelection` has its callback
 # attributed to the method that created it, which is the constructor. The freeze is in the callback; the
@@ -101,7 +107,6 @@ com/vellum/workbench/app/WorkbenchAdvisor#postStartup()V
 com/vellum/workbench/emf/ExportHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/emf/ImportHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/emf/ReflectiveModelEditor#init(Lorg/eclipse/ui/IEditorSite;Lorg/eclipse/ui/IEditorInput;)V
-com/vellum/workbench/ui/HistoryBrowserView#operationsOf(Lcom/humanfactor/emf/repository/version/VersionId;)Ljava/util/List;
 com/vellum/workbench/ui/actions/ShareActions#shareLocal(Lcom/vellum/workbench/ui/session/RepositorySession;Lcom/humanfactor/emf/repository/clientkit/WorkspaceView;Lcom/humanfactor/emf/repository/clientkit/ProjectSpaceView;Ljava/lang/String;Ljava/lang/String;)Lcom/humanfactor/emf/repository/version/VersionId;
 com/vellum/workbench/ui/dialogs/MergeWizard#performFinish()Z
 com/vellum/workbench/ui/handlers/SyncHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;

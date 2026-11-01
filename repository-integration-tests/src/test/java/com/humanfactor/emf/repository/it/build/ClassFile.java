@@ -63,8 +63,17 @@ final class ClassFile {
      * functional interface, which is what makes a lambda's work attributable to the method that created it. A
      * dynamic call whose bootstrap names no implementation method (string concatenation is the common one) has a
      * null owner.
+     *
+     * @param sam for {@link Kind#DYNAMIC} only, the functional-interface method this site implements, as
+     *            {@code owner#name} — {@code …/HistoryTreeContentProvider$OperationSource#operationsOf} for a
+     *            {@code this::operationsOf} assigned to one of those. Read from the {@code invokedynamic}'s own
+     *            NameAndType: its name is the interface method's, and its descriptor <em>returns</em> the
+     *            interface. It is the other end of the lambda — the implementation method says what the callback
+     *            does, this says what invoking it looks like at a call site, and nothing could join the two
+     *            without it. Null for every other kind, for a concatenation bootstrap, and for a site whose
+     *            descriptor returns something other than an object type
      */
-    record Call(Kind kind, String owner, String name, String descriptor) {
+    record Call(Kind kind, String owner, String name, String descriptor, String sam) {
     }
 
     /** One declared method, with its calls in bytecode order. Abstract and native methods have no calls. */
@@ -304,9 +313,12 @@ final class ClassFile {
                     int bootstrap = dynamic == null ? -1 : dynamic[0];
                     int handle = bootstrap >= 0 && bootstrap < bootstrapImplementation.length
                             ? bootstrapImplementation[bootstrap] : 0;
-                    calls.add(handle == 0 ? new Call(Kind.DYNAMIC, null, null, null)
+                    String sam = dynamic == null ? null : sam(natParts[dynamic[1]], utf8);
+                    Call implementation = handle == 0 ? new Call(Kind.DYNAMIC, null, null, null, null)
                             : reference(Kind.DYNAMIC, handle, utf8, classNameIndex, refParts, natParts,
-                                    handleReference));
+                                    handleReference);
+                    calls.add(new Call(Kind.DYNAMIC, implementation.owner(), implementation.name(),
+                            implementation.descriptor(), sam));
                     i += 5;
                 }
                 case 0xaa -> {                                // tableswitch: pad to 4, then default/low/high
@@ -322,7 +334,7 @@ final class ClassFile {
                 case 0xb3, 0xb5, 0x3a, 0x4b, 0x4c, 0x4d, 0x4e, 0x53 -> {
                     // putstatic, putfield, astore, astore_0..3, aastore: a reference going somewhere. Recorded
                     // only so adjacency can tell "handed to the next call" from "assigned and left there".
-                    calls.add(new Call(Kind.STORE, null, null, null));
+                    calls.add(new Call(Kind.STORE, null, null, null, null));
                     i += 1 + OPERANDS[op];
                 }
                 case 0xc4 -> i += (code[i + 1] & 0xFF) == 0x84 ? 6 : 4;   // wide, wide iinc being the long one
@@ -343,10 +355,30 @@ final class ClassFile {
         int ref = handleReference[index] != 0 ? handleReference[index] : index;
         int[] parts = refParts[ref];
         if (parts == null) {
-            return new Call(kind, null, null, null);
+            return new Call(kind, null, null, null, null);
         }
         int[] nat = natParts[parts[1]];
-        return new Call(kind, utf8[classNameIndex[parts[0]]], utf8[nat[0]], utf8[nat[1]]);
+        return new Call(kind, utf8[classNameIndex[parts[0]]], utf8[nat[0]], utf8[nat[1]], null);
+    }
+
+    /**
+     * {@code owner#name} of the functional-interface method an {@code invokedynamic} site implements.
+     *
+     * <p>The site's NameAndType carries both halves: the <b>name</b> is the interface method's own name (a
+     * {@code Supplier} site is called {@code get}, an {@code OperationSource} site {@code operationsOf}), and the
+     * <b>descriptor</b> takes the captured values and returns the interface. So the return type is the interface
+     * — not a parameter, which is what it would be if the lambda were being passed rather than created.
+     */
+    private static String sam(int[] nameAndType, String[] utf8) {
+        if (nameAndType == null) {
+            return null;
+        }
+        String descriptor = utf8[nameAndType[1]];
+        int returns = descriptor.lastIndexOf(')');
+        if (returns < 0 || returns + 1 >= descriptor.length() || descriptor.charAt(returns + 1) != 'L') {
+            return null;
+        }
+        return descriptor.substring(returns + 2, descriptor.length() - 1) + "#" + utf8[nameAndType[0]];
     }
 
     private static int u2(byte[] b, int at) {

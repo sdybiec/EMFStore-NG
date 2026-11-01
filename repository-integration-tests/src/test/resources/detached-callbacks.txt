@@ -26,17 +26,24 @@
 #   java/lang/Thread#<init>
 #       a thread is a thread. LocalServer hands LocalServer::stopIfRunning to a JVM shutdown hook.
 #
-# IT IS STORED — not run at all, so who runs it later is a different question from who built it:
+# IT IS STORED — not run at all, so who runs it later is a different question from who built it. RULE 4 now
+# answers that question for the class that did the storing: a body of that class invoking the stored seam gets
+# an edge to the callback, so a store relocates the work rather than dropping it. What is still invisible is a
+# field read from OUTSIDE the holder — if a constructor hands its callback on to a second object, nothing
+# follows it there.
 #
 #   com/humanfactor/emf/repository/clientkit/sync/ControllerSyncGateway#<init>
 #       `this(client, projectSpace, client::history)`. The method reference goes into a field. This is the
 #       line the whole constructor clause was written for: without it, every method that could obtain that
-#       gateway read as reaching the network.
+#       gateway read as reaching the network. Obtaining it still does not; calling the seam does, and rule 4
+#       is what says so.
 #   com/vellum/workbench/ui/HistoryTreeContentProvider#<init>
-#       `new HistoryTreeContentProvider(this::operationsOf)` stores a callback the tree viewer invokes while
-#       painting — on the display thread. Nothing is lost: operationsOf has no workbench caller, so it is an
-#       entry point in its own right and is in the inventory under its own name. The clause relocates the
-#       entry; it does not drop it. Check that relocation before adding any <init> line here.
+#       `new HistoryTreeContentProvider(this::operationsOf)`. The tree viewer used to invoke this while
+#       painting, on the display thread; now the provider reads it through ViewRefresh, and rule 4 draws the
+#       edge from that read's lambda to HistoryBrowserView#operationsOf — which is what took operationsOf off
+#       the inventory. The entry here is unchanged and still earns its place: whoever BUILDS the provider is
+#       not doing the fetch. It no longer needs the relocation the previous note asked a reader to check, and
+#       the warning that went with it — do not turn operationsOf into a lambda — is withdrawn with it.
 #
 # BackgroundWork's own statics are NOT listed: they are derived from the utility's public surface, so a
 # fourth overload is covered by existing rather than by an edit here.

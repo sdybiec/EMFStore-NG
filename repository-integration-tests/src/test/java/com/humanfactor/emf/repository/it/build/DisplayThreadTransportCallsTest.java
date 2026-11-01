@@ -270,6 +270,54 @@ class DisplayThreadTransportCallsTest {
                         + "empty set. More likely the detachments are no longer recorded.");
     }
 
+    /**
+     * Rule 4 earns its keep, and retires nothing it did not link.
+     *
+     * <p>The rule joins a constructor-stored callback to the methods of the holding class that invoke its seam,
+     * and the one entry it was written for is {@code HistoryBrowserView.operationsOf}: a change-set read that had
+     * already been moved onto an Eclipse job, listed as a display-thread freeze for two commits because its only
+     * caller was a field. So two things are checked, and the second is the one that matters.
+     *
+     * <p><b>It does something.</b> Built without the rule, the inventory is larger — if it ever stops being, then
+     * either nothing stores a transport-reaching callback any more or the match has stopped finding them, and in
+     * the second case entries are about to reappear with no explanation.
+     *
+     * <p><b>It only retires what it linked.</b> Every entry the rule removes has to be a callback the rule itself
+     * joined to an invoker. That is the mechanism claim rather than the outcome: rule 4 also <em>adds</em> reach,
+     * so it could in principle retire a method by giving some unrelated chain a new edge, and an inventory that
+     * shrank for that reason would be a silently wrong answer of exactly the kind this file keeps warning about.
+     * Nothing is named here — the retired set and the linked set are both derived, and the assertion is that one
+     * is inside the other.
+     */
+    @Test
+    void takingAwayTheStoreLinkPutsTheStoredCallbacksBackOnTheList() throws IOException {
+        CallGraph linked = graph(true, true);
+        Set<CallGraph.Ref> with = displayThreadEntryPoints(linked);
+        Set<CallGraph.Ref> without = displayThreadEntryPoints(graph(true, false));
+        Set<CallGraph.Ref> retired = new TreeSet<>(without);
+        retired.removeAll(with);
+
+        assertFalse(retired.isEmpty(),
+                "the inventory is the same (" + with.size() + " entries) whether or not a callback stored by a "
+                        + "constructor is credited to the method that invokes it. Either nothing in this project "
+                        + "stores a transport-reaching callback any more, or rule 4's match has stopped finding "
+                        + "them — and in the second case the entries it was retiring are about to reappear on "
+                        + INVENTORY + " with nothing to say why.");
+
+        Set<CallGraph.Ref> callbacks = new TreeSet<>(linked.storeLinks().stream()
+                .map(CallGraph.StoreLink::callback).toList());
+        Set<CallGraph.Ref> unexplained = new TreeSet<>(retired);
+        unexplained.removeAll(callbacks);
+        assertEquals(Set.of(), unexplained,
+                "rule 4 took these off the inventory without having linked them to anything, so they were "
+                        + "retired by some edge it added elsewhere rather than by the mechanism it claims — which "
+                        + "is a smaller answer with no reason behind it:\n  "
+                        + String.join("\n  ", unexplained.stream().map(CallGraph.Ref::toString).toList())
+                        + "\n\nwhat it did link:\n  "
+                        + String.join("\n  ", linked.storeLinks().stream().map(Object::toString).sorted()
+                                .distinct().toList()));
+    }
+
     // ---------------------------------------------------------------------------------------------------------
 
     /**
@@ -321,6 +369,10 @@ class DisplayThreadTransportCallsTest {
     }
 
     private CallGraph graph(boolean credited) throws IOException {
+        return graph(credited, true);
+    }
+
+    private CallGraph graph(boolean credited, boolean linkingStores) throws IOException {
         List<Path> roots = compiledOutputOf(declaredJavaModules());
         assumeTrue(roots.stream().anyMatch(r -> r.toString().contains("com.vellum.workbench.ui")),
                 "the workbench bundles are not compiled (" + Path.of("repository-rcp").toAbsolutePath()
@@ -329,7 +381,7 @@ class DisplayThreadTransportCallsTest {
                         + "`mvn -DskipTests -Ptycho -f repository-rcp/pom.xml verify` first, which is what the "
                         + "rcp-resolve workflow does before this check.");
         return CallGraph.over(roots, OURS, credited ? cutMethods(roots) : Set.of(),
-                new TreeSet<>(lines(detachedFile())));
+                new TreeSet<>(lines(detachedFile())), linkingStores);
     }
 
     /**

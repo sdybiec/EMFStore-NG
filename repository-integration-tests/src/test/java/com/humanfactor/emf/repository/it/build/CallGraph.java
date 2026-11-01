@@ -48,7 +48,36 @@ import java.util.stream.Stream;
  *       {@code Stream.filter}, {@code Map.computeIfAbsent}, an SWT {@code asyncExec}, a JFace listener. The
  *       lambda is identified by adjacency — the {@code invokedynamic} immediately before the call that consumes
  *       it — which is why {@link ClassFile.Call}s stay in bytecode order.</li>
+ *   <li><b>A callback a constructor stored is run where the storing class invokes that seam.</b> Rule 3's
+ *       constructor clause says a store is not a call, which is true and leaves a question open — <em>then who
+ *       runs it?</em> — and leaving it open is what made {@code HistoryBrowserView.operationsOf} read as an entry
+ *       point for a round trip that had been moved onto an Eclipse job: its one caller is the field the content
+ *       provider stored, so the graph held no edge to it at all, and a method with no callers is a root. This
+ *       answers the question from the class that stored it: for every {@code invokedynamic} a constructor took,
+ *       the site's {@link ClassFile.Call#sam() functional-interface method} is matched against the calls in the
+ *       storing class's own bodies, and an edge is drawn from each one that invokes it. Rule 3 still holds —
+ *       whoever <em>built</em> the object is not credited with the work — and the work now lands on whoever
+ *       <em>runs</em> it, which for the provider is a lambda handed to {@code ViewRefresh}, where the cut takes
+ *       it off the display thread honestly rather than by a name in a file.</li>
  * </ol>
+ *
+ * <h2>Why rule 4 is scoped to the storing class</h2>
+ * The broad version — register every lambda as an implementation of the interface it was created for, and let CHA
+ * resolve any call to that interface's method — is simpler, and it is the one shape of this that can take the
+ * whole guard down with it. The cut works by detaching a lambda from its creator <em>while the creator still
+ * calls the helper</em>, so the moment a helper's own parameter type resolves to the lambdas handed to it,
+ * {@code BackgroundWork.run} reaches whatever any of them reach and every caller of it reads as frozen. Rule 1's
+ * second half says exactly this about {@code Supplier.get} and it is the reason the helpers' work parameters are
+ * JDK types; the broad rule would make that a property nobody had written down, waiting for the first overload
+ * that takes a seam of ours.
+ *
+ * <p>Scoped to the class that did the storing, it cannot do that: a constructor-store is not a {@code cutting}
+ * consumer, and no helper stores the work it is about to run. What the scope gives up is a field read from
+ * <em>outside</em> the storing class — a provider handing its source to a second object, say — which stays
+ * invisible, so this is an improvement on nothing rather than a closed hole. It is also CHA-imprecise in the
+ * ordinary way: two fields of the same functional type in one class are not told apart, and both stored callbacks
+ * are credited to every method that invokes either. That errs toward reporting a freeze, which is the direction
+ * this file argues for everywhere else.
  *
  * <h2>Why that default, which was the other way round first</h2>
  * The clause began as "code we do not compile runs it we-know-not-where, so detach it", and that is wrong in the
@@ -96,10 +125,11 @@ final class CallGraph {
     private final Set<String> unresolved;
     private final int classesRead;
     private final List<Detachment> detached;
+    private final List<StoreLink> storeLinks;
 
     private CallGraph(Map<String, ClassFile> classes, Map<Ref, List<Ref>> forward, Map<Ref, Set<Ref>> backward,
                       Map<Ref, List<ClassFile.Call>> bodies, Set<String> unresolved, int classesRead,
-                      List<Detachment> detached) {
+                      List<Detachment> detached, List<StoreLink> storeLinks) {
         this.classes = classes;
         this.forward = forward;
         this.backward = backward;
@@ -107,11 +137,17 @@ final class CallGraph {
         this.unresolved = unresolved;
         this.classesRead = classesRead;
         this.detached = detached;
+        this.storeLinks = storeLinks;
     }
 
     /** Every functional value rule 3 detached from its creator. */
     List<Detachment> detachments() {
         return detached;
+    }
+
+    /** Every edge rule 4 drew: the stored callbacks, and where their holder runs each one. */
+    List<StoreLink> storeLinks() {
+        return storeLinks;
     }
 
     /**
@@ -124,9 +160,11 @@ final class CallGraph {
      *                 its creator (see rule 3 above)
      * @param elsewhere {@code owner#name} of any other method that runs what it is handed on another thread.
      *                 Everything not named here is assumed to run it on the <em>calling</em> thread
+     * @param linkingStores whether rule 4 runs — false builds the graph that leaves a constructor-stored callback
+     *                 with no caller at all, which is only useful for asking what that rule is worth
      */
-    static CallGraph over(List<Path> roots, List<String> ourNames, Set<Ref> cutting, Set<String> elsewhere)
-            throws IOException {
+    static CallGraph over(List<Path> roots, List<String> ourNames, Set<Ref> cutting, Set<String> elsewhere,
+                          boolean linkingStores) throws IOException {
         Map<String, ClassFile> classes = new TreeMap<>();
         int read = 0;
         for (Path root : roots) {
@@ -162,6 +200,7 @@ final class CallGraph {
         Set<String> unresolved = new TreeSet<>();
         Map<Ref, List<Ref>> forward = new TreeMap<>();
         List<Detachment> detached = new ArrayList<>();
+        Map<String, Map<String, Set<Ref>>> stored = new TreeMap<>();
         for (Map.Entry<Ref, List<ClassFile.Call>> entry : bodies.entrySet()) {
             List<ClassFile.Call> calls = entry.getValue();
             Map<Integer, ClassFile.Call> cut = cutIndices(calls, cutting, elsewhere);
@@ -173,9 +212,13 @@ final class CallGraph {
                 }
                 if (cut.containsKey(i)) {
                     ClassFile.Call consumer = cut.get(i);
-                    detached.add(new Detachment(entry.getKey(),
-                            new Ref(call.owner(), call.name(), call.descriptor()),
+                    Ref target = new Ref(call.owner(), call.name(), call.descriptor());
+                    detached.add(new Detachment(entry.getKey(), target,
                             new Ref(consumer.owner(), consumer.name(), consumer.descriptor())));
+                    if ("<init>".equals(consumer.name()) && call.sam() != null) {
+                        stored.computeIfAbsent(consumer.owner(), owner -> new TreeMap<>())
+                                .computeIfAbsent(call.sam(), sam -> new TreeSet<>()).add(target);
+                    }
                     continue;
                 }
                 if (!classes.containsKey(call.owner())) {
@@ -186,11 +229,12 @@ final class CallGraph {
             }
             forward.put(entry.getKey(), targets);
         }
+        List<StoreLink> links = linkingStores ? linkStoredCallbacks(stored, bodies, forward) : List.of();
 
         Map<Ref, Set<Ref>> backward = new HashMap<>();
         forward.forEach((caller, callees) ->
                 callees.forEach(callee -> backward.computeIfAbsent(callee, k -> new HashSet<>()).add(caller)));
-        return new CallGraph(classes, forward, backward, bodies, unresolved, read, detached);
+        return new CallGraph(classes, forward, backward, bodies, unresolved, read, detached, links);
     }
 
     /**
@@ -205,6 +249,26 @@ final class CallGraph {
     }
 
     /**
+     * One edge rule 4 drew: a callback a constructor stored, and the method of the holding class that runs it.
+     *
+     * <p>Recorded for the same reason {@link Detachment} is. Rule 3's list is the exact set of places a round
+     * trip can hide <em>from</em> this scan; this one is the exact set of places the scan says a stored callback
+     * is run — so "the fetch happens on a job now" is a claim with an answerable form, and a reader who doubts
+     * the inventory can be shown the invoker rather than told about the rule.
+     *
+     * @param invoker  the method of the holding class that calls the seam
+     * @param callback the implementation method the constructor was given
+     * @param sam      the functional-interface method both sides are joined through
+     */
+    record StoreLink(Ref invoker, Ref callback, String sam) {
+
+        @Override
+        public String toString() {
+            return invoker + " runs " + callback + " through " + sam;
+        }
+    }
+
+    /**
      * The indices of calls whose target is a lambda that its creator hands away rather than runs.
      *
      * <p>Two ways that happens and both are needed. One is a declared consumer — {@code cutting} for our own
@@ -213,7 +277,8 @@ final class CallGraph {
      * whose two-argument form delegates {@code this(client, projectSpace, client::history)}, and without the
      * clause every method that could ever obtain that gateway read as reaching the network. It does not: it
      * reaches a <em>field</em> holding a reference to it, and whoever calls that field is a different question
-     * from whoever built the object.
+     * from whoever built the object — a question {@link #linkStoredCallbacks} now answers, for the methods of
+     * the class that did the storing, rather than leaving the callback with no caller at all.
      *
      * <p>The lambda being consumed is the nearest preceding {@code invokedynamic} with a resolved implementation
      * method. "With a resolved implementation" is what skips a string-concatenation bootstrap, which has no
@@ -249,6 +314,43 @@ final class CallGraph {
             }
         }
         return cut;
+    }
+
+    /**
+     * Rule 4: joins each constructor-stored callback to the methods of the storing class that invoke its seam.
+     *
+     * <p>{@code stored} maps the storing class to the callbacks its constructors took, keyed by the
+     * functional-interface method each one implements. A body of that class calling that method runs that
+     * callback, so the edge is drawn — {@code HistoryTreeContentProvider.lambda$fetch$0}, which is the body of
+     * the read {@code ViewRefresh} runs, to {@code HistoryBrowserView.operationsOf}.
+     *
+     * <p>The match is on the <b>declared</b> receiver and the method name, with no hierarchy walk: a stored
+     * {@code OperationSource} is invoked through {@code OperationSource}, because a field typed as the interface
+     * is the only way to call it. A cast to something else before the call would be missed, which is the same
+     * limit the {@code elsewhere} matching has and for the same reason — there is no hierarchy to walk for a
+     * class that does not exist until runtime.
+     */
+    private static List<StoreLink> linkStoredCallbacks(Map<String, Map<String, Set<Ref>>> stored,
+                                                       Map<Ref, List<ClassFile.Call>> bodies,
+                                                       Map<Ref, List<Ref>> forward) {
+        List<StoreLink> links = new ArrayList<>();
+        for (Map.Entry<Ref, List<ClassFile.Call>> entry : bodies.entrySet()) {
+            Map<String, Set<Ref>> bySam = stored.get(entry.getKey().owner());
+            if (bySam == null) {
+                continue;
+            }
+            for (ClassFile.Call call : entry.getValue()) {
+                if (call.owner() == null || call.kind() == ClassFile.Kind.DYNAMIC) {
+                    continue;   // the site that CREATED a callback is rule 3's business, not this one's
+                }
+                String sam = call.owner() + "#" + call.name();
+                for (Ref callback : bySam.getOrDefault(sam, Set.of())) {
+                    forward.get(entry.getKey()).add(callback);
+                    links.add(new StoreLink(entry.getKey(), callback, sam));
+                }
+            }
+        }
+        return links;
     }
 
     private static List<Ref> resolve(ClassFile.Call call, Map<String, ClassFile> classes,

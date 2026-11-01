@@ -30076,3 +30076,94 @@ change additive.
 docs-tagged pass, all four `rcp-resolve` tiers and the release gate.
 
 **Windows is unchanged** — last green `1c13949`, 33 ledger entries ago.
+
+## 2026-11-01 — rule 4, and a proposed fix that would not have worked
+
+`HistoryBrowserView#operationsOf` was the one line on the display-thread inventory that the file itself said was
+not a freeze: its change-set read had been moved onto an Eclipse job two commits earlier, and the entry-point
+rule could not see that. The rule is *"reaches the wire and has no workbench caller"*, and after the redesign
+`operationsOf`'s only caller was the field the content provider stored — which is not an edge the graph held at
+all. **A method with no callers is a root.** Inventory **12 → 11**.
+
+### The fix the file proposed would have excluded nothing
+
+Worth more than the entry it removed. The note read: `detached-callbacks.txt` already separates *"IT RUNS
+ELSEWHERE"* from *"IT IS STORED"*, so marking that distinction in the **data** would let the scan exclude a
+method reachable only from the first. But `operationsOf` is detached at `HistoryTreeContentProvider#<init>` — a
+**store**, which is the *second* half — so the proposal would have excluded nothing here. The paragraph had
+misread which of its own two cases applied to its own example, and it read as settled because it was never
+built. Writing the classification down would have cost two files and an edit to the graph and retired nothing.
+
+### Rule 4: a callback a constructor stored is run where the storing class invokes that seam
+
+Rule 3's constructor clause says a store is not a call. True, and it leaves a question open — *then who runs
+it?* — and leaving it open is what made this entry. Rule 4 answers it from the class that did the storing: for
+every `invokedynamic` a constructor took, the site's functional-interface method is matched against the calls in
+the storing class's own bodies, and an edge is drawn from each body that invokes it.
+
+That needed one new fact from the class file, and it is the other end of the lambda. `ClassFile.Call` recorded
+the bootstrap's **implementation** method — what the callback does — and nothing about what invoking it looks
+like at a call site. The `invokedynamic`'s own NameAndType carries exactly that: its **name** is the interface
+method's name, and its **descriptor returns the interface** (it is the return type, not a parameter, because the
+site *creates* the value). So `com/…/HistoryTreeContentProvider$OperationSource#operationsOf` joins the two
+ends, and the edge is arithmetic rather than inference.
+
+What it drew, in full — five seams, one of them the workbench's:
+
+| invoker | runs | through |
+|---|---|---|
+| `HistoryTreeContentProvider#lambda$0` | `HistoryBrowserView#operationsOf` | `OperationSource#operationsOf` |
+| `JdbcWindowedQuota#reserve`, `#usage` | `JdbcWindowedQuota#databaseNow` | `JdbcWindowedQuota$DbClock#nowMillis` |
+| `ConformanceAudit#drain` | `RepositoryService#examineConformance` | `ConformanceAudit$Examination#examine` |
+| `InMemoryKeyedQuota#reserve`, `JdbcKeyedQuota#reserve` | eight `*QuotaExceededException#<init>` | `java/util/function/Function#apply` |
+
+The first is the fix: that `lambda$0` **is** the read `ViewRefresh` runs, so the entry point is now the lambda's
+creator, where the cut already takes it off the display thread. The last row is the rule's imprecision in plain
+view — several stored exception factories of the same functional type in one class, each credited to every
+method that invokes any of them — and it errs toward reporting a freeze. **No other entry moved**, in either
+direction.
+
+### Why it is scoped to the storing class
+
+The broad version is simpler and is the one shape of this that can take the whole guard down. Register every
+lambda as an implementation of the interface it was created for, let CHA resolve any call to that interface's
+method, and the moment a cut helper's work parameter is a seam of **ours**, `BackgroundWork.run` reaches
+whatever the lambdas handed to it reach — and every caller of it reads as frozen, because the cut detaches the
+lambda from its creator while the creator still calls the helper. Rule 1's second half says precisely this about
+`Supplier.get`; the broad rule would turn *"the helpers' work parameters are JDK types"* into a load-bearing
+property nobody had written down, waiting for the first overload that takes a `ProgressSink`-shaped interface of
+our own.
+
+Scoped to the class that did the storing it cannot do that — a constructor-store is not a `cutting` consumer,
+and no helper stores the work it is about to run.
+
+### Falsified by its own test, and not by a manifest row
+
+A fifth test, in the shape of the cut's: build the graph without rule 4 and the inventory has to be **larger**,
+and — the half that matters — every entry rule 4 **retires** has to be a callback rule 4 **linked**. Rule 4 adds
+reach as well as removing roots, so it could in principle retire a method by giving some unrelated chain a new
+edge, and an inventory that shrank for that reason would be a smaller answer with nothing behind it. Both sets
+are derived; nothing is named.
+
+No manifest row, for the reason CLAUDE.md gives: the injection needs the Tycho bundles compiled, the manifest is
+at its wall-clock ceiling, and an expensive falsification is *"guarded in its own test and recorded in the
+ledger"*. This is that record.
+
+### What this cannot say
+
+**Nothing about a field read from outside the holder.** If a constructor hands its callback on to a second
+object, nothing follows it there — so this is an improvement on no edge at all, not a closed hole. The note in
+`detached-callbacks.txt` says so where a reader will meet it.
+
+**Nothing new about the lazy tree being correct.** Rule 4 says where `operationsOf` runs; it says nothing about
+whether the placeholder-and-correct dance renders properly, and the supersession in `ViewRefresh` is still
+unfalsified — two commits of machinery and no test that races two reads.
+
+**Nothing about the other four seams' threads.** They are in the kit and the server, where no display thread is
+involved; the rule drew the edges, and whether `ConformanceAudit`'s drain or the quota clocks are on the right
+thread is a question this guard does not ask.
+
+**No sweep and no torture run.** What ran: the class 5/5, the integration module, the docs-tagged pass, the
+`--anchors` pre-flight (no row anchors any file this commit touched) and the release gate.
+
+**Windows is unchanged** — last green `1c13949`, 34 ledger entries ago.
