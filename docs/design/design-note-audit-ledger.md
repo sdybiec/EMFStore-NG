@@ -30333,3 +30333,83 @@ one green with the test, one injection that exonerated nothing, one clean-lookin
 the deleted test, and one actually clean at **97 / 0 / 0 / 0**), and the docs-tagged pass.
 
 **Windows is unchanged** — last green `1c13949`, 36 ledger entries ago.
+
+## 2026-11-01 — the per-row seam, and a signal with four values instead of two
+
+The previous entry closed with what was missing and what it would cost: the lazy tree's per-version
+supersession is *wiring* — `ViewRefresh` keeps two named streams apart, and nothing checked that
+`HistoryTreeContentProvider` passes the **version** as the stream — and asserting it *"would need a seam into
+the content provider that the view does not offer."* This is that seam, asked for and built.
+
+### The seam is three widenings and a note
+
+`HistoryTreeContentProvider`, its `OperationSource` and its constructor are now public. Nothing else in the
+workbench needs them, so the reason is written at the seam rather than left as a `@VisibleForTesting` nobody can
+check: {@code updateChildCount} is the method **the platform** calls when a row is expanded, and calling it
+directly is the only way for a test to say *which* row is expanded and *when*. Both earlier attempts failed
+exactly there — SWTBot's `expand()` produced one change-set read and no job.
+
+This is a production visibility change made for a test, which CLAUDE.md says is a decision to raise rather than
+a fix to apply. It was raised, in the previous commit's own "what would be needed", and then asked for.
+
+### Four numbers, so no state has to be inferred
+
+The attempts before this one died on an ambiguous signal: the placeholder and the summary's estimate both
+happened to be **1**, so "is a read in flight?" could not be answered from the tree. With a stub
+`OperationSource` the test chooses the numbers, and every state is distinct:
+
+| child count | means |
+|---|---|
+| **7** | the version summary's own operation count, set by `updateElement` when the row materializes — nothing read |
+| **1** | the placeholder: a read is in flight |
+| **3** | what the first row's read returns |
+| **2** | what the second row's returns — different, so no row can pass on its neighbour's answer |
+
+Waiting for materialization is part of it: a tree with the right *item* count is not yet a tree whose rows have
+been through the provider, so the fixture waits for both rows to sit on **7** before anything is expanded.
+
+### Falsified, and it says the right thing when it fails
+
+Injection: key supersession on the control instead of the stream — one word. Predicted red before the run, and
+it came back `expected:<3> but was:<1>`, the first row still on its placeholder, with
+`aReadOnAnotherStreamIsNotSuperseded` red beside it. Two failures in 98, both predicted: the same clause caught
+at both layers, the seam's and the wiring's.
+
+**It can fail, which is what the view-level attempt could not.** Nothing re-renders that row except the read
+whose result was dropped — no change listener, no second filter — so the stale state persists and an assertion
+can see it. That is the whole difference between this test and the one deleted an hour ago, and it is a property
+of the surface being tested rather than of how hard either test tried.
+
+### Cheap, which matters more than it sounds
+
+0.043 s, no server, no share, no commits, no Model Explorer — against 1.5 s and a full in-process repository for
+the view-level attempt that proved nothing. The per-row property never needed any of it: two `HistoryRow`s, a
+`Tree`, and the provider.
+
+### A near-miss worth more than the test
+
+Reverting the injection from the scratchpad copy of `ViewRefresh.java` **silently deleted 23 committed lines** —
+the backup was taken before the documentation added in the previous commit, so the `cp` restored the file as it
+was two commits ago. Caught by checking that the note was still there, not by anything that would have failed.
+
+CLAUDE.md already records the mirror image of this (`git checkout --` discarding a real fix along with an
+injection). The rule that covers both: **revert from `HEAD`, not from a copy** — `git checkout HEAD -- <file>`
+cannot be stale, and a `cp` backup is only as current as the moment it was taken. A backup refreshed after every
+commit would also work and is one more thing to remember.
+
+### What this cannot say
+
+**Nothing about expansion through the real tree.** The platform's call is made by the test, so what is proven is
+the provider's contract, not that JFace calls it when a user clicks an expander. `HistoryTreePrototypeTest`
+covers that path, and the two earlier attempts established it is not drivable deterministically from here.
+
+**Nothing about the cache or the `fetching` guard under concurrency.** Both are plain collections touched on the
+display thread; this test exercises them with two versions in flight but asserts nothing about them directly.
+
+**Nothing new about the other seven call sites.** The previous entry's reading stands: three of them cannot
+observe a stale render at all, and supersession there is redundancy.
+
+**No sweep and no torture run.** What ran: the UI tier three times (green with the test, the injection, clean
+after the revert at **98 / 0 / 0 / 0**), and the docs-tagged pass.
+
+**Windows is unchanged** — last green `1c13949`, 37 ledger entries ago.

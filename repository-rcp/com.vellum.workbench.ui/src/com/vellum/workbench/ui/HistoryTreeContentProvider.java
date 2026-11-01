@@ -40,10 +40,20 @@ import org.eclipse.jface.viewers.Viewer;
  * child count is corrected; the only visible effect of a mismatch is an expander that resolves to fewer (or zero)
  * rows once opened.
  */
-final class HistoryTreeContentProvider implements ILazyTreeContentProvider {
+public final class HistoryTreeContentProvider implements ILazyTreeContentProvider {
 
-    /** Supplies a version's own change set — the operations to show under its row. Implemented over the kit model. */
-    interface OperationSource {
+    /**
+     * Supplies a version's own change set — the operations to show under its row. Implemented over the kit model.
+     *
+     * <p>This interface, the class and its constructor are <b>public for one reason</b>, and it is worth stating
+     * because nothing else in the workbench needs them: the per-version supersession below cannot be asserted
+     * through the view. Two attempts tried and are recorded in the design ledger for 2026-11-01 — driving
+     * {@code updateChildCount} by expanding rows through SWTBot produced one change-set read and no job, and the
+     * on-screen placeholder turned out not to mean a read was in flight. What a test can do deterministically is
+     * what the <em>platform</em> does: call {@link #updateChildCount} itself, against a source it controls. That
+     * needs this seam visible, so it is, with this note instead of a {@code @VisibleForTesting} nobody can check.
+     */
+    public interface OperationSource {
         List<AbstractOperation> operationsOf(VersionId version);
     }
 
@@ -61,7 +71,7 @@ final class HistoryTreeContentProvider implements ILazyTreeContentProvider {
     private final Set<VersionId> fetching = new HashSet<>();
     private TreeViewer viewer;
 
-    HistoryTreeContentProvider(OperationSource source) {
+    public HistoryTreeContentProvider(OperationSource source) {
         this.source = source;
     }
 
@@ -72,6 +82,10 @@ final class HistoryTreeContentProvider implements ILazyTreeContentProvider {
         fetching.clear();
     }
 
+    /**
+     * The platform's contract, and the one a test drives directly: it must answer <em>now</em>, so an unfetched
+     * version answers with one placeholder child and a read in flight.
+     */
     @Override
     public void updateChildCount(Object element, int currentChildCount) {
         // Called for the input and for a node being expanded, and it has to answer synchronously. For a version
