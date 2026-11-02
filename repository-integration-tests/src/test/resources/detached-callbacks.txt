@@ -14,6 +14,12 @@
 #       open() may materialize a large model". NOTE what the javadoc also admits: an Executor MAY be
 #       synchronous. This line is a statement about how this project wires them, not about the type, and it
 #       is the one entry here that a change of wiring could falsify.
+#   org/eclipse/jface/wizard/IWizardContainer#run
+#       `run(true, false, …)` — fork=true, which JFace documents as running the operation in a non-UI thread
+#       while the wizard shows its own progress. It is the same mechanism BackgroundWork is built on
+#       (ProgressMonitorDialog.run(true, …)), reached through the wizard the user already has open instead of a
+#       second modal window on top of it. MergeWizard#performFinish is the only caller; it left the inventory
+#       in the commit that added this line.
 #   org/eclipse/core/runtime/jobs/Job#create
 #       an Eclipse job runs on a worker. StartLocalServerHandler's launch and WorkbenchAdvisor's reconnect
 #       both use it correctly; each still appears in the inventory for work it does INLINE alongside the job.
@@ -68,3 +74,4 @@ java/lang/Thread#<init>
 java/util/concurrent/Executor#execute
 java/util/concurrent/ExecutorService#execute
 org/eclipse/core/runtime/jobs/Job#create
+org/eclipse/jface/wizard/IWizardContainer#run

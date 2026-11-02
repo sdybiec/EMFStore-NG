@@ -11,7 +11,7 @@
 # The list is long because the property is workbench-wide, not because anyone let it rot. Each entry is its
 # own decision about what should happen instead, and they are not the same decision:
 #
-#   handlers (*Handler#execute, MergeWizard#performFinish, ReflectiveModelEditor#init)
+#   handlers (*Handler#execute, ReflectiveModelEditor#init)
 #       a modal round is right; these are what BackgroundWork exists for. Some also mutate the model and
 #       need the round trip and the apply split, as Checkouts#checkout does.
 #
@@ -44,7 +44,16 @@
 #         - Show*History, Show*Permissions, ClearElementScope, CompareVersions, TagVersion, RemoveTag reach
 #           the wire inside HistoryBrowserView / PermissionsView. They are view fixes wearing handler names.
 #         - StartLocalServer runs LocalServerReaper().reconcile() inline before handing the launch to a Job.
-#         - MergeWizard#performFinish wants JFace's own getContainer().run(true, ...), not BackgroundWork.
+#         - MergeWizard#performFinish is DONE, and it is the one entry whose fix this file had already named:
+#           "wants JFace's own getContainer().run(true, ...), not BackgroundWork". It does now. The reason it
+#           is not BackgroundWork is specific to wizards and worth keeping: a wizard already HAS a progress
+#           area and a modal context, so BackgroundWork's dialog would be a second modal window reporting on
+#           the first one's work, where run(true, false, ...) forks onto a worker — the same
+#           ProgressMonitorDialog.run(true, ...) mechanism — and reports in the window the user is looking at.
+#           session.prompt() stays on the display thread, because it reads the choices made in the page; only
+#           its result crosses. The same planShare/sendShare division as the share path above.
+#           openMergeWizard and WorkbenchConflictResolution#resolve below are NOT this entry and did not move
+#           with it: they reach the wire through PolicyMerge in the kit, not through performFinish.
 #         - ReflectiveModelEditor#init checks out a version while an editor is opening.
 #   views (*View#createPartControl, #<init>, #onTimer, and the #<init> entries, which are listeners the
 #       constructor registers rather than work it does)
@@ -108,7 +117,6 @@ com/vellum/workbench/emf/ExportHistoryHandler#execute(Lorg/eclipse/core/commands
 com/vellum/workbench/emf/ImportHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/emf/ReflectiveModelEditor#init(Lorg/eclipse/ui/IEditorSite;Lorg/eclipse/ui/IEditorInput;)V
 com/vellum/workbench/ui/actions/ShareActions#shareLocal(Lcom/vellum/workbench/ui/session/RepositorySession;Lcom/humanfactor/emf/repository/clientkit/WorkspaceView;Lcom/humanfactor/emf/repository/clientkit/ProjectSpaceView;Ljava/lang/String;Ljava/lang/String;)Lcom/humanfactor/emf/repository/version/VersionId;
-com/vellum/workbench/ui/dialogs/MergeWizard#performFinish()Z
 com/vellum/workbench/ui/handlers/SyncHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/handlers/UpdateHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/services/WorkbenchAutoUpdateReactions#openMergeWizard(Ljava/lang/String;Lcom/humanfactor/emf/repository/clientkit/sync/SyncGateway;Lcom/humanfactor/emf/repository/client/ProjectSpace;)Z

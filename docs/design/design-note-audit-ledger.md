@@ -31026,3 +31026,78 @@ point — so what is proven is the binding and the throw, not that `BlobService`
 the docs-tagged pass.
 
 **Windows is unchanged** — last green `1c13949`, 46 ledger entries ago.
+
+## 2026-11-02 — the merge wizard applies off the display thread, through its own container
+
+The inventory beside `display-thread-transport-calls.txt` has named this fix since the list was written, in
+one line and with the alternative spelled out: *"MergeWizard#performFinish wants JFace's own
+getContainer().run(true, …), not BackgroundWork."* It is the rare entry where the data file knew what to do
+and nobody had done it.
+
+### Why the container and not BackgroundWork
+
+`performFinish` called `sync.resolveWith(session.prompt())` inline. That is a round trip, so the wizard froze
+for its length — the entry was true. The usual fix in this workbench is `BackgroundWork`, which opens a
+`ProgressMonitorDialog` and forks behind it. Here that would be **a second modal window reporting on the
+first one's work**: a wizard already has a progress area and a modal context, and `IWizardContainer.run(true,
+false, …)` forks onto a worker and reports in the window the user is already looking at. Same mechanism
+(`ProgressMonitorDialog.run(true, …)`), one fewer dialog.
+
+`setNeedsProgressMonitor` moved from `false` to `true` in the same change, because the progress area has to
+exist before anything can report into it.
+
+### What stayed on the display thread, on purpose
+
+`session.prompt()` reads the choices the user made in the page — view state — so it is called on the display
+thread and only its *result* crosses to the worker. The same division as `planShare`/`sendShare` in the share
+path: read the view where the view lives, take the round trip where it cannot block anything.
+
+### The wrapped exception, which has bitten this project before
+
+`IWizardContainer.run` wraps a failure in `InvocationTargetException`. Unwrapped, every merge failure would
+have read `java.lang.reflect.InvocationTargetException` where it used to name the cause. `BackgroundWork`'s
+own note records the same hazard with teeth — there a wrapped exception routed offline commits to an error
+dialog instead of the reconnect queue — so this is a known shape, not a discovery.
+
+`InterruptedException` is the other arm, and it is **not** the user cancelling: `fork=true, cancelable=false`
+means nothing can request a stop, so an interrupt is a third party reaching the worker. The message says that
+rather than claiming either.
+
+### Two things the guards said and one they did not
+
+The first attempt did not compile, and the reason is worth a line: `InteractiveMergePolicy` is in
+`com.humanfactor.emf.repository.merge`, not `…clientkit.merge` where `MergeSession` lives, and
+`MergeSession#prompt()` returns the nested `InteractiveMergePolicy.MergeChoicePrompt` across that boundary.
+Both packages were already in the bundle's `Import-Package`, so the manifest needed nothing — only the import
+line was wrong.
+
+Then the display-thread guard refused, naming the new `detached-callbacks.txt` entry as a declaration about
+code that had gone. **It was reading the previous bundle.** The workbench compiles only under Tycho, so the
+guard — which reads compiled output — sees the last `mvn -Ptycho … verify`, not the source on disk. A guard
+that reads bytecode is a guard that needs the build run first, and the failure it prints in that state is
+indistinguishable from a wrong declaration.
+
+### What this cannot say
+
+**Nothing about whether the merge applies correctly.** What moved is which thread the apply runs on. The
+`MERGED`-or-stay-open contract is unchanged and was already covered.
+
+**Nothing about the two entries that look like this one.** `WorkbenchAutoUpdateReactions#openMergeWizard` and
+`WorkbenchConflictResolution#resolve` reach the wire through `PolicyMerge` in the kit, not through
+`performFinish`, so this fix does not touch them. Checked rather than assumed.
+
+**There were no wizard tests, and that is the finding of this entry rather than a footnote.** The draft of
+this paragraph said the change was *"proven by the inventory and the existing wizard tests"*; a grep for
+`MergeWizard` across both test bundles and `repository-integration-tests` returns **nothing**. `performFinish`
+has never been executed by a test — not before this change, not after it. The 102-test UI tier passing says
+only that nothing else broke.
+
+So this change is proven by three things and no more: it compiles, the display-thread guard says the freeze is
+gone (it reads the bytecode, so that claim is about the compiled method), and the inventory shrank 11 → 10 in
+both directions. **Nothing has executed the new code path** — not the fork, not the `MERGED` branch, not
+either catch arm. The next entry fixes that; it is not left as a note.
+
+**No sweep and no torture run.** What ran: the Tycho UI tier (102 tests) with the change in place, the
+display-thread guard, the docs-tagged pass, the `--anchors` pre-flight and the release gate.
+
+**Windows is unchanged** — last green `1c13949`, 47 ledger entries ago.
