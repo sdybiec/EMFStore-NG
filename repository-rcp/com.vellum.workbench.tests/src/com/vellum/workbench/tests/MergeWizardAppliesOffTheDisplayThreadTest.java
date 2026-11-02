@@ -19,7 +19,9 @@ import org.eclipse.jface.wizard.WizardDialog;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swtbot.swt.finder.results.Result;
+import org.eclipse.swtbot.swt.finder.waits.Conditions;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
+import org.eclipse.swtbot.swt.finder.widgets.SWTBotShell;
 import org.eclipse.ui.PlatformUI;
 import org.junit.After;
 import org.junit.Test;
@@ -71,6 +73,23 @@ import org.junit.Test;
  * <p>So the no-freeze property beyond <i>"the apply is not on the display thread"</i> is <b>not asserted
  * anywhere</b>. It is JFace's to keep, and this class says so rather than implying a coverage it does not have.
  *
+ * <h2>AND IT RACED ITS OWN SUBJECT, which three repeats found after it shipped</h2>
+ * This test was committed green and then failed on the second of three unchanged repeats with <i>"the wizard
+ * kept no result"</i> — while passing the other three assertions in that same run. That combination is the
+ * diagnosis: the gateway sets {@code applyThread} and {@code choiceSeen} <b>inside</b> {@code resolveWith}, so
+ * they are already true the moment the worker runs, whereas {@code result} is assigned only after
+ * {@code getContainer().run} returns. {@code SWTBot}'s {@code click()} does not wait for the nested
+ * {@code ModalContext} loop that {@code run} spins, so the JUnit thread was racing the display thread to the
+ * finish line.
+ *
+ * <p>The fix is to wait for the only observable signal that {@code performFinish} returned: the dialog closing.
+ * Note what that is <em>not</em> — it is not a sleep, and it is not waiting on the assertion's own subject,
+ * which would turn a genuine "the result never came back" into a timeout with the same message. A wizard whose
+ * {@code performFinish} returns {@code false} leaves its dialog open, so the wait fails on its own terms.
+ *
+ * <p>Third flake this campaign has caught by repeating a green tier, and the second in a test that had already
+ * been committed. The rule stands: repeat before believing.
+ *
  * <h2>The session, and why one conflict rather than none</h2>
  * {@code MergeSession.isComplete()} is vacuously true for an empty inbox, so a zero-conflict session would open
  * a wizard with Finish already enabled and never exercise {@code prompt()}'s row lookup. One resolved conflict
@@ -79,6 +98,8 @@ import org.junit.Test;
  * <p>Requires a display ({@code xvfb-run}), like every test in this bundle.
  */
 public final class MergeWizardAppliesOffTheDisplayThreadTest extends WorkbenchBotTest {
+
+    private static final long PATIENCE_MS = 30_000;
 
     @Test
     public void finishAppliesTheMergeOnAWorkerAndBringsTheResultBack() {
@@ -104,7 +125,16 @@ public final class MergeWizardAppliesOffTheDisplayThreadTest extends WorkbenchBo
             dialog.open();
         });
 
+        SWTBotShell wizardShell = bot.shell("Merge — merge-wizard-threading");
+        wizardShell.activate();
         bot.button("Finish").click();
+        // WAIT FOR THE DIALOG TO CLOSE, which is the only observable signal that performFinish RETURNED.
+        // SWTBot's click() does not wait for the nested ModalContext loop that getContainer().run spins, so
+        // without this the test thread races the display thread: the three assertions below read state the
+        // gateway sets INSIDE resolveWith (already true by then), while result is assigned after run() returns.
+        // Measured, not predicted — this test shipped green and then failed on the second of three repeats with
+        // "the wizard kept no result", having passed the other three assertions in the same run.
+        bot.waitUntil(Conditions.shellCloses(wizardShell), PATIENCE_MS);
 
         assertNotNull("Finish never reached the gateway, so no merge was applied at all", applyThread.get());
         assertNotSame("the merge applied ON the display thread — the wizard froze for the length of the round "

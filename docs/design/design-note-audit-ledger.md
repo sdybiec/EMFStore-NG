@@ -31585,3 +31585,64 @@ tests, two injected, one rebuild after the revert — plus the display-thread gu
 docs-tagged pass, the `--anchors` pre-flight, the release gate and `staleArtifacts([])`.
 
 **Windows is unchanged** — last green `1c13949`, 53 ledger entries ago.
+
+## 2026-11-02 — the merge reaction gets its test, and the repeats caught a race in a test two commits old
+
+The last of the three reaction/reclaim fixes whose threading was argued rather than observed. It was the
+harder one, for two concrete reasons and no deep ones: `openMergeWizard` needs a real `ProjectSpace`, because
+`MergeDescriptions.forInbox` renders decisions against the project, and it **blocks on a modal wizard**, so the
+test has to dismiss what it opened.
+
+### asyncExec, and the latch rather than the wizard
+
+`openMergeWizard` ends in `new WizardDialog(…).open()`, which does not return until dismissed, so driving it
+from `onUiThread` would park the JUnit thread waiting for a dialog only the JUnit thread can click. Posted with
+`asyncExec` instead — the shape `ANativeCancelStopsAbandonableWorkTest` already uses. The inbox read is awaited
+on a **latch**, not by waiting for the wizard to appear: the thread the gateway records is the claim, and the
+wizard appearing proves only that the reaction got that far.
+
+Falsified by restoring the inline read: one failure in 107, on the intended assertion. Cancel rather than
+Finish, so nothing is applied — the stub would refuse `resolveWith` by name — and the documented `false` return
+for a dismissed wizard is asserted with it.
+
+### AND THE REPEATS CAUGHT A FLAKE IN A TEST COMMITTED TWO ENTRIES AGO
+
+The three repeats this campaign now runs before believing a green tier paid for themselves again.
+`MergeWizardAppliesOffTheDisplayThreadTest` — green when committed, green on its own three repeats then —
+failed on the **second of three** with *"the wizard kept no result"*, while **passing its other three
+assertions in the same run**.
+
+That combination is the whole diagnosis, and it is worth more than the fix. The gateway sets `applyThread` and
+`choiceSeen` **inside** `resolveWith`, so they are true the instant the worker runs; `result` is assigned only
+after `getContainer().run` **returns**. SWTBot's `click()` does not wait for the nested `ModalContext` loop that
+`run` spins, so the JUnit thread was racing the display thread to the finish line. Three assertions reading
+mid-flight state passed; the one reading after-the-fact state lost the race about one time in three.
+
+The fix waits for the only observable signal that `performFinish` returned — the dialog closing
+(`Conditions.shellCloses`). Two things it deliberately is not: not a sleep, and **not a wait on the assertion's
+own subject**, which would turn a genuine "the result never came back" into a timeout carrying the same
+message. A `performFinish` returning `false` leaves its dialog open, so the wait fails on its own terms.
+
+**Third flake caught by repeating in this campaign, and the second in a test already committed** — after the
+fold test (run 2) and the expander sweep (run 3). The pattern across all three is the same: a green first run
+means nothing about a test that touches two threads.
+
+### What this cannot say
+
+**Nothing about `forInbox` doing real work.** The inbox is empty, so there are no decisions and no names to
+capture. The threading of the read is proven; the cost of the rendering that now crosses with it is not, and
+that rendering is the other thing this fix moved to the worker.
+
+**Nothing end-to-end, still.** No test drives `AutoUpdateManager.react`, so both reaction tests prove the
+bindings behave correctly when called on the display thread — not that the manager calls them there. That
+remains a reading of `DisplayUiExecutor`.
+
+**The reclaim is now the only one left argued.** `LocalServerReaper.reconcile` has no parameterized gateway to
+stub: it reads a registry written by a real child process and talks to a real port. Of the three fixes
+committed on reasoning alone, two now have tests and that one does not.
+
+**No sweep and no torture run.** What ran: the Tycho UI tier five times — one green at 116 tests, one injected,
+and three repeats after the race fix, all 116/0/0/0 at 60 classes — plus the display-thread guard, the
+docs-tagged pass, the `--anchors` pre-flight, the release gate and `staleArtifacts([])`.
+
+**Windows is unchanged** — last green `1c13949`, 54 ledger entries ago.
