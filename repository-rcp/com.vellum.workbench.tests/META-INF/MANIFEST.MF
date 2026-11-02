@@ -56,4 +56,5 @@ Import-Package: com.humanfactor.emf.repository.api,
  com.humanfactor.emf.repository.server.persistence,
  com.humanfactor.emf.repository.transport.http.client,
  com.humanfactor.emf.repository.transport.http.server,
- com.humanfactor.emf.repository.version
+ com.humanfactor.emf.repository.version,
+ org.slf4j

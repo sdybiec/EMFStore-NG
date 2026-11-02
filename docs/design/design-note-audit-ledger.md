@@ -30654,3 +30654,71 @@ so from here the background path is the only one that has ever run.
 and clean at **98 / 0 / 0 / 0** with the listener restored from `HEAD`), and the docs-tagged pass.
 
 **Windows is unchanged** — last green `1c13949`, 40 ledger entries ago.
+
+## 2026-11-02 — a real click, and the two gestures that were not one
+
+The last thing three commits in a row listed as unverified: *"a real mouse click. Every expansion in the suite
+is `SWTBotTreeItem.expand()`, which notifies the same event the listener hooks, so the fix is exercised through
+a click's own event but 'a click reaches this' remains an argument from SWT's dispatch."* It is now a
+measurement. **A native click on a version row's expander ends in that version's change package being read and
+rendered** — the whole chain, with nothing synthetic in it.
+
+### What "native" buys, and what it cost
+
+{@code Display.post} generates a low-level system event: it goes to the X server (XTest, under `xvfb`), comes
+back through SWT's event loop, and is hit-tested by the `Tree` itself. Nothing in the test tells the tree to
+expand; the toolkit reads the input and decides. `post` returning false would mean the machine has no XTest, so
+the test skips on that — a probe, not an inference.
+
+It took five runs and two of them were spent on gestures that are not the gesture:
+
+| attempt | what happened |
+|---|---|
+| click at `bounds.x - itemHeight / 2`, i.e. the computed expander | row never expanded; "the click missed the arrow", aimed at tree-relative (13, 12) |
+| **double-click on the row** | row **selected** and stayed collapsed, over 30 s — GTK documents row activation as toggling expansion, and posted as two native click pairs it does not |
+| click swept across the indent strip | **expanded**, and the change package followed |
+
+The double-click attempt is the one that earned its run. It is why the test asserts **selection** after a single
+click: that assertion is what proved native input reaches this widget at all, and it converted an ambiguous
+"the click missed" into a definite "the gesture meant something else". Without it the sweep would have been a
+shot in the dark; with it, the sweep measures *where* the arrow is rather than *whether* input arrives.
+
+### The geometry is derived, not hardcoded
+
+SWT exposes no indent API, and two computed guesses missed, so the test walks the strip left of the row's own
+bounds and stops at the first offset that expands it. Offsets that miss merely select the row, so the sweep
+costs nothing but clicks — and it cannot rot the way a pixel constant would under a different theme or DPI.
+**Which offset works is deliberately not recorded here**: it is derived per run, and writing it down would
+create exactly the hand-maintained number this file keeps catching.
+
+### The slf4j import, done properly
+
+The first version of this test failed to compile with *"org.slf4j.Logger cannot be resolved, indirectly
+referenced from required type RepositoryService"*, reported against an unrelated line, and the first fix was to
+add `org.slf4j` to the test bundle's imports without knowing why — a shotgun. The reason, found afterwards:
+`RepositoryService` declares `private static final Logger LOG`, and ECJ resolves **every** field type, private
+ones included, when it completes a type's binding. So any bundle compiling against that class needs the package
+visible.
+
+The bundle had been missing it all along and got away with it, because that completion is lazy and
+order-dependent — a new compilation unit sorting first under `A` took a path that forced it. **The gap was
+latent, not created**, which is why the import is the right fix rather than a workaround; what was wrong was
+splicing it in after the first entry of an alphabetically ordered list. It now sits last, where `org.slf4j`
+sorts. MANIFEST.MF carries no comments, so this paragraph is where the reason lives.
+
+### What this cannot say
+
+**Nothing about a click anywhere else in the workbench.** One row, one tree, one expander. That the History
+Browser's other gestures reach their handlers is still argued from the code.
+
+**Nothing about the double-click being broken.** The honest form is that *posting two native click pairs did
+not toggle this row* — whether a human's double-click would, on a desktop with a window manager and a real
+pointer device, is not something a headless X server can answer.
+
+**Nothing new about the fetch itself.** The trigger and its falsification are the previous commit's; this adds
+only that a real click reaches it.
+
+**No sweep and no torture run.** What ran: the UI tier five times across this attempt, the last at **99 / 0 / 0
+/ 0**, and the docs-tagged pass.
+
+**Windows is unchanged** — last green `1c13949`, 41 ledger entries ago.
