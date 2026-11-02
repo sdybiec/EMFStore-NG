@@ -119,8 +119,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: sudo apt-get update && sudo apt-get install -y xvfb
 
-      # 113 tests / 58 classes across the three test bundles (104 + 6 + 3 tests), measured at the commit
-      # that added AHistoricalEditorRefusesToFetchItsOwnSnapshotTest. Treat that as a dated observation and the
+      # 115 tests / 59 classes across the three test bundles (106 + 6 + 3 tests), measured at the commit
+      # that added ConflictPolicyResolutionLeavesTheDisplayThreadTest. Treat that as a dated observation and the
       # step's own log as the authority: `grep -c ' -- in '` for classes and the three `Tests run:`
       # summary lines for tests.
       #

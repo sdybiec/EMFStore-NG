@@ -4,20 +4,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotSame;
 
-import com.humanfactor.emf.repository.change.LogMessage;
-import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
-import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
 import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
-// The kit's own UpdatePreview, not repository.client's: SyncGateway declares the return type with no import,
-// so it resolves to its own package, and the two records differ (the kit's carries a versionCount).
-import com.humanfactor.emf.repository.clientkit.sync.UpdatePreview;
 import com.humanfactor.emf.repository.merge.Decision;
 import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeChoice;
-import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.dialogs.MergeWizard;
 import java.util.List;
@@ -97,7 +90,7 @@ public final class MergeWizardAppliesOffTheDisplayThreadTest extends WorkbenchBo
         AtomicReference<MergeChoice> choiceSeen = new AtomicReference<>();
         Display display = onUiThread((Result<Display>) () -> PlatformUI.getWorkbench().getDisplay());
 
-        SyncGateway gateway = new ThreadRecordingGateway(prompt -> {
+        SyncGateway gateway = recordingGateway(prompt -> {
             applyThread.set(Thread.currentThread());
             choiceSeen.set(prompt.choose(conflict));
             return new UpdateResult(UpdateResult.Status.MERGED, VersionId.of("merged-off-the-display-thread"));
@@ -141,51 +134,18 @@ public final class MergeWizardAppliesOffTheDisplayThreadTest extends WorkbenchBo
     }
 
     /**
-     * A {@link SyncGateway} that answers {@code resolveWith} from the supplied body and refuses everything else.
-     * The refusals are the point: if this wizard ever starts calling another gateway method on Finish, the test
-     * says which one rather than quietly tolerating it.
+     * A gateway that answers {@code resolveWith} from the supplied body. Everything else refuses by name, which
+     * {@link StubSyncGateway} provides: if this wizard ever starts calling another gateway method on Finish, the
+     * test says which one rather than quietly tolerating it.
      */
-    private record ThreadRecordingGateway(java.util.function.Function<InteractiveMergePolicy.MergeChoicePrompt,
-            UpdateResult> apply) implements SyncGateway {
-
-        @Override
-        public UpdateResult resolveWith(InteractiveMergePolicy.MergeChoicePrompt prompt) {
-            return apply.apply(prompt);
-        }
-
-        @Override
-        public List<AbstractOperation> pendingCanonized() {
-            throw unexpected("pendingCanonized");
-        }
-
-        @Override
-        public CommitResult commit(LogMessage log) {
-            throw unexpected("commit");
-        }
-
-        @Override
-        public UpdatePreview previewUpdate() {
-            throw unexpected("previewUpdate");
-        }
-
-        @Override
-        public UpdateResult update() {
-            throw unexpected("update");
-        }
-
-        @Override
-        public SyncResult sync(LogMessage log) {
-            throw unexpected("sync");
-        }
-
-        @Override
-        public ConflictInbox conflicts() {
-            throw unexpected("conflicts");
-        }
-
-        private static AssertionError unexpected(String method) {
-            return new AssertionError("MergeWizard#performFinish called SyncGateway#" + method
-                    + "; this test only expects resolveWith");
-        }
+    private static StubSyncGateway recordingGateway(
+            java.util.function.Function<InteractiveMergePolicy.MergeChoicePrompt, UpdateResult> apply) {
+        return new StubSyncGateway() {
+            @Override
+            public UpdateResult resolveWith(InteractiveMergePolicy.MergeChoicePrompt prompt) {
+                return apply.apply(prompt);
+            }
+        };
     }
+
 }

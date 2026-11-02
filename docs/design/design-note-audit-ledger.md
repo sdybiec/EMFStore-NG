@@ -31503,3 +31503,85 @@ how the two-thread problem above came to light — the docs-tagged pass, the `--
 gate and `staleArtifacts([])`.
 
 **Windows is unchanged** — last green `1c13949`, 52 ledger entries ago.
+
+## 2026-11-02 — the conflict-policy threading gets a test, and the arm that was only argued is now observed
+
+The previous entry closed by naming what it could not say: both auto-update reaction fixes were *"argued from
+the binding and the javadoc, including the `Display.getCurrent()` branch, whose worker arm is reasoning about
+`OutboxPusher` rather than an observation of it."* That arm is now observed. Two tests, both falsified.
+
+### Why this one was testable when its sibling is not
+
+`WorkbenchConflictResolution#resolve` takes the `SyncGateway` **as a parameter**, so a stub is the whole
+harness — no server, no SSE, no conflicting local edit. `conflicts()` records the thread it is called on,
+`resolveWith` returns `MERGED`, and both arms of the branch can be driven directly:
+
+- **from the display thread** (through `onUiThread`): both round trips must land on a worker, on the *same*
+  worker, and the synchronous boolean must still come back `true`;
+- **from the JUnit thread** (which is not the display thread — the harness runs `useUIThread=false`): both must
+  stay on that very thread, which is the sync drain's situation.
+
+One trap had to be avoided for the test to mean anything: the ASK default makes `PolicyMerge` return
+`DEFERRED` **without touching the gateway at all**, so a test that forgot to set an automatic policy would
+pass while asserting nothing. `setPolicy(KEEP_MINE)` up front, `clearOverride` after, and the
+*"is the policy still automatic?"* hint in the first assertion's message for whoever hits it next.
+
+### Both injections, and the second measured a claim the test had only made
+
+| injection | result |
+|---|---|
+| `busyCursorWhile` removed — apply on whatever thread arrives | test 1 fails: *"the conflict inbox was read ON the display thread"*; **test 2 still passes**, as it should |
+| the `Display.getCurrent()` branch removed — always fork | `org.eclipse.swt.SWTException: Invalid thread access`, an **error** rather than a failure |
+
+The second is the useful one. That assertion's message asserts more than the assertion does — *"busyCursorWhile
+cannot be called from here at all, so this would be a crash rather than an inefficiency"* — and that sentence
+was written as reasoning. The injection turned it into a measurement: removing the branch does not merely
+waste a thread, it throws `Invalid thread access` from a non-UI thread. The branch is load-bearing.
+
+### Procedure, done the right way round this time
+
+The entry two above recorded the lesson from doing it wrong: the production fix must be **committed before**
+the injection, so `git checkout HEAD --` restores it instead of hand-reconstruction. Here the fix was already
+committed and only the tests were in flight, so both injections reverted with one command and the production
+file came back to `0 changes` — verified, not assumed, by checking `git status` on that path after the second
+revert.
+
+### One stub for two tests
+
+`MergeWizardAppliesOffTheDisplayThreadTest` carried a seven-method `SyncGateway` stub inline. It is now
+`StubSyncGateway`, shared, and every method **refuses by name** rather than returning something harmless — so a
+seam that quietly starts calling `update()` or `commit()` reports itself instead of passing. Its javadoc also
+keeps the `UpdatePreview` trap that cost a build: `SyncGateway` declares `previewUpdate()` with no import, so
+the type is the kit's (`clientkit.sync`, with a `versionCount`), not `repository.client`'s, and the compiler's
+first complaint names the wrong one of the two that exist.
+
+### What this still cannot say
+
+**`openMergeWizard` remains unexecuted.** It is the harder half: it needs a real `ProjectSpace` for
+`space.project()` and it opens a modal wizard that a test would then have to dismiss. The `BackgroundWork`
+wrapping of its inbox read is still argued.
+
+**Nothing end-to-end.** No test drives `AutoUpdateManager.react`, so what is proven is that *this binding*
+behaves correctly when called on either thread — not that the manager calls it on the thread the javadoc says
+it does. That claim still rests on reading `DisplayUiExecutor`.
+
+**The entry stays on the inventory** and nothing here changes that. The test asserts a runtime property; the
+inventory is derived from bytecode, and the direct arm is still a static edge to the wire.
+
+### And the bytecode guard caught the revert, which is the third time this session
+
+After both injections were reverted the guard was run without rebuilding, and it demanded `resolve`'s removal —
+because it reads **compiled output**, and the last Tycho build in the container was the injected one. The
+source was correct and the verdict was about code that no longer existed.
+
+That is the same trap as the `MergeWizard` episode (a guard refusing against a stale bundle) and the
+`repository-dist` staleness `CLAUDE.md` already documents at length, arriving by a third route: **not a missing
+build, not a `cp` that moved mtimes, but a revert without a rebuild.** The rule that covers all three is one
+line — *the workbench compiles only under Tycho, so any verdict about workbench bytecode is a verdict about the
+last `-Ptycho verify`* — and it now has three independent confirmations in one session.
+
+**No sweep and no torture run.** What ran: the Tycho UI tier five times — one compile fix, one green at 115
+tests, two injected, one rebuild after the revert — plus the display-thread guard in both states, the
+docs-tagged pass, the `--anchors` pre-flight, the release gate and `staleArtifacts([])`.
+
+**Windows is unchanged** — last green `1c13949`, 53 ledger entries ago.
