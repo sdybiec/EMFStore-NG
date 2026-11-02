@@ -79,11 +79,12 @@ import org.junit.Test;
  * {@code HistoryScopeEnablementLiveTest} remains the coverage for what the menu contains and what is enabled,
  * through SWTBot's synthetic menu access.
  *
- * <h2>Finding the expander</h2>
- * By sweeping the indent strip, exactly as the sibling test does and for the reason its class note records at
- * length: SWT exposes no indent API, and two computed offsets missed. The sweep is duplicated rather than
- * shared because the sibling's copy carries that note, and a helper class would separate the technique from
- * the evidence for it.
+ * <h2>Click to select, arrow keys to expand</h2>
+ * Both are native input and neither needs geometry. The expander arrow does: clicking it was how this test and
+ * a sibling drove expansion, and three repeat runs of the unchanged suite failed <b>one in three</b> on it —
+ * {@link #expandWithTheKeyboard} records the numbers. The sibling test existed only to prove a click on the
+ * arrow reaches the fetch, so it is deleted and that claim is now this test's first expansion, made with a key
+ * the toolkit maps to expansion rather than a pixel nobody can locate twice.
  *
  * <p>Requires a display ({@code xvfb-run}); skipped, not failed, when the workspace is not loaded or the
  * display refuses to post native events.
@@ -114,23 +115,22 @@ public final class NativeGesturesOnTheHistoryTreeTest extends WorkbenchBotTest {
     @Test
     public void foldingARowAndOpeningItAgainCostsOneRead() {
         SWTBotTree rows = aBoundHistoryBrowser();
-        int expander = expanderX(rows);
+        selectRowZero();
 
-        clickAt(expander);
+        expandWithTheKeyboard(SWT.ARROW_RIGHT);
+        bot.waitUntil(until(this::expanded, () -> "the right arrow did not expand the selected row"),
+                PATIENCE_SECONDS * 1000);
         bot.waitUntil(until(() -> hasRealChangeRow(rows),
-                () -> "the first expansion never rendered its change rows: " + childTexts(rows)),
+                () -> "expanding the row never rendered its change rows: " + childTexts(rows)),
                 PATIENCE_SECONDS * 1000);
-        // One read, and it was the sweep's: finding the expander expanded this row once, waited for the read
-        // and folded it again. Re-opening it here renders from the cache, which is why the count is still 1.
-        assertEquals("expanding the row read its change set more than once", 1, gateway.reads());
+        assertEquals("expanding the row should have read its change set exactly once", 1, gateway.reads());
 
-        clickAt(expander);
-        bot.waitUntil(until(() -> !expanded(), () -> "the second click did not collapse the row"),
+        expandWithTheKeyboard(SWT.ARROW_LEFT);
+        bot.waitUntil(until(() -> !expanded(), () -> "the left arrow did not collapse the row"),
                 PATIENCE_SECONDS * 1000);
 
-        clickAt(expander);
-        bot.waitUntil(until(this::expanded, () -> "the third click did not re-expand the row"),
-                PATIENCE_SECONDS * 1000);
+        expandWithTheKeyboard(SWT.ARROW_RIGHT);
+        bot.waitUntil(until(this::expanded, () -> "the row did not re-expand"), PATIENCE_SECONDS * 1000);
         bot.waitUntil(until(() -> hasRealChangeRow(rows),
                 () -> "re-expanding lost the change rows it already had: " + childTexts(rows)),
                 PATIENCE_SECONDS * 1000);
@@ -194,49 +194,61 @@ public final class NativeGesturesOnTheHistoryTreeTest extends WorkbenchBotTest {
     }
 
     /**
-     * The tree-relative x of row 0's expander, found by clicking across the indent strip until the row opens,
-     * then collapsing it again so the test starts from a known state.
+     * Selects row 0 with a <b>native click</b>, which is the one mouse gesture on this tree that is reliable.
+     *
+     * <p>A click anywhere in a row selects it; the row's own bounds are known exactly, and no offset has to be
+     * guessed. What is NOT reliable is the expander arrow — see {@link #expandWithTheKeyboard}.
      */
-    private int expanderX(SWTBotTree rows) {
-        int rowLeft = onUiThread((Result<Integer>) () -> tree.getItem(0).getBounds().x);
-        for (int sweep = 1; sweep <= rowLeft + 2; sweep += 3) {
-            final int x = sweep; // captured by the message below, so it has to be effectively final
-            clickAt(x);
-            for (int settle = 0; settle < 20; settle++) {
-                onUiThread((VoidResult) () -> { });
-                if (expanded()) {
-                    // WAIT FOR THE READ TO LAND BEFORE FOLDING. Collapsing while the fetch is in flight races
-                    // settle(), whose viewer.refresh(row) restores the row's expansion — so the fold appears to
-                    // do nothing and the row never collapses. That is exactly how this test flaked on its
-                    // second run ("could not collapse the row at x=19") after passing on its first; the timing
-                    // decided it, which is the definition of the thing to remove rather than re-run.
-                    bot.waitUntil(until(() -> hasRealChangeRow(rows),
-                            () -> "the sweep expanded the row at x=" + x + " and its change package never "
-                                    + "arrived: " + childTexts(rows)), PATIENCE_SECONDS * 1000);
-                    clickAt(x); // fold it again: the tests below count from a collapsed row
-                    bot.waitUntil(until(() -> !expanded(), () -> "could not collapse the row at x=" + x),
-                            PATIENCE_SECONDS * 1000);
-                    return x;
-                }
-            }
-        }
-        throw new AssertionError("no click in the indent strip (x=1.." + (rowLeft + 2) + ") expanded row 0; the "
-                + "sibling test's note has the two offsets that were tried and missed");
-    }
-
-    private void clickAt(int treeX) {
-        int y = onUiThread((Result<Integer>) () -> {
+    private void selectRowZero() {
+        int[] at = onUiThread((Result<int[]>) () -> {
             TreeItem item = tree.getItem(0);
-            return item.getBounds().y + item.getBounds().height / 2;
+            int x = item.getBounds().x + Math.min(20, Math.max(2, item.getBounds().width / 2));
+            int y = item.getBounds().y + item.getBounds().height / 2;
+            org.eclipse.swt.graphics.Point screen = tree.toDisplay(x, y);
+            return new int[] {screen.x, screen.y};
         });
         boolean posted = onUiThread((Result<Boolean>) () -> {
-            org.eclipse.swt.graphics.Point at = tree.toDisplay(treeX, y);
             Display display = tree.getDisplay();
-            return post(display, SWT.MouseMove, at.x, at.y, 0)
-                    && post(display, SWT.MouseDown, at.x, at.y, 1)
-                    && post(display, SWT.MouseUp, at.x, at.y, 1);
+            return post(display, SWT.MouseMove, at[0], at[1], 0)
+                    && post(display, SWT.MouseDown, at[0], at[1], 1)
+                    && post(display, SWT.MouseUp, at[0], at[1], 1);
         });
         Assume.assumeTrue("the display refused to post a native mouse event — no XTest on this X server", posted);
+        bot.waitUntil(until(() -> onUiThread((Result<Boolean>) () -> tree.getSelectionCount() == 1
+                        && tree.getSelection()[0] == tree.getItem(0)),
+                () -> "a native click did not select row 0, so no real input is reaching this tree"),
+                PATIENCE_SECONDS * 1000);
+    }
+
+    /**
+     * Expands or collapses the selected row with a <b>native arrow key</b>, which is what replaced clicking the
+     * expander.
+     *
+     * <h2>Why not the expander, which this test used to click</h2>
+     * Because the arrow is not reliably anywhere. The first version computed its position as
+     * {@code bounds.x - itemHeight / 2} and missed; a sweep across the indent strip then worked and was
+     * committed — and three repeat runs of the unchanged suite failed <b>one in three</b>, with the row's own
+     * geometry differing between product launches ({@code bounds.x} 21 then 24, item height 16 then 23) and, in
+     * the failing launch, <em>no</em> offset from 1 to 25 expanding the row at all. The row was selected
+     * throughout, so input was arriving; the arrow simply was not where any arithmetic put it.
+     *
+     * <p>{@code SWT.ARROW_RIGHT} and {@code SWT.ARROW_LEFT} are GTK's own expand and collapse bindings for a
+     * selected tree row. They are native input, they are the gesture a keyboard user makes, and they need no
+     * geometry — which is why they are deterministic where the sweep was lucky. The expander-click test that
+     * depended on that sweep is deleted with this change; its claim is this test's first expansion.
+     */
+    private void expandWithTheKeyboard(int keyCode) {
+        boolean posted = onUiThread((Result<Boolean>) () -> {
+            Display display = tree.getDisplay();
+            Event down = new Event();
+            down.type = SWT.KeyDown;
+            down.keyCode = keyCode;
+            Event up = new Event();
+            up.type = SWT.KeyUp;
+            up.keyCode = keyCode;
+            return display.post(down) && display.post(up);
+        });
+        Assume.assumeTrue("the display refused to post a native key event — no XTest on this X server", posted);
     }
 
     private boolean expanded() {

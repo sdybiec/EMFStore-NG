@@ -30895,3 +30895,73 @@ workbench is still driven synthetically.
 fix, the skip fix, and clean at **102 / 0 / 0 / 0** with nothing skipped), and the docs-tagged pass.
 
 **Windows is unchanged** — last green `1c13949`, 44 ledger entries ago.
+
+## 2026-11-02 — repeating the tier found a second flake, and the arrow keys retired the technique that caused it
+
+The previous entry ended with a flake found by accident, and the lesson that *one green run does not distinguish
+a deterministic test from a lucky one*. So the next thing done was not more coverage: it was **three repeat runs
+of the unchanged tier**, which is what CLAUDE.md asks for before any claim that rests on timing. They earned
+their fifteen minutes in the third run.
+
+### What the repeats said
+
+| run | result |
+|---|---|
+| 1 | 102 / 0 / 0 / 0 |
+| 2 | 102 / 0 / 0 / 0 |
+| 3 | **failure** — `ANativeClickOnTheExpanderReadsTheChangePackageTest` |
+
+One in three, and the failure message indicted the technique rather than the code:
+
+```
+no click anywhere in the indent strip expanded the row. The row's own bounds start at x=24, the item height
+is 23, and these tree-relative x offsets were clicked at y=12: [1, 4, 7, 10, 13, 16, 19, 22, 25].
+  The row IS selected by a native click, so input arrives; what no gesture has managed is expansion.
+```
+
+**The row geometry differs between product launches.** `bounds.x` was 21 with an item height of 16 when the
+sweep was written, and 24 with a height of 23 in the failing launch — and there, no offset from 1 to 25
+expanded the row at all, while the row was selected throughout, so input was arriving. A sweep that worked
+three times running was not robust; it was lucky, and the thing it was hunting is not reliably anywhere.
+
+### The fix removes the technique, not the symptom
+
+`SWT.ARROW_RIGHT` and `ARROW_LEFT` are GTK's own expand and collapse bindings for a selected row. They are
+native input, they are what a keyboard user does, and they need **no geometry** — so they are deterministic
+where the sweep was lucky. The click survives where it is reliable: selecting the row, whose own bounds are
+known exactly.
+
+`ANativeClickOnTheExpanderReadsTheChangePackageTest` is **deleted**. It existed only to prove that a click on
+the arrow reaches the fetch, and that claim is now the first expansion of
+`NativeGesturesOnTheHistoryTreeTest`, made with a key the toolkit maps to expansion rather than a pixel nobody
+can locate twice. Three repeats after the change: **101 / 0 / 0 / 0 three times**, with the three native tests
+green in every one.
+
+### Two flakes, both mine, both from this session
+
+Worth recording together, because they have the same shape and the same cause:
+
+- the fold-and-reopen test raced `settle`'s `refresh`, caught on its second run;
+- the expander sweep depended on geometry that varies per launch, caught on its third.
+
+Both were committed with one or two green runs behind them. **The gate now has one fewer test and more
+coverage than it had an hour ago**, which is the trade worth taking: a flaky test in a gate is worse than no
+test, because it teaches people to re-run.
+
+### What this cannot say
+
+**Nothing about whether three runs is enough.** It is what CLAUDE.md asks for and it found both flakes, but a
+1-in-10 flake would survive it. The arrow-key gesture is argued to be deterministic from the absence of
+geometry, not from the three runs alone.
+
+**Nothing about a click on a real expander.** That gesture is now untested, deliberately: the claim it carried
+is covered by a keyboard expansion, and the arrow's position is not something this harness can find reliably.
+A real user's click on a real desktop is unaffected either way — nothing here is evidence about the product's
+behaviour under a human hand, only about what this X server will synthesize.
+
+**Nothing new about the dialogs**, which remain the one workbench surface with no native coverage at all.
+
+**No sweep and no torture run.** What ran: the UI tier six times across this entry — three unchanged to find
+the flake, three after the fix — and the docs-tagged pass.
+
+**Windows is unchanged** — last green `1c13949`, 45 ledger entries ago.
