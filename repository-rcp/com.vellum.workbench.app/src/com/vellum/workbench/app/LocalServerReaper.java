@@ -18,7 +18,6 @@ import java.util.OptionalLong;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import org.eclipse.swt.widgets.Display;
 
 /**
  * Reclaims a bundled Local Vellum that outlived a previous workbench session (drill-down
@@ -34,8 +33,12 @@ import org.eclipse.swt.widgets.Display;
  * command line does not identify the process, a five-second graceful-stop wait when it reaps, and a full
  * {@code connect} when it adopts. Both callers ran it inline, and that is why {@code StartLocalServerHandler
  * #execute} and {@code WorkbenchAdvisor#postStartup} were both on {@code display-thread-transport-calls.txt} —
- * one entry each for the same inline call. Both now schedule it on a {@link org.eclipse.core.runtime.jobs.Job},
- * which is also why {@link #adopt} publishes its session through {@code asyncExec}.
+ * one entry each for the same inline call. Both now schedule it on a {@link org.eclipse.core.runtime.jobs.Job}.
+ *
+ * <p>{@link #adopt} publishes its session <b>on the job's thread</b>, and the commit that moved this to a job
+ * briefly wrapped that publish in an {@code asyncExec} on the belief that it would otherwise be Invalid thread
+ * access. It would not: {@code WorkbenchContext} documents that listeners may be notified off the UI thread and
+ * must marshal themselves, and every listener does. See the note at the publish.
  */
 final class LocalServerReaper {
 
@@ -107,13 +110,20 @@ final class LocalServerReaper {
         try {
             RepositorySession session =
                     RepositoryConnector.connect("localhost", record.repositoryPort(), false, "admin", "admin");
-            // Publish ON THE DISPLAY THREAD. WorkbenchContext.setRepositorySession runs its session listeners on
-            // the caller's thread and the live views are among them, so publishing from this method's thread —
-            // which is now a job's, not the display's — would be Invalid thread access. The connect above stays
-            // here, because it is the round trip. Same split as WorkbenchAdvisor.reconnectFromPreferences and
-            // StartLocalServerHandler.connect; this method was the one place that did not make it, and it did not
-            // have to while reconcile ran on the display thread.
-            Display.getDefault().asyncExec(() -> WorkbenchSession.setRepositorySession(session));
+            // Publish on THIS thread, which is a job's. That is allowed, and the asyncExec that used to be here
+            // was wrong — see the ledger entry that withdrew it. WorkbenchContext's own contract is "Session-change
+            // listeners may be notified off the UI thread; a listener that touches widgets must marshal onto its
+            // display (as the views do)", and all six registered listeners do: ModelRepositoriesView and
+            // ManageLocalDataView through *Async methods, ModelExplorerView through an asyncExec inside
+            // onSessionChanged (its prologue only calls isDisposed/getDisplay, both thread-safe in SWT), and the
+            // services through their own. LocalServer.set's listener marshals too — LocalServerSourceProvider
+            // re-fires on the UI thread precisely because "the start job and the shutdown hook change it off the
+            // UI thread". IN THIS WORKBENCH LISTENERS MARSHAL AND PUBLISHERS DO NOT HAVE TO.
+            //
+            // Publishing synchronously also keeps the ordering reconcile always had: adopt returns with the
+            // session already published, so a caller that reads it afterwards sees it. The asyncExec silently
+            // changed that.
+            WorkbenchSession.setRepositorySession(session);
             LOG.info("Adopted a persistent Local Vellum from a previous session (pid " + record.pid()
                     + ", port " + record.repositoryPort() + ").");
         } catch (RuntimeException failed) {

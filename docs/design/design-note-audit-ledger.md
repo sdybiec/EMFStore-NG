@@ -31646,3 +31646,85 @@ and three repeats after the race fix, all 116/0/0/0 at 60 classes — plus the d
 docs-tagged pass, the `--anchors` pre-flight, the release gate and `staleArtifacts([])`.
 
 **Windows is unchanged** — last green `1c13949`, 54 ledger entries ago.
+
+## 2026-11-02 — WITHDRAWN: the reaper's asyncExec, and the claim that justified it
+
+The entry *"two inventory entries for one inline call"* called one of its three changes **the one that would
+have been a real defect rather than a lint**:
+
+> `LocalServerReaper#adopt` publishes its session through `asyncExec` now. This is the one that would have been
+> a real defect rather than a lint: `WorkbenchContext.setRepositorySession` runs its session listeners on the
+> caller's thread and the live views are among them, so publishing from the job's thread is Invalid thread
+> access.
+
+**The first half is true and the conclusion is wrong.** Listeners do run on the caller's thread. They are also
+every one of them written to marshal, which is the documented contract and was sitting in
+`WorkbenchContext`'s own class note the whole time:
+
+> Session-change listeners may be notified off the UI thread; a listener that touches widgets must marshal onto
+> its display (as the views do).
+
+Checked, not assumed, across all six registrations: `ModelRepositoriesView` and `ManageLocalDataView` through
+`*Async` methods, the four services through their own, and `ModelExplorerView` through an `asyncExec` inside
+`onSessionChanged` — whose prologue calls only `isDisposed()` and `getDisplay()`, both of which SWT permits from
+any thread. The same convention holds one layer out, where the reaper also publishes: `LocalServerSourceProvider`
+re-fires on the UI thread *"because the start job and the shutdown hook change it off the UI thread"*.
+
+**In this workbench, listeners marshal and publishers do not have to.** The `asyncExec` is withdrawn.
+
+### What the withdrawal is not
+
+It is not a revert of the entry. `reconcile` belongs on a `Job` — the `/readyz` probe, the five-second
+graceful-stop wait and the `connect` are real round trips on the display thread, and those two inventory
+entries are correctly retired. Only the third "thing that had to move with it" was invented.
+
+It is also not cosmetic. The `asyncExec` **silently changed an ordering**: `adopt` used to return with the
+session already published, and afterwards it returned with the publish merely queued. Nothing in the tree reads
+the session straight after a reconcile, so nothing broke — but the reasoning that introduced it did not notice
+it had made the change, which is the part worth recording.
+
+### Why the reasoning went wrong, and what now prevents it
+
+Two sibling paths — `WorkbenchAdvisor.reconnectFromPreferences` and `StartLocalServerHandler.connect` — do wrap
+their publishes in `asyncExec`, and the entry read that as the rule. They wrap them because they **also open a
+MessageDialog**; the publish rides along. Pattern-matching on two call sites produced a rule the type's own
+javadoc contradicted one file away.
+
+The contract had **no test**. `WorkbenchContextTest` has seven, none about threads, so there was nothing to
+fail when the reasoning went the other way. It has one now —
+`SessionListenersRunOnThePublishersThreadTest`, two tests on an isolated context:
+
+- a publish from a worker notifies its listeners **on that worker**, with no `Display` current;
+- a listener that touches a widget without marshalling fails with `SWTException` /
+  `ERROR_THREAD_INVALID_ACCESS`, so the convention is enforced by SWT rather than by hope.
+
+The context is isolated **deliberately**, and that is not tidiness:
+`docs/published/the-stranded-context.html` is the postmortem of eleven UI tests that passed alone and failed
+together because a sibling swapped the process-wide session out from under views already watching it.
+Publishing into the ambient context to observe a thread would risk exactly that, and would also replace its
+registry — dropping a second server if a multi-server test had left one.
+
+### Noticed in passing, raised rather than changed
+
+`WorkbenchContext.notifyListeners` is a bare loop with **no per-listener try/catch**, so one throwing listener
+aborts every listener after it and propagates into the publisher. `LocalServer.fire()`, the sibling loop one
+layer out, catches `RuntimeException` per listener with the comment *"a listener (e.g. a disposed source
+provider during shutdown) must not block server teardown"* — the same hazard, guarded in one place and not the
+other. Swallowing exceptions in a notification loop has two defensible answers and can hide real failures, so
+it is recorded, not decided.
+
+### What this cannot say
+
+**The revert is as unexecuted as the `asyncExec` was.** No test drives `adopt`; the tier has no run-record for
+the reaper to find. What is now tested is the *contract the revert relies on*, which is the part that was
+guessed. The reclaim itself remains the one fix in this campaign standing on reasoning alone.
+
+**Nothing about whether every live listener honours the contract.** The two tests prove the contract and the
+hazard on an isolated context; that all six real listeners marshal is still read from their source. A derived
+guard over the compiled listeners would settle it, and would be a better use of effort than another test.
+
+**No sweep and no torture run.** What ran: the Tycho UI tier (118 tests), the display-thread guard — still
+green, because `reconcile` is still on a job and the revert touches only the publish — the docs-tagged pass,
+the `--anchors` pre-flight, the release gate and `staleArtifacts([])`.
+
+**Windows is unchanged** — last green `1c13949`, 55 ledger entries ago.
