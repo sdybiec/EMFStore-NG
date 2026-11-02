@@ -30829,3 +30829,69 @@ view's surface, because the view re-renders itself.
 **No sweep and no torture run.** What ran: the UI tier once, at **101 / 0 / 0 / 0**, and the docs-tagged pass.
 
 **Windows is unchanged** — last green `1c13949`, 43 ledger entries ago.
+
+## 2026-11-02 — the editors: Enter opens one, a posted double-click opens nothing, and a test I shipped was flaky
+
+Three things, and the one that matters most is the flake: **a test committed one commit ago was
+timing-dependent, and this work caught it.**
+
+### The flake, first, because it was already in the gate
+
+`NativeGesturesOnTheHistoryTreeTest` went green on its first run and failed on its second with *"could not
+collapse the row at x=19"*. The sweep that locates the expander expands the row, the change-package read
+starts, and the fold click that follows raced `settle`, whose `viewer.refresh(row)` restores the row's
+expansion — so the fold appeared to do nothing and the row never collapsed. **The first run's timing hid it.**
+
+Fixed by waiting for the change package to land before folding, so the fold cannot race the render. The comment
+says it flaked rather than leaving an unexplained wait, because a wait with no reason is the thing someone
+deletes next year.
+
+Worth saying plainly: that test was committed with one green run behind it, and one green run does not
+distinguish a deterministic test from a lucky one. The repeats rule in CLAUDE.md is about timing *measurements*;
+this is the same lesson for timing-*dependent* tests.
+
+### A native Enter opens the model editor
+
+`ModelExplorerView` wires opening through JFace's `addOpenListener`, and the platform's `OpenStrategy` turns
+both Enter and a double-click into that event. Enter, posted as a native key event, opens the generated EMF
+editor for **this** project — matched by the `VellumLiveResource` whose project id is the test's own, not by
+"an editor became active", which any editor satisfies and which `OpenModelScenarioTest` was once quarantined
+for.
+
+### A posted double-click opens nothing, which settles an earlier ambiguity
+
+Tried here as its own strict test: thirty seconds, **no editor at all**, while the same node opened on Enter in
+0.6 s. A posted double-click had already failed once in this session, on the History Browser's tree, where it
+selected the row and did not toggle expansion — and that reading could not distinguish *"GTK declines to
+synthesize a double-click"* from *"GTK declines to activate a row"*. This is a **second, independent consumer**
+— JFace's open strategy, not row activation — failing the same way, so the broader conclusion is now the
+supported one: **two posted click pairs are not a double-click on this X server.** Nothing follows about a
+human's double-click on a real desktop.
+
+### And a skip that nearly passed for a pass
+
+The Enter test's first incarnation **skipped**, and the only thing that said so was the suite's `Skipped: 1`.
+The cause was my own assume message blaming a missing XTest — while two sibling tests posted mouse events
+successfully in the same run. The truth: `Display.post` returned false for a click at a **child** row's
+computed coordinates, deep in a short view, where the row is not reliably where its bounds say it is.
+
+The fix sharpened the test rather than patching it. The gesture under test is Enter, so *how the row came to be
+selected is setup*, and setup is made synthetically; the expander test keeps its native click, where the click
+**is** the claim. A test that skips asserts nothing, which is worse than either outcome, and this is the second
+time this session that a skip nearly read as a pass.
+
+### What this cannot say
+
+**Nothing about the editor's contents or its command stack.** The claim is that a real open gesture opens the
+right editor for the right project. `GeneratedEditorCommandStackTest` and `ReflectiveEditorCommandStackTest`
+cover what happens inside it, synthetically.
+
+**Nothing about the dialogs.** Three trees and one editor-open now have native coverage; every dialog in the
+workbench is still driven synthetically.
+
+**Nothing about Enter on other rows.** One node, one editor type.
+
+**No sweep and no torture run.** What ran: the UI tier four times across this attempt (the A/B pair, the flake
+fix, the skip fix, and clean at **102 / 0 / 0 / 0** with nothing skipped), and the docs-tagged pass.
+
+**Windows is unchanged** — last green `1c13949`, 44 ledger entries ago.

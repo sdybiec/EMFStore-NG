@@ -120,7 +120,9 @@ public final class NativeGesturesOnTheHistoryTreeTest extends WorkbenchBotTest {
         bot.waitUntil(until(() -> hasRealChangeRow(rows),
                 () -> "the first expansion never rendered its change rows: " + childTexts(rows)),
                 PATIENCE_SECONDS * 1000);
-        assertEquals("the first expansion should have read the change set exactly once", 1, gateway.reads());
+        // One read, and it was the sweep's: finding the expander expanded this row once, waited for the read
+        // and folded it again. Re-opening it here renders from the cache, which is why the count is still 1.
+        assertEquals("expanding the row read its change set more than once", 1, gateway.reads());
 
         clickAt(expander);
         bot.waitUntil(until(() -> !expanded(), () -> "the second click did not collapse the row"),
@@ -203,6 +205,14 @@ public final class NativeGesturesOnTheHistoryTreeTest extends WorkbenchBotTest {
             for (int settle = 0; settle < 20; settle++) {
                 onUiThread((VoidResult) () -> { });
                 if (expanded()) {
+                    // WAIT FOR THE READ TO LAND BEFORE FOLDING. Collapsing while the fetch is in flight races
+                    // settle(), whose viewer.refresh(row) restores the row's expansion — so the fold appears to
+                    // do nothing and the row never collapses. That is exactly how this test flaked on its
+                    // second run ("could not collapse the row at x=19") after passing on its first; the timing
+                    // decided it, which is the definition of the thing to remove rather than re-run.
+                    bot.waitUntil(until(() -> hasRealChangeRow(rows),
+                            () -> "the sweep expanded the row at x=" + x + " and its change package never "
+                                    + "arrived: " + childTexts(rows)), PATIENCE_SECONDS * 1000);
                     clickAt(x); // fold it again: the tests below count from a collapsed row
                     bot.waitUntil(until(() -> !expanded(), () -> "could not collapse the row at x=" + x),
                             PATIENCE_SECONDS * 1000);
