@@ -30413,3 +30413,85 @@ observe a stale render at all, and supersession there is redundancy.
 after the revert at **98 / 0 / 0 / 0**), and the docs-tagged pass.
 
 **Windows is unchanged** — last green `1c13949`, 37 ledger entries ago.
+
+## 2026-11-02 — the expander path: the event arrives, the provider is not called
+
+The gap the per-row commit left: *"that JFace calls `updateChildCount` when a user clicks an expander"* is not
+proven, because the test makes the platform's call itself. Four runs later the answer is **measured and it is
+not the answer anyone wanted**: the event is delivered and the provider is never called. What is committed is a
+real defect fix found on the way, and this entry; the test is not, because it asserts something that is not true
+of the code.
+
+### The four facts, from one tree with nothing else in it
+
+A `Shell`, a `TreeViewer`, the real `HistoryTreeContentProvider`, a stub source. Expansion sent twice — once
+through `SWTBotTreeItem.expand()`, once by hand with `notifyListeners(SWT.Expand, …)`, the event SWT sends on a
+click:
+
+| measured | value |
+|---|---|
+| `SWT.Expand` events a listener **of our own** on that tree saw | **2** |
+| the item's `getExpanded()` afterwards | **true** |
+| the item's element data | **present** |
+| the row's child count | **7** — the estimate, unchanged |
+| versions the source was asked for | **none** |
+| anything the platform logged | **nothing** |
+
+The count is what makes it airtight: `updateChildCount` sets it to 1 before fetching, so a row still on its
+estimate was never asked. And the counter is what makes it a statement about the code rather than about the
+test — **the event arrives at the tree's listeners and does not become a provider call.** Tried in two
+configurations: a bare `SWT.VIRTUAL` tree, and one matched to `HistoryBrowserView`'s down to the style bits, the
+header and a `TreeViewerColumn` with a `ColumnLabelProvider`.
+
+### So what fills the cache in the real view? Raising it rather than fixing it
+
+`HistoryTreePrototypeTest` passes, and it asserts that an expanded version row shows **real** change rows — it
+excludes the placeholder by name, which was the point of making that name public. So in the real view the cache
+does get filled. If expansion does not call `updateChildCount`, something else does, and nothing in the design
+notes says what.
+
+Three things could be true and this run cannot say which:
+
+1. the real view differs from this tree in a way four runs did not find;
+2. the fetch is triggered by something other than expansion — `setInput`, a `refresh(row)` from `settle`, or
+   `bindChangeLabels` — and the lazy tree's documented trigger is not the one that fires;
+3. the single change-set read the real-view attempts observed (`[v2]`, the HEAD/BASE row) came from one of those
+   other paths and no expansion has ever fetched anything.
+
+Reading (2) and (3) together with the earlier attempts is uncomfortable: both of those runs expanded rows and
+saw **one** read, for the row that is also the one `bindChangeLabels` would touch. That is consistent with the
+fetch-on-expand path never having run in any test this project has.
+
+**This is a decision to raise, not a fix to apply** — CLAUDE.md's rule, and it applies twice over here, because
+changing what triggers the fetch changes what the tree does. What would settle it, stated so the next person
+does not re-derive it: put a counter in `HistoryTreeContentProvider.updateChildCount` and one in `fetch`, run
+`HistoryTreePrototypeTest`, and read which path fills the cache. That is one run and it answers all three.
+
+### The defect that was fixed, found by breaking two other tests
+
+The first run of the deleted test took `DisconnectedActionsTest`'s two tests down with it:
+`WidgetNotFoundException: The widget was null` out of `bot.activeShell()`. A test that opens a `Shell` of its own
+and disposes it leaves SWTBot with **no active shell**, and the next class to ask for one dies — which reads as
+a failure in that class and is not.
+
+`HistoryTreePrototypeTest`'s teardown has carried the remedy all along (`forceActive()` on the workbench
+window), without saying it is one. It is now in both shell-opening tests with the reason, and
+**`LazyHistoryRowsAreSupersededPerVersionTest` needed it too** — committed one commit ago, green, and carrying
+the same hazard for whichever class happened to run after it. That is the whole fix in this commit, and it was
+confirmed the way it was found: the same suite, with `DisconnectedActionsTest` green again.
+
+### What this cannot say
+
+**Nothing about whether the real view fetches on expand.** Everything above is about a standalone tree. The
+honest form of the finding is: *the expander→fetch link cannot be demonstrated in a standalone tree, and the
+event's delivery is not the reason.*
+
+**Nothing about JFace's reason.** Whether `handleTreeExpand` ran and declined to re-ask for a count, or never
+ran at all, is one step further in than this measurement reaches — our listener firing proves the event reached
+the tree, not that it reached JFace's listener.
+
+**No sweep and no torture run.** What ran: the UI tier four times across this attempt, the last of them with
+`DisconnectedActionsTest` green again, and the docs-tagged pass. The deleted test is in this session's
+scratchpad, not in the tree.
+
+**Windows is unchanged** — last green `1c13949`, 38 ledger entries ago.

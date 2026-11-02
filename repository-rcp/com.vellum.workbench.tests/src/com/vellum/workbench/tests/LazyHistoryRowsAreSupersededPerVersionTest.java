@@ -128,6 +128,17 @@ public final class LazyHistoryRowsAreSupersededPerVersionTest extends WorkbenchB
                 shell.dispose();
             }
         });
+        // Hand focus back to the workbench window. A test shell that opens and closes leaves SWTBot with NO
+        // active shell, and the next class to call bot.activeShell() dies on "The widget was null" -- which is
+        // what DisconnectedActionsTest did when this test was first run. HistoryTreePrototypeTest's teardown
+        // already carries this line; it is needed by every test here that opens a shell of its own.
+        onUiThread((VoidResult) () -> {
+            org.eclipse.ui.IWorkbenchWindow window =
+                    org.eclipse.ui.PlatformUI.getWorkbench().getActiveWorkbenchWindow();
+            if (window != null) {
+                window.getShell().forceActive();
+            }
+        });
     }
 
     @Test
