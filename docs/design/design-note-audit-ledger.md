@@ -30965,3 +30965,64 @@ behaviour under a human hand, only about what this X server will synthesize.
 the flake, three after the fix — and the docs-tagged pass.
 
 **Windows is unchanged** — last green `1c13949`, 45 ledger entries ago.
+
+## 2026-11-02 — the dialogs: a native Cancel stops abandonable work at its safe point
+
+The last workbench surface with no native coverage, and the one with the most behind it. `BackgroundWork`'s
+cancellable round is not decoration — `SyncHandler` and `CommitHandler` both use it for attachment uploads — and
+the whole chain was ordinary code except its first step, which is a person pressing a button.
+
+### The chain, and the one step a test had never taken
+
+`abandonable` forks the work behind a `ProgressMonitorDialog` and hands it a `MonitorSink` as both sink and
+`Cancellation`. Cancel sets `IProgressMonitor.isCanceled()`; the work's next `stopIfRequested` reads it through
+that binding and throws `OperationAbandoned`, which carries the stop out past the rest of the operation. The
+test presses Cancel with `Display.post` — X server, SWT's event loop, hit-tested by the `Button` — and asserts
+the work came back as an `OperationAbandoned` **naming the safe point it was sitting at**, not merely that
+something failed.
+
+Two mechanics were worth getting right rather than discovering later:
+
+- **`asyncExec`, not the usual `onUiThread`.** `abandonable` blocks the thread it is called on until the work
+  finishes, so driving the dialog from a `syncExec` would deadlock the test against itself.
+- **The work consults cancellation the way every producer does.** `Cancellation.requested()` is *"implemented by
+  bindings, not called by producers"* and a source scan enforces it, so the loop calls
+  `Cancellation.guarded(stop).stopIfRequested(point)`.
+
+### Two guards were consulted before a line was written, and one changed the test
+
+`SafePointsAreDeclaredTest` asserts both halves of its design: nothing consults cancellation another way, **and
+every declared safe point is reached**. A test that picked an otherwise-unused constant would have satisfied the
+second half *on production's behalf* and hidden exactly what it checks. So the point is
+`BETWEEN_ATTACHMENT_UPLOADS`, which `BlobService.uploadPending` already reaches — this test adds a caller to a
+point that has one rather than inventing coverage for one that does not.
+
+### Geometry, and why a button is not an expander
+
+A sweep across a tree's indent strip was deleted one commit ago for being 1-in-3 flaky. A button is a different
+**risk class**, not merely a bigger target: its own bounds *are* its clickable area, with no glyph inside to
+locate, so the centre of `getBounds()` is the target by construction. That distinction is the reason this test
+is allowed to click at a computed point at all.
+
+### Repeated before committing, which is now the rule rather than a reaction
+
+Green on the first run, then **three repeats of the whole tier: 102 / 0 / 0 / 0 each, the cancel test green in
+every one.** This session has twice been misled by a single pass — the fold test flaked on its second run, the
+expander sweep on its third — so the repeats happened before the commit rather than after a failure.
+
+### What this cannot say
+
+**Nothing about Cancel in the uncancellable rounds.** `BackgroundWork.run` and `reporting` open dialogs with no
+Cancel at all; this is only about `abandonable`.
+
+**Nothing about what the handlers do with the stop.** `SyncHandler` and `CommitHandler` catch `OperationAbandoned`
+and decide what the user sees; that is still argued from the code. The claim here ends where the exception
+leaves the dialog.
+
+**Nothing about a stop arriving between two real attachments.** The work loop is a stand-in — a sleep and a safe
+point — so what is proven is the binding and the throw, not that `BlobService` resumes correctly afterwards.
+
+**No sweep and no torture run.** What ran: the UI tier four times (one to see it pass, three to believe it), and
+the docs-tagged pass.
+
+**Windows is unchanged** — last green `1c13949`, 46 ledger entries ago.
