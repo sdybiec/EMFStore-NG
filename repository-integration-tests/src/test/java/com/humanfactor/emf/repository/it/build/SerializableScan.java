@@ -55,8 +55,14 @@ final class SerializableScan {
      *
      * <p>So the scan reads the root POM's {@code <modules>} — the direct children of {@code <project>}, which
      * excludes anything declared inside a {@code <profile>} — and recurses into aggregator modules the same way.
-     * Coverage becomes exactly "what this build compiled", which is the only set whose class files are known to
-     * match the sources in the tree. It is a smaller claim than "every module", and unlike that one it is true.
+     * Coverage becomes exactly "what this build compiled", which is a smaller claim than "every module" and,
+     * unlike that one, true.
+     *
+     * <p><b>It does NOT mean the class files match the sources beside them</b>, which is what this paragraph
+     * used to claim — "the only set whose class files are known to match the sources in the tree". They are not
+     * known to: {@code target/classes} outlives the build that made it, as the note above says two paragraphs
+     * earlier, and a reported failure turned that contradiction into a wrong answer fifty lines long. Freshness
+     * is {@link CompiledOutput#requireFresh}'s job and every caller of this method owes it.
      */
     static List<Path> modulesWithClasses(Path repoRoot) throws IOException {
         List<Path> out = new ArrayList<>();

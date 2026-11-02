@@ -381,91 +381,11 @@ class DisplayThreadTransportCallsTest {
                         + "The workbench is Tycho-only and does not build in the default reactor: run "
                         + "`mvn -DskipTests -Ptycho -f repository-rcp/pom.xml verify` first, which is what the "
                         + "rcp-resolve workflow does before this check.");
-        refuseStaleCompiledOutput(modules);
+        CompiledOutput.requireFresh(repoRoot(), modules);
         return CallGraph.over(roots, OURS, credited ? cutMethods(roots) : Set.of(),
                 new TreeSet<>(lines(detachedFile())), linkingStores);
     }
 
-    /**
-     * Refuse when any module's {@code target/classes} is older than its own sources — <b>before</b> grading a
-     * single entry point.
-     *
-     * <h2>The failure this exists for, which was reported rather than imagined</h2>
-     * A full-reactor {@code mvn test} on a developer machine failed here with <b>49 unacknowledged entry points
-     * and two withdrawn detached-callback declarations</b>, naming handlers this project fixed and recorded as
-     * gone long ago — {@code ChangePasswordHandler}, {@code ConnectHandler}, {@code ConnectServerHandler},
-     * {@code ProjectPropertiesHandler} among them. Nothing had regressed. The reactor summary said it: the
-     * {@code Vellum Workbench (RCP)} module was <b>SKIPPED</b>.
-     *
-     * <p>{@code repository-rcp} is declared <b>after</b> {@code repository-integration-tests} in the root POM
-     * (modules 57 and 56), and the workbench is Tycho-only, so a default-reactor run reaches this check with
-     * whatever the last {@code -Ptycho verify} left in {@code target/classes} — on that machine, bytecode a
-     * month old. The {@code assumeTrue} above catches the output being <em>absent</em> and skips; it cannot
-     * catch it being <em>present and wrong</em>, which is the worse case because the answer arrives looking
-     * confident and fifty lines long.
-     *
-     * <h2>Why a refusal and not a skip</h2>
-     * A skip is for a machine that lacks something ({@code CLAUDE.md}: only a probe may skip a check). Stale
-     * output is not a missing capability — it is an answer about code that is not in the tree, which is the
-     * entire failure this guard family exists to prevent. The engine bundle, the server dist and the
-     * {@code file:}-linked JS dists all refuse for exactly this reason; the workbench bytecode was the one
-     * compiled surface in this project with no such guard, and the rule had been written down three times as
-     * something a reader must remember instead.
-     *
-     * <p>It covers every declared module rather than only the workbench, because the hazard is the same for any
-     * of them: {@code mvn -o -pl repository-integration-tests test} after editing {@code repository-core}
-     * grades the core bytecode from before the edit. Over-refusing costs one rebuild, which is the trade the
-     * other freshness guards here already make.
-     */
-    private static void refuseStaleCompiledOutput(List<Path> modules) throws IOException {
-        List<String> stale = new ArrayList<>();
-        for (Path module : modules) {
-            Path classes = module.resolve("target").resolve("classes");
-            if (!Files.isDirectory(classes)) {
-                continue; // absence is the completeness test's business, and a skip rather than a wrong answer
-            }
-            Path sources = module.resolve("src");
-            Path newestSource = newestUnder(sources, ".java", sources.resolve("test"));
-            if (newestSource == null) {
-                continue;
-            }
-            Path newestClass = newestUnder(classes, ".class", null);
-            if (newestClass == null
-                    || Files.getLastModifiedTime(newestSource).compareTo(
-                            Files.getLastModifiedTime(newestClass)) > 0) {
-                stale.add(repoRoot().relativize(module) + " — newer than its classes: "
-                        + repoRoot().relativize(newestSource));
-            }
-        }
-        assertEquals(List.of(), stale,
-                "these modules' compiled output is OLDER THAN THEIR SOURCES, so this check would grade code that "
-                        + "is not in the tree and would do it confidently. Rebuild and run it again:\n"
-                        + "  mvn -B -ntp install -DskipTests\n"
-                        + "  mvn -DskipTests -Ptycho -f repository-rcp/pom.xml verify   (the workbench is "
-                        + "Tycho-only and does NOT build in the default reactor — it is declared after this "
-                        + "module, so a plain `mvn test` reaches here with the previous build's bytecode)\n"
-                        + "Stale:\n  " + String.join("\n  ", stale));
-    }
-
-    /** The most recently modified file under {@code tree} with {@code suffix}, skipping {@code excluding}. */
-    private static Path newestUnder(Path tree, String suffix, Path excluding) throws IOException {
-        if (!Files.isDirectory(tree)) {
-            return null;
-        }
-        try (Stream<Path> walk = Files.walk(tree)) {
-            Path newest = null;
-            long newestAt = Long.MIN_VALUE;
-            for (Path candidate : walk.filter(p -> p.getFileName().toString().endsWith(suffix))
-                    .filter(p -> excluding == null || !p.startsWith(excluding)).toList()) {
-                long at = Files.getLastModifiedTime(candidate).toMillis();
-                if (at > newestAt) {
-                    newestAt = at;
-                    newest = candidate;
-                }
-            }
-            return newest;
-        }
-    }
 
     /**
      * Every public static method of every {@link #UTILITIES} entry — the cut, read off the classes rather than

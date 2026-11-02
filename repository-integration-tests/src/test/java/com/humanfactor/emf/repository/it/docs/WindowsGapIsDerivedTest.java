@@ -82,8 +82,15 @@ class WindowsGapIsDerivedTest {
      * simply earlier than the push.</b> A negative result about a remote is true only as of its fetch, and on a
      * branch somebody else is pushing to, "I checked and it is not there" is a statement about a moment rather
      * than about the world.
+     *
+     * <p>And now {@code cb712df}, after the longest gap this constant has measured — <b>56 entries</b>. The
+     * commit before it is the one that taught this family of guards to refuse stale bytecode, which the same
+     * Windows machine had just been handed; checked resolvable on {@code origin} before being written here,
+     * per the paragraph above. Note what the green does <em>not</em> establish: a passing run is a run in which
+     * the new freshness refusal never fired, so it says the reactor is clean there and says nothing about that
+     * guard's behaviour on Windows.
      */
-    static final String LAST_GREEN = "`1c13949`";
+    static final String LAST_GREEN = "`cb712df`";
 
     /** The heading of the entry that recorded the last green Windows run — the anchor the gap is measured from. */
     static final String ANCHOR = "Windows green at " + LAST_GREEN;

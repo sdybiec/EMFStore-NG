@@ -31803,3 +31803,79 @@ the Tycho verify, the server dist rebuild, the guard again, the docs-tagged pass
 the release gate and `staleArtifacts([])`.
 
 **Windows is unchanged** — last green `1c13949`, 56 ledger entries ago.
+
+## 2026-11-02 — Windows green at `cb712df`, and the audit that commit's own fix called for
+
+Reported green by the project owner at `cb712df` — the commit that taught the display-thread guard to refuse
+stale bytecode instead of grading it. The anchor moves after **56 entries**, the longest gap this derived count
+has measured.
+
+### What the green establishes, and what it does not
+
+It says the reactor is clean on that machine at that commit. It says **nothing about the new freshness
+refusal's behaviour on Windows**: a passing run is a run in which the refusal never fired. The previous
+Windows report was a wrong answer fifty lines long; this one is silence from a guard that had nothing to
+complain about, which is the outcome wanted and not evidence about the guard.
+
+What it does cover is everything in this branch up to that commit — including the five display-thread fixes,
+their tests, and the withdrawal two entries back. The hedge that the previous anchor entry had to carry about
+partial coverage does not apply: `cb712df` is an ordinary commit on this branch, pushed, and checked
+resolvable on `origin` before being written here.
+
+### The audit that commit promised
+
+Its own "what this cannot say" named the gap: *"whether any of the other bytecode scans can be handed stale
+classes was not audited."* Four files read compiled output. Two were exposed:
+
+- **`DisplayThreadTransportCallsTest`** — fixed in `cb712df`;
+- **`SerialVersionUidPinnedTest`**, through `SerializableScan` — not fixed, and wrong in **both directions**
+  when stale: a newly-added `Serializable` class with no `serialVersionUID` is absent from old bytecode and
+  passes, while one whose id was just added still reads as unpinned. Its floors (≥15 modules, >1000 classes)
+  catch a scan that reached *nothing*, never one that reached the *previous build*.
+
+Two were not exposed, checked rather than assumed: `SdkJarsAreBundlesTest` matched the grep only because it
+mentions `target/classes/META-INF/MANIFEST.MF` in prose — it is deliberately a **source** scan, and says so
+("Why a source scan rather than reading the jars"). `TheDeclarationFingerprintHasOneSpellingTest` and
+`VendoredPluginTest` read no bytecode at all.
+
+### The guard moved to a shared home rather than being copied
+
+`cb712df` put the refusal in `DisplayThreadTransportCallsTest` as a private method. With a second caller that
+is the wrong place, so it is now `CompiledOutput.requireFresh(repoRoot, modules)` — one javadoc holding the
+reported failure and the reasoning, the display-thread guard delegating to it, and the serial-UID scan calling
+it where it builds its module list.
+
+### A false claim in the scanner's own javadoc
+
+`SerializableScan.modulesWithClasses` asserted the opposite of the bug outright. Coverage from compiled output,
+it said, *"becomes exactly what this build compiled, which is **the only set whose class files are known to
+match the sources in the tree**. It is a smaller claim than every module, and unlike that one it is true."*
+
+The smaller claim is true. The parenthetical is not, and **the same file contradicts it two paragraphs
+earlier**: `target/classes` *"outlives the build that made it"*. One note observed the hazard and the next
+inferred its absence. Corrected in place, with the correction pointing at `CompiledOutput` for whose job
+freshness is.
+
+### Falsified
+
+`touch` on `repository-client/src/main/java/.../UpdatePreview.java` — content identical, mtime moved — and
+**all four tests in `SerialVersionUidPinnedTest` refuse**, naming the module and the file. Green again after
+`install`, the engine-bundle rebuild and the dist rebuild, with the full integration module at **1489 / 0 /
+59**.
+
+### What this cannot say
+
+**Nothing about mtime-based freshness being sufficient.** A tree whose clocks are skewed, or whose classes were
+touched after a source edit, would pass this check while being stale in fact. Content hashing would settle it
+and costs a scan of every class on every run; the other freshness guards in this project all make the same
+trade, and this one matches them rather than inventing a stricter standard for one scan.
+
+**Nothing about scans outside `it/build/` and `it/docs/`.** The audit covered the files that read
+`target/classes`; a scan that reads a built **jar** would have the same exposure and none was found, but
+"grep found none" is weaker than "none exists".
+
+**No UI tier and no torture run** — nothing here touches the workbench. What ran: both bytecode guards before
+and after, the falsification, `mvn install`, the engine-bundle rebuild, the server-dist rebuild, the full
+integration module, the `--anchors` pre-flight, the release gate and `staleArtifacts([])`.
+
+**Windows is green** — last green `cb712df`, 0 ledger entries ago.

@@ -212,9 +212,20 @@ class SerialVersionUidPinnedTest {
                         + "exemption was measured — a hole that size deserves a look rather than a default");
     }
 
+    /**
+     * The scan, over every module that compiled anything — and <b>not</b> over stale output.
+     *
+     * <p>The floors in {@link #theScanReachesEveryModuleThatCompiledAnything()} catch a scan that reached
+     * nothing. They cannot catch one that reached the <em>previous build</em>, and this scan is wrong in both
+     * directions when it does: a newly-added {@code Serializable} class with no {@code serialVersionUID} is not
+     * in the old bytecode and passes, while one whose id was just added still reads as unpinned. See
+     * {@link CompiledOutput} for the reported failure that established this, in the sibling scan.
+     */
     private static SerializableScan scan() throws IOException {
         Path root = repoRoot();
-        return new SerializableScan(root, SerializableScan.modulesWithClasses(root));
+        List<Path> modules = SerializableScan.modulesWithClasses(root);
+        CompiledOutput.requireFresh(root, modules);
+        return new SerializableScan(root, modules);
     }
 
     private static Path repoRoot() {
