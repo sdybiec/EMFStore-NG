@@ -31317,3 +31317,83 @@ than a claim of coverage.
 docs-tagged pass, the `--anchors` pre-flight, the release gate and `staleArtifacts([])`.
 
 **Windows is unchanged** — last green `1c13949`, 50 ledger entries ago.
+
+## 2026-11-02 — the historical editor stops fetching its own snapshot, and a platform behaviour comes to light
+
+`ReflectiveModelEditor#init` was on `display-thread-transport-calls.txt` because `initHistorical` called
+`session.client().checkoutVersion(…)` inline: a server materializing a point-in-time project, on the display
+thread, with an editor opening on top of it. Inventory **8 → 7**.
+
+### The class already contained its own answer
+
+`materialize()` is SWT-free and documented as such, run off the UI thread by Open Model under a progress
+dialog, and handed to the editor through `ReflectiveModelEditorInput.prepared()`. `materializeHistorical()` is
+that same arrangement for history, and `OpenVersionHandler` — which already ran its `metamodelOf` lookup
+through `BackgroundWork` — now runs the checkout there too. The fix was symmetry, not invention.
+
+**The historical path deliberately has no fallback**, which is the part worth preserving. `initLive` keeps one
+and is right to: its fallback opens an already-checked-out project space, which is local. The historical
+fallback *was* the round trip, and **a fallback that reaches the wire on the display thread is the entry,
+whether or not anything takes it.** So `initHistorical` refuses an input carrying no snapshot, naming what the
+caller must do. `OpenVersionHandler` is the only caller that builds a versioned input, the input is
+non-persistable so no restore path arrives, and a read-only editor ignores `reload()`.
+
+One improvement fell out: the handler now **activates an already-open editor before fetching anything**. The
+input excludes the snapshot from identity — deliberately, so re-opening a version matches the existing editor —
+which means `openEditor` would have matched it and never called `init`, making the round trip pure waste. The
+live Open Model path has the same trait; here it was cheap to avoid.
+
+### A PartInitException from init does not reach the caller
+
+The test was written the obvious way — `try { openReflective(…) } catch (PartInitException)` — and failed with
+*"the editor opened"*. Measured: `page.openEditor` **swallows** the exception, substitutes
+`org.eclipse.ui.internal.ErrorEditorPart` and **returns normally**, with the failed input's own title and
+tooltip on the tab.
+
+That is bigger than the test. **Every `catch (PartInitException)` wrapped around an `openEditor` call in this
+workbench is dead for failures raised inside `init`** — `OpenVersionHandler`'s and `OpenModelHandler`'s
+included — so their `MessageDialog.openError` never fires and the user gets an error tab instead of a dialog.
+Including, now, the "Metamodel is not registered" message this very editor throws.
+
+**Raised, not fixed.** How editor-open failures are reported to a user is a design decision with scope well
+past this entry, and the convention here is to raise those rather than change them in passing. Recorded so the
+next person to write such a `catch` knows it does nothing.
+
+The test therefore reads the reason where the platform actually puts it: an `ILogListener` registered around
+the open, with statuses flattened through their whole cause chain — the refusal's message sits on a cause, not
+the top-level status.
+
+### Falsified, and it discriminates
+
+Restoring the inline fetch fails the new test, and **fails it on the message**: the captured status becomes
+`PartInitException: Connect to a server to open a historical version.` — the old no-session failure. That is
+the whole reason the assertion is on the text and not on "something went wrong": with no server in the tier,
+*both* versions refuse, and only the message says which code refused. The same run also passed the
+display-thread guard with the entry still listed, which is the guard's two-directional equality confirming
+itself: the entry is present exactly when the inline fetch is.
+
+### A procedural mistake worth recording
+
+The injection was reverted by reconstructing the block by hand, because `git checkout HEAD --` would have
+wiped the **uncommitted** fix along with it. The rule in `CLAUDE.md` — revert from `HEAD`, not from a `cp`
+backup — assumes the work is committed. For an uncommitted change the order has to be: **commit the fix, then
+falsify, then revert from `HEAD`.** Doing it the other way round means hand-restoring source, which is exactly
+the class of mistake the `cp`-backup rule exists to prevent. (It worked here, and the tier re-run confirms it;
+the point is that it should not have been necessary.)
+
+### What this cannot say
+
+**The prepared path is still unexercised.** The test asserts the refusal, not the success: `materializeHistorical`,
+`PreparedHistoricalModel` and the five-argument input constructor are package-private to
+`com.vellum.workbench.emf`, so the test bundle cannot build a snapshot by hand even though the package is
+`x-friends`-exported to it — an OSGi export is not Java access. Opening a historical version *successfully*
+needs a live server in the tier, which is a larger piece of work than this entry.
+
+**Nothing about read-only-ness.** That a historical editor has no editing domain and never goes dirty remains
+untested, as it was before this change.
+
+**No sweep and no torture run.** What ran: the Tycho UI tier four times (two compile fixes, one green at 113
+tests, one injected), the display-thread guard in both states, the docs-tagged pass, the `--anchors` pre-flight,
+the release gate and `staleArtifacts([])`.
+
+**Windows is unchanged** — last green `1c13949`, 51 ledger entries ago.

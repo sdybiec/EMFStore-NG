@@ -11,6 +11,7 @@ import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.VellumCommandStack;
 import com.humanfactor.emf.repository.clientkit.emf.ShowMore;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import com.vellum.workbench.ui.providers.WorkspaceViewEditor;
@@ -199,25 +200,60 @@ public final class ReflectiveModelEditor extends EditorPart
     }
 
     /**
-     * Read-only historical version (History Browser §9): materialize the {@code checkoutVersion} snapshot the server
-     * returns and present it with no editing domain and no change recorder, so nothing it shows can flow back.
+     * Fetch and materialize the {@code checkoutVersion} snapshot of one historical version — the expensive part of
+     * Open Version, and the only part of it that touches the network. Free of SWT, like {@link #materialize}, so the
+     * handler can run it <b>off the UI thread</b> under a progress dialog and hand the result to the editor through
+     * {@link ReflectiveModelEditorInput}.
+     *
+     * <p>This method is the fix for {@code ReflectiveModelEditor#init}'s entry on
+     * {@code display-thread-transport-calls.txt}: the round trip used to happen inside {@code initHistorical}, so
+     * the workbench froze for the length of a server materialization while an editor was opening on top of it.
      */
-    private void initHistorical(ReflectiveModelEditorInput modelInput) throws PartInitException {
+    static PreparedHistoricalModel materializeHistorical(String projectId, VersionId version, String resourceName,
+            EPackage metamodel) {
         RepositorySession session = WorkbenchSession.repositorySession();
         if (session == null) {
-            throw new PartInitException("Connect to a server to open a historical version.");
+            // Mirrors materialize's missing-precondition throw. The handler reports it; init never sees it, because
+            // init no longer reaches this code.
+            throw new IllegalStateException("Connect to a server to open a historical version.");
         }
-        try {
-            CheckoutResult snapshot = session.client().checkoutVersion(modelInput.projectId(), modelInput.version());
-            Project historical = EmfModelMapper.domainOnly(snapshot.project());
-            EmfModelMapper mapper = new EmfModelMapper();
-            ResourceSet resourceSet = mapper.newResourceSet(metamodel);
-            resource = mapper.toResource(historical, metamodel, resourceSet, URI.createURI(modelInput.getName()));
-            adapterFactory = newAdapterFactory();
-            // No editing domain, no change recorder: a read-only snapshot of history.
-        } catch (RuntimeException failed) {
-            throw new PartInitException("Could not open " + modelInput.getName(), failed);
+        CheckoutResult snapshot = session.client().checkoutVersion(projectId, version);
+        Project historical = EmfModelMapper.domainOnly(snapshot.project());
+        EmfModelMapper mapper = new EmfModelMapper();
+        ResourceSet resourceSet = mapper.newResourceSet(metamodel);
+        XMIResource built =
+                mapper.toResource(historical, metamodel, resourceSet, URI.createURI(resourceName));
+        return new PreparedHistoricalModel(projectId, version, built);
+    }
+
+    /**
+     * Read-only historical version (History Browser §9): adopt the snapshot the handler already materialized and
+     * present it with no editing domain and no change recorder, so nothing it shows can flow back.
+     *
+     * <h2>Why this REQUIRES the handoff where the live path treats it as an optimization</h2>
+     * {@link #initLive} falls back to building on the current thread when no {@link PreparedLiveModel} arrives, and
+     * that is safe: its fallback opens an already-checked-out project space, which is local. The historical
+     * fallback was a {@code checkoutVersion} <b>round trip</b>, and keeping one here would keep the inventory entry
+     * — a fallback that reaches the wire on the display thread is the entry, whether or not anything takes it.
+     *
+     * <p>So there is no fallback. {@code OpenVersionHandler} is the only caller that builds an input with a version
+     * (the four-argument constructor is otherwise an identity for {@code findEditor}), the input is non-persistable
+     * so no restore path reaches here, and a read-only editor ignores {@link #reload()}. The refusal below names
+     * what to do rather than failing obscurely, for the next caller that adds a second way in.
+     */
+    private void initHistorical(ReflectiveModelEditorInput modelInput) throws PartInitException {
+        PreparedHistoricalModel prepared = modelInput.preparedHistorical();
+        if (prepared == null
+                || !prepared.projectId().equals(modelInput.projectId())
+                || !prepared.version().equals(modelInput.version())) {
+            throw new PartInitException("A historical version must be materialized before its editor opens: "
+                    + modelInput.projectId() + " @ " + modelInput.version().value()
+                    + ". Fetch it with ReflectiveModelEditor.materializeHistorical off the display thread, as "
+                    + "OpenVersionHandler does, and pass the result on the editor input.");
         }
+        resource = prepared.resource();
+        adapterFactory = newAdapterFactory();
+        // No editing domain, no change recorder: a read-only snapshot of history.
     }
 
     /**

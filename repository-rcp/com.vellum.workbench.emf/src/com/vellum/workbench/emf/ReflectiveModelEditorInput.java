@@ -27,33 +27,55 @@ public final class ReflectiveModelEditorInput implements IEditorInput {
     // Transient and NOT part of identity: it is a one-shot handoff, so re-opening the same model still matches the
     // existing editor rather than spawning a duplicate.
     private final transient PreparedLiveModel prepared;
+    // The historical counterpart, and REQUIRED rather than optional when version() is set — see initHistorical.
+    // Transient and not part of identity for the same reason as prepared: re-opening a version already open must
+    // match the existing editor, which is also what makes the four-argument constructor below useful on its own.
+    private final transient PreparedHistoricalModel preparedHistorical;
 
     public ReflectiveModelEditorInput(String projectId, String modelName, String metamodelNsUri) {
-        this(projectId, modelName, metamodelNsUri, null, null);
+        this(projectId, modelName, metamodelNsUri, null, null, null);
     }
 
+    /**
+     * A historical input with no snapshot attached. This is an <b>identity</b> — what {@code findEditor} is asked
+     * with, and what equality is computed from — not something the editor can open: {@code initHistorical} refuses
+     * an input that carries no materialized snapshot, because fetching one is a round trip and the editor opens on
+     * the display thread. Use the five-argument constructor to open.
+     */
     public ReflectiveModelEditorInput(String projectId, String modelName, String metamodelNsUri, VersionId version) {
-        this(projectId, modelName, metamodelNsUri, version, null);
+        this(projectId, modelName, metamodelNsUri, version, null, null);
     }
 
     /** A live (non-historical) input carrying a resource pre-built off the UI thread (Open Model's progress dialog). */
     public ReflectiveModelEditorInput(String projectId, String modelName, String metamodelNsUri,
                                       PreparedLiveModel prepared) {
-        this(projectId, modelName, metamodelNsUri, null, prepared);
+        this(projectId, modelName, metamodelNsUri, null, prepared, null);
+    }
+
+    /** A historical input carrying the snapshot Open Version fetched off the UI thread — the openable form. */
+    ReflectiveModelEditorInput(String projectId, String modelName, String metamodelNsUri, VersionId version,
+                               PreparedHistoricalModel preparedHistorical) {
+        this(projectId, modelName, metamodelNsUri, version, null, preparedHistorical);
     }
 
     private ReflectiveModelEditorInput(String projectId, String modelName, String metamodelNsUri, VersionId version,
-                                       PreparedLiveModel prepared) {
+                                       PreparedLiveModel prepared, PreparedHistoricalModel preparedHistorical) {
         this.projectId = projectId;
         this.modelName = modelName;
         this.metamodelNsUri = metamodelNsUri;
         this.version = version;
         this.prepared = prepared;
+        this.preparedHistorical = preparedHistorical;
     }
 
     /** The off-UI-thread-materialized live model to adopt, or {@code null} to build in the editor. */
     PreparedLiveModel prepared() {
         return prepared;
+    }
+
+    /** The off-UI-thread-fetched historical snapshot to adopt, or {@code null} — which the editor refuses. */
+    PreparedHistoricalModel preparedHistorical() {
+        return preparedHistorical;
     }
 
     public String projectId() {

@@ -10,12 +10,14 @@ import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.Set;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
+import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.jface.dialogs.InputDialog;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.viewers.ISelection;
 import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.window.Window;
 import org.eclipse.swt.widgets.Shell;
+import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.IWorkbenchPart;
 import org.eclipse.ui.IWorkbenchWindow;
@@ -69,11 +71,42 @@ public final class OpenVersionHandler extends AbstractHandler {
         if (page == null) {
             return null;
         }
+        // Already open? Activate it and FETCH NOTHING. The editor input excludes the snapshot from identity, so
+        // openEditor would activate this same editor and never call init — which would make the round trip below
+        // pure waste. The live Open Model path has this trait too; here it is cheap to avoid, so it is avoided.
+        ReflectiveModelEditorInput identity =
+                new ReflectiveModelEditorInput(project.projectId(), project.projectId(), nsUri, version);
+        IEditorPart alreadyOpen = page.findEditor(identity);
+        if (alreadyOpen != null) {
+            page.activate(alreadyOpen);
+            return null;
+        }
+
+        // The snapshot is fetched HERE, off the display thread, and handed to the editor. It used to happen inside
+        // ReflectiveModelEditor#init — a checkoutVersion round trip with an editor opening on top of it, which is
+        // what put init on display-thread-transport-calls.txt.
+        EPackage metamodel = new RegistryMetamodelResolver().resolve(nsUri).orElse(null);
+        if (metamodel == null) {
+            MessageDialog.openError(shell, "Open Version", "Metamodel is not registered: " + nsUri);
+            return null;
+        }
+        PreparedHistoricalModel prepared;
+        try {
+            prepared = BackgroundWork.run(shell,
+                    "Opening " + project.projectId() + " @ " + version.value() + "…",
+                    () -> ReflectiveModelEditor.materializeHistorical(
+                            project.projectId(), version, project.projectId(), metamodel));
+        } catch (RuntimeException failed) {
+            MessageDialog.openError(shell, "Open Version",
+                    "Could not open " + project.projectId() + " @ " + version.value() + ".\n\n" + failed.getMessage());
+            return null;
+        }
+
         try {
             // A historical version is read-only, so it always opens in the reflective editor (no change recorder) —
             // never the live-recording generated editor shell that content-type selection would otherwise pick.
-            opener.openReflective(page,
-                    new ReflectiveModelEditorInput(project.projectId(), project.projectId(), nsUri, version));
+            opener.openReflective(page, new ReflectiveModelEditorInput(
+                    project.projectId(), project.projectId(), nsUri, version, prepared));
         } catch (PartInitException failed) {
             MessageDialog.openError(shell, "Open Version",
                     "Could not open " + project.projectId() + " @ " + version.value() + ".\n\n" + failed.getMessage());
