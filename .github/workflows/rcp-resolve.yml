@@ -119,12 +119,21 @@ jobs:
         if: ${{ !cancelled() }}
         run: sudo apt-get update && sudo apt-get install -y xvfb
 
-      # 106 tests / 51 classes across the three test bundles, measured at the commit that added
-      # ViewRefreshDropsASupersededReadTest (from 102 / 50). Treat that as a dated observation and the
-      # surefire reports as the authority -- `grep -c ' -- in ' ` over this step's log, or
-      # `ls repository-rcp/*/target/surefire-reports/*.txt | sed 's|/target.*||' | sort | uniq -c`.
-      # The figure it replaced said 76 / 39 and matched neither the tier nor any one bundle; this is
-      # the fifth hand-maintained count on this branch to drift, so it is written with its own remedy.
+      # 112 tests / 57 classes across the three test bundles (103 + 6 + 3 tests), measured at the commit
+      # that added MergeWizardAppliesOffTheDisplayThreadTest. Treat that as a dated observation and the
+      # step's own log as the authority: `grep -c ' -- in '` for classes and the three `Tests run:`
+      # summary lines for tests.
+      #
+      # THE FIGURE THIS REPLACED SAID 106 / 51 AND DID NOT MATCH THE COMMAND IT CITED -- the tier ran
+      # 111 / 56 at the commit before this one, so the stated numbers were five and five low. It is the
+      # sixth hand-maintained count on this branch to drift, and the second in THIS comment, which had
+      # already replaced a 76 / 39 for the same reason and added the remedy that nobody then ran. A count
+      # written beside its own derivation still drifts; the derivation is the part to believe.
+      #
+      # Do NOT count `surefire-reports/*.txt` on a developer machine:
+      # `ls repository-rcp/*/target/surefire-reports/*.txt | sed 's|/target.*||' | sort | uniq -c` reads
+      # 58 for com.vellum.workbench.tests against 52 classes actually run, because reports of DELETED
+      # tests stay on disk. That remedy was in the replaced text and is part of why it was wrong.
       #
       # No anti-vacuity floor is needed here, unlike every other tier gated in this sweep:
       # tycho-surefire's failIfNoTests defaults to true, so a run that matched no tests fails with

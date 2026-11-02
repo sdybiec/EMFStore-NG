@@ -31101,3 +31101,90 @@ either catch arm. The next entry fixes that; it is not left as a note.
 display-thread guard, the docs-tagged pass, the `--anchors` pre-flight and the release gate.
 
 **Windows is unchanged** — last green `1c13949`, 47 ledger entries ago.
+
+## 2026-11-02 — the test that should already have existed, and the assertion that had to be withdrawn
+
+The previous entry ended by saying `performFinish` had never been executed by a test and that the next entry
+would fix it rather than leave a note. This is that entry. It also withdraws an assertion written an hour
+earlier, which is the more useful half.
+
+### Reaching the class at all: `x-friends`, not a wider export
+
+`com.vellum.workbench.ui.dialogs` is not in the ui bundle's `Export-Package`, and `Require-Bundle` grants only
+exported packages, so the test bundle could not see `MergeWizard`. The repo already had the right tool for this
+and uses it twice — `com.vellum.workbench.emf` and `com.vellum.workbench.samples.extlibrary` are both exported
+`x-friends:="com.vellum.workbench.tests"`. So the package is exported to that one bundle and discouraged for
+everything else, rather than becoming product API because a test needed it.
+
+### Two `UpdatePreview`s, and the compiler's first message was the misleading one
+
+The stub gateway has to implement `previewUpdate()`, and the type resolved three ways across two builds:
+`SyncResults.UpdatePreview` does not exist; `com.humanfactor.emf.repository.client.UpdatePreview` does exist and
+is the wrong one; the right one is `com.humanfactor.emf.repository.clientkit.sync.UpdatePreview`, because
+`SyncGateway` declares the return type with **no import** and so takes its own package. The two records differ —
+the kit's carries a `versionCount` — so this is a real distinction and not an alias. The first error
+("cannot be resolved") sent the fix toward the wrong one of the two that do exist.
+
+### Falsified, and corroborated from a direction nothing arranged
+
+Putting the pre-fix inline call back fails **this test and only this test** (103 run, 1 failure) on the
+off-the-display-thread assertion. The run also tripped the product's **own** UI-freeze watchdog —
+*"UI THREAD FROZEN — unresponsive for ~8001 ms"*, six dumps, the first naming
+`MergeWizard.performFinish` as the blocking frame. Nothing in the test asks for that; the workbench detected
+its own freeze and said so.
+
+### THE ASSERTION THAT WAS WITHDRAWN, WHICH IS THE POINT OF THIS ENTRY
+
+The test shipped, for about an hour, with a fourth assertion advertised in its own javadoc as *"the one with
+teeth"*: the worker scheduled an `asyncExec` onto the display and waited for it, so that an implementation
+which forked and then **blocked** the display thread would fail where the first assertion passed. Two things
+killed it, and they are different kinds of problem.
+
+**It was unfalsifiable.** `ModalContext` always pumps when it forks, so no edit to `performFinish` produces
+fork-and-block; the injection fails assertion 1 and never reaches the probe. An assertion no injection can
+break is a claim about JFace, not about the method under test — and this project's whole discipline is that a
+guard whose falsification does not exist is unproven.
+
+**And it flaked, 1 run in 4.** The failing run took **0.368 s against a 15-second patience**, which is the
+detail that settles it: the latch did not time out, it was **interrupted**, and the probe's catch block turned
+an interrupt into the same `false` a genuine freeze produces. What interrupts the forked thread is **not
+established** and this entry does not guess — the useful finding is that the probe could not distinguish the
+two, so it was unfit whichever it saw.
+
+The fourth assertion would have been indistinguishable, from the gate's point of view, from a test that
+sometimes fails for no reason. Three clean repeats after removing it (112 / 0 / 0 / 0 each) and one failure in
+four before. **So the no-freeze property beyond "the apply is not on the display thread" is now asserted
+nowhere**, and the class says so in those words rather than implying coverage it does not have.
+
+### The tier's count was wrong again, and its remedy was wrong too
+
+The `rcp-resolve` step comment said **106 tests / 51 classes**. The tier ran **111 / 56** at the previous commit
+and **112 / 57** now. That is the sixth hand-maintained count on this branch to drift and the **second in that
+one comment**, which had already replaced a 76 / 39 and added a remedy for exactly this.
+
+The remedy is part of why: it offered `ls repository-rcp/*/target/surefire-reports/*.txt | … | uniq -c`, which
+reads **58** for `com.vellum.workbench.tests` against **52** classes actually run, because reports of deleted
+tests stay on disk — this session deleted three. A count written beside a derivation still drifts when the
+derivation is wrong; the comment now names the step log's own `grep -c ' -- in '` and its three `Tests run:`
+lines, and nothing on disk.
+
+### What this cannot say
+
+**Nothing about a real merge.** The gateway is a stub that records a thread and returns `MERGED`. What is
+proven is the threading, the prompt crossing as a value, and the result coming home — not that
+`SynchronizationController` applies anything.
+
+**Nothing about either catch arm.** `InvocationTargetException` and `InterruptedException` are still
+unexecuted; the stub does not throw and nothing interrupts the worker on purpose. The unwrapping argued in the
+previous entry remains argued.
+
+**Nothing about Finish under a native click.** This presses it through SWTBot, which notifies the widget
+rather than going through the X server.
+
+**No sweep and no torture run.** What ran, in order and with no total because this file keeps being wrong
+about totals: the Tycho UI tier for the production fix; again with the new test; again with the pre-fix call
+injected; three repeats, the first of which flaked; three more after the withdrawal, all clean. Plus the full
+integration module (1489 tests, 59 skipped), the display-thread
+guard, the docs-tagged pass, the `--anchors` pre-flight, the release gate, and `staleArtifacts([])`.
+
+**Windows is unchanged** — last green `1c13949`, 48 ledger entries ago.
