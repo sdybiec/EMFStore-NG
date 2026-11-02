@@ -46,6 +46,30 @@ import java.util.stream.Stream;
  *
  * <p>Falsified by removing either override and letting the store inherit the interface default, which publishes
  * in two calls and reads in two: the race test then reports a mixed pair.
+ *
+ * <h2>Why the publisher waits for the readers, which is a reported Windows failure and not tidiness</h2>
+ *
+ * The readers' loops were {@code while (!stop.get())}, and {@code stop} is set by the publisher when it is done.
+ * A reader scheduled late therefore read <b>nothing</b> — and the anti-vacuity assertion, which exists to notice
+ * exactly that, fired as <i>"the readers observed nothing, so this asserted nothing"</i> on a Windows build
+ * while passing everywhere this project's CI runs.
+ *
+ * <p>Measured rather than reasoned about, by timing the publisher's loop on both stores:
+ * {@code JdbcPersistenceProvider} takes <b>~1.13 s</b> to make its 4000 flips, and
+ * {@code InMemoryPersistenceProvider} takes <b>~17 ms</b> — a {@code synchronized} block over two map writes.
+ * Seventeen milliseconds is about one default Windows scheduler quantum, so three readers released from the
+ * same latch can all be descheduled across the entire window; on Linux they wake in microseconds and recorded
+ * ~10,500 observations in the same run, which is why this cannot be reproduced on the CI machines.
+ *
+ * <p>Two changes close it, and neither touches what is asserted. The readers' loops are {@code do/while}, so one
+ * observation happens however late the thread starts. And each reader counts down a latch after its first
+ * in-loop read, which the <b>publisher waits for before it stops</b> — so the flipping provably overlaps every
+ * reader instead of merely being expected to. The anti-vacuity assertion stays, because a structural guarantee
+ * and an assertion that it held are not the same thing; it now names which store it is talking about, which the
+ * reported failure could not.
+ *
+ * <p>Checked by cutting the publisher's designed flip count to <b>one</b>: the test still records observations,
+ * where the old loop would have been guaranteed vacuous.
  */
 class ADeclarationIsPublishedAtomicallyTest {
 
@@ -131,20 +155,35 @@ class ADeclarationIsPublishedAtomicallyTest {
             ConcurrentLinkedQueue<String> seen = new ConcurrentLinkedQueue<>();
             AtomicBoolean stop = new AtomicBoolean();
             CountDownLatch go = new CountDownLatch(1);
+            // THE PUBLISHER WAITS FOR THE READERS, and this latch is why the test is not a coin toss. See the
+            // class note: the in-memory store's whole flip takes ~17 ms, which is about one Windows scheduler
+            // quantum, so readers released from `go` could miss the entire window and observe nothing.
+            CountDownLatch readersRacing = new CountDownLatch(3);
 
             Thread publisher = new Thread(() -> {
                 await(go);
-                for (int i = 0; !stop.get() && i < 4000; i++) {
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                // 4000 flips as designed, and KEEP FLIPPING past them until every reader has recorded one
+                // observation — otherwise "a few thousand interleavings" is a hope rather than a fact. The
+                // deadline is the escape hatch for a reader that died before it could count down.
+                for (int i = 0; !stop.get()
+                        && (i < 4000 || (readersRacing.getCount() > 0 && System.nanoTime() < deadline)); i++) {
                     provider.setDeclaration(P, i % 2 == 0 ? C2 : C1, i % 2 == 0 ? F2 : F1);
                 }
                 stop.set(true);
             });
             List<Thread> readers = Stream.of(1, 2, 3).map(n -> new Thread(() -> {
                 await(go);
-                while (!stop.get()) {
+                boolean counted = false;
+                // do/while, not while: one observation happens on this thread no matter how late it is scheduled.
+                do {
                     provider.declaration(P).ifPresent(
                             d -> seen.add(d.containmentFeatures() + "/" + d.fragmentingFeatures()));
-                }
+                    if (!counted) {
+                        readersRacing.countDown(); // this reader is in the loop; the publisher may now finish
+                        counted = true;
+                    }
+                } while (!stop.get());
             })).toList();
 
             publisher.start();
@@ -156,7 +195,8 @@ class ADeclarationIsPublishedAtomicallyTest {
                 reader.join(TimeUnit.SECONDS.toMillis(30));
             }
 
-            assertFalse(seen.isEmpty(), "the readers observed nothing, so this asserted nothing");
+            assertFalse(seen.isEmpty(), provider.getClass().getSimpleName()
+                    + ": the readers observed nothing, so this asserted nothing");
             List<String> torn = seen.stream().filter(s -> !published.contains(s)).distinct().toList();
             assertEquals(List.of(), torn,
                     provider.getClass().getSimpleName() + " handed a reader a pair that was never published. "
@@ -181,17 +221,27 @@ class ADeclarationIsPublishedAtomicallyTest {
                 com.humanfactor.emf.repository.server.codec.CurrentPartitioning.fingerprintOf(C2, F2));
         ConcurrentLinkedQueue<String> seen = new ConcurrentLinkedQueue<>();
         AtomicBoolean stop = new AtomicBoolean();
+        CountDownLatch readerRacing = new CountDownLatch(1);
 
         Thread publisher = new Thread(() -> {
-            for (int i = 0; i < 2000; i++) {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            // Same shape as the test above, and this one needed it more: there is no start latch here and
+            // publisher.start() precedes reader.start(), so the reader was racing a head start.
+            for (int i = 0; !stop.get()
+                    && (i < 2000 || (readerRacing.getCount() > 0 && System.nanoTime() < deadline)); i++) {
                 provider.setDeclaration(P, i % 2 == 0 ? C2 : C1, i % 2 == 0 ? F2 : F1);
             }
             stop.set(true);
         });
         Thread reader = new Thread(() -> {
-            while (!stop.get()) {
+            boolean counted = false;
+            do {
                 provider.declarationFingerprint(P).ifPresent(seen::add);
-            }
+                if (!counted) {
+                    readerRacing.countDown();
+                    counted = true;
+                }
+            } while (!stop.get());
         });
         publisher.start();
         reader.start();

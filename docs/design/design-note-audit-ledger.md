@@ -31188,3 +31188,71 @@ integration module (1489 tests, 59 skipped), the display-thread
 guard, the docs-tagged pass, the `--anchors` pre-flight, the release gate, and `staleArtifacts([])`.
 
 **Windows is unchanged** — last green `1c13949`, 48 ledger entries ago.
+
+## 2026-11-02 — a reported Windows failure: the race test's readers could miss the whole race
+
+`ADeclarationIsPublishedAtomicallyTest.no_reader_observes_half_a_publish` failed on a Windows build with
+*"the readers observed nothing, so this asserted nothing"* — its own anti-vacuity assertion, which exists to
+notice exactly that. **The product is not implicated.** The torn-pair assertion did not fire; the test reported
+that it had not managed to test anything.
+
+### The mechanism, measured rather than reasoned about
+
+The readers' loops were `while (!stop.get())`, and `stop` is set by the publisher when its flips are done. A
+reader scheduled late therefore never entered the loop body at all. Timing the publisher on both stores in one
+run:
+
+| store | publisher duration | observations (Linux) |
+|---|---|---|
+| `JdbcPersistenceProvider` | **~1.13 s** for 4000 flips | 16,134 |
+| `InMemoryPersistenceProvider` | **~17 ms** for 4000 flips | 10,549 |
+
+Seventeen milliseconds is about one default Windows scheduler quantum, so three readers released from the same
+latch can all be descheduled across the entire window. On Linux they wake in microseconds, which is why **this
+cannot be reproduced on the CI machines or in this container** — 10,549 observations in the run that measured
+the 17 ms.
+
+The in-memory store is the fast one because `setDeclaration` is a `synchronized` block over two map writes.
+Nothing is wrong with that; the test simply assumed its own threads would be scheduled inside it.
+
+### The fix, and why it is not a change to what is asserted
+
+Two changes, neither touching the invariant (*every observation is one of the two published pairs*):
+
+- the readers' loops are **`do/while`**, so one observation happens however late the thread starts;
+- each reader counts down a latch after its **first in-loop read**, and the **publisher keeps flipping until
+  that latch clears** (bounded by a 10-second deadline, for a reader that died before counting down). So the
+  flipping provably overlaps every reader instead of merely being expected to.
+
+The anti-vacuity assertion **stays**: a structural guarantee and an assertion that it held are not the same
+thing. It now names the store, which the reported failure could not — the message gave no way to tell which of
+the two providers in the loop had produced it.
+
+`the_fingerprint_is_built_from_one_observation` got the same treatment and needed it more: it has no start
+latch at all, and `publisher.start()` precedes `reader.start()`, so its reader was racing a head start.
+
+### Checked three ways
+
+1. **It passes.** The full `repository-server` module: 1132 tests, 0 failures, 23 skipped — the same totals as
+   the report, which had 1132 / 1 / 23.
+2. **It no longer depends on scheduling.** With the publisher's designed flip count cut to **one**, the test
+   still records observations. Under the old loop that case was guaranteed vacuous.
+3. **It still catches a real tear.** Removing the `declarationLock` from `InMemoryPersistenceProvider
+   #declaration` — the falsification the class note prescribes — fails it with both mixed pairs named:
+   `[releases,contains/tracks, tracks,holds/releases]`.
+
+### What this cannot say
+
+**Nothing is confirmed on Windows.** The diagnosis is from a measured window and a known scheduler quantum, and
+the fix is checked by the one-flip case, which makes the failure mode structurally impossible rather than
+unlikely. But nobody has run this on Windows since, and this container cannot.
+
+**Nothing about the reported JDK.** The stack frames in the report (`Method.java:568`, `ArrayList.java:1511`)
+are JDK 17's, not the 21 this container runs — and that is fine, `maven.compiler.release` is 17, so the Maven
+reactor is supposed to build there. It is noted only so a later reader does not rediscover it as a suspect: the
+Tycho RCP tier needs 21, the rest does not, and the failure above has nothing to do with either.
+
+**No sweep, no torture run, no UI tier.** What ran: the full `repository-server` module, the falsification, the
+one-flip check, `mvn install`, the server dist rebuild and `staleArtifacts([])`.
+
+**Windows is unchanged** — last green `1c13949`, 49 ledger entries ago.
