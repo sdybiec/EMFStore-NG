@@ -43,7 +43,24 @@
 #           Net four entries for one.
 #         - Show*History, Show*Permissions, ClearElementScope, CompareVersions, TagVersion, RemoveTag reach
 #           the wire inside HistoryBrowserView / PermissionsView. They are view fixes wearing handler names.
-#         - StartLocalServer runs LocalServerReaper().reconcile() inline before handing the launch to a Job.
+#         - StartLocalServer is DONE, and it took WorkbenchAdvisor#postStartup with it — TWO ENTRIES FOR ONE
+#           INLINE CALL, which is why they are retired in the same commit. Both ran
+#           LocalServerReaper().reconcile() on the display thread: it probes /readyz when a process's command
+#           line does not identify it, waits up to five seconds on a graceful stop when it reaps, and runs a
+#           full connect when it adopts. StartLocalServer did it before handing the launch to a Job; postStartup
+#           did it before applying the start-up connection preferences. Both now schedule it.
+#           Three things had to move with it and are worth knowing before touching this again:
+#             * reconcile's own guard is isRunning(), not isBusy(). startLocalServer marks the launch BEFORE it
+#               schedules the job, so an isBusy guard would make the interactive Start skip its own reconcile
+#               and spawn a second server beside an orphan — the exact thing the reconcile prevents.
+#             * LocalServerReaper#adopt publishes its session through asyncExec now. WorkbenchContext.
+#               setRepositorySession runs its listeners on the caller's thread and the live views are among
+#               them, so a publish from the job's thread would be Invalid thread access. The connect stays on
+#               the job, because it is the round trip. reconnectFromPreferences and StartLocalServerHandler.
+#               connect already split it this way; adopt was the one place that did not, and it did not have to
+#               while reconcile ran on the display thread.
+#             * postStartup keeps reconcile and the preference logic in ONE job, because the second half reads
+#               the state the first half writes — isBusy is true only if reconcile adopted.
 #         - MergeWizard#performFinish is DONE, and it is the one entry whose fix this file had already named:
 #           "wants JFace's own getContainer().run(true, ...), not BackgroundWork". It does now. The reason it
 #           is not BackgroundWork is specific to wizards and worth keeping: a wizard already HAS a progress
@@ -111,8 +128,6 @@
 # Why the <init> lines name a constructor: a view that registers `this::onSelection` has its callback
 # attributed to the method that created it, which is the constructor. The freeze is in the callback; the
 # entry clears when the callback stops reaching the wire.
-com/vellum/workbench/app/StartLocalServerHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
-com/vellum/workbench/app/WorkbenchAdvisor#postStartup()V
 com/vellum/workbench/emf/ExportHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/emf/ImportHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/emf/ReflectiveModelEditor#init(Lorg/eclipse/ui/IEditorSite;Lorg/eclipse/ui/IEditorInput;)V

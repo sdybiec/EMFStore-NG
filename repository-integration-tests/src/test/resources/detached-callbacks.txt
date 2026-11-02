@@ -22,7 +22,12 @@
 #       in the commit that added this line.
 #   org/eclipse/core/runtime/jobs/Job#create
 #       an Eclipse job runs on a worker. StartLocalServerHandler's launch and WorkbenchAdvisor's reconnect
-#       both use it correctly; each still appears in the inventory for work it does INLINE alongside the job.
+#       both use it correctly, and NEITHER APPEARS IN THE INVENTORY ANY MORE. This note used to end "each
+#       still appears for work it does INLINE alongside the job", which was the whole point of the two
+#       entries: the job was right and the reconcile beside it was not. The reconcile is inside the job now,
+#       so the sentence went with the entries. Worth keeping as a shape to recognise — a correctly detached
+#       consumer says nothing about the statements either side of it, and a method that schedules a job is
+#       exactly where an inline round trip hides best.
 #   com/vellum/workbench/dev/UserManagementView#run
 #       a one-view helper rather than a general-purpose utility, which is the only thing separating it from
 #       BackgroundWork and ViewRefresh above. It is the single chokepoint for Create, Reset Password,

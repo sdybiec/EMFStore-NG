@@ -31256,3 +31256,64 @@ Tycho RCP tier needs 21, the rest does not, and the failure above has nothing to
 one-flip check, `mvn install`, the server dist rebuild and `staleArtifacts([])`.
 
 **Windows is unchanged** — last green `1c13949`, 49 ledger entries ago.
+
+## 2026-11-02 — two inventory entries for one inline call: the orphan reclaim moves off the display thread
+
+`StartLocalServerHandler#execute` and `WorkbenchAdvisor#postStartup` were two entries on
+`display-thread-transport-calls.txt` with one cause between them, and the cause was named in neither place.
+Both called `new LocalServerReaper().reconcile()` on the display thread. Inventory **10 → 8**, one fix.
+
+### What reconcile actually does, which is three blocking things and not one
+
+- a `/readyz` HTTP probe, whenever a recorded process's command line does not identify it as ours;
+- a **five-second** graceful-stop wait when it reaps an orphan (`handle.onExit().get(5, SECONDS)`);
+- a **full `connect`** when it adopts a persistent one.
+
+`StartLocalServer` ran it before handing the launch to a `Job`; `postStartup` ran it before applying the
+start-up connection preferences. `detached-callbacks.txt` had the shape exactly right and said so for both:
+*"StartLocalServerHandler's launch and WorkbenchAdvisor's reconnect both use it correctly; each still appears
+in the inventory for work it does INLINE alongside the job."* The job was right; the statement beside it was
+the freeze. **A method that schedules a job is where an inline round trip hides best** — the reader sees the
+`Job.create` and stops looking.
+
+### Three things had to move with it, and two were not obvious
+
+**`reconcile`'s own guard is now `isRunning()`, not `isBusy()`.** `startLocalServer` raises the starting flag
+*before* it schedules the job — it has to, so Start disables the instant it is clicked — and `isBusy()` is
+"running **or** mid-launch". Left alone, the interactive Start would have skipped its own reconcile and spawned
+a second server beside an orphan, which is the precise thing the reconcile exists to prevent. Nothing is lost:
+`execute` and `postStartup`'s auto-start both already refuse when `isBusy`, and the source provider disables
+Start on the same flag.
+
+**`LocalServerReaper#adopt` publishes its session through `asyncExec` now.** This is the one that would have
+been a real defect rather than a lint: `WorkbenchContext.setRepositorySession` runs its session listeners on
+the caller's thread and the live views are among them, so publishing from the job's thread is Invalid thread
+access. The `connect` stays on the job, because it is the round trip. Both sibling paths —
+`WorkbenchAdvisor.reconnectFromPreferences` and `StartLocalServerHandler.connect` — already split it this way;
+`adopt` was the one place that did not, **and it did not have to while reconcile ran on the display thread.**
+Moving work off the display thread is not a local edit; it relocates every assumption downstream of it.
+
+**`postStartup` keeps reconcile and the preference logic in one job**, not two, because the second half reads
+the state the first half writes: `isBusy` is true only if reconcile adopted. Splitting them would reintroduce
+the race the inline ordering existed to avoid. `bootstrap.start()` stays on the display thread and ahead of the
+job — the SWTBot harness depends on the workspace being restored before any test runs.
+
+### What this cannot say
+
+**Nothing is tested.** The UI tier is green (112 tests) and the guard retires both entries, but the guard reads
+bytecode and the tier never exercises this path: there is no bundled server dist in the test product, no
+run-record for the reaper to find, and `isLocalAutoStart` is off. `reconcile` returns at its first `if` in every
+one of those 112 tests. **So the three changes above are argued from the code, not executed** — including the
+`asyncExec`, which is the one that would be a live defect if the reasoning is wrong.
+
+That is a worse position than the merge wizard two entries ago, where a stub gateway made the threading
+assertable. The reaper has no equivalent seam: it reads a registry written by a real child process and talks to
+a real port. Giving it one is a separate piece of work, and naming that is the honest end of this entry rather
+than a claim of coverage.
+
+**Nothing about the five-second reap wait.** No test reaps.
+
+**No sweep and no torture run.** What ran: the Tycho UI tier (112 tests), the display-thread guard, the
+docs-tagged pass, the `--anchors` pre-flight, the release gate and `staleArtifacts([])`.
+
+**Windows is unchanged** — last green `1c13949`, 50 ledger entries ago.

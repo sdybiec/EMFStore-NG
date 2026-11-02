@@ -44,16 +44,27 @@ public final class StartLocalServerHandler extends AbstractHandler {
      * and the "start on launch" preference ({@link WorkbenchAdvisor#postStartup}). Reclaims an orphan first, then no-ops
      * if a server is already running; all user feedback is via async dialogs, so this is safe to call with no active
      * shell (e.g. during start-up).
+     *
+     * <p><b>Returns immediately.</b> Everything past {@code markStarting} happens on the job, the reclaim included,
+     * so this is safe to call from the display thread and does nothing blocking there. A caller that needs to know
+     * the outcome watches {@link LocalServer} through {@link LocalServer#addListener}, as the source provider does;
+     * there is no return value to wait for and never was.
      */
     static void startLocalServer() {
-        // Reclaim any orphan from a previous session first, so Start doesn't spawn a second server alongside it (§A.10).
-        new LocalServerReaper().reconcile();
-        if (LocalServer.isBusy()) {
-            return; // reconcile adopted a running orphan — it is now the session's server
-        }
-
         LocalServer.markStarting(); // disable Start for the duration of the launch (before /readyz is reached)
         Job job = Job.create("Starting Local Vellum", monitor -> {
+            // Reclaim any orphan from a previous session first, so Start doesn't spawn a second server alongside
+            // it (§A.10). THIS USED TO RUN ON THE CALLING THREAD, which is what put execute() on
+            // display-thread-transport-calls.txt: reconcile probes /readyz, waits up to five seconds on a
+            // graceful stop, and may reconnect. Inside the job the ordering is unchanged — reconcile still
+            // happens before any launch — and the freeze is gone.
+            new LocalServerReaper().reconcile();
+            if (LocalServer.isRunning()) {
+                // reconcile adopted a running orphan — it is now the session's server, and LocalServer.set has
+                // already cleared the starting flag this method raised.
+                return;
+            }
+
             LocalServerController controller =
                     new LocalServerController(new ChildProcessServerLauncher(), ReadinessProbe.httpReadyz());
             boolean ready;

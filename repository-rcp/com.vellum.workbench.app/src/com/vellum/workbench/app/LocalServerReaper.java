@@ -18,6 +18,7 @@ import java.util.OptionalLong;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.eclipse.swt.widgets.Display;
 
 /**
  * Reclaims a bundled Local Vellum that outlived a previous workbench session (drill-down
@@ -27,14 +28,34 @@ import java.util.concurrent.TimeoutException;
  * reaping a confirmed ephemeral orphan, or adopting a confirmed persistent one. Silent (§A.10.11): outcomes go to
  * the workbench {@code .log}, never a dialog. Identity uses the process command line and a {@code /readyz} probe;
  * the {@code VELLUM_INSTANCE_TOKEN} echo (§A.10.9) is a later hardening.
+ *
+ * <h2>Not on the display thread, which is new</h2>
+ * {@link #reconcile()} does three things that block for an unbounded time: a {@code /readyz} HTTP probe when the
+ * command line does not identify the process, a five-second graceful-stop wait when it reaps, and a full
+ * {@code connect} when it adopts. Both callers ran it inline, and that is why {@code StartLocalServerHandler
+ * #execute} and {@code WorkbenchAdvisor#postStartup} were both on {@code display-thread-transport-calls.txt} —
+ * one entry each for the same inline call. Both now schedule it on a {@link org.eclipse.core.runtime.jobs.Job},
+ * which is also why {@link #adopt} publishes its session through {@code asyncExec}.
  */
 final class LocalServerReaper {
 
     private static final PlatformLog LOG = PlatformLog.forClass(LocalServerReaper.class); // ADR 0010: OSGi Log Service
 
+    /**
+     * Reconcile the run-record. <b>Call this off the display thread</b> — it probes {@code /readyz} and may
+     * reconnect, and both callers now schedule it on a {@link org.eclipse.core.runtime.jobs.Job} for that reason.
+     */
     void reconcile() {
-        if (LocalServer.isBusy()) {
-            return; // this session already owns a local server — nothing to reconcile
+        if (LocalServer.isRunning()) {
+            // This session already owns a RUNNING local server — nothing to reconcile.
+            //
+            // WHY isRunning AND NOT isBusy, which is what this guard used to read: isBusy is "running OR
+            // mid-launch", and StartLocalServerHandler.startLocalServer now marks the launch BEFORE scheduling the
+            // job that calls this — so an isBusy guard would make the interactive Start skip its own reconcile and
+            // spawn a second server alongside an orphan, which is the exact thing the reconcile is here to prevent.
+            // Nothing is lost: a second reconcile cannot overlap a launch, because execute() and postStartup's
+            // auto-start both refuse when isBusy, and the source provider disables Start on the same flag.
+            return;
         }
         LocalServerRegistry registry = ChildProcessServerLauncher.registry();
         Optional<LocalServerRecord> found = registry.read();
@@ -86,7 +107,13 @@ final class LocalServerReaper {
         try {
             RepositorySession session =
                     RepositoryConnector.connect("localhost", record.repositoryPort(), false, "admin", "admin");
-            WorkbenchSession.setRepositorySession(session);
+            // Publish ON THE DISPLAY THREAD. WorkbenchContext.setRepositorySession runs its session listeners on
+            // the caller's thread and the live views are among them, so publishing from this method's thread —
+            // which is now a job's, not the display's — would be Invalid thread access. The connect above stays
+            // here, because it is the round trip. Same split as WorkbenchAdvisor.reconnectFromPreferences and
+            // StartLocalServerHandler.connect; this method was the one place that did not make it, and it did not
+            // have to while reconcile ran on the display thread.
+            Display.getDefault().asyncExec(() -> WorkbenchSession.setRepositorySession(session));
             LOG.info("Adopted a persistent Local Vellum from a previous session (pid " + record.pid()
                     + ", port " + record.repositoryPort() + ").");
         } catch (RuntimeException failed) {

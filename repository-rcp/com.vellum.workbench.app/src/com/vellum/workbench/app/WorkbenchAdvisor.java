@@ -3,6 +3,7 @@ package com.vellum.workbench.app;
 import com.vellum.workbench.ui.WorkbenchBootstrap;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
 import com.vellum.workbench.ui.session.WorkbenchSession;
+import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.ui.application.IWorkbenchConfigurer;
 import org.eclipse.ui.application.IWorkbenchWindowConfigurer;
 import org.eclipse.ui.application.WorkbenchWindowAdvisor;
@@ -42,23 +43,33 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
         // sync engine, presence, join-diagnostics). The full app enables every capability.
         bootstrap.start();
 
-        // Reclaim a bundled Local Vellum that a previous session left running (crash / SIGKILL) — §A.10. Silent:
-        // reap an ephemeral orphan (or adopt a persistent one), else clear a stale record; outcome goes to the .log.
-        // App-only: the Local Vellum lifecycle lives in this bundle, not in the shared bootstrap.
-        new LocalServerReaper().reconcile();
+        // Reclaim a bundled Local Vellum that a previous session left running (crash / SIGKILL) — §A.10 — and then
+        // apply the start-up connection preferences, which have to come after it. Silent: reap an ephemeral orphan
+        // (or adopt a persistent one), else clear a stale record; outcome goes to the .log. App-only: the Local
+        // Vellum lifecycle lives in this bundle, not in the shared bootstrap.
+        //
+        // ON A JOB, AND THAT IS THE WHOLE POINT. Both halves blocked the splash: reconcile probes /readyz, waits up
+        // to five seconds on a graceful stop and may reconnect, which is what put postStartup on
+        // display-thread-transport-calls.txt. They stay in ONE job rather than two because the second half reads
+        // the state the first half writes — isBusy is true only if reconcile adopted — so splitting them would
+        // reintroduce the race the inline ordering existed to avoid.
+        Job reclaimThenConnect = Job.create("Reclaiming Local Vellum and applying start-up preferences", monitor -> {
+            new LocalServerReaper().reconcile();
 
-        // Start-up connection preferences (Vellum ▸ Local Vellum / Connection). Best-effort — a failure here must never
-        // block the workbench from opening. "Start Local Vellum on launch" wins over "reconnect", since both would
-        // publish a session; when neither is set the workbench opens disconnected as before.
-        try {
-            if (VellumPreferences.isLocalAutoStart() && !LocalServer.isBusy()) {
-                StartLocalServerHandler.startLocalServer();
-            } else if (VellumPreferences.isAutoReconnect()) {
-                reconnectFromPreferences();
+            // Start-up connection preferences (Vellum ▸ Local Vellum / Connection). Best-effort — a failure here
+            // must never block the workbench from opening. "Start Local Vellum on launch" wins over "reconnect",
+            // since both would publish a session; when neither is set the workbench opens disconnected as before.
+            try {
+                if (VellumPreferences.isLocalAutoStart() && !LocalServer.isBusy()) {
+                    StartLocalServerHandler.startLocalServer();
+                } else if (VellumPreferences.isAutoReconnect()) {
+                    reconnectFromPreferences();
+                }
+            } catch (RuntimeException startupConnectFailed) {
+                // leave the workbench disconnected; the user can Connect / Start Local Vellum manually
             }
-        } catch (RuntimeException startupConnectFailed) {
-            // leave the workbench disconnected; the user can Connect / Start Local Vellum manually
-        }
+        });
+        reclaimThenConnect.schedule();
     }
 
     /**
