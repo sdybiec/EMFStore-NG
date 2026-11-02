@@ -128,7 +128,7 @@ public class HistoryTreePrototypeTest extends WorkbenchBotTest {
         SWTBotTree historyTree = showViewTree("com.vellum.workbench.ui.historyBrowser");
         bot.waitUntil(condition(() -> historyTree.getAllItems().length >= names.length + 1,
                 "the Local revision row + committed versions did not all appear"));
-        assertEquals("Local revision", historyTree.getAllItems()[0].getText());
+        assertEquals(LOCAL_REVISION, historyTree.getAllItems()[0].getText());
         SWTUtils.captureScreenshot("target/screenshots/history-graph.png");
 
         // …then expand each version into its change package (Phase 1) and screenshot that.
@@ -144,17 +144,32 @@ public class HistoryTreePrototypeTest extends WorkbenchBotTest {
 
     // ---- helpers -------------------------------------------------------------------------------------------------
 
+    /** The synthetic row for uncommitted edits, whose children need no server read — see below. */
+    private static final String LOCAL_REVISION = "Local revision";
+
     /**
-     * Whether any version row has materialized child <em>change</em> rows after being expanded.
+     * Whether any <b>version</b> row has materialized child <em>change</em> rows after being expanded.
      *
      * <p>The placeholder is excluded by name, and that is the whole point of the name. A version's change
-     * package is now read in the background, so an expanded row shows one
+     * package is read in the background, so an expanded row shows one
      * {@link com.vellum.workbench.ui.HistoryBrowserView#READING_CHANGES} child until the read lands — which is
-     * a child, so counting children alone would have let this test pass on exactly the state that means the
-     * change rows have NOT arrived.
+     * a child, so counting children alone would let this test pass on exactly the state that means the change
+     * rows have NOT arrived.
+     *
+     * <p><b>The Local revision row is excluded too, and that exclusion is the whole assertion.</b> This method
+     * used to scan every row, and it was green for a reason that had nothing to do with its name: the fixture
+     * leaves one uncommitted edit on purpose, so the synthetic Local revision row appears, and <em>its</em>
+     * children come from {@code local.pending()} with no round trip at all. Counters over the whole UI suite
+     * found 19 placeholders handed to version rows, zero change-package fetches, and every real operation child
+     * in the suite rendered under that one row — so "a version row expands into its change package" was being
+     * asserted of a row that is not a version. The ledger entry for 2026-11-02 has the figures; the fetch
+     * trigger that makes this assertable was added in the same commit as this exclusion.
      */
     private static boolean anyExpandedIntoChanges(SWTBotTree tree) {
         for (SWTBotTreeItem row : tree.getAllItems()) {
+            if (LOCAL_REVISION.equals(row.getText())) {
+                continue; // its children are local edits, not a change package read from the server
+            }
             for (SWTBotTreeItem child : row.getItems()) {
                 if (!com.vellum.workbench.ui.HistoryBrowserView.READING_CHANGES.equals(child.getText())) {
                     return true;

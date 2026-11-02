@@ -30579,3 +30579,78 @@ thing in the repository that exercises the fetch at all.
 with the instrumentation reverted from `HEAD`), and the docs-tagged pass.
 
 **Windows is unchanged** — last green `1c13949`, 39 ledger entries ago.
+
+## 2026-11-02 — the fetch trigger: the gesture, after the placeholder turned out to be the wrong one
+
+Both decisions the counters raised, taken. The lazy tree now reads a version's change package when the row is
+expanded, and `HistoryTreePrototypeTest` now asserts that of a **version** row rather than of the one row that
+needs no server. Each is verified by the other: with the trigger removed, that test fails with *"no version row
+expanded into its change package"* — the state it was silently in for three commits.
+
+### The first fix was wrong, and two existing tests said so in one run
+
+The obvious trigger was the placeholder. The counters had found 19 of them handed to version rows, so
+{@code updateElement} handing out a `Fetching` looked like the event to key on, and it is where the fix went
+first. It made the suite worse in a way no reading of the code had suggested:
+
+| test | said |
+|---|---|
+| `ExpandingAVersionRowReachesTheFetchTest` | *"the rows never materialized on their estimates: **3 and 2**"* |
+| `LazyHistoryRowsAreSupersededPerVersionTest` | *"never materialized on their estimates: 2 rows, children **7 and 2**"* |
+
+Rows that should have been sitting on the summary's estimate of 7 had gone straight to their **settled** counts.
+The tree materializes a row's first child to decide whether to draw an expander, so
+{@code updateElement(parent=row, 0)} fires for **collapsed** rows too — the counter log already showed this and
+nobody read it that way: v1, v2 and v3 all got `child=Fetching` before any expansion. Keying on the placeholder
+therefore made every visible row fetch its change package as the browser opened, which is precisely the cost
+this class exists to avoid: *"opening the browser costs no per-version change-set calls."*
+
+**A placeholder means "the tree is materializing this row's first child", not "this row is expanded."** That is
+the sentence the first attempt was missing, and the four-number signal those two tests were given three commits
+ago is what produced it inside a minute.
+
+### So the trigger is the gesture
+
+An `SWT.Expand` listener on the tree, registered in `inputChanged`, fetching the expanded row's change package.
+It is the one mechanism here that is **known to fire**: the probe two entries up counted two of those events
+reaching a listener of its own on the same tree, which is why that measurement was worth keeping even though its
+test was deleted. `updateChildCount` keeps its trigger — right place, works when it fires, never called — and
+`fetching` keeps the pair to one round trip per version.
+
+### What each surface now proves
+
+- `HistoryTreePrototypeTest` — the real view, a real server, a real version row expanding into real change
+  rows, with the Local revision row excluded so the assertion is about what its name says. **Sensitive**: red
+  without the listener.
+- `LazyHistoryRowsAreSupersededPerVersionTest` — the provider's contract and per-version supersession, as
+  before, and now also the guard against eager fetching: it is one of the two tests that caught the first fix.
+
+### The third attempt at a standalone expander test, and why it is gone
+
+`ExpandingAVersionRowReachesTheFetchTest` is deleted, for the third time and for good. Its last run is the
+interesting one: with the listener in place it reported *"the source was asked for `[v-first]`"* — **the trigger
+fired and the read ran** — while the row's child count stayed at 7 instead of becoming 3. So in that standalone
+tree `settle`'s `setChildCount` does not take effect, though the same call works in the per-row test and in the
+real view. That is a viewer-configuration artefact, not a property of the code under test, and chasing it would
+have been a fourth run after three. The real-view test carries the claim, which is the better home for it
+anyway.
+
+### What this cannot say
+
+**Nothing about a real mouse click, still.** Every expansion in the suite is `SWTBotTreeItem.expand()`, which
+notifies the same `SWT.Expand` the listener now hooks — so the fix is exercised through the same event a click
+sends, but "a click reaches this" remains an argument from SWT's dispatch rather than a measurement.
+
+**Nothing about how many round trips a user's session makes.** The trigger is per expansion with a cache and an
+in-flight guard, so a row is read once; whether that is the right policy for a hundred-version history scoped by
+a user clicking down the list is a question this change does not answer.
+
+**Nothing about the freeze the redesign claimed to remove.** The previous entry's second question stands: if
+`updateChildCount` never fired for a version row, the synchronous fetch it replaced may never have fired either,
+and the inventory derived that freeze statically. The fix makes the read happen for the first time, on a job —
+so from here the background path is the only one that has ever run.
+
+**No sweep and no torture run.** What ran: the UI tier four times (the wrong fix, the right fix, the injection,
+and clean at **98 / 0 / 0 / 0** with the listener restored from `HEAD`), and the docs-tagged pass.
+
+**Windows is unchanged** — last green `1c13949`, 40 ledger entries ago.

@@ -12,6 +12,9 @@ import java.util.Map;
 import java.util.Set;
 import org.eclipse.jface.viewers.ILazyTreeContentProvider;
 import org.eclipse.jface.viewers.TreeViewer;
+import org.eclipse.swt.SWT;
+import org.eclipse.swt.widgets.Listener;
+import org.eclipse.swt.widgets.TreeItem;
 import org.eclipse.jface.viewers.Viewer;
 
 /**
@@ -33,6 +36,20 @@ import org.eclipse.jface.viewers.Viewer;
  * fallback. The real fetch runs through {@link ViewRefresh}, and when it lands the child count is corrected and
  * the row refreshed. Supersession is scoped <b>per version</b> rather than per control, because expanding two
  * rows must not make the second drop the first.
+ *
+ * <h2>What actually triggers the read, which is not what this note used to say</h2>
+ * {@link #updateChildCount} is the platform's contract for "a row is being expanded", and it is where the fetch
+ * belongs. It is not, on its own, where the fetch <em>happens</em>: counters in both methods over the whole
+ * workbench UI suite recorded <b>19 placeholders handed to version rows and no fetches at all</b> — the platform
+ * asked a {@code HistoryRow} for its child count <b>zero</b> times, so an expanded version row showed
+ * {@link HistoryBrowserView#READING_CHANGES} and stayed that way. The ledger entry for 2026-11-02 has the
+ * figures and the test that was green on a different row's children.
+ *
+ * <p>So the read is triggered by the <b>tree's own {@code SWT.Expand}</b> as well, registered in
+ * {@link #inputChanged} — the gesture itself, and the one mechanism here that is known to fire rather than
+ * assumed to. Both triggers remain and {@code fetching} keeps them to one round trip per version. The
+ * placeholder is deliberately <em>not</em> a trigger: {@link #listenForExpansions} says why, and two tests say
+ * it louder.
  *
  * <p>The collapsed expander is drawn from the version summary's own operation count ({@code entry().operations()}) —
  * a cheap estimate that needs no fetch. That raw count can differ from the fetched, {@code Canonization}-reduced list
@@ -71,6 +88,9 @@ public final class HistoryTreeContentProvider implements ILazyTreeContentProvide
     private final Set<VersionId> fetching = new HashSet<>();
     private TreeViewer viewer;
 
+    /** The {@code SWT.Expand} hook, registered once per viewer; it dies with the tree. */
+    private Listener expansions;
+
     public HistoryTreeContentProvider(OperationSource source) {
         this.source = source;
     }
@@ -80,6 +100,42 @@ public final class HistoryTreeContentProvider implements ILazyTreeContentProvide
         this.viewer = (TreeViewer) newViewer;
         cache.clear(); // a fresh project or element scope: drop any previously fetched change sets
         fetching.clear();
+        listenForExpansions();
+    }
+
+    /**
+     * Registers the trigger that actually reads a version's change package: the tree's own {@code SWT.Expand}.
+     *
+     * <h2>Why not {@link #updateChildCount}, which is the contract for this</h2>
+     * Because the platform never calls it for a version row. Counters in both methods over the whole workbench
+     * UI suite recorded <b>19 placeholders handed to version rows and no fetches at all</b> — zero
+     * {@code updateChildCount} calls with a {@code HistoryRow} — so the read this class promises "only when the
+     * row is expanded" never happened, and an expanded row sat on {@link HistoryBrowserView#READING_CHANGES}
+     * for good. The trigger stays in {@code updateChildCount} as well, because it is the right place and it
+     * works when it fires; it simply cannot be the only one.
+     *
+     * <h2>Why not the placeholder, which was the first thing tried</h2>
+     * {@link #updateElement} hands out a {@link Fetching} placeholder for <b>collapsed</b> rows too — the tree
+     * materializes a row's first child to decide whether to draw an expander. Fetching there made every visible
+     * row read its change package as soon as the browser opened, which is the one cost this class exists to
+     * avoid ("opening the browser costs no per-version change-set calls", above). Two tests caught it inside a
+     * minute by reporting rows that had skipped their estimate and gone straight to their settled counts.
+     *
+     * <p>So the trigger is the gesture itself. A previous run established that this event <em>is</em> delivered
+     * to listeners on the tree — a listener of its own counted two of them — which is what makes this the one
+     * mechanism here that is known to fire rather than assumed to.
+     */
+    private void listenForExpansions() {
+        if (expansions != null || viewer == null || viewer.getTree().isDisposed()) {
+            return;
+        }
+        expansions = event -> {
+            if (event.item instanceof TreeItem item && item.getData() instanceof HistoryRow row
+                    && !cache.containsKey(row.entry().id())) {
+                fetch(row); // `fetching` makes a second expansion of the same row free
+            }
+        };
+        viewer.getTree().addListener(SWT.Expand, expansions);
     }
 
     /**
