@@ -30495,3 +30495,87 @@ the tree, not that it reached JFace's listener.
 scratchpad, not in the tree.
 
 **Windows is unchanged** — last green `1c13949`, 38 ledger entries ago.
+
+## 2026-11-02 — the counters: no version row has ever had its change package read
+
+The previous entry named the experiment and said it would answer all three hypotheses in one run: *"a counter in
+`updateChildCount` and one in `fetch`, run `HistoryTreePrototypeTest`, read which path fills the cache."* It
+did, and the answer is the third one — the uncomfortable one.
+
+### What the counters say, over the whole UI suite
+
+Four print points in `HistoryTreeContentProvider` — `updateChildCount` (element, version, current count, cached
+or not), `fetch` (scheduled, or refused by the in-flight guard), `settle` (the cache filling), `updateElement`
+(the placeholder path) — and one run of all 98 tests:
+
+| measured | count |
+|---|---|
+| `updateChildCount` calls, all elements | **449** |
+| `updateChildCount` with a **`HistoryRow`** | **4** — and all four are from `LazyHistoryRowsAreSupersededPerVersionTest`, which calls it directly |
+| `updateChildCount` with a `HistoryRow` from any **real-view** test | **0** |
+| fetches scheduled | **2** — both that same test's |
+| settles | **2** — ditto |
+| placeholders handed to version rows | **19** |
+| real operation children rendered anywhere in the suite | **4**, every one of them under a **`LocalRevisionRow`** |
+
+So: **expanding a version row never reads its change package.** It is handed
+{@code HistoryBrowserView.READING_CHANGES} and nothing further happens. Nineteen times across the suite, zero
+fetches. The only change-package reads in the entire workbench test suite are the two a unit test makes by
+calling the provider's contract method itself.
+
+### Which means HistoryTreePrototypeTest is green on a row that needs no server
+
+`aVersionRowExpandsIntoItsChangePackage` expands every row and asserts, through `anyExpandedIntoChanges`, that
+*some* row has a child that is not the placeholder. The counters name that child:
+`updateElement parent=LocalRevisionRow index=0 child=AttributeOperation`. The **Local revision** row — the
+synthetic row for uncommitted edits, whose children come from `local.pending()` and need no round trip. The
+version rows in that same window got `child=Fetching`, all three of them.
+
+That test was tightened two commits ago precisely so it could not be fooled by a placeholder, and the
+tightening worked exactly as designed — it just cannot tell that the non-placeholder child it finds belongs to
+a different row than the one its name is about. The fixture leaves an uncommitted edit *on purpose*, to make
+the Local row appear; that is what keeps it green.
+
+### Two things to decide, and neither is mine to apply
+
+**The defect.** The provider's own javadoc says a version's operations are *"fetched only when the row is
+expanded"*, and the drill-down note says the same. They are not fetched at all. A user expanding a version row
+sees "reading the change package…" indefinitely. **Raised rather than fixed**, because the fix is a design
+choice about what should trigger the read — `updateElement` when it hands out a placeholder, an explicit
+`SWT.Expand` listener, or not pre-setting the estimate in `updateElement` so the platform has to ask — and each
+has a different cost in round trips.
+
+**The test.** `HistoryTreePrototypeTest` asserts less than its name claims. Fixing it means asserting over
+version rows specifically, which **changes what a check asserts** — CLAUDE.md's own "decision to raise first".
+It will go red the moment it is fixed, because of the defect above, so the two decisions are one decision.
+
+### The clue, and the mechanism this still cannot explain
+
+`updateChildCount` **was** called with `element=LocalRevisionRow currentChildCount=1`, and never with a
+`HistoryRow`, in the same window, under the same `expand()` loop. Both row types are children of the same
+input, both have their child count pre-set by `updateElement`, and both were expanded. Why the platform asks for
+one and not the other is not in this data, and it is the thread to pull: whatever distinguishes those two cases
+is what the fix has to work with.
+
+The previous entry's measurement stands beside it — the `SWT.Expand` event *is* delivered (a listener of our own
+counted two), so the gap is between the event and the provider, not before it.
+
+### What this cannot say
+
+**Nothing about a real mouse click.** Every expansion here is `SWTBotTreeItem.expand()`, which sets the item
+expanded and notifies the event. A human's click goes through the same `SWT.Expand`, but that is an argument,
+not a measurement, and it is the one step between "no test has ever fetched" and "no user has ever fetched".
+
+**Nothing about the freeze this redesign removed.** The display-thread inventory derived that expansion reached
+the wire *statically*, from the call graph. If `updateChildCount` never fires for a version row, the synchronous
+fetch it replaced may never have fired either — so the freeze may have been real only on paper. That is a
+second question for the same investigation, and the inventory entry is honest either way: the path exists in the
+code.
+
+**Nothing new about supersession.** The per-row test still proves what it proved; it is simply now the only
+thing in the repository that exercises the fetch at all.
+
+**No sweep and no torture run.** What ran: the UI tier twice (instrumented, then clean at **98 / 0 / 0 / 0**
+with the instrumentation reverted from `HEAD`), and the docs-tagged pass.
+
+**Windows is unchanged** — last green `1c13949`, 39 ledger entries ago.
