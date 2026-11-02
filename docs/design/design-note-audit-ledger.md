@@ -30777,3 +30777,55 @@ what two rows in flight cost is the per-row test's territory, and it asserts ren
 clean at **100 / 0 / 0 / 0** with the right-click removed), and the docs-tagged pass.
 
 **Windows is unchanged** — last green `1c13949`, 42 ledger entries ago.
+
+## 2026-11-02 — the Model Explorer: a real click on a project binds the browser
+
+The previous entry's gap was *"gestures outside this tree. The Model Explorer, the editors and the dialogs are
+still driven synthetically."* One of those is now a measurement, and it is the one that matters most to
+everything this session touched: **a native click on a project row binds the History Browser to that project.**
+
+### Why this gesture carried the most weight
+
+`HistoryBrowserView.showFor` is the method the whole display-thread thread began with, and both of its
+justifications are about this click. *"showFor runs for every selection that lands on a project, so a modal
+dialog would be wrong"* is why that round trip goes through `ViewRefresh` rather than `BackgroundWork`, and
+*"clicking down a list of projects"* is why it supersedes. Every test that has ever driven that path called
+SWTBot's `select()`, which sets the selection and notifies — so the premise under both comments, that a click
+lands on a project and reaches the listener, was the one thing never checked.
+
+Now: {@code Display.post} to the X server, back through SWT's event loop, hit-tested by the {@code Tree}, then
+the workbench's selection service and the browser's own listener. Nothing in the test calls `showProject`.
+
+### Two projects, because one would prove less
+
+The browser may already be bound to whatever a previous class left selected, so a single click could pass
+having changed nothing. Two shared projects, two clicks: bound to A, then bound to B. The second cannot pass
+by accident, and the observable is {@link HistoryBrowserView#boundProject()} — the view's own answer about what
+it is showing.
+
+Each click is checked for **arrival** before its **consequence**: the row must become the tree's selection
+first. That is the pattern that paid for itself two commits ago, and the reason is that the two failures have
+different fixes — "no input reached the widget" is geometry or focus, "input arrived and nothing followed" is
+the listener.
+
+Green on the first run, in 0.4 s, which is worth noting after five runs for the expander: this gesture needed
+no geometry at all. A click anywhere in a row selects it, and that was established by the earlier work rather
+than re-derived here.
+
+### What this cannot say
+
+**Nothing about the editors or the dialogs.** Two trees now have native coverage; the Model Explorer's
+double-click-to-open, the editor surfaces and every dialog are still driven synthetically. The gap is narrower
+by one view, not closed.
+
+**Nothing about what the browser then renders.** The assertion is the binding, not the rows: what the pull puts
+in the tree after a selection change is `HistoryTreePrototypeTest`'s and the per-row test's territory. The
+honest form is *the click reaches the listener and the view rebinds*.
+
+**Nothing new about supersession.** Two clicks in sequence here are separated by a wait, so this is not the race
+the earlier attempt could not observe — that remains where the last word on it left it: not observable from the
+view's surface, because the view re-renders itself.
+
+**No sweep and no torture run.** What ran: the UI tier once, at **101 / 0 / 0 / 0**, and the docs-tagged pass.
+
+**Windows is unchanged** — last green `1c13949`, 43 ledger entries ago.
