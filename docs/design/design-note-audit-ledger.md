@@ -31728,3 +31728,78 @@ green, because `reconcile` is still on a job and the revert touches only the pub
 the `--anchors` pre-flight, the release gate and `staleArtifacts([])`.
 
 **Windows is unchanged** — last green `1c13949`, 55 ledger entries ago.
+
+## 2026-11-02 — a reported Windows failure that was the guard's fault, and the fourth route to the same trap
+
+A full-reactor `mvn test` on a developer machine failed `DisplayThreadTransportCallsTest` with **49
+unacknowledged entry points and two withdrawn detached-callback declarations**. Nothing had regressed.
+
+### The diagnosis was in the reactor summary, not the failure
+
+```
+Vellum (integration tests) ......... FAILURE [09:52 min]
+Vellum Workbench (RCP) ............. SKIPPED
+```
+
+`repository-rcp` is declared **after** `repository-integration-tests` in the root POM — modules 57 and 56 —
+and the workbench is Tycho-only, so a default-reactor run reaches this check with whatever the last
+`-Ptycho verify` left in `target/classes`. On that machine it was bytecode from before a month of fixes.
+
+The report proves it from the inside: the list named `ChangePasswordHandler`, `ConnectHandler`,
+`ConnectServerHandler` and `ProjectPropertiesHandler` — four of the **six handlers this file records as "SIX
+HAVE GONE"** — along with `MergeWizard#performFinish`, `ReflectiveModelEditor#init` and
+`HistoryTreeContentProvider#updateChildCount`, all retired here in the last two days. And the
+detached-callbacks half declared `IWizardContainer#run` and `IProgressService#busyCursorWhile` to be about code
+that had gone, which is exactly what a compiled `MergeWizard` and `WorkbenchConflictResolution` predating those
+commits would say.
+
+### Fourth route to the same trap, and the first one a guard now closes
+
+This session hit stale workbench bytecode three times before this: a guard run before the Tycho build
+(`MergeWizard`), a `cp`-revert that moved mtimes, and a revert without a rebuild. Each time the lesson was
+written down as something a reader must remember — *"any verdict about workbench bytecode is a verdict about
+the last `-Ptycho verify`"* — and each time it was a human rule. **The fourth route arrived on someone else's
+machine, where no amount of writing it down here would have helped.**
+
+So `graph()` now refuses before grading anything: for every declared module, if the newest `.java` under
+`src` (excluding `src/test`) is newer than the newest `.class` under `target/classes`, the check fails naming
+the module, the offending file and the two rebuild commands.
+
+**A refusal and not a skip.** A skip is for a machine that lacks something — `CLAUDE.md`'s rule is that only a
+probe may skip a check. Stale output is not a missing capability; it is an answer about code that is not in the
+tree. The engine bundle, the server dist and the `file:`-linked JS dists all refuse for this reason. Workbench
+bytecode was the one compiled surface in this project with no such guard, which is why the rule kept being
+re-learned instead of enforced.
+
+**The existing `assumeTrue` stays and is not the same check.** It catches the workbench output being *absent*
+and skips, which is correct — a fresh CI checkout running the integration module without a Tycho build has
+nothing to ask. What it cannot catch is output that is *present and wrong*, and that is the worse case, because
+the answer comes back looking confident and fifty lines long.
+
+**It covers every module, not only the workbench**, because the hazard is identical:
+`mvn -o -pl repository-integration-tests test` after editing `repository-core` grades the core bytecode from
+before the edit — which is a command this session ran dozens of times. Over-refusing costs one rebuild, the
+same trade the other freshness guards here already make.
+
+### Falsified both ways
+
+`touch` on one workbench source and one `repository-core` source — content identical, mtimes moved, which is
+precisely the reported machine's state — and **all five tests in the class refuse**, naming both modules and
+both files. That blast radius is the point: the reported failure was in two different tests, and both would now
+say why instead of printing a wrong inventory. Green again after `install` + `-Ptycho verify`.
+
+### What this cannot say
+
+**Nothing about Windows.** The reported machine is Windows and this reproduces on Linux by touching a file;
+there is nothing platform-specific in it. The reporter's build will now refuse with the rebuild command instead
+of a wrong answer, but nobody has run it there since.
+
+**Nothing about the other bytecode scans.** `SerializableScan` and the rest of `it/build/` read compiled output
+too and have their own absence checks; whether any of them can be handed stale classes was not audited. This
+fixed the one that was reported.
+
+**No sweep and no torture run.** What ran: the guard fresh, the guard against two touched sources, `mvn install`,
+the Tycho verify, the server dist rebuild, the guard again, the docs-tagged pass, the `--anchors` pre-flight,
+the release gate and `staleArtifacts([])`.
+
+**Windows is unchanged** — last green `1c13949`, 56 ledger entries ago.
