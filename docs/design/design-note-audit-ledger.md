@@ -30722,3 +30722,58 @@ only that a real click reaches it.
 / 0**, and the docs-tagged pass.
 
 **Windows is unchanged** — last green `1c13949`, 41 ledger entries ago.
+
+## 2026-11-02 — the other gestures: a fold-and-reopen costs one read, and a right-click proves nothing here
+
+The previous entry's gap: *"a click anywhere else in the workbench. One row, one tree, one expander."* Two
+candidates were tried under native input. One produced a measurement worth keeping; the other could not
+attribute its own failure and is recorded instead of committed.
+
+### Folding a row and opening it again costs exactly one read
+
+Three native clicks on the same expander — expand, collapse, expand — with the view's `HistoryGateway` wrapped
+in a counter. **One** `changesBetween` call across all three. The claim is a number rather than an absence
+nobody measured, and it exercises two pieces of machinery that no earlier test touched, because every earlier
+test expanded a row once:
+
+- the provider's `cache`, which is what lets a re-expansion render from memory;
+- the expand listener's `!cache.containsKey(id)` guard — added with the fetch trigger one commit ago and
+  **never falsified until now**. Without it, every fold-and-reopen would be a round trip, and nothing would
+  have said so.
+
+0.8 s, and it starts from a known state: the sweep that locates the expander folds the row again before the
+test counts anything.
+
+### The right-click is not a test, and why
+
+A native right-click on a row never made the tree's menu visible: the menu object existed with **no items**, so
+no {@code MenuDetect} reached JFace's {@code MenuManager}, whose {@code setRemoveAllWhenShown} rebuild is what
+fills it. Thirty seconds, then the wait failed.
+
+**The reason it was dropped rather than kept as a red or a skip**: under a window-manager-less X server there
+is no way to tell *"this machine cannot synthesize that gesture"* from *"the code does not pop the menu"*. A
+test that cannot attribute its own failure is worse than no test — the session has already deleted two for
+exactly that — and an `Assume` skip here would have been a guess about the environment dressed as a
+measurement. `HistoryScopeEnablementLiveTest` remains the coverage for what the menu contains and what is
+enabled, through SWTBot's synthetic access.
+
+That makes **three** gestures now known not to be synthesizable or not to mean what the toolkit's
+documentation suggests, all recorded where the next person will meet them: a double-click does not toggle
+expansion (previous entry), the expander is not at `bounds.x - itemHeight / 2` (previous entry), and a
+right-click does not pop a menu here.
+
+### What this cannot say
+
+**Nothing about the menu in a real session.** The negative above is about this X server, not about the code.
+
+**Nothing about gestures outside this tree.** The Model Explorer, the editors and the dialogs are still driven
+synthetically by every test that touches them, and that remains an argument from SWT's dispatch rather than a
+measurement — the same gap this entry narrows by one tree.
+
+**Nothing about the read count under supersession.** The count is one for a fold-and-reopen of a single row;
+what two rows in flight cost is the per-row test's territory, and it asserts rendering rather than round trips.
+
+**No sweep and no torture run.** What ran: the UI tier three times (a compile error, the pair of gestures, and
+clean at **100 / 0 / 0 / 0** with the right-click removed), and the docs-tagged pass.
+
+**Windows is unchanged** — last green `1c13949`, 42 ledger entries ago.
