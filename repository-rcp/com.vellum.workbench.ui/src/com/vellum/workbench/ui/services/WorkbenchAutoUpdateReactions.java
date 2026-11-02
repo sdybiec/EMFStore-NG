@@ -8,7 +8,9 @@ import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateReactions;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.vellum.workbench.ui.HistoryBrowserView;
 import com.vellum.workbench.ui.ModelExplorerView;
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.dialogs.MergeWizard;
+import com.vellum.workbench.ui.logging.PlatformLog;
 import com.vellum.workbench.ui.providers.WorkspaceViewEditor;
 import org.eclipse.jface.window.Window;
 import org.eclipse.jface.wizard.WizardDialog;
@@ -26,6 +28,10 @@ import org.eclipse.ui.PlatformUI;
  * kit drives it; the RCP {@code AutoUpdateService} installs this binding (ADR&nbsp;0011 phase 2).
  */
 public final class WorkbenchAutoUpdateReactions implements AutoUpdateReactions {
+
+    // ADR 0010: OSGi Log Service. A conflict reaction is driven by a remote commit rather than a user action, so a
+    // failure reading the inbox has no dialog to belong to — it goes to the workspace .log and the badge stays.
+    private static final PlatformLog LOG = PlatformLog.forClass(WorkbenchAutoUpdateReactions.class);
 
     @Override
     public void refreshViews() {
@@ -58,6 +64,28 @@ public final class WorkbenchAutoUpdateReactions implements AutoUpdateReactions {
         }
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <h2>Why the inbox read is wrapped and the wizard is not</h2>
+     * {@code AutoUpdateReactions} is invoked through the manager's {@code UiExecutor}, which the workbench binds to
+     * {@link org.eclipse.swt.widgets.Display#asyncExec} ({@code DisplayUiExecutor}) — so <b>this method runs on the
+     * display thread</b>, and {@code sync.conflicts()} was a server round trip on it. That is what put
+     * {@code openMergeWizard} on {@code display-thread-transport-calls.txt}: a conflict arriving from a remote commit
+     * froze the workbench before the wizard it was about had even appeared.
+     *
+     * <p>Reading the inbox now happens under {@code BackgroundWork}, which forks it and shows progress; the wizard
+     * then opens on this thread, where a modal dialog belongs. {@code space.project()} crosses to the worker with
+     * it, because building the row descriptions is model work rather than a widget call — and the modal dialog is
+     * what makes that read safe from a concurrent edit, the same argument {@code ShareActions} records for its own
+     * whole-project encode.
+     *
+     * <p>A failure reading the inbox returns {@code false} rather than throwing: the contract is <i>"{@code false} if
+     * there was no UI to host it or the user dismissed it (the project stays flagged)"</i>, and an unreachable server
+     * is the same outcome from the caller's side — the badge stays, and the user can merge from the Vellum menu when
+     * the server is back. Throwing would instead escape into {@code AutoUpdateManager.react} and skip the view
+     * refresh that follows it.
+     */
     @Override
     public boolean openMergeWizard(String projectId, SyncGateway sync, ProjectSpace space) {
         IWorkbenchWindow window = activeWindow();
@@ -65,8 +93,17 @@ public final class WorkbenchAutoUpdateReactions implements AutoUpdateReactions {
             return false;
         }
         Shell shell = window.getShell();
-        ConflictInbox inbox = sync.conflicts();
-        MergeSession merge = new MergeSession(inbox, MergeDescriptions.forInbox(space.project(), inbox));
+        MergeSession merge;
+        try {
+            merge = BackgroundWork.run(shell, "Reading the conflicts…", () -> {
+                ConflictInbox inbox = sync.conflicts();
+                return new MergeSession(inbox, MergeDescriptions.forInbox(space.project(), inbox));
+            });
+        } catch (RuntimeException unreachable) {
+            LOG.warn("Could not read the conflicts for " + projectId + "; it stays flagged as conflicted: "
+                    + unreachable.getMessage());
+            return false;
+        }
         return new WizardDialog(shell, new MergeWizard(projectId, merge, sync)).open() == Window.OK;
     }
 

@@ -8,10 +8,18 @@
 #   a line that APPEARS is a freeze nobody meant to add — move the call off the thread
 #   a line that GOES    is a fix — delete the line in the commit that earned it
 #
-# The list is long because the property is workbench-wide, not because anyone let it rot. Each entry is its
-# own decision about what should happen instead, and they are not the same decision:
+# THIS FILE USED TO OPEN BY EXPLAINING ITS OWN LENGTH — "the list is long because the property is
+# workbench-wide, not because anyone let it rot" — and the length is gone. Six entries remain of a list that
+# ran to a dozen, and none of the six is a leftover: two are a stated contract (the scripted history paths),
+# one is deliberate (shareLocal), two need a design rather than a fix (Sync, Update), and one is FIXED and
+# unretirable — see WorkbenchConflictResolution#resolve below, and do not read its presence as a freeze. The
+# clusters below still
+# describe the shape of the problem, so they stay even where their entries have all cleared; what each cluster
+# DECIDED is the part worth keeping, and a cluster with nothing left in it is the record of a thing finished.
 #
-#   handlers (*Handler#execute, ReflectiveModelEditor#init)
+# Each entry is its own decision about what should happen instead, and they are not the same decision:
+#
+#   handlers (*Handler#execute)
 #       a modal round is right; these are what BackgroundWork exists for. Some also mutate the model and
 #       need the round trip and the apply split, as Checkouts#checkout does.
 #
@@ -113,12 +121,42 @@
 #           OpenAttachmentHandler already makes for Files.write.
 #         - OperatorSession#signIn is an admin login behind a dialog, so BackgroundWork too; it is in the
 #           ui bundle's reach but belongs to this cluster, and fixing it is what retired signInAsOperator.
+#   the realtime auto-update reactions (openMergeWizard, WorkbenchConflictResolution#resolve)
+#       BOTH DONE, and they were one freeze with two names. AutoUpdateReactions' own javadoc says every method
+#       is invoked after "the manager marshals via its UiExecutor", and the workbench binds that to
+#       Display.asyncExec (DisplayUiExecutor) — so AutoUpdateManager.react runs ENTIRELY on the display thread,
+#       and both round trips inside it froze the workbench over a commit somebody else made. Neither was a
+#       false positive of the kind operationsOf turned out to be; the asyncExec is right there in the binding.
+#         - openMergeWizard read the conflict inbox inline, before the wizard it was about had appeared. The
+#           read is now BackgroundWork, and the wizard still opens on this thread, where a modal dialog
+#           belongs. space.project() crosses with it, and the modal dialog is what makes that read safe from a
+#           concurrent edit — the argument ShareActions already records for its whole-project encode.
+#         - WorkbenchConflictResolution#resolve is FIXED AND STILL LISTED, which no other line here has ever
+#           been. It could not use BackgroundWork: the seam returns a SYNCHRONOUS BOOLEAN that react uses to
+#           decide whether to fall back to the wizard, so the work cannot go to a Job, and an automatic policy
+#           is supposed to resolve a remote conflict WITHOUT ASKING, so a ProgressMonitorDialog flashing on
+#           every one would be a worse product than the freeze was a bug. It uses
+#           IProgressService.busyCursorWhile, which forks by its own contract (see detached-callbacks.txt) and
+#           escalates to a dialog only when the resolve runs long — OpenModelHandler's mechanism and reasoning.
+#           THE ENTRY STAYS BECAUSE THE METHOD HAS TWO THREADS. This seam has two callers: the realtime path
+#           arrives on the display thread, the sync drain (OutboxPusher) on an injected Executor, and one
+#           signature cannot tell them apart — so resolve asks Display.getCurrent() and takes the direct path
+#           when it is already off the display thread. That direct path is a real edge to the wire, so the
+#           graph reports it, correctly. No rule can retire this one: whether a branch runs on the display
+#           thread is a runtime fact, and this file is derived from bytecode.
 #   SyncHandler#execute and UpdateHandler#execute
 #       argued in place, in the source, at length. Sync holds a fleet-wide lock across an update-then-commit
 #       and its note says why a worker thread is not an improvement; Update's residual apply is named in
 #       BackgroundWork's own javadoc. These are the two entries whose removal needs a design, not a fix.
 #
-# EVERY LINE HERE IS A FREEZE AGAIN. HistoryBrowserView#operationsOf used to be the exception — a change-set
+# ONE LINE HERE IS NOT A FREEZE, and this paragraph has had to be rewritten for the second time to say so.
+# WorkbenchConflictResolution#resolve is fixed — its display-thread caller goes through busyCursorWhile — and
+# it is still listed, because its OTHER caller arrives on a worker and takes a direct path to the wire that
+# the graph can see and cannot date. That is not the operationsOf case: operationsOf was a missing EDGE, which
+# rule 4 supplied, and this is a missing THREAD, which bytecode does not carry. Read the cluster note above
+# before concluding anything from this line's presence.
+#
+# Every OTHER line here is a freeze. HistoryBrowserView#operationsOf used to be the exception — a change-set
 # read already running in a background job, listed for two commits because the entry-point rule could not see
 # that. The rule is "reaches the wire and has no workbench caller", and operationsOf's only caller was the
 # field the content provider stored, which is not an edge this graph held at all. A method with no callers is
@@ -145,5 +183,4 @@ com/vellum/workbench/emf/ImportHistoryHandler#execute(Lorg/eclipse/core/commands
 com/vellum/workbench/ui/actions/ShareActions#shareLocal(Lcom/vellum/workbench/ui/session/RepositorySession;Lcom/humanfactor/emf/repository/clientkit/WorkspaceView;Lcom/humanfactor/emf/repository/clientkit/ProjectSpaceView;Ljava/lang/String;Ljava/lang/String;)Lcom/humanfactor/emf/repository/version/VersionId;
 com/vellum/workbench/ui/handlers/SyncHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/handlers/UpdateHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
-com/vellum/workbench/ui/services/WorkbenchAutoUpdateReactions#openMergeWizard(Ljava/lang/String;Lcom/humanfactor/emf/repository/clientkit/sync/SyncGateway;Lcom/humanfactor/emf/repository/client/ProjectSpace;)Z
 com/vellum/workbench/ui/services/WorkbenchConflictResolution#resolve(Ljava/lang/String;Lcom/humanfactor/emf/repository/clientkit/sync/SyncGateway;Ljava/lang/String;)Z

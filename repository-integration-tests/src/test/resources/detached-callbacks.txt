@@ -20,6 +20,17 @@
 #       (ProgressMonitorDialog.run(true, …)), reached through the wizard the user already has open instead of a
 #       second modal window on top of it. MergeWizard#performFinish is the only caller; it left the inventory
 #       in the commit that added this line.
+#   org/eclipse/ui/progress/IProgressService#busyCursorWhile
+#       THE STRONGEST ENTRY IN THIS FILE, because the type says it and not the call site. Its javadoc, quoted:
+#       "Set the cursor to busy and run the runnable in a non-UI Thread. The calling thread will be blocked for
+#       the duration of the execution of the supplied runnable." The implementation is
+#       ProgressMonitorJobsDialog.run(true, true, runnable) — fork=true. There is no fork parameter to get
+#       wrong, which is what separates this from IWizardContainer#run above: that one is a judgement about one
+#       call site passing true, this one is the method's contract.
+#       Two things about it are worth knowing. The dialog it escalates to is CANCELABLE (the second true), and
+#       a runnable that never consults its monitor — ours, and OpenModelHandler's — leaves that Cancel inert;
+#       the stop arrives as nothing. And the javadoc warns against opening modal dialogs inside the runnable,
+#       because one is already open; WorkbenchConflictResolution#resolve opens none.
 #   org/eclipse/core/runtime/jobs/Job#create
 #       an Eclipse job runs on a worker. StartLocalServerHandler's launch and WorkbenchAdvisor's reconnect
 #       both use it correctly, and NEITHER APPEARS IN THE INVENTORY ANY MORE. This note used to end "each
@@ -80,3 +91,4 @@ java/util/concurrent/Executor#execute
 java/util/concurrent/ExecutorService#execute
 org/eclipse/core/runtime/jobs/Job#create
 org/eclipse/jface/wizard/IWizardContainer#run
+org/eclipse/ui/progress/IProgressService#busyCursorWhile

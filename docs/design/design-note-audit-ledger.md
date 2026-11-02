@@ -31397,3 +31397,109 @@ tests, one injected), the display-thread guard in both states, the docs-tagged p
 the release gate and `staleArtifacts([])`.
 
 **Windows is unchanged** — last green `1c13949`, 51 ledger entries ago.
+
+## 2026-11-02 — the auto-update reactions: one freeze with two names, and two different right answers
+
+`WorkbenchAutoUpdateReactions#openMergeWizard` and `WorkbenchConflictResolution#resolve` were the last two
+inventory entries with a plausible fix rather than a decision. They turned out to be **the same freeze**, and
+to need **different fixes** — which is the whole content of this entry. Inventory **7 → 5**.
+
+### The freeze, which the seam's own javadoc names
+
+`AutoUpdateReactions` states it: *"Every method is invoked on the writer loop (the manager marshals via its
+UiExecutor first)."* `AutoUpdateManager.onAutoUpdate` is `ui.async(() -> react(event))`, and the workbench
+binds `UiExecutor` to `Display.asyncExec` (`DisplayUiExecutor`). So **`react` runs entirely on the display
+thread**, and the conflict branch inside it makes two round trips: the policy resolve, then — if that declines
+— the inbox read for the wizard. A commit somebody else made froze this workbench twice over.
+
+Checked rather than assumed, because the shape *looks* like `HistoryBrowserView#operationsOf`: a seam
+implementation with no workbench caller, which the entry-point rule reports as a root whether or not it is on
+the display thread. It is not that case. The `asyncExec` is in the binding, two files away.
+
+### openMergeWizard: BackgroundWork, and the modal dialog is the lock
+
+The inbox read moves under `BackgroundWork`; the wizard still opens on the display thread, where a modal dialog
+belongs. `space.project()` crosses to the worker with it, because building the row descriptions is model work —
+and the modal dialog is what makes that read safe from a concurrent edit, which is the argument `ShareActions`
+already records for its whole-project encode. A failure returns `false` rather than throwing, because the
+seam's own contract is *"false if there was no UI to host it or the user dismissed it (the project stays
+flagged)"* and an unreachable server is that same outcome; throwing would escape into `react` and skip the
+view refresh that follows.
+
+### resolve: NOT BackgroundWork, for two independent reasons
+
+**The seam returns a synchronous boolean** that `react` uses to decide whether to fall back to the wizard, so
+the work cannot be handed to a `Job` — the answer is needed on the spot. **And an automatic policy is meant to
+resolve without asking**; `BackgroundWork`'s `ProgressMonitorDialog` would flash a modal window every time a
+remote conflict arrived, which is a worse product than the freeze is a bug.
+
+`IProgressService.busyCursorWhile` satisfies both: it forks, so the display thread keeps pumping, and it still
+returns a value; and it shows a cursor, escalating to a progress dialog only when the work runs long. The same
+mechanism and the same reasoning `OpenModelHandler` records for opening a model.
+
+It also **asks `Display.getCurrent()` first**, because this seam has two callers on two threads — the realtime
+path arrives on the display thread, the sync drain (`OutboxPusher`) on an injected `Executor`. One signature,
+no way to tell them apart, so it asks instead of assuming either.
+
+### And that branch means the entry CANNOT be retired, which was not the plan
+
+The guard, run after the `busyCursorWhile` declaration was in place, still demanded `resolve` **on** the list —
+and it is right. The `Display.getCurrent() == null` arm calls the policy **directly**, so there is a real,
+static edge from `resolve` to the wire. Whether that arm only ever runs on a worker is a *runtime* fact, and
+this inventory is derived from bytecode.
+
+**So the entry goes back, with the fix kept.** The alternative was to revert working code to make a list
+shorter, which is backwards. This is the first line in the file's history that is fixed and still listed, and
+it is **not** the `operationsOf` case: that was a missing *edge*, which rule 4 supplied, and no rule can
+supply a *thread*. The file's own paragraph claiming *"EVERY LINE HERE IS A FREEZE AGAIN"* is therefore false
+for the second time and has been rewritten for the second time, and the header's new count had to be corrected
+from five to six in the same breath — a count this session wrote minutes earlier and got wrong by assuming the
+outcome of a check it had not yet run.
+
+The lesson is narrow and worth the words: **two threads through one method is a shape this inventory cannot
+express.** `SyncHandler`/`UpdateHandler` are listed because they need a design; this one is listed because the
+graph is honest about a branch it cannot date.
+
+### A new detached-callbacks entry, and the strongest one in that file
+
+`busyCursorWhile` had to be declared, or the graph follows the lambda and the entry stays — which is exactly
+what the first run showed: the tier was green, the fix was in, and the guard still listed `resolve`. The
+declaration was verified from the target platform's own source jar rather than from this project's beliefs
+about it. The javadoc, quoted: *"Set the cursor to busy and run the runnable in a non-UI Thread. The calling
+thread will be blocked for the duration of the execution of the supplied runnable."* The implementation is
+`ProgressMonitorJobsDialog.run(true, true, runnable)`.
+
+That makes it a stronger entry than `IWizardContainer#run`, added two days ago: that one is a judgement about
+one call site passing `fork=true`, this one is **the method's contract** — there is no fork parameter to get
+wrong. Two warts recorded with it: the escalated dialog is cancelable (the second `true`), and a runnable that
+never consults its monitor leaves that Cancel **inert** — ours does not consult it, and neither does
+`OpenModelHandler`'s. And the javadoc warns against opening modal dialogs inside the runnable since one is
+already open; `resolve` opens none.
+
+### The file stopped being long, and said so
+
+`display-thread-transport-calls.txt` opened by explaining its own length — *"the list is long because the
+property is workbench-wide, not because anyone let it rot"* — and the length is gone: six entries, from a
+dozen. The header now says what the six are (two a stated contract, one deliberate, two needing a design, one
+fixed and unretirable) and why the clusters stay even where every entry in them has cleared. A cluster with nothing left in it is the
+record of a thing finished, not dead text.
+
+### What this cannot say
+
+**Neither fix is executed by a test.** The tier is green at 113 and the guard moved in both directions, but
+nothing in the suite drives `AutoUpdateManager.react`: that needs a remote commit arriving over SSE against a
+live server with a conflicting local edit. So the threading of both reactions is argued from the binding and
+the javadoc — including the `Display.getCurrent()` branch, where the worker arm is reasoning about
+`OutboxPusher` and not an observation of it.
+
+**Nothing about the inert Cancel.** It is recorded as a wart in `detached-callbacks.txt` and left alone:
+making an automatic policy resolve cancelable means giving `PolicyMerge` a cancellation seam, which is a design
+rather than a fix.
+
+**No sweep and no torture run.** What ran: the Tycho UI tier twice (113 tests each), the display-thread guard
+four times — once showing `openMergeWizard` cleared and `resolve` still listed, which is how the missing
+`busyCursorWhile` declaration was found; once more, after that declaration, still demanding `resolve`, which is
+how the two-thread problem above came to light — the docs-tagged pass, the `--anchors` pre-flight, the release
+gate and `staleArtifacts([])`.
+
+**Windows is unchanged** — last green `1c13949`, 52 ledger entries ago.
