@@ -14,11 +14,15 @@
 #                       supertypes (IAdaptable via ViewPart), and method-chain return types that
 #                       static analysis cannot see. Runs with -DskipTests so that a RESOLVE failure
 #                       and a TEST failure are different red steps, not one.
-#   3. workbench tests  — 76 SWTBot tests across 39 classes, driving the real workbench in a forked
-#                       product launch under xvfb. Measured 139 s after the resolve above (2 m 49 s
-#                       from clean). These were skipped for the whole life of this workflow on the
-#                       grounds that they "need a display"; xvfb-run supplies one, and that was
-#                       never tested. See docs/design/verification-map.md.
+#   3. workbench tests  — the SWTBot bundles, driving the real workbench in a forked product launch
+#                       under xvfb, plus one headless fragment. Measured 139 s after the resolve
+#                       above (2 m 49 s from clean). These were skipped for the whole life of this
+#                       workflow on the grounds that they "need a display"; xvfb-run supplies one,
+#                       and that was never tested. See docs/design/verification-map.md.
+#                       NO COUNT HERE ON PURPOSE: this line read "76 SWTBot tests across 39 classes"
+#                       while the tier ran 120 / 62, and the comment on the step below had already
+#                       replaced a 76 / 39 of its own for the same reason. The step below carries the
+#                       dated figure and, more to the point, the two commands that derive it.
 name: rcp-resolve
 
 # Trigger policy is cost-aware (the Tycho resolve downloads p2 repos, compiles every bundle, and
@@ -119,10 +123,15 @@ jobs:
         if: ${{ !cancelled() }}
         run: sudo apt-get update && sudo apt-get install -y xvfb
 
-      # 119 tests / 61 classes across the three test bundles (110 + 6 + 3 tests), measured at the commit
-      # that took the two raised-not-decided findings. Treat that as a dated observation and the
-      # step's own log as the authority: `grep -c ' -- in '` for classes and the three `Tests run:`
-      # summary lines for tests.
+      # 120 tests / 62 classes across FOUR test bundles (110 + 6 + 3 + 1 tests), measured at the commit that
+      # added the app fragment. Treat that as a dated observation and the step's own log as the authority:
+      # `grep -c ' -- in '` for classes and the four `Tests run:` summary lines for tests.
+      #
+      # THE FOURTH BUNDLE IS NOT AN SWTBOT BUNDLE. com.vellum.workbench.app.tests is a Fragment-Host fragment of
+      # com.vellum.workbench.app with useUIHarness=false: it launches a plain OSGi framework, not the product, and
+      # needs no display. It costs 3.7 s of the figure below, and it is here rather than in the ordinary gate only
+      # because it is a Tycho module. If a test in it ever needs a workbench, it belongs in com.vellum.workbench
+      # .tests instead — see that fragment's pom for why it exists at all.
       #
       # THE FIGURE THIS REPLACED SAID 106 / 51 AND DID NOT MATCH THE COMMAND IT CITED -- the tier ran
       # 111 / 56 at the commit before this one, so the stated numbers were five and five low. It is the

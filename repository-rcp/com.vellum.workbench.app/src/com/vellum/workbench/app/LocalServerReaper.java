@@ -58,6 +58,11 @@ final class LocalServerReaper {
             // spawn a second server alongside an orphan, which is the exact thing the reconcile is here to prevent.
             // Nothing is lost: a second reconcile cannot overlap a launch, because execute() and postStartup's
             // auto-start both refuse when isBusy, and the source provider disables Start on the same flag.
+            //
+            // That argument is no longer the only thing holding this line up. ReconcileRunsWhileALaunchIsStarting
+            // Test, in the com.vellum.workbench.app.tests FRAGMENT, marks a launch and then asserts this method
+            // still clears a stale run-record; reverting this guard to isBusy() fails it. The fragment exists
+            // because that is the only way to reach a package-private member from a test — see its pom.
             return;
         }
         LocalServerRegistry registry = ChildProcessServerLauncher.registry();
@@ -113,10 +118,11 @@ final class LocalServerReaper {
             // Publish on THIS thread, which is a job's. That is allowed, and the asyncExec that used to be here
             // was wrong — see the ledger entry that withdrew it. WorkbenchContext's own contract is "Session-change
             // listeners may be notified off the UI thread; a listener that touches widgets must marshal onto its
-            // display (as the views do)", and all six registered listeners do: ModelRepositoriesView and
-            // ManageLocalDataView through *Async methods, ModelExplorerView through an asyncExec inside
-            // onSessionChanged (its prologue only calls isDisposed/getDisplay, both thread-safe in SWT), and the
-            // services through their own. LocalServer.set's listener marshals too — LocalServerSourceProvider
+            // display (as the views do)", and every registered listener does. That is no longer a hand count:
+            // SessionListenerCallbacksMarshalTest derives the callbacks from bytecode and fails on any that
+            // reaches a widget without marshalling. Read that guard rather than a list here — this comment said
+            // "all six registered listeners" while there were TWELVE, which is the hand audit the guard replaced.
+            // LocalServer.set's listener marshals too — LocalServerSourceProvider
             // re-fires on the UI thread precisely because "the start job and the shutdown hook change it off the
             // UI thread". IN THIS WORKBENCH LISTENERS MARSHAL AND PUBLISHERS DO NOT HAVE TO.
             //

@@ -92,6 +92,10 @@
         <module>com.vellum.workbench.minimal.product</module>
         <module>com.vellum.workbench.tests</module>
         <module>com.vellum.workbench.minimal.tests</module>
+        <!-- An OSGi test FRAGMENT of com.vellum.workbench.app, not another SWTBot bundle: it is the only way to
+             test that bundle's package-private members without widening them. Launches no product and needs no
+             display. See its own pom for the four alternatives that are closed. -->
+        <module>com.vellum.workbench.app.tests</module>
       </modules>
 
       <build>

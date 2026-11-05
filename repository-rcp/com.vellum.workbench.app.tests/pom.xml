@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-rcp</artifactId>
+    <version>0.2.3</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>com.vellum.workbench.app.tests</artifactId>
+  <!--
+    AN OSGi TEST FRAGMENT, and the only one in this tree. Everything else under repository-rcp/*.tests is an
+    ordinary bundle that drives the workbench from outside with SWTBot; this one is a `Fragment-Host:
+    com.vellum.workbench.app` fragment, which means its classes are loaded by the HOST's classloader and may
+    therefore sit in the host's own package and touch its package-private members.
+
+    THAT IS THE WHOLE REASON IT EXISTS, and the reason is a measured wall rather than a preference. LocalServer,
+    LocalServerReaper and markStarting() are all package-private in com.vellum.workbench.app, so the reaper's
+    reconcile() guard had no test and was the last fix in its campaign standing on reasoning alone. Four routes
+    were tried first and all four are closed:
+
+      * a test in com.vellum.workbench.tests cannot see them — Java visibility, not OSGi. The package IS
+        exported (`Export-Package: com.vellum.workbench.app`), and an OSGi export grants no Java access;
+      * widening the members to public is a production change to make a test compile;
+      * a same-package test in another bundle is a split package, which ADR 0010 forbids and
+        tools/check-split-packages.py gate-checks;
+      * x-friends on the export (this tree's convention for test-only API) still only governs *exported*
+        members, so it does nothing for a package-private one.
+
+    A fragment needs no production change at all, which is why it won over the other four.
+
+    useUIHarness is FALSE — the only test tier here that does not launch a product. The code under test is
+    plain statics over a JSON run-record and ProcessHandle; it needs an OSGi framework (Platform's instance
+    area, and the preference store VellumPreferences reads) and no Display at all. So this tier does not need
+    xvfb and costs a framework start rather than a workbench start. If a future test in here does need the
+    workbench, it belongs in com.vellum.workbench.tests, not in a second configuration of this one.
+
+    NOT COVERED BY tools/check-split-packages.py, deliberately and recorded rather than silent: that script's
+    BUNDLES list is hand-maintained and this fragment is not in it. Adding it would make the script FAIL on a
+    correct manifest — it checks per-bundle Import-Package coverage for every SDK package a bundle's sources
+    import, and a fragment has no Import-Package of its own because it inherits its host's. Teaching it to
+    resolve Fragment-Host changes what that gate asserts, which is a decision to raise and not a fix to apply.
+    The authoritative gate (the Tycho resolve in .github/workflows/rcp-resolve.yml) does cover this bundle,
+    because it compiles the whole reactor.
+  -->
+  <packaging>eclipse-test-plugin</packaging>
+
+  <name>Vellum Workbench (app in-package tests)</name>
+
+  <build>
+    <plugins>
+      <!-- Pin the test runtime to a real JDK 21 (same rationale as com.vellum.workbench.tests): the host bundle
+           declares Bundle-RequiredExecutionEnvironment JavaSE-21, so the forked framework must be Java 21 or the
+           host — and with it this fragment — fails to resolve. Requires a JDK 21 toolchain in ~/.m2/toolchains.xml. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-toolchains-plugin</artifactId>
+        <version>3.2.0</version>
+        <executions>
+          <execution>
+            <goals>
+              <goal>toolchain</goal>
+            </goals>
+          </execution>
+        </executions>
+        <configuration>
+          <toolchains>
+            <jdk>
+              <version>21</version>
+            </jdk>
+          </toolchains>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>tycho-surefire-plugin</artifactId>
+        <version>${tycho.version}</version>
+        <configuration>
+          <!-- No product, no application, no Display: a plain OSGi framework is the whole runtime this needs. -->
+          <useUIHarness>false</useUIHarness>
+          <includes>
+            <include>**/*Test.java</include>
+          </includes>
+          <argLine>-Xmx512m</argLine>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
