@@ -155,6 +155,26 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
   own javadoc promises and what every run of it has printed. This line said `null` for as long as it has
   existed, and a reader who takes it literally reads a fresh tree as a check that did not run.
 
+## Stale compiled output is a guard now, not a thing to remember
+
+**`DisplayThreadTransportCallsTest` and `SerialVersionUidPinnedTest` refuse before grading anything if a
+module's `target/classes` is older than its `src`.** `CompiledOutput.requireFresh` is the check; it names the
+module, the offending file and the two rebuild commands. That replaces the rule this file used to state three
+separate times and expect a reader to carry.
+
+It exists because the prose version failed on somebody else's machine. A full-reactor `mvn test` graded
+month-old workbench bytecode and reported **49 unacknowledged entry points**, naming handlers the inventory
+itself records as gone. The reactor summary was the diagnosis: `repository-rcp` is declared **after**
+`repository-integration-tests` in the root POM, and the workbench is Tycho-only, so a default-reactor run
+reaches those scans with whatever the last `-Ptycho verify` left behind.
+
+**The guard is narrower than its name.** It compares a module's classes against *its own* sources, so it does
+**not** catch a module that is stale relative to a **dependency's** sources. That is a real and separate
+failure, measured: changing a signature in `com.vellum.workbench.ui` compiled clean and then failed two tests
+with `NoSuchMethodError`, because ECJ had not recompiled `com.vellum.workbench.tests`, whose own sources had
+not changed. **After changing any signature a dependent bundle uses, build the workbench with `clean verify`,
+not `verify`.**
+
 ## Running the checks
 
 CI is **6 gate workflows** (`release.yml` is a seventh file and is not a gate), and the number of checks in them
@@ -186,6 +206,13 @@ read and not an inference about the environment. Three checks were once skipped 
 machine and two of the three were wrong. The flag says what a check wants; only a probe says whether this
 machine has it.
 
+**So `--all`'s summary line counts what RAN, not what exists, and provisioning moves the denominator.**
+Measured in one sitting: `--list` before starting Postgres said *"54 checks across 6 workflows; 1 skipped"*,
+and after `pg_ctlcluster 16 main start` said **0 skipped** — the probe is live, which is the paragraph above
+confirming itself from a direction nobody had written down. A sweep run before provisioning would have
+printed `all 53 check(s) pass` with the Postgres tier never running, and "all pass" is exactly what a reader
+takes away. **Provision first, then sweep, and read the count.**
+
 ## The gated torture tiers
 
 Not part of `--all`, so the sweep never covers them. **Seven** gated test classes, about fifteen minutes:
@@ -210,8 +237,11 @@ fails. Check the module count against the reactor's before believing either verd
 flag turns exactly **18** skips into runs, because there are exactly 18 `@EnabledIfSystemProperty(named =
 "vellum.torture")` methods in the tree. Equal skip counts mean the gate did not open, whatever the totals are.
 
-Measured at `799122a`: **1300 tests / 38 skipped** with the flag, 1300 / 56 without. Treat those two as a dated
-observation and the 18 as the rule — the totals move whenever anyone adds a test, and this paragraph said
+Measured at `799122a`: **1300 tests / 38 skipped** with the flag, 1300 / 56 without. **Those absolutes have
+since drifted about 15% — a 2026-11-05 run read 1491 / 41 and 1491 / 59 — and the 18 held exactly.** That is
+this paragraph working rather than rotting: the totals move whenever anyone adds a test, the delta does not,
+and the drift is left in place because refreshing it buys one accurate reading and restarts the clock on a
+hand-maintained number. Treat those two as a dated observation and the 18 as the rule — the totals move whenever anyone adds a test, and this paragraph said
 `1247 / 33` vs `1247 / 51` for long enough that the documented pair matched neither run. If the absolutes
 disagree with what you see, count the annotation (`grep -rc '@EnabledIfSystemProperty(named = "vellum.torture"'
 repository-integration-tests/src/test`) and compare the delta instead of trusting the numbers here.
@@ -481,6 +511,13 @@ No edits and no `mvn install` while a reactor build or a measurement is in fligh
 they go and will report on something that was never a commit.
 
 ## The falsification manifest
+
+**Commit the fix before you falsify it.** The revert is then `git checkout HEAD -- <file>`, which is exact.
+Falsifying uncommitted work means restoring it by hand or from a `cp` — and a stale `cp` backup once silently
+deleted 23 committed lines here, which is why the rule elsewhere in this file is to revert from `HEAD` and not
+from a backup. When the order cannot be helped (the fix and its test are one change), take the backup
+*immediately* before injecting and prove the restore with `cmp`; `git status` is not enough, because a content
+revert by copy still moves mtimes and the freshness guards will refuse on the next run.
 
 `docs/design/falsification-manifest.tsv` — each row is an injection that must break a named guard, replayed
 by `docs/design/tools/replay-falsifications.py`. A guard whose falsification is not in the manifest is

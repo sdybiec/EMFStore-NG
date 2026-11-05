@@ -32159,3 +32159,72 @@ this session's changes.
 rule; 1491 is today.
 
 **Windows is unchanged** — last green `cb712df`, 4 ledger entries ago.
+
+## 2026-11-05 — four things this session re-derived, written into CLAUDE.md; and the app bundle stays untestable
+
+No production change. `CLAUDE.md` opens by saying each line is there *"because getting it wrong has already
+produced a wrong result or a wasted run"*. Four things in this session qualified and were not in it.
+
+### What went in
+
+**The stale-bytecode rule is a guard now, and the prose that asked a reader to carry it is replaced.** That
+rule was stated three separate times in that file and still failed — on somebody else's machine, where no
+amount of writing it here would have helped. The section now names `CompiledOutput.requireFresh`, the reactor
+ordering that causes it (`repository-rcp` is module 57, `repository-integration-tests` is 56) and the reported
+49-entry wrong answer.
+
+**And the guard's limitation, which is new.** It compares a module's classes against *its own* sources, so a
+module stale against a **dependency's** sources passes. Measured today: a signature change in
+`com.vellum.workbench.ui` compiled clean and then failed two tests with `NoSuchMethodError`, because ECJ had
+not recompiled `com.vellum.workbench.tests`, whose own sources were unchanged. The remedy is `clean verify`
+after changing a signature a dependent uses, and that is now written where the next person will look.
+
+**`--all`'s summary counts what ran, not what exists.** `--list` said 1 skipped before Postgres was started
+and 0 after, so a sweep run before provisioning prints `all 53 check(s) pass` with that tier never running.
+The "only a probe may skip" paragraph now carries its own corollary: provision first, then sweep, then read
+the count.
+
+**Commit the fix before falsifying it.** Twice this session a falsification had to be reverted by hand or by
+`cp` because the fix was not yet committed — once reconstructing a method body from the conversation, once
+proving a restore with `cmp`. The falsification section now says so, and says why `git status` is not
+sufficient evidence of a clean revert: a content revert by copy still moves mtimes, which the freshness guards
+refuse on.
+
+### What did not go in, and why
+
+The dated torture pair (`1300 / 38` and `1300 / 56`) was **not refreshed**. Today's run read 1491 / 41 and
+1491 / 59 — about 15% of drift — and the 18 held exactly. The paragraph now records the drift as that
+paragraph *working*: the totals move whenever anyone adds a test, the delta does not, and refreshing the
+absolutes buys one accurate reading and restarts the clock on a hand-maintained number. Three of those have
+drifted on this branch already.
+
+### The app bundle: investigated, and deliberately left untestable
+
+`LocalServerReaper.reconcile` is the last fix in this campaign standing on reasoning alone, and the
+`isRunning()`-not-`isBusy()` guard inside it has a real failure mode — the interactive Start spawning a second
+server beside an orphan. It is worth testing and it is **not reachable**:
+
+- `LocalServer`, `LocalServerReaper` and `markStarting()` are package-private in `com.vellum.workbench.app`;
+- the package is exported, which does not help — Java visibility, not OSGi, is the obstacle;
+- a same-package test in another bundle is a **split package**, which a gate check forbids;
+- so the mechanism is an OSGi **test fragment** (`Fragment-Host`), which needs no production change at all —
+  and no existing test bundle is one.
+
+**The cost is where it stops being worth it.** A fragment means a new Tycho bundle (pom, manifest, build
+properties, surefire wiring) and, because `check-split-packages.py` models per-bundle `Import-Package`
+coverage while a fragment inherits its host's, probably a change to a gate check's own logic. That last part is
+a decision to raise, not a fix to apply, and the immediate payoff is one three-line guard.
+
+So it is recorded as a *measured* blocker rather than a vague one, with the mechanism named for whoever decides
+it is worth the bundle. The under-tested cluster behind that wall is worth knowing too: the reaper's three
+policy branches, `LocalServer`'s busy/running/starting state machine, and `UiFreezeWatchdog` — which this
+session watched fire during an injection and which no test exercises.
+
+### What this cannot say
+
+**Nothing is verified by this entry.** It is documentation of four findings each of which cost a build earlier
+in the session, plus a negative result about test reachability. What ran: the docs-tagged pass and the
+`--anchors` pre-flight, because `CLAUDE.md` is read by no guard — checked rather than assumed, since three
+tests mention it and all three only in prose.
+
+**Windows is unchanged** — last green `cb712df`, 5 ledger entries ago.
