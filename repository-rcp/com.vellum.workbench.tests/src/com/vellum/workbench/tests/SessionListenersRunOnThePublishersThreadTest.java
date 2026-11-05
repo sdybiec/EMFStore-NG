@@ -5,6 +5,8 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import com.vellum.workbench.ui.session.WorkbenchContext;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.SWTException;
@@ -34,16 +36,16 @@ import org.junit.Test;
  * <i>"because the start job and the shutdown hook change it off the UI thread"</i>.
  *
  * <h2>An isolated context, deliberately</h2>
- * Both tests build their own {@link WorkbenchContext} rather than publishing into the ambient one. That is not
+ * All three tests build their own {@link WorkbenchContext} rather than publishing into the ambient one. That is not
  * tidiness: {@code docs/published/the-stranded-context.html} is the postmortem of eleven UI tests that passed
  * alone and failed together because a sibling swapped the process-wide session out from under views already
  * watching it. Publishing into the shared context to observe a thread would risk exactly that, and would also
  * replace its registry — dropping a second server if a multi-server test had left one registered.
  *
- * <p>What that costs is stated rather than hidden: these tests prove the <em>contract</em> and the
- * <em>hazard</em>, not that every live listener honours it. That last claim is still read from the six sources
- * named above, and the thing that would settle it is a derived guard over the compiled listeners rather than
- * another test.
+ * <p>What that costs is stated rather than hidden: these tests prove the <em>contract</em>, the <em>hazard</em> and the <em>isolation</em>, not that
+ * every live listener honours the contract. That last claim is no longer read from source either:
+ * {@code SessionListenerCallbacksMarshalTest} derives it from the compiled callbacks, which is what naming the
+ * seam {@link com.vellum.workbench.ui.session.SessionListener} made possible.
  *
  * <h2>Noticed in passing, and raised rather than changed</h2>
  * {@code WorkbenchContext.notifyListeners} is a bare {@code for} loop with <b>no per-listener try/catch</b>, so
@@ -78,6 +80,41 @@ public final class SessionListenersRunOnThePublishersThreadTest extends Workbenc
                 Thread.currentThread(), notifiedOn.get());
         assertTrue("the publishing thread had a Display, so this run says nothing about the off-thread case",
                 Boolean.FALSE.equals(sawADisplay.get()));
+    }
+
+    /**
+     * One failing listener costs only itself.
+     *
+     * <h2>Why this is worth a test rather than a glance</h2>
+     * {@code notifyListeners} was a bare loop, so the first listener to throw took every listener after it
+     * <b>and the publisher</b>: a session arrived, some views rebound, and {@code setRepositorySession} handed
+     * its caller somebody else's exception. The listeners are independent by construction and shutdown disposes
+     * parts in an order nobody controls, so a listener firing against a half-disposed view is ordinary.
+     *
+     * <p>Three listeners, the middle one throwing, and the assertion is that <b>both</b> others ran — not just
+     * that the publish returned. Order within a {@code CopyOnWriteArrayList} is registration order, so "the
+     * third ran" is the half that distinguishes isolation from an unlucky ordering.
+     */
+    @Test
+    public void oneFailingListenerDoesNotStopTheOthersOrThePublisher() {
+        WorkbenchContext isolated = new WorkbenchContext();
+        List<String> ran = new CopyOnWriteArrayList<>();
+        isolated.addSessionListener(() -> ran.add("first"));
+        isolated.addSessionListener(() -> {
+            ran.add("second-before-throwing");
+            throw new IllegalStateException("this listener is having a bad day");
+        });
+        isolated.addSessionListener(() -> ran.add("third"));
+
+        isolated.setRepositorySession(null); // must not throw
+
+        assertTrue("the listener before the failing one did not run, which means the publish never started",
+                ran.contains("first"));
+        assertTrue("the failing listener never ran, so nothing was isolated and this asserted nothing",
+                ran.contains("second-before-throwing"));
+        assertTrue("THE LISTENER AFTER THE FAILING ONE DID NOT RUN. One bad listener is taking the rest of the "
+                        + "publish with it, so the session is published to an arbitrary prefix of its observers: "
+                        + ran, ran.contains("third"));
     }
 
     @Test

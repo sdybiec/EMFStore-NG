@@ -7,6 +7,7 @@ import com.vellum.workbench.emf.ModelEditorOpener;
 import com.vellum.workbench.emf.ReflectiveModelEditorInput;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.eclipse.swtbot.swt.finder.results.Result;
 import org.eclipse.core.runtime.ILogListener;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Platform;
@@ -49,18 +50,24 @@ import org.junit.Test;
  * lookup. The metamodel ({@code EXTLibrary}, registered in this product) resolves first, so {@code init}
  * genuinely reaches the historical branch rather than failing earlier on an unregistered namespace.
  *
- * <h2>A PartInitException from init DOES NOT REACH THE CALLER, which this test had to discover</h2>
- * The obvious shape — {@code try { openReflective(…) } catch (PartInitException refused)} — <b>never catches
+ * <h2>A PartInitException from init does not reach the caller — so the opener puts it back</h2>
+ * The obvious shape — {@code try { openReflective(…) } catch (PartInitException refused)} — <b>never caught
  * anything</b>. Measured: {@code page.openEditor} swallows the exception, substitutes
  * {@code org.eclipse.ui.internal.ErrorEditorPart} and <b>returns normally</b>, with the failed input's own title
  * and tooltip on the tab. The first version of this test asserted on a thrown exception and failed with
- * <i>"the editor opened"</i>, which is how the platform's behaviour came to light.
+ * <i>"the editor opened"</i>, which is how the platform's behaviour came to light — and it meant every
+ * {@code catch (PartInitException)} in this workbench, {@code OpenVersionHandler}'s and
+ * {@code OpenModelHandler}'s included, was dead for the likeliest failure there is.
  *
- * <p>That is worth knowing beyond this test: every {@code catch (PartInitException)} wrapped around an
- * {@code openEditor} call in this workbench — {@code OpenVersionHandler}'s and {@code OpenModelHandler}'s
- * included — is dead for failures raised inside {@code init}, so their {@code MessageDialog.openError} never
- * fires and the user gets an error tab instead. Raised rather than changed here: how editor-open failures are
- * reported to a user is a design decision, not a defect to fix in passing.
+ * <p>That was raised rather than fixed at the time, because how editor-open failures reach a user is a design
+ * decision. It has since been taken: {@code ModelEditorOpener.openOrReport} detects the substitution by asking
+ * whether the part is the one requested, closes the dead tab and re-raises, so the handlers' own messages — which
+ * carry the project and version the editor does not know — can be shown. <b>This test now asserts both halves</b>:
+ * that the open throws rather than returning, and that no tab is left behind.
+ *
+ * <p>The reason is still read from the platform log rather than the exception, and deliberately: the status lives
+ * on an internal part, so the opener's message names the context and points at the Error Log for the detail. What
+ * this test checks is that the detail is genuinely there.
  *
  * <p>So the reason is read where the platform actually puts it: an {@link ILogListener} registered for the
  * duration of the open, whose statuses are flattened with their whole cause chain (the refusal's message sits on
@@ -103,6 +110,13 @@ public final class AHistoricalEditorRefusesToFetchItsOwnSnapshotTest extends Wor
                         + "can only do by fetching the snapshot itself — on the display thread, which is the "
                         + "freeze this contract removed",
                 !REFLECTIVE_EDITOR.equals(partType));
+        assertTrue("openReflective RETURNED instead of throwing, so the platform's error-part substitution is "
+                        + "reaching the caller again and every catch (PartInitException) around it is dead for "
+                        + "an init failure. Got: " + partType,
+                partType.startsWith("threw: "));
+        assertTrue("the refusal left an editor tab open. A failed open should not leave a dead editor in the "
+                        + "user's face: " + openTitles(),
+                openTitles().stream().noneMatch(title -> title.contains("a-version-nobody-fetched")));
         String reasons = String.join(" | ", logged);
         assertTrue("the open did not succeed, but nothing said why it was refused. Part: " + partType
                         + ". Logged: " + reasons + ". The refusal has to name the contract, because "
@@ -112,6 +126,13 @@ public final class AHistoricalEditorRefusesToFetchItsOwnSnapshotTest extends Wor
     }
 
     // ---------------------------------------------------------------------------------------------------------
+
+    /** The titles of every editor currently open, for the assertion that a failed open left no tab behind. */
+    private static List<String> openTitles() {
+        return onUiThread((Result<List<String>>) () -> java.util.Arrays.stream(
+                        PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage().getEditorReferences())
+                .map(reference -> String.valueOf(reference.getTitle())).toList());
+    }
 
     /** A status and its whole exception chain as text, since the refusal's message may sit on a cause. */
     private static String describe(IStatus status) {

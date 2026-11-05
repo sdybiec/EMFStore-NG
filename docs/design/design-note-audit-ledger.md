@@ -31967,3 +31967,76 @@ full integration module (**1491 / 0 / 59**, up two for the new tests), the docs-
 pre-flight and the release gate.
 
 **Windows is unchanged** — last green `cb712df`, 1 ledger entries ago.
+
+## 2026-11-05 — the two raised-not-decided findings, taken
+
+Two product-behaviour findings had been recorded as decisions to raise rather than fixes to apply. Both were
+put to the project owner and both were taken.
+
+### openEditor swallows a PartInitException, so the opener puts it back
+
+`WorkbenchPage.openEditor` catches a `PartInitException` raised inside an editor's `init`, substitutes
+`org.eclipse.ui.internal.ErrorEditorPart` and **returns normally**, with the failed input's own title on the
+tab. Every `catch (PartInitException)` around an `openEditor` call in this workbench was therefore dead for the
+likeliest failure there is — `OpenVersionHandler`'s and `OpenModelHandler`'s `MessageDialog.openError` could
+not be reached by an editor refusing its input.
+
+**The error tab is not the problem; the lost context is.** The tab shows the reason, which a dialog would
+struggle to recover, because the status lives on an internal part. What it drops is what the *caller* knows and
+the editor does not: which project, which version, which action the user took. The handlers already compose
+that message and then could not show it.
+
+So `ModelEditorOpener.openOrReport` detects the substitution by asking whether the part is the one requested —
+`instanceof`, no internal API — closes the dead tab, and re-raises. The handlers' messages work again, the
+detail stays in the Error Log, and the thrown message says so. The catch blocks **stay**, and the reason is
+worth keeping: `openEditor` genuinely does throw when no editor is registered for the id, which is a different
+failure from an editor refusing its input.
+
+The generated-editor branch of `open(...)` gets no such check and cannot: its editor id came from content-type
+selection, so the part type is not ours to name.
+
+### notifyListeners isolates each listener
+
+A bare loop, so the first listener to throw took every listener after it **and the publisher**: a session
+arrived, some of twelve observers rebound, and `setRepositorySession` handed its caller somebody else's
+exception. The sibling loop one layer out already knew better — `LocalServer.fire()` catches per listener with
+the comment *"a listener (e.g. a disposed source provider during shutdown) must not block server teardown"* —
+and shutdown disposes parts in an order nobody controls, so a listener firing against a half-disposed view is
+ordinary rather than exceptional.
+
+**Nothing is swallowed silently**, which is the honest objection to doing this at all. Each failure goes to the
+workbench `.log` naming the listener that raised it, and the publish continues. `Error` is deliberately **not**
+caught: an `OutOfMemoryError` is not a listener misbehaving.
+
+### Both falsified, in one run, each by its own test
+
+| injection | result |
+|---|---|
+| `openOrReport` → plain `page.openEditor` | `AHistoricalEditorRefusesToFetchItsOwnSnapshotTest` **fails**: *"openReflective RETURNED instead of throwing"* |
+| the per-listener try/catch removed | `SessionListenersRunOnThePublishersThreadTest` **errors** — the publish throws out of `setRepositorySession` before the assertion is reached |
+
+The second one's shape is the finding stated twice: an *error* rather than a failure, because the un-isolated
+publish propagates. Nothing else in the 110-test bundle moved.
+
+The new isolation test asserts that the listener **after** the failing one ran, not merely that the publish
+returned. Registration order in a `CopyOnWriteArrayList` is stable, so "the third ran" is the half that
+distinguishes isolation from an unlucky ordering.
+
+### What this cannot say
+
+**Nothing about the generated-editor path.** A generated EMF editor whose `init` fails still produces an error
+tab and a normal return, for the reason above. That half of the finding is unfixed and now stated as such
+rather than left implied.
+
+**Nothing about what the error tab contained.** The dialog the handlers now show names the context and points
+at the Error Log; whether a user prefers that to a tab carrying the message is a judgement nobody here has
+tested on a user.
+
+**Nothing about a listener that throws an `Error`.** Uncaught by design, so one still takes the publish down —
+correctly, but untested.
+
+**No torture run.** What ran: the Tycho UI tier three times (119 tests — clean, injected, and clean again after
+a `cmp`-verified restore), the full integration module (1491 / 0 / 59), the docs-tagged pass, the `--anchors`
+pre-flight and the release gate.
+
+**Windows is unchanged** — last green `cb712df`, 2 ledger entries ago.

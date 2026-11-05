@@ -70,7 +70,10 @@ public final class ModelEditorOpener {
             PreparedLiveModel prepared, ContentType schema) throws PartInitException {
         EditorSelection selection = selector.select(editorContentTypeIds(nsUri, schema));
         if (selection.isReflective()) {
-            return page.openEditor(
+            // Through openOrReport, like openReflective: an init failure here would otherwise come back as an
+            // error tab and a normal return. The generated-editor branch below cannot have the same check,
+            // because the editor id came from content-type selection and its part type is not ours to name.
+            return openOrReport(page,
                     new ReflectiveModelEditorInput(projectId, modelName, nsUri, prepared), REFLECTIVE_EDITOR_ID);
         }
         URIEditorInput input = new URIEditorInput(VellumModelUri.of(projectId, modelName, nsUri), modelName);
@@ -97,7 +100,46 @@ public final class ModelEditorOpener {
      * model, which is wrong for a point-in-time viewer.
      */
     public IEditorPart openReflective(IWorkbenchPage page, ReflectiveModelEditorInput input) throws PartInitException {
-        return page.openEditor(input, REFLECTIVE_EDITOR_ID);
+        return openOrReport(page, input, REFLECTIVE_EDITOR_ID);
+    }
+
+    /**
+     * {@code page.openEditor}, with the platform's substitution on an init failure turned back into the exception
+     * the editor already threw.
+     *
+     * <h2>What openEditor does with a PartInitException, which is not what it looks like</h2>
+     * <b>It swallows it.</b> {@code WorkbenchPage.openEditor} catches a {@link PartInitException} raised inside an
+     * editor's {@code init}, substitutes {@code org.eclipse.ui.internal.ErrorEditorPart} and <b>returns
+     * normally</b> — with the failed input's own title and tooltip on the tab. So a
+     * {@code try { openEditor(…) } catch (PartInitException)} around it never fires for the most likely failure
+     * there is, and every such block in this workbench was dead for it: {@code OpenVersionHandler}'s and
+     * {@code OpenModelHandler}'s {@code MessageDialog.openError} could not be reached by an init failure.
+     *
+     * <p>Measured rather than read. A test written the obvious way failed with <i>"the editor opened"</i>, and
+     * the diagnostic run reported {@code part=org.eclipse.ui.internal.ErrorEditorPart}. The catch is <em>not</em>
+     * entirely dead and that is why it stays: {@code openEditor} does throw when no editor is registered for the
+     * id, which is a different failure from the editor refusing its input.
+     *
+     * <h2>Why detect it here rather than leave the tab</h2>
+     * The error tab shows the reason, which a dialog would struggle to recover — the status lives on an internal
+     * part. But it drops the context the <em>caller</em> has and the editor does not: which project, which
+     * version, which action the user took. The handlers already compose that message and then could not show it.
+     *
+     * <p>So the substitution is detected by asking whether the part is the one that was requested — no internal
+     * API, just {@code instanceof} — the failed tab is closed so a dead editor is not left in the user's face,
+     * and the exception is re-raised for the handler to report with its own context. The detail stays in the
+     * Error Log either way, and the message says so.
+     */
+    private static IEditorPart openOrReport(IWorkbenchPage page, ReflectiveModelEditorInput input, String editorId)
+            throws PartInitException {
+        IEditorPart opened = page.openEditor(input, editorId);
+        if (opened instanceof ReflectiveModelEditor) {
+            return opened;
+        }
+        page.closeEditor(opened, false);
+        throw new PartInitException("Could not open " + input.getName()
+                + ": the editor refused the input. The reason is in the Error Log "
+                + "(Window ▸ Show View ▸ Error Log).");
     }
 
     /**

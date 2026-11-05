@@ -119,8 +119,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: sudo apt-get update && sudo apt-get install -y xvfb
 
-      # 118 tests / 61 classes across the three test bundles (109 + 6 + 3 tests), measured at the commit
-      # that added SessionListenersRunOnThePublishersThreadTest. Treat that as a dated observation and the
+      # 119 tests / 61 classes across the three test bundles (110 + 6 + 3 tests), measured at the commit
+      # that took the two raised-not-decided findings. Treat that as a dated observation and the
       # step's own log as the authority: `grep -c ' -- in '` for classes and the three `Tests run:`
       # summary lines for tests.
       #

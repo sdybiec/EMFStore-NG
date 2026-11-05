@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.diag.DiagnosticsRecorder;
 import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor;
 import com.humanfactor.emf.repository.clientkit.session.ClientSession;
+import com.vellum.workbench.ui.logging.PlatformLog;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
@@ -33,6 +34,10 @@ import java.util.function.Supplier;
  * {@code WorkbenchContextTest} snapshots and restores the ambient context rather than nulling it.
  */
 public final class WorkbenchContext {
+
+    // ADR 0010: OSGi Log Service. Only notifyListeners uses it, and only to keep a failing listener from
+    // taking the publish down with it -- see that method for why the failure is logged rather than swallowed.
+    private static final PlatformLog LOG = PlatformLog.forClass(WorkbenchContext.class);
 
     private volatile WorkspaceView workspaceView;
     private volatile RepositorySession repositorySession;
@@ -114,9 +119,40 @@ public final class WorkbenchContext {
         return List.copyOf(repositorySessions);
     }
 
+    /**
+     * Tell every listener, and let one failure cost only that listener.
+     *
+     * <h2>Why each is isolated, which it was not</h2>
+     * This was a bare loop, so the first listener to throw took the rest of them with it <em>and</em> the
+     * publisher: a session arrived, three of twelve views rebound, and the caller got somebody else's exception
+     * from the middle of {@code setRepositorySession}. The listeners are independent by construction — views,
+     * services, a source provider, a status item — and none of them is the others' business.
+     *
+     * <p>The sibling loop one layer out already knew this. {@code LocalServer.fire()} catches per listener with
+     * the comment <i>"a listener (e.g. a disposed source provider during shutdown) must not block server
+     * teardown"</i>, which names the very case that bites here too: shutdown disposes parts in an order nobody
+     * controls, so a listener firing against a half-disposed view is ordinary rather than exceptional. The same
+     * hazard was guarded in one of two places.
+     *
+     * <h2>And why swallowing is logged rather than silent</h2>
+     * A notification loop that eats exceptions hides real defects, which is the honest argument against doing
+     * this at all. So nothing is eaten: each failure goes to the workbench {@code .log} with the listener that
+     * raised it, and the publish continues. That is the trade the platform itself makes for
+     * {@code SafeRunnable}, and it is the one case where "carry on" beats "fail fast" — the alternative is a
+     * workbench whose session state is published to an arbitrary prefix of its observers.
+     *
+     * <p>{@link Error} is NOT caught. An {@code OutOfMemoryError} or a {@code LinkageError} is not a listener
+     * misbehaving; it is the JVM telling the caller something, and swallowing it would be the kind of silence
+     * this javadoc argues against.
+     */
     private void notifyListeners() {
         for (SessionListener listener : sessionListeners) {
-            listener.onSessionChanged();
+            try {
+                listener.onSessionChanged();
+            } catch (RuntimeException failed) {
+                LOG.error("A session listener failed and the publish continued without it: "
+                        + listener.getClass().getName(), failed);
+            }
         }
     }
 
