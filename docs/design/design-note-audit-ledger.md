@@ -32094,3 +32094,68 @@ offers nothing else. The only figures recorded are the two largest for orientati
 minutes — and were not run.
 
 **Windows is unchanged** — last green `cb712df`, 3 ledger entries ago.
+
+## 2026-11-05 — the gated torture tiers, run: the 18 holds and the dated pair does not
+
+The sweep two entries ago could not cover these — they are not part of `--all` — so they were the last thing
+this session had not run. No production change.
+
+### The invariant, confirmed the way the rule says rather than the way the totals say
+
+Three counts first, from the tree rather than from this file: **18** methods carry
+`@EnabledIfSystemProperty(named = "vellum.torture")`, **7** classes hold them, and `it/torture/` has **25**
+files. All three match what `CLAUDE.md` records.
+
+Then both runs, same command shape so the difference means something:
+
+| | tests | skipped |
+|---|---|---|
+| `mvn -o -pl repository-integration-tests -am test` | 1491 | **59** |
+| …` -Dvellum.torture=true` | 1491 | **41** |
+
+**59 − 41 = 18**, exactly the annotation count, with 0 failures and 0 errors in both. The gate opened and
+every gated method ran.
+
+### The dated pair in CLAUDE.md is now wrong, and is deliberately left alone
+
+That file records *"1300 tests / 38 skipped with the flag, 1300 / 56 without"*. The tree is at 1491 / 41 and
+1491 / 59 — about 15% more tests than when those were written. The file already anticipates this: it calls them
+a dated observation, names the 18 as the rule, and tells a reader who disagrees with the absolutes to count the
+annotation and compare the delta.
+
+So they stay. Refreshing them would buy one accurate reading and restart the clock on a hand-maintained
+number, and this branch has had **three** of those drift and four timing claims withdrawn. The instruction that
+survives contact is "count it yourself"; a figure that is right today is the thing that goes stale.
+
+### Timing: the model's one prediction held, and one number is not news
+
+Per-class, this run: `TortureContentionTest` **212.9 s**, `HttpTortureTest` **180.4 s**, `TierATortureTest`
+57.8 s, `PowerCutTortureTest` 33.3 s, `JdbcTortureTest` 24.7 s, `LostAnswerTortureTest` 20.6 s.
+
+The wait-bound pair landed where the model says it should — flat to ~1–2% while the CPU-bound classes wander
+1.2–1.5×. `HttpTortureTest`'s 180.4 s sits **0.1 s above the 180.3 s** that an earlier entry quoted as the top
+of its band, and **that is not a finding**. The practice of quoting those endpoints was withdrawn two months of
+entries ago for exactly this reason — *"the endpoints invite a future run to report a 0.24% miss as news"* —
+and a 0.06% excursion is the invitation arriving on schedule. Read as the model asks: both classes held to
+~1–2%, which is what they claim and all they claim.
+
+**No column was added to the per-class series.** It was declared finished as an instrument, and this is a
+different container from the one that produced it — the session restarted onto a new kernel build partway
+through. A number from another machine is not the next point in that series, which is the rule that entry set.
+
+### What this cannot say
+
+**Nothing about flakiness.** One run each. The torture classes are the most timing-dependent code in this
+tree and a single green run of them is the weakest form of evidence this document accepts anywhere else; the
+reason it is accepted here is that the question was "does the gate open", not "do they pass reliably", and the
+skip difference answers that exactly.
+
+**Nothing new about the code.** These ran against the same commit the 54-check sweep passed on. Fifteen
+commits of workbench and guard work cannot reach the torture classes — they exercise the merge engine, the
+transports and the JDBC store — so a green run here is a statement about the machine and the gate, not about
+this session's changes.
+
+**Nothing about the ungated/gated pair as a baseline.** Two runs, one container, one commit. The 18 is the
+rule; 1491 is today.
+
+**Windows is unchanged** — last green `cb712df`, 4 ledger entries ago.
