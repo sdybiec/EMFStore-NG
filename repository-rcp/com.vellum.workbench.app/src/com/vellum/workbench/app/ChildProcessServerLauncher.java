@@ -94,28 +94,35 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
         return ChildProcessLauncher.classpathForConfiguredDist(configured);
     }
 
-    /** The Eclipse instance area (the workspace), or {@code null} when it cannot be resolved. */
+    /**
+     * The Eclipse instance area (the workspace), or {@code null} when it cannot be resolved.
+     *
+     * <p>Parsed by {@link PlatformPaths} rather than {@code Path.of(url.toURI())}, which is what this was and
+     * which returned {@code null} for every workspace path containing a <b>space</b> — sending the server log,
+     * the run-record and the H2 database to the temp directory. See that class for the chain.
+     */
     private static Path instanceAreaRoot() {
         try {
             var instance = Platform.getInstanceLocation();
-            if (instance == null || instance.getURL() == null) {
-                return null;
-            }
-            return Path.of(instance.getURL().toURI());
-        } catch (RuntimeException | java.net.URISyntaxException unresolved) {
+            return instance == null ? null : PlatformPaths.fromLocationUrl(instance.getURL());
+        } catch (RuntimeException unresolved) {
             return null;
         }
     }
 
-    /** The running product install, whose {@code server/} subdirectory is the bundled dist; {@code null} if unknown. */
+    /**
+     * The running product install, whose {@code server/} subdirectory is the bundled dist; {@code null} if unknown.
+     *
+     * <p>Same parse, and this is the call site where getting it wrong broke a feature outright: {@code null} here
+     * means {@code bundledDist()} is {@code null}, and Start Local Vellum refuses with <i>"this host ships no
+     * bundled dist (are you running a dev launch?)"</i>. A product installed under {@code C:\Program Files\}
+     * could not start its own server.
+     */
     private static Path installRoot() {
         try {
             var install = Platform.getInstallLocation();
-            if (install == null || install.getURL() == null) {
-                return null;
-            }
-            return Path.of(install.getURL().toURI());
-        } catch (RuntimeException | java.net.URISyntaxException unresolved) {
+            return install == null ? null : PlatformPaths.fromLocationUrl(install.getURL());
+        } catch (RuntimeException unresolved) {
             return null;
         }
     }

@@ -123,8 +123,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: sudo apt-get update && sudo apt-get install -y xvfb
 
-      # 120 tests / 62 classes across FOUR test bundles (110 + 6 + 3 + 1 tests), measured at the commit that
-      # added the app fragment. Treat that as a dated observation and the step's own log as the authority:
+      # 127 tests / 63 classes across FOUR test bundles (110 + 6 + 3 + 8 tests), measured at the commit that
+      # fixed the location-path parse. Treat that as a dated observation and the step's own log as the authority:
       # `grep -c ' -- in '` for classes and the four `Tests run:` summary lines for tests.
       #
       # THE FOURTH BUNDLE IS NOT AN SWTBOT BUNDLE. com.vellum.workbench.app.tests is a Fragment-Host fragment of

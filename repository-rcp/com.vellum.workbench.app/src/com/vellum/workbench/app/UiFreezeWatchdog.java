@@ -189,22 +189,20 @@ final class UiFreezeWatchdog {
         }
     }
 
-    /** The Eclipse instance area (the workspace) when resolvable from {@code osgi.instance.area}, else the temp dir. */
+    /**
+     * The Eclipse instance area (the workspace) when resolvable from {@code osgi.instance.area}, else the temp dir.
+     *
+     * <p>The parse is {@link PlatformPaths}'s, not a third hand-rolled one. This method used to do
+     * {@code new URI(area).getPath()}, which throws on the unencoded {@code file:} spec Equinox actually emits —
+     * so for any workspace with a space in its path the dump quietly went to the temp directory instead of
+     * "next to where a user would look for a crash log", which is this file's own stated reason for writing it.
+     */
     private static Path dumpDir() {
         String area = System.getProperty("osgi.instance.area");
         if (area == null) {
             area = System.getProperty("osgi.instance.area.default");
         }
-        if (area != null) {
-            try {
-                String path = area.startsWith("file:") ? new java.net.URI(area).getPath() : area;
-                if (path != null && !path.isBlank()) {
-                    return Path.of(path);
-                }
-            } catch (java.net.URISyntaxException | RuntimeException unparseable) {
-                // fall through to the temp dir
-            }
-        }
-        return Path.of(System.getProperty("java.io.tmpdir"));
+        Path resolved = PlatformPaths.fromLocationSpec(area);
+        return resolved != null ? resolved : Path.of(System.getProperty("java.io.tmpdir"));
     }
 }
