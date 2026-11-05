@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.clientkit.server.LocalServerConfig;
 import com.humanfactor.emf.repository.clientkit.server.LocalServerLauncher;
 import com.humanfactor.emf.repository.clientkit.server.LocalServerRegistry;
 import com.humanfactor.emf.repository.clientkit.server.ServerHandle;
+import com.vellum.workbench.ui.PlatformLocations;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
 import java.net.URI;
 import java.nio.file.Path;
@@ -97,14 +98,14 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
     /**
      * The Eclipse instance area (the workspace), or {@code null} when it cannot be resolved.
      *
-     * <p>Parsed by {@link PlatformPaths} rather than {@code Path.of(url.toURI())}, which is what this was and
+     * <p>Parsed by {@link PlatformLocations} rather than {@code Path.of(url.toURI())}, which is what this was and
      * which returned {@code null} for every workspace path containing a <b>space</b> — sending the server log,
      * the run-record and the H2 database to the temp directory. See that class for the chain.
      */
     private static Path instanceAreaRoot() {
         try {
             var instance = Platform.getInstanceLocation();
-            return instance == null ? null : PlatformPaths.fromLocationUrl(instance.getURL());
+            return instance == null ? null : PlatformLocations.toPath(instance.getURL());
         } catch (RuntimeException unresolved) {
             return null;
         }
@@ -121,7 +122,7 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
     private static Path installRoot() {
         try {
             var install = Platform.getInstallLocation();
-            return install == null ? null : PlatformPaths.fromLocationUrl(install.getURL());
+            return install == null ? null : PlatformLocations.toPath(install.getURL());
         } catch (RuntimeException unresolved) {
             return null;
         }

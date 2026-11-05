@@ -8,8 +8,6 @@ import com.vellum.workbench.ui.services.PresenceService;
 import com.vellum.workbench.ui.services.SpeculationService;
 import com.vellum.workbench.ui.services.SyncEngineService;
 import com.vellum.workbench.ui.session.WorkbenchSession;
-import java.io.File;
-import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.EnumSet;
@@ -17,7 +15,6 @@ import java.util.Set;
 import org.eclipse.core.commands.Command;
 import org.eclipse.core.commands.State;
 import org.eclipse.core.runtime.Platform;
-import org.eclipse.core.runtime.URIUtil;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.commands.ICommandService;
 
@@ -147,19 +144,25 @@ public final class WorkbenchBootstrap {
 
     /**
      * The Eclipse instance area (the workbench's workspace root). Shared by every host so a shell and the full app
-     * resolve the same on-disk workspace. Converts the instance-area URL through URL → URI → File so a Windows path
-     * ("/C:/…", a leading slash before the drive that {@code Paths.get} rejects) and encoded spaces both resolve.
+     * resolve the same on-disk workspace.
+     *
+     * <p>The parse is {@link PlatformLocations}'s, and that is the whole of the change here. This method used to
+     * do its own, through {@code URIUtil.toFile(URIUtil.toURI(url))}, and its javadoc claimed that made "encoded
+     * spaces" resolve — <b>the single case that technique gets wrong.</b> {@code URIUtil} re-encodes a
+     * {@code file:} path with the multi-argument {@code URI} constructor, so an already-encoded
+     * {@code .../Jane%20Doe/ws} double-encodes and comes back as a directory named literally {@code Jane%20Doe}.
+     * It was right about the raw form Equinox actually emits, which is why nothing had noticed.
+     *
+     * <p>Meanwhile {@code ChildProcessServerLauncher} had a <em>second</em> implementation that was wrong about
+     * the raw form, so the shell and the server launcher disagreed about where the workspace was — the exact
+     * thing the first sentence above promises cannot happen. One parse now, in the bundle both can reach.
      */
     public static Path instanceAreaRoot() {
         var location = Platform.getInstanceLocation();
-        if (location != null && location.getURL() != null) {
-            try {
-                File file = URIUtil.toFile(URIUtil.toURI(location.getURL()));
-                if (file != null) {
-                    return file.toPath();
-                }
-            } catch (URISyntaxException malformed) {
-                // fall through to the user-home default
+        if (location != null) {
+            Path resolved = PlatformLocations.toPath(location.getURL());
+            if (resolved != null) {
+                return resolved;
             }
         }
         return Paths.get(System.getProperty("user.home"), ".vellum-workbench", "workspace");

@@ -1,4 +1,4 @@
-package com.vellum.workbench.app;
+package com.vellum.workbench.ui;
 
 import java.io.File;
 import java.net.URI;
@@ -8,7 +8,9 @@ import java.nio.file.Path;
 
 /**
  * Turns an Eclipse <em>location</em> — the instance area (the workspace), the install root, the
- * {@code osgi.instance.area} system property — into a {@link Path}.
+ * {@code osgi.instance.area} system property — into a {@link Path}. The one parse for the whole workbench; it
+ * lives in this bundle rather than in {@code com.vellum.workbench.app} because {@link WorkbenchBootstrap} needs
+ * it too and a bundle cannot depend upwards.
  *
  * <h2>Why this is not two lines of {@code Path.of(url.toURI())}</h2>
  * Because that is what it was, in three places, and it returns nothing at all for any user whose workspace or
@@ -19,7 +21,7 @@ import java.nio.file.Path;
  * {@code @SuppressWarnings("deprecation")} is for exactly that call. So a workspace at
  * {@code C:\Users\Jane Doe\git\thing} arrives as {@code file:/C:/Users/Jane Doe/git/thing/}, with a raw space,
  * and {@code URL.toURI()} throws {@code URISyntaxException: Illegal character in path at index 20} on it.
- * Every caller caught that and returned {@code null}, and the three fallbacks were all wrong:
+ * Three callers caught that and returned {@code null}, and the three fallbacks were all wrong:
  *
  * <ul>
  *   <li>{@code ChildProcessServerLauncher.installRoot()} → {@code null} → {@code ChildProcessSettings
@@ -30,39 +32,45 @@ import java.nio.file.Path;
  *   <li>{@code ChildProcessServerLauncher.instanceAreaRoot()} → {@code null} → {@code ChildProcessSettings
  *       .workspaceRoot()} falls back to {@code java.io.tmpdir}, moving the server log, the run-record <em>and
  *       the H2 database</em> out of the workspace. Durable state lands where temp cleaners look, and two
- *       workspaces silently share one server directory.</li>
+ *       workspaces silently share one server directory. {@link WorkbenchBootstrap#instanceAreaRoot()} resolved
+ *       the very same location correctly at the time, so the shell and the server launcher disagreed about where
+ *       the workspace was inside one running product — which is the thing that method's javadoc promises cannot
+ *       happen, and the reason this class is here and not there.</li>
  *   <li>{@code UiFreezeWatchdog.dumpDir()} → the temp directory, so the freeze dump is not where its own
  *       javadoc promises to put it ("next to where a user would look for a crash log").</li>
  * </ul>
  *
- * <h2>The parse mirrors the platform's own</h2>
- * {@code LocationHelper#toFileURL} does precisely this: try {@code new File(new URI(spec))}, and on
- * {@code URISyntaxException} or {@code IllegalArgumentException} fall back to {@code new File(spec.substring(5))}.
- * Copying that shape is deliberate — it accepts both the encoded form ({@code %20}) and the raw one Equinox
- * actually emits, and it uses {@code java.io.File} rather than {@code Path.of} on purpose: {@code File} on
- * Windows normalises the leading-slash-before-drive-letter form ({@code /C:/x} → {@code C:\x}) that
- * {@code Path.of} rejects with {@code InvalidPathException}.
+ * <h2>Both forms, which is why it is not {@code URIUtil} either</h2>
+ * {@code org.eclipse.core.runtime.URIUtil.toURI(URL)} is the platform's own helper and was already in use here.
+ * It is <b>not</b> used, because it is right about one form and wrong about the other: for a {@code file:} URL it
+ * re-encodes the path with the multi-argument {@code URI} constructor, which rescues the raw space but
+ * <em>double-encodes</em> one that was already encoded. Measured: {@code file:/C:/Users/Jane%20Doe/ws} comes back
+ * as a directory named literally {@code Jane%20Doe}. {@code WorkbenchBootstrap}'s javadoc claimed it handled
+ * "encoded spaces", which is the single case its technique gets wrong.
  *
- * <p>Could live in the kit, where a plain-Maven test would reach it in milliseconds instead of needing a Tycho
- * build. It stays here because what it parses is Eclipse-shaped, and because the app test fragment
- * ({@code com.vellum.workbench.app.tests}) now reaches package-private members of this bundle for 3.6 s — which
- * is the whole reason that fragment was built.
+ * <p>So the parse tries the <em>strict</em> reading first — {@code new File(new URI(spec))}, correct for an
+ * encoded URL — and only on failure falls back to the raw reading that {@code LocationHelper#toFileURL} itself
+ * uses, {@code new File(spec.substring(5))}. Both forms resolve, and neither is guessed at.
+ *
+ * <p>It uses {@code java.io.File} rather than {@code Path.of} on purpose: {@code File} on Windows normalises the
+ * leading-slash-before-drive-letter form ({@code /C:/x} → {@code C:\x}) that {@code Path.of} rejects with
+ * {@code InvalidPathException}.
  */
-final class PlatformPaths {
+public final class PlatformLocations {
 
-    private PlatformPaths() {
+    private PlatformLocations() {
     }
 
     /** The location's directory, or {@code null} when there is no usable one. Never throws. */
-    static Path fromLocationUrl(URL location) {
-        return location == null ? null : fromLocationSpec(location.toExternalForm());
+    public static Path toPath(URL location) {
+        return location == null ? null : toPath(location.toExternalForm());
     }
 
     /**
      * The directory a location spec names, or {@code null} when {@code spec} is absent, blank or unusable.
      * Accepts a {@code file:} URL in either the encoded or the raw form, and a plain filesystem path.
      */
-    static Path fromLocationSpec(String spec) {
+    public static Path toPath(String spec) {
         if (spec == null || spec.isBlank()) {
             return null;
         }
@@ -70,8 +78,7 @@ final class PlatformPaths {
             return file(spec.trim()).toPath();
         } catch (RuntimeException unusable) {
             // InvalidPathException from a spec no amount of massaging makes into a path. A caller's own fallback
-            // (the temp directory, or refusing to launch with a message that names the real cause) is better than
-            // an exception out of a diagnostic helper.
+            // is better than an exception out of a helper every start-up path depends on.
             return null;
         }
     }
