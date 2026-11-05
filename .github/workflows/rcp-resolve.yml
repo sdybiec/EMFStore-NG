@@ -153,7 +153,20 @@ jobs:
       # above and cost a run. Naming one real class (-Dtest=ViewRefreshDropsASupersededReadTest) fails
       # the build in com.vellum.workbench.samples.extlibrary.tests, which has no class of that name --
       # before the bundle that does has run, so the output says "No tests found" and nothing about the
-      # class under test. Run the whole suite; a clean build plus the launch is under three minutes.
+      # class under test.
+      #
+      # WHAT TO USE INSTEAD IS -pl, AND IT MUST NAME com.vellum.workbench.target EXPLICITLY. Selecting the
+      # bundle under test plus its dependencies runs one tier in seconds:
+      #
+      #   mvn -B -ntp -Ptycho -f repository-rcp/pom.xml verify \
+      #     -pl com.vellum.workbench.target,com.vellum.workbench.ui,com.vellum.workbench.app,com.vellum.workbench.app.tests
+      #
+      # Measured 15.3 s against this step's 139 s, and it is what the reaper guard's falsification was run
+      # with (red on isBusy(), green on isRunning(), same command). `-am` is NOT a substitute for naming the
+      # target module: the target platform is consumed by target-platform-configuration and not as a Maven
+      # dependency, so -am does not pull it in and the build dies at "Could not resolve target platform
+      # specification artifact". That cost a run. A UI bundle selected this way still needs xvfb-run; the
+      # app fragment does not.
       #
       # The second pass reuses the compiled output from the step above, so it costs 139 s rather than
       # the 2 m 49 s a clean build takes.

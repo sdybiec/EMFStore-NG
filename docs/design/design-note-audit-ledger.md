@@ -32228,3 +32228,117 @@ in the session, plus a negative result about test reachability. What ran: the do
 tests mention it and all three only in prose.
 
 **Windows is unchanged** — last green `cb712df`, 5 ledger entries ago.
+
+## 2026-11-05 — the fragment, built: the reaper's guard is tested, and the cost estimate was wrong
+
+The entry above closed by recording `LocalServerReaper.reconcile`'s guard as **deliberately left untestable**,
+with an OSGi test fragment named as the mechanism and a cost that made it not worth building. The fragment is
+built. It took one new Tycho module and **no gate-check change at all**, which is the half of that estimate
+that was wrong, and finding out why was worth more than the test.
+
+### What the guard is, and what it was standing on
+
+`reconcile()` returns early on `LocalServer.isRunning()`. It used to return early on `isBusy()` — "running *or*
+mid-launch" — and `StartLocalServerHandler.startLocalServer` marks the launch **before** scheduling the job
+that calls reconcile. So the interactive Start skipped its own reconcile and would spawn a second server beside
+an orphan: exactly the condition reconcile exists to clear. Three lines, no test, and an argument in a comment.
+
+### The fragment, and the four routes that are closed
+
+`LocalServer`, `LocalServerReaper` and `markStarting()` are package-private in `com.vellum.workbench.app`.
+
+- A test in `com.vellum.workbench.tests` cannot see them. The package **is** exported, and an OSGi export
+  grants no Java access — the obstacle is Java visibility, not OSGi.
+- Widening the members is a production change made to let a test compile.
+- A same-package test in another bundle is a **split package**: ADR 0010 forbids it and `check-split-packages.py`
+  gate-checks it.
+- `x-friends`, this tree's convention for test-only API, governs only *exported* members.
+
+`com.vellum.workbench.app.tests` is a `Fragment-Host: com.vellum.workbench.app` fragment, so its classes are
+loaded by the host's classloader and sit in the host's own package. No production change.
+
+**And it is the only tier here with `useUIHarness=false`.** The code under test is statics over a JSON
+run-record and `ProcessHandle`; it needs an OSGi framework and no `Display`. The tier costs **3.655 s** and
+wants no xvfb, against 139 s for the three SWTBot bundles. The UI tier is now 120 tests / 62 classes over
+**four** test bundles.
+
+### The test proves its preconditions, because the alternative branch kills the runner
+
+The two guards differ in exactly one visible way — whether reconcile reads the run-record at all — so the test
+plants a record and asserts it was deleted. That needs the record graded `STALE`, and the other two verdicts
+are hostile here: `REAP` calls `destroy()` on the recorded pid, and the pid recorded is **this JVM's own**.
+Both are reached only through `identityConfirmed`, a two-term disjunction, so both terms are **asserted** false
+immediately before the call instead of assumed: this process's command line does not name the server main
+class, and nothing answers `/readyz` at the base URI (a loopback port bound and released to get a number).
+The record is marked `persistent` as well, so even an impossible identity confirmation lands on `ADOPT` — a
+failed test — rather than on the branch that kills the runner.
+
+### Falsified, and the command that did it is the finding
+
+Red with `isBusy()` on the intended message, green with `isRunning()`, same command, **15.3 s each**:
+
+```
+mvn -B -ntp -Ptycho -f repository-rcp/pom.xml verify \
+  -pl com.vellum.workbench.target,com.vellum.workbench.ui,com.vellum.workbench.app,com.vellum.workbench.app.tests
+```
+
+`-Dtest` is unusable on this reactor (`failIfNoTests` defaults true, so the first bundle without the named
+class fails the build before the bundle that has it runs) and the step comment's advice was therefore *"run
+the whole suite"* — three minutes. A `-pl` subset is the answer it did not have, and **it must name
+`com.vellum.workbench.target` explicitly**: the target platform is consumed by
+`target-platform-configuration`, not as a Maven dependency, so `-am` does not pull it in and the build dies at
+*"Could not resolve target platform specification artifact"*. That cost a run. Both halves are now in
+`rcp-resolve.yml` beside the `-Dtest` paragraph they correct. Three repeats, all green at 0.30–0.41 s.
+
+No manifest row: a falsification needing a Tycho build is guarded in its own test and recorded here, which is
+what the budget rule asks for.
+
+### The estimate was wrong, and the reason found a live ADR violation
+
+The predicted cost was *"probably a change to a gate check's own logic"*, because `check-split-packages.py`
+models per-bundle `Import-Package` coverage while a fragment inherits its host's. **No change was needed**: that
+script's `BUNDLES` is a **hand-maintained list of seven** and the fragment is simply not in it. So the fragment
+is uncovered by the lint, deliberately, and its pom says so rather than leaving it silent — the authoritative
+Tycho resolve does cover it, because it compiles the whole reactor.
+
+Adding it was then measured rather than guessed, and the prediction was right *conditionally*: with the
+fragment in `BUNDLES` the lint fails on a correct manifest, demanding an `Import-Package` entry for
+`com.humanfactor.emf.repository.clientkit.server` that the fragment inherits from its host.
+
+**The same measurement turned up something nobody is looking at.** `BUNDLES` omits four of this tree's eleven
+own bundles, and one of the omissions is a production bundle in breach of the ADR the script exists to enforce:
+`com.vellum.workbench.minimal` takes the bnd-wrapped SDK by `Require-Bundle` — rule 4's single prohibition —
+and imports `org.eclipse.jface.action` with nothing covering it. **The resolve passes**, because the
+`Require-Bundle` genuinely does supply the packages; the invariant is violated with no build turning red.
+`com.vellum.emf.ui` and `com.vellum.workbench.minimal.tests` would pass if added.
+
+**Raised, not fixed.** Changing that manifest rewires a production bundle's dependency shape, and widening
+`BUNDLES` changes what a gate asserts — both are decisions, and the second is the rule in `CLAUDE.md`
+verbatim. What is *not* left open is the shape of the defect: a lint whose coverage is a hand-maintained list
+is the seventh hand-maintained count on this branch, and the first whose drift hides a rule violation rather
+than a wrong number.
+
+### Two counts of mine, fixed in passing
+
+The publish comment in `adopt()` said *"all six registered listeners"* marshal. There are **twelve**. It is the
+same hand audit `SessionListenerCallbacksMarshalTest` was written to replace two commits earlier, left standing
+in the file the guard was written for; it now points at the guard instead of enumerating. And
+`rcp-resolve.yml`'s header still read *"76 SWTBot tests across 39 classes"* while the tier ran 120 / 62 — the
+**sixth** hand-maintained count on this branch to drift and the second in that one file, whose step comment had
+already replaced a 76 / 39 of its own. The header now carries no number and defers to the two commands beside
+the step.
+
+### What this cannot say
+
+**The fragment tests one branch of one method.** `reconcile`'s `REAP` and `ADOPT` paths are still untested, and
+the test is built to make `REAP` unreachable on purpose — a real `REAP` test needs a spawned child process to
+own, which is a different and larger piece of work. `LocalServer`'s busy/running/starting state machine has one
+transition covered of several, and `UiFreezeWatchdog` remains exercised by nothing. What the fragment removes is
+the *reachability* blocker, not the gap: the next test of that bundle's internals now costs a file rather than
+a build-system decision.
+
+**Nothing outside the four modules named above was run for this entry.** No sweep, no torture tier, no
+full-reactor build after the revert — the revert was `git checkout HEAD --`, which is exact, and the 15 s
+re-run that proved it green is the only evidence offered.
+
+**Windows is unchanged** — last green `cb712df`, 6 ledger entries ago.
