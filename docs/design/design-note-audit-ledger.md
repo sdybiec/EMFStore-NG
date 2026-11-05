@@ -32040,3 +32040,57 @@ a `cmp`-verified restore), the full integration module (1491 / 0 / 59), the docs
 pre-flight and the release gate.
 
 **Windows is unchanged** — last green `cb712df`, 2 ledger entries ago.
+
+## 2026-11-05 — the whole gate, swept: 54/54 after fifteen commits
+
+No production change. This entry exists because fifteen commits had gone in while only a slice of the gate was
+being exercised — the Tycho UI tier, the integration module, the docs-tagged pass, `--anchors`, the release
+gate and `staleArtifacts([])`. The browser tiers, the sixteen npm tiers, the parity harnesses, the Postgres
+tier and the full reactor `verify` had not run in this session at all.
+
+**`node vellum-client-web/run-ci-tiers.mjs --all` → all 54 check(s) pass.** The 54 matches the count
+`CLAUDE.md` records as a dated observation, so no tier was added or lost along the way.
+
+### What the sweep says, and what it does not
+
+It says the gate is green on this branch: nothing in fifteen commits of workbench, inventory and guard changes
+broke a tier that was not being watched. That is worth having precisely because the changes were concentrated
+in two modules and the risk was everything else.
+
+**It does not re-derive any of this session's claims.** Most of the work is guarded by tiers that were already
+passing before it — the display-thread inventory by its own test, the listener contract by the guard added
+today. A green sweep is consistent with every "what this cannot say" paragraph in the last fifteen entries
+still standing: the reaper reclaim is still unexecuted, `forInbox` still renders nothing, nothing drives
+`AutoUpdateManager.react`, and the generated-editor init path still produces an error tab. **A table of passes
+is not evidence about things those checks never reach**, which is this document's own standing warning and the
+reason this paragraph is here.
+
+### The skip count moved, and the order of operations is why
+
+`--list` before provisioning said *"54 checks across 6 workflows; 1 skipped — probed for, not found"*. After
+`pg_ctlcluster 16 main start` it says **0 skipped**, and the sweep ran all 54. So the skip was the Postgres
+tier and the probe is a live TCP connect, exactly as the "Running the checks" note claims — a flag read or an
+inference about the machine would not have changed between those two invocations.
+
+**Had the sweep run first, its summary would have said "all pass" with that tier never running.** The number in
+the summary line counts what ran, not what exists. That is the same shape as the wrong inference this document
+warns about, arriving from a direction nobody had written down: not a stale artifact and not a misread table,
+but a provisioning step whose absence is reported as a smaller denominator.
+
+Postgres was down on arrival with a stale pid file — the condition this project has recorded many times, and
+once more consistent with the process being reaped rather than shut down. The role and database were present
+this time, so only the cluster start was needed.
+
+### What this cannot say
+
+**Nothing about timing.** This is the first sweep in this container, so there is no predecessor to compare
+against and **no ratio is quoted** — the rules here forbid comparing absolutes across runs, and a single sweep
+offers nothing else. The only figures recorded are the two largest for orientation: the reactor `verify` at
+512.1 s and the Tycho UI tier at 134.3 s, as facts about this run and not as a baseline.
+
+**Nothing about Windows.** The sweep is Linux. Windows remains green at `cb712df` on the owner's report.
+
+**Nothing about the gated torture tiers.** They are not part of `--all` — seven gated classes, about fifteen
+minutes — and were not run.
+
+**Windows is unchanged** — last green `cb712df`, 3 ledger entries ago.
