@@ -32463,3 +32463,88 @@ bundles passing a static pass is still the cheap first stage; the Tycho resolve 
 and it already covered all ten plus the fragment.
 
 **Windows is unchanged** — last green `cb712df`, 8 ledger entries ago.
+
+## 2026-11-05 — a space in the install path stopped the product starting its own server
+
+The first real defect the app fragment found, and it was not in the thing the fragment was built for. Three
+call sites parsed an Eclipse location with `Path.of(url.toURI())` or `new URI(spec).getPath()`. Equinox builds
+those URLs with `File.toURL()` — the deprecated, **non-encoding** one — so a workspace or install directory with
+a **space** in its path arrives as `file:/C:/Users/Jane Doe/ws/`, raw, and `URL.toURI()` throws
+*"Illegal character in path at index 20"* on it. All three callers caught that and returned `null`, and all
+three fallbacks were wrong.
+
+### The chain, established rather than suspected
+
+Each link was checked, and the order matters because the premise is the part that could have been wrong:
+
+1. **Equinox does not encode.** `org.eclipse.osgi.internal.location.LocationHelper#buildURL` →
+   `toFileURL(spec).toURL()`, read from the source jar in the target platform. The method carries
+   `@SuppressWarnings("deprecation")` for precisely that `File.toURL()` call.
+2. **`File.toURL()` leaves a space raw and `File.toURI()` would not.** Measured:
+   `file:/home/user/Scott Dybiec/git/EMFStore-NG` against `file:/home/user/Scott%20Dybiec/...`.
+3. **`URL.toURI()` and `new URI(..)` both throw on the raw form.** Measured, on the reported Windows path.
+4. **So each caller's catch returns `null`**, which is read from the three call sites.
+
+### What each null costs
+
+- **`installRoot()` breaks a feature outright.** `null` → `ChildProcessSettings.bundledDist()` is `null` →
+  `resolveServerClasspath` throws *"No Vellum server dist found — this host ships no bundled dist (are you
+  running a dev launch?)"*. A **packaged product cannot start its own server**, and the message blames a dev
+  launch. On Windows the default install location is under `C:\Program Files\`, so the space is the common case
+  rather than the odd one. Nothing in the message mentions a path.
+- **`instanceAreaRoot()` is quieter and worse to diagnose.** `null` → `workspaceRoot()` falls back to
+  `java.io.tmpdir`, moving the server log, the run-record **and the H2 database** out of the workspace. Durable
+  state — whose whole stated point is that a project's ACL grants survive a restart — lands where temp cleaners
+  look, and two workspaces silently share one server directory.
+- **`UiFreezeWatchdog.dumpDir()`** sends the freeze dump to the temp directory instead of *"next to where a user
+  would look for a crash log"*, which is that file's own stated reason for writing it.
+
+### The fix copies the platform's own parse
+
+`PlatformPaths` does what `LocationHelper#toFileURL` does: try `new File(new URI(spec))`, and on
+`URISyntaxException` or `IllegalArgumentException` fall back to `new File(spec.substring(5))`. That accepts both
+forms, and it uses `java.io.File` rather than `Path.of` **on purpose**: `File` on Windows normalises the
+leading-slash-before-drive-letter form (`/C:/x` → `C:\x`) that `Path.of` rejects with `InvalidPathException`.
+One helper, three callers, no hand-rolled fourth.
+
+It could live in the kit, where a plain-Maven test would reach it in milliseconds rather than needing a Tycho
+build — and that is the argument `ChildProcessLauncher`'s own javadoc makes for having moved the launcher down
+there. It stays in the app bundle because what it parses is Eclipse-shaped and because the fragment now reaches
+the bundle's package-private members for 3.6 s. That is the fragment being cashed in rather than merely built.
+
+### How it was found, which is the transferable part
+
+By reading `UiFreezeWatchdog` for a seam the fragment could test. That class has **no test**, and `dumpDir()`
+was the only part of it that is neither timing-dependent nor display-bound — the rest needs an 8-second stall,
+which is the kind of test this project has learned not to write. **The bug was in the boring part**, and the two
+serious call sites were found by grepping for the same parse once the pattern was visible in the trivial one.
+The watchdog itself remains untested.
+
+### Falsified, and one test exists to stop the story going stale
+
+Injecting the pre-fix parse (throw instead of fall back) turns 3 of the 7 new tests red and a 4th into an error,
+each naming its own claim — *"the raw form Equinox emits must parse, not fall through to a null"*. The other
+three stay green, correctly: they do not depend on the fallback. Reverted with `git checkout HEAD --`, then
+three green repeats at 0.024–0.026 s. No manifest row, for the structural reason recorded two entries up: the
+manifest replays a row with `mvn -Dtest=<subject>` and a Tycho tier is not that.
+
+`the_old_parse_really_does_fail_on_what_equinox_really_does_emit` asserts links 2 and 3 of the chain above as a
+test rather than as prose in this entry. If a future JDK encodes in `File.toURL()` or tolerates the space in
+`URI`, that test fails and whoever reads it learns the defect is no longer the one described, instead of
+inheriting a paragraph that is quietly wrong.
+
+### What this cannot say
+
+**The Windows half is reasoned, not run.** The Windows-shaped specs exercise the same parse Windows takes, but
+`java.io.File`'s drive-letter normalisation is not observable on a POSIX JVM — `/C:/x` is simply a valid path
+here — so the test asserts the space and the drive letter survive and deliberately does **not** assert the
+separator. That half rests on `java.io.File`'s documented behaviour and on this being the construction Equinox
+itself uses. **Nobody has run the product from a path with a space**, on either platform, and this entry does
+not claim the feature now works there; it claims the parse no longer discards the path.
+
+**And nothing here was reproduced from the user's machine.** The reported path
+`C:\Users\Scott Dybiec\git\EMFStore-NG` is where the chain was aimed, but the two Windows failures reported this
+session were a different defect each, and no Local Vellum start was attempted on that machine. This is a defect
+found by reading, with each link measured where it could be.
+
+**Windows is unchanged** — last green `cb712df`, 9 ledger entries ago.
