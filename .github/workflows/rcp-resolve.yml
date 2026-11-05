@@ -162,11 +162,24 @@ jobs:
       #     -pl com.vellum.workbench.target,com.vellum.workbench.ui,com.vellum.workbench.app,com.vellum.workbench.app.tests
       #
       # Measured 15.3 s against this step's 139 s, and it is what the reaper guard's falsification was run
-      # with (red on isBusy(), green on isRunning(), same command). `-am` is NOT a substitute for naming the
-      # target module: the target platform is consumed by target-platform-configuration and not as a Maven
-      # dependency, so -am does not pull it in and the build dies at "Could not resolve target platform
-      # specification artifact". That cost a run. A UI bundle selected this way still needs xvfb-run; the
-      # app fragment does not.
+      # with (red on isBusy(), green on isRunning(), same command).
+      #
+      # `-am` IS NOT A SUBSTITUTE FOR NAMING THE MODULES, and the reason generalises: `-am` walks MAVEN
+      # dependencies, while Tycho resolves OSGi requirements, and in this reactor the eclipse-plugin modules
+      # declare almost nothing as a Maven dependency. So -am is blind to both of these, each of which cost a
+      # run to learn:
+      #
+      #   * the target platform, consumed by target-platform-configuration → "Could not resolve target
+      #     platform specification artifact com.vellum.workbench.target";
+      #   * every Require-Bundle → selecting com.vellum.workbench.tests with -am dies on "requires
+      #     'osgi.bundle; org.eclipse.emf.examples.library' but it could not be found".
+      #
+      # THE SUBSET IS THEREFORE ONLY WORTH IT FOR A BUNDLE WITH A SMALL OSGi CLOSURE you can enumerate --
+      # com.vellum.workbench.app.tests has four modules, which is why the line above is written out in full.
+      # com.vellum.workbench.tests requires nine bundles from this tree; for that one run the whole reactor
+      # and pay the 2 m 49 s. Guessing at the list fails in resolution and never reaches a test, which reads
+      # nothing like the failure you were looking for. A UI bundle selected this way still needs xvfb-run;
+      # the app fragment does not.
       #
       # The second pass reuses the compiled output from the step above, so it costs 139 s rather than
       # the 2 m 49 s a clean build takes.

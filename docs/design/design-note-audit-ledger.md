@@ -32548,3 +32548,79 @@ session were a different defect each, and no Local Vellum start was attempted on
 found by reading, with each link measured where it could be.
 
 **Windows is unchanged** — last green `cb712df`, 9 ledger entries ago.
+
+## 2026-11-05 — the fourth call site, which was right about the form the other three got wrong
+
+The previous entry fixed three parses of an Eclipse location and said nothing about a fourth. The fourth is
+the finding, and it inverts the obvious conclusion.
+
+`WorkbenchBootstrap.instanceAreaRoot()` — **public**, in `com.vellum.workbench.ui`, one layer below the app
+bundle — already resolved the very same location, through the platform's own
+`URIUtil.toFile(URIUtil.toURI(url))`, and got the raw form **right**. So before this change the shell and the
+server launcher disagreed about where the workspace was inside one running product: `WorkbenchBootstrap` found
+it, `ChildProcessServerLauncher` fell back to the temp directory. That method's javadoc opens by promising this
+cannot happen — *"Shared by every host so a shell and the full app resolve the same on-disk workspace"* — and
+nothing held it to that. A public helper that says it is the shared one, with a private wrong copy one bundle
+up, is a worse shape than either half on its own.
+
+### So delegate to the platform? No — measured first, and it is wrong the other way
+
+`URIUtil.toURI(URL)` re-encodes a `file:` path with the multi-argument `URI` constructor. That is what rescues
+the raw space, and it **double-encodes** one that was already encoded: `file:/home/jane/My%20Workspace/ws`
+comes back as a directory named literally `My%20Workspace`. Measured by replicating the technique in plain JDK
+from the source jar, then asserted against the real `URIUtil` in the test.
+
+`WorkbenchBootstrap`'s javadoc claimed that technique made *"encoded spaces"* resolve. **That is the single case
+it gets wrong.** It was right about the form Equinox actually emits, which is why nothing had noticed — the same
+reason the other three were wrong about that form and nobody noticed either. Two implementations, one correct
+about each form, and each one's documentation describing the other's behaviour.
+
+So neither existing parse was correct for both, and the move was the opposite of delegating: `PlatformPaths`
+leaves `com.vellum.workbench.app` and becomes the public `com.vellum.workbench.ui.PlatformLocations`, trying the
+strict reading first (`new File(new URI(spec))`, correct for an encoded URL) and falling back to the raw reading
+`LocationHelper#toFileURL` itself uses. One parse, four callers, in the bundle a bundle cannot depend upwards
+from. Three now-dead imports go with it.
+
+### The tests leave the fragment, which is the honest placement
+
+`PlatformLocations` is public API of an exported package, so `com.vellum.workbench.tests` reaches it and the
+fragment's one special power — seeing package-private members — buys nothing. The fragment is back to the single
+test that needs it, which is the right size for it. **This is worth noting against the temptation the fragment
+creates:** now that there is a place where any app-bundle internal can be tested, the default pull is to put
+things there, and the correct answer here was to move production code *down* instead.
+
+Two cases are new: an encoded path is decoded once and not twice, and the real `URIUtil` double-encodes. The
+second asserts against the platform rather than restating the paragraph above in two javadocs — if Eclipse ever
+fixes it, that test fails and the right response is to delete `PlatformLocations` and delegate.
+
+### Falsified, and the discrimination is the point
+
+Injecting the `URIUtil` technique turns **exactly the three encoding tests** red — *"the encoded and raw forms
+must name one directory: expected `/home/jane/My Workspace/ws` but was `/home/jane/My%20Workspace/ws`"* — and
+leaves the six raw-form tests **green**, because that technique is genuinely correct for the raw form. A
+falsification that reddened everything would have told us less. Reverted with `git checkout HEAD --`, then a
+full `-Ptycho verify` green at 129 tests / 63 classes.
+
+### Two runs lost to `-am`, and the rule that explains both
+
+The `-pl` subset recipe this session added to `rcp-resolve.yml` does not extend to `com.vellum.workbench.tests`,
+and `-am` does not rescue it. **`-am` walks Maven dependencies; Tycho resolves OSGi requirements**, and in this
+reactor the eclipse-plugin modules declare almost nothing as a Maven dependency. So `-am` is blind to the target
+platform (*"Could not resolve target platform specification artifact"*) and to every `Require-Bundle`
+(*"requires 'osgi.bundle; org.eclipse.emf.examples.library' but it could not be found"*) — one lost run each.
+The subset is worth it only for a bundle whose OSGi closure is small enough to enumerate: four modules for the
+app fragment, nine bundles from this tree for `com.vellum.workbench.tests`, which should just run the whole
+reactor. Both failures happen in **resolution**, before any test runs, so they read nothing like the failure
+being looked for. Written into that file beside the recipe it corrects.
+
+### What this cannot say
+
+**Still nobody has run the product from a path with a space**, and this entry does not claim the feature works
+there — only that four call sites now agree and that both URL forms resolve. The Windows drive-letter
+normalisation remains reasoned from `java.io.File`'s documented behaviour, not run.
+
+**And the `URIUtil` finding is about one method, not the class.** `URIUtil.toURI(URL)`'s file branch
+re-encodes; nothing here was measured about its other methods, and `toFile(URI)` on an already-correct URI is
+fine — it is the pairing with `toURI` that loses.
+
+**Windows is unchanged** — last green `cb712df`, 10 ledger entries ago.
