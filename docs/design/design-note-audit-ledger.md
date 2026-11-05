@@ -32342,3 +32342,55 @@ full-reactor build after the revert — the revert was `git checkout HEAD --`, w
 re-run that proved it green is the only evidence offered.
 
 **Windows is unchanged** — last green `cb712df`, 6 ledger entries ago.
+
+## 2026-11-05 — the ADR 0010 violation in `com.vellum.workbench.minimal`, fixed and still unguarded
+
+The entry above raised this and did not fix it. Fixed now, on request. Two header lines:
+`Require-Bundle: com.humanfactor.emf.repository-clientkit` is **gone** — rule 4's single prohibition, the
+bnd-wrapped SDK taken by bundle instead of by package — and `org.eclipse.jface.action` is **added** to
+`Import-Package`, where rule 3 wanted it. `com.vellum.workbench.app`'s manifest was already the correct model
+for both; this bundle is now shaped like it.
+
+### The Require-Bundle was not merely wrong, it was dead
+
+Not one source file in that bundle imports a `com.humanfactor.emf.repository.*` type. Its only non-platform
+import is `com.vellum.workbench.ui.WorkbenchBootstrap`, covered by the `com.vellum.workbench.ui` Require-Bundle,
+and the three members it touches — `Capability` constants, `start()`, `stop()` — put no SDK type in any
+signature it crosses. That last check is the one worth naming, because the lint's own docstring warns that
+rule 4 cannot see a package reached only through a method chain: had a return type been an SDK type, removing
+the header would have failed the compile with *"Access restriction: the method is not API"*, which names a
+method and never the word "package". It did not, so no `Import-Package` entry replaces the header.
+
+`org.eclipse.jface.action` resolved all along because `org.eclipse.ui.workbench` re-exports jface — the
+transitive case rule 3 explicitly puts out of its own scope. Making it explicit is ADR 0010's Import-Package-first
+posture, not a new dependency.
+
+### What it cannot have broken, settled by reading rather than rebuilding
+
+The obvious hazard in deleting a `Require-Bundle` from a product bundle is losing a plugin from the product.
+It cannot happen here: `com.vellum.workbench.minimal.product` is **feature-based** (`com.vellum.workbench
+.feature` plus three platform features), and that feature declares all five SDK bundles by id. A product's
+bundle set comes from its features, never from a bundle's Require-Bundle. All five are in the built p2
+repository, 150 plugins, and the six SWTBot tests that launch the minimal shell — driving
+`WorkbenchBootstrap.start()`, the SDK path the dead header nominally served — pass.
+
+### And it is still unguarded, which is the part to carry
+
+`check-split-packages.py`'s `BUNDLES` is a hand-maintained list of seven and `com.vellum.workbench.minimal` is
+not in it. **Nothing stops this regressing tomorrow.** Measured both ways with a scratch copy of the script:
+before the fix it reported the Require-Bundle and the missing jface import; after it reports neither.
+`com.vellum.emf.ui` and `com.vellum.workbench.minimal.tests` also pass as they stand, so widening that list by
+those three entries is now a green change — it was not before this fix, which is why the two were raised as one
+decision and are being taken one at a time. Widening it remains a change to what a gate asserts, so it stays a
+decision rather than a fix applied in passing. `com.vellum.workbench.app.tests` must stay out either way: as a
+fragment it inherits its host's `Import-Package` and the script would fail it on a correct manifest.
+
+### What this cannot say
+
+**Nothing here is a behaviour change and nothing here was falsified in the usual sense.** The manifest states
+the same resolution it already had, more honestly; the evidence is a clean `-Ptycho verify` (120 tests / 62
+classes, 0 failures) and the two lint measurements above, not a test that goes red when the fix is reverted —
+because no such test exists, which is the paragraph before this one. The other three bundles the lint omits were
+measured for *lint* cleanliness only; no claim is made that their manifests are otherwise correct.
+
+**Windows is unchanged** — last green `cb712df`, 7 ledger entries ago.

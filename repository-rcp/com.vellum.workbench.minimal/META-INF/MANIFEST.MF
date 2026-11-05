@@ -9,10 +9,10 @@ Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-ActivationPolicy: lazy
 Export-Package: com.vellum.workbench.minimal
 Require-Bundle: org.eclipse.ui,
- com.vellum.workbench.ui,
- com.humanfactor.emf.repository-clientkit
+ com.vellum.workbench.ui
 Import-Package: org.eclipse.core.runtime,
  org.eclipse.equinox.app,
+ org.eclipse.jface.action,
  org.eclipse.osgi.service.datalocation,
  org.eclipse.swt.graphics,
  org.eclipse.swt.widgets,
