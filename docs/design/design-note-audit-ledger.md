@@ -32394,3 +32394,72 @@ because no such test exists, which is the paragraph before this one. The other t
 measured for *lint* cleanliness only; no claim is made that their manifests are otherwise correct.
 
 **Windows is unchanged** — last green `cb712df`, 7 ledger entries ago.
+
+## 2026-11-05 — the lint's coverage derived instead of listed, which is the last of three decisions taken
+
+The third and last of the decisions this session raised. `check-split-packages.py` no longer carries a list of
+the bundles it checks; it walks `repository-rcp/` for directories with a `META-INF/MANIFEST.MF` whose
+`Bundle-SymbolicName` starts `com.vellum.` and which are not fragments. Ten bundles, where the list held seven.
+
+### Why derived and not widened by three
+
+The ask was to widen `BUNDLES`. Adding `com.vellum.emf.ui`, `com.vellum.workbench.minimal` and
+`com.vellum.workbench.minimal.tests` would have done it, and would have left the mechanism that lost them in
+place. **The list was the defect, not its contents.** It went three bundles short with nothing noticing, and
+one of the three was in live breach of the very rule the script exists to enforce — that is the seventh
+hand-maintained count on this branch, and this file and `CLAUDE.md` between them now record six others. The
+script's own docstring said *"do not restate the list here; it has been wrong once already"*: it knew, and
+still kept the list. The repository already prefers derivation where it has been tried — the dist freshness
+guard derives its coverage from the `file:` specs *"so a new adapter or example app is covered by existing"* —
+and the ADR's own text says "every bundle", so the code now says what the prose said.
+
+### Two things the derivation says out loud
+
+**Fragments are skipped and the output names the ones skipped.** A fragment has no `Import-Package` of its own
+— it inherits its host's — so rules 3 and 4 demand headers that must not be there. Measured on
+`com.vellum.workbench.app.tests`: with its `Fragment-Host` removed, the lint fails it for not importing a
+package it gets from its host. So the skip is load-bearing rather than a convenience, and
+`... (10 bundles checked, 1 fragment(s) skipped: com.vellum.workbench.app.tests)` puts the gap in the output
+instead of in a comment. Making the rules `Fragment-Host`-aware is the honest fix and is not done; it would
+change what the gate asserts again.
+
+**Discovery that finds nothing fails.** A walk is a new failure mode a list did not have: zero bundles found
+reports OK, which is the worst answer a gate can give. The floor is two bundles that cannot legitimately be
+absent (`com.vellum.workbench.ui`, `com.vellum.workbench.app`) rather than a number, because a number would be
+the hand-maintained thing this change exists to remove.
+
+### Falsified four ways, all sub-second
+
+1. SDK `Require-Bundle` re-added to `com.vellum.workbench.minimal` → reds on rule 4. **This is the one that
+   matters**: it is the fix from the previous entry, now actually guarded.
+2. `org.eclipse.jface.action` dropped from that manifest → reds on rule 3.
+3. `Fragment-Host` removed from `com.vellum.workbench.app.tests` → reds, proving the skip is needed.
+4. The script run against a directory with no bundles → reds on the anti-vacuity floor.
+
+Injections 1–3 were into committed files, so each revert was `git checkout HEAD --`; 4 touched nothing, being a
+copy of the script in a scratch directory.
+
+**No manifest rows, and the reason is structural rather than a budget call.** The manifest's `subject` and
+`module` columns name a JUnit test and the Maven module to run it in — `replay-falsifications.py` replays a row
+by running `mvn -Dtest=<subject>`. A Python gate check has neither, and no JUnit test wraps this script. So a
+row for it is not expressible, not merely expensive, and the four commands above are the record. Worth knowing
+before someone adds a sixth Python guard and assumes the manifest covers it.
+
+### Also corrected in ADR 0010, found while editing the paragraph that cites this lint
+
+The phase-4 section said *"The UI tests are skipped (they need a display); compiling every bundle is the resolve
+assertion."* That stopped being true when step 3 was added to the workflow — `xvfb-run` supplies the display,
+and the grounds for skipping them had never been tested. The ADR now says so, and carries the derivation above.
+
+### What this cannot say
+
+**The other two newly-covered bundles were measured for lint cleanliness only.** `com.vellum.emf.ui` and
+`com.vellum.workbench.minimal.tests` pass rules 1–4; no claim is made that their manifests are otherwise right,
+and rule 3's and rule 4's shared blind spot — a package reached only through a method chain appears in no
+`import` statement — applies to them exactly as it does to the other eight.
+
+**And the derivation is not a resolve.** It changes which manifests are read, not what reading one can see. Ten
+bundles passing a static pass is still the cheap first stage; the Tycho resolve remains the authoritative one,
+and it already covered all ten plus the fragment.
+
+**Windows is unchanged** — last green `cb712df`, 8 ledger entries ago.

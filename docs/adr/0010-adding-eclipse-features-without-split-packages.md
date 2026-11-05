@@ -315,11 +315,26 @@ shipped**, each one annotated below with what a resolve corrected along the way.
    resolve, which is slower and reports it as an access restriction rather than a missing line. The rule exists because
    nothing failed while four bundles broke it, so nothing would have noticed the fifth. Both halves were falsified: with
    the SDK `Require-Bundle` re-added to `ui` the lint reds on the first half; with `clientkit.sync` deleted from `ui`'s
-   `Import-Package` while its source still imports it, on the second. Then the authoritative stage: a **Tycho resolve + compile** of the whole `-Ptycho` reactor against the
+   `Import-Package` while its source still imports it, on the second.
+
+   **Which bundles the lint checks is derived rather than listed**, and that was not true until it had cost something.
+   The script carried a hand-maintained list of seven that had gone three bundles short, and one of the three —
+   `com.vellum.workbench.minimal` — was in live breach of the fourth rule, taking `repository-clientkit` by
+   `Require-Bundle`, while the lint reported OK and the resolve passed (the `Require-Bundle` does supply the packages,
+   so nothing turned red). A list naming the bundles a rule applies to is a second place for the rule to be wrong. The
+   script now walks `repository-rcp/` for our own non-fragment bundles, which is what "every bundle" above always
+   meant. **Fragments are skipped and the output names them**: a fragment inherits its host's `Import-Package`, so
+   rules 3 and 4 would fail it on a correct manifest — making those rules `Fragment-Host`-aware is the honest fix and
+   is not done.
+
+   Then the authoritative stage: a **Tycho resolve + compile** of the whole `-Ptycho` reactor against the
    pinned `.target`, which is the only complete check — it catches the split (`accessible from more than one module`),
    the transitive supertype (`IAdaptable` via `ViewPart`), and method-chain return types that no static pass can see.
-   The UI tests are skipped (they need a display); compiling every bundle is the resolve assertion. This closes the loop
-   the phases-1–3 notes kept deferring to "validate with a resolve": that resolve now runs in CI on every change.
+   Compiling every bundle is the resolve assertion, and it runs with `-DskipTests` so that a resolve failure and a test
+   failure are different red steps. **The UI tests are no longer skipped.** They were, for the whole life of this
+   workflow, on the grounds that they "need a display" — `xvfb-run` supplies one, and that had never been tested; a
+   third step now runs them. This closes the loop the phases-1–3 notes kept deferring to "validate with a resolve":
+   that resolve now runs in CI on every change.
 
 ## References
 

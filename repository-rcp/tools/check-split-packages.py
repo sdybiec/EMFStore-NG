@@ -6,8 +6,21 @@ deterministic assertions that run with no Eclipse target platform and no network
 common regressions fail in seconds with a readable message. It does NOT replace the Tycho
 resolve (only a resolve catches transitive-supertype and method-chain deps); it runs before it.
 
-Checks, per bundle (the seven in BUNDLES below — do not restate the list here; it has been
-wrong once already):
+WHICH BUNDLES ARE CHECKED IS DERIVED, NOT LISTED. Every directory under repository-rcp/ with a
+META-INF/MANIFEST.MF whose Bundle-SymbolicName is one of ours (com.vellum.*) and which is not a
+fragment. That replaces a hand-maintained list of seven, which had gone three bundles short without
+anything noticing — and one of the three, com.vellum.workbench.minimal, was in live breach of rule 4
+below while the lint reported OK. A list naming the bundles a rule applies to is a second place for
+the rule to be wrong; this ADR's own text says "every bundle", so the code now says it too.
+
+Fragments are skipped, and that is a limitation rather than a tidy-up: a fragment has no
+Import-Package or Require-Bundle of its own — it inherits its host's — so rules 3 and 4 would demand
+headers that must not be there and fail it on a correct manifest. Measured on
+com.vellum.workbench.app.tests, the one fragment in this tree. Making the rules Fragment-Host-aware
+(resolving the host and checking the fragment's sources against the host's headers) is the honest
+fix and is deliberately not done here, because it changes what this gate asserts.
+
+Checks, per bundle:
   1. Header well-formedness  — Import-Package / Require-Bundle unfold cleanly, no empty tokens
      (a stray trailing comma or blank continuation line).
   2. Split-package invariant — the platform ships several org.eclipse.ui* packages (org.eclipse.ui,
@@ -55,15 +68,15 @@ SPLIT_PACKAGES = {
 SPLIT_OWNER_BUNDLE = "org.eclipse.ui"  # the workbench bundle that disambiguates these packages
 
 RCP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BUNDLES = [
-    "com.vellum.workbench.ui",
-    "com.vellum.workbench.app",
-    "com.vellum.workbench.emf",
-    "com.vellum.workbench.samples.extlibrary",
-    "com.vellum.workbench.samples.extlibrary.tests",
-    "com.vellum.workbench.dev",
-    "com.vellum.workbench.tests",
-]
+
+# Ours, as opposed to the three org.eclipse.emf.examples.* bundles vendored into this tree: those are
+# generated EMF sample code and not ours to reshape, so ADR 0010's posture is not theirs to follow.
+OUR_BUNDLE_PREFIX = "com.vellum."
+
+# Anti-vacuity: a discovery walk that silently finds nothing reports OK, which is the worst possible
+# answer from a gate. Two bundles that cannot legitimately disappear stand in for a count — a floor
+# written as a number would be the hand-maintained thing this derivation exists to remove.
+MUST_BE_FOUND = {"com.vellum.workbench.ui", "com.vellum.workbench.app"}
 
 IMPORT_RE = re.compile(r"^import\s+(?:static\s+)?((?:org\.eclipse|org\.osgi)\.[A-Za-z0-9_.]+)\s*;")
 
@@ -147,6 +160,29 @@ def sdk_packages(bundle_dir: str) -> set[str]:
     return pkgs
 
 
+def our_bundles() -> tuple[list[str], list[str]]:
+    """Every one of our non-fragment bundle directories under RCP_ROOT, and the fragments skipped.
+
+    Keyed on the manifest rather than the directory name: a directory is a bundle because it has a
+    META-INF/MANIFEST.MF, it is ours because the Bundle-SymbolicName says so, and it is a fragment
+    because Fragment-Host says so. Nothing here depends on a directory being named after its bundle.
+    """
+    bundles, fragments = [], []
+    for entry in sorted(os.listdir(RCP_ROOT)):
+        mf = os.path.join(RCP_ROOT, entry, "META-INF", "MANIFEST.MF")
+        if not os.path.isfile(mf):
+            continue
+        lines = unfold(mf)
+        symbolic = header_values(lines, "Bundle-SymbolicName").strip().split(";")[0].strip()
+        if not symbolic.startswith(OUR_BUNDLE_PREFIX):
+            continue
+        if header_values(lines, "Fragment-Host").strip():
+            fragments.append(entry)
+            continue
+        bundles.append(entry)
+    return bundles, fragments
+
+
 def check_bundle(bundle: str) -> list[str]:
     bundle_dir = os.path.join(RCP_ROOT, bundle)
     mf = os.path.join(bundle_dir, "META-INF", "MANIFEST.MF")
@@ -228,8 +264,19 @@ def check_bundle(bundle: str) -> list[str]:
 
 
 def main() -> int:
+    bundles, fragments = our_bundles()
+    missing = MUST_BE_FOUND - set(bundles)
+    if missing:
+        print(
+            f"Bundle discovery under {RCP_ROOT} found {len(bundles)} bundle(s) and is missing "
+            f"{sorted(missing)}. Those cannot legitimately be absent, so the walk is looking in the "
+            f"wrong place and a clean result here would mean nothing.",
+            file=sys.stderr,
+        )
+        return 1
+
     all_errs: list[str] = []
-    for bundle in BUNDLES:
+    for bundle in bundles:
         all_errs.extend(check_bundle(bundle))
     if all_errs:
         print("Split-package / manifest-hygiene lint FAILED:\n", file=sys.stderr)
@@ -240,7 +287,8 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    print(f"Split-package / manifest-hygiene lint OK ({len(BUNDLES)} bundles checked).")
+    skipped = f", {len(fragments)} fragment(s) skipped: {', '.join(fragments)}" if fragments else ""
+    print(f"Split-package / manifest-hygiene lint OK ({len(bundles)} bundles checked{skipped}).")
     return 0
 
 
