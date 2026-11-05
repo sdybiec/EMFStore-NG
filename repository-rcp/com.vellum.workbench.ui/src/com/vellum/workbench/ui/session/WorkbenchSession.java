@@ -96,11 +96,11 @@ public final class WorkbenchSession {
         return current().connectivityMonitor();
     }
 
-    public static void addSessionListener(Runnable listener) {
+    public static void addSessionListener(SessionListener listener) {
         current().addSessionListener(listener);
     }
 
-    public static void removeSessionListener(Runnable listener) {
+    public static void removeSessionListener(SessionListener listener) {
         current().removeSessionListener(listener);
     }
 

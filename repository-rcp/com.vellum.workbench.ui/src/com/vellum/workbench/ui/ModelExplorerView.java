@@ -13,6 +13,7 @@ import com.vellum.workbench.ui.services.PresenceService;
 import com.vellum.workbench.ui.services.SpeculationService;
 import com.vellum.workbench.ui.services.SyncEngineService;
 import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.SessionListener;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.IAction;
@@ -72,7 +73,7 @@ public final class ModelExplorerView extends ViewPart {
     private TreeViewer viewer;
     private WorkspaceView model;
     private WorkspaceListener listener;
-    private Runnable sessionListener;
+    private SessionListener sessionListener;
     private AutoCloseable connectivitySubscription; // refreshes the sync-status badges when reachability flips
     private AutoCloseable syncStatusSubscription;   // refreshes badges on engine status changes (drain/conflict/sync)
     private AutoCloseable presenceSubscription;     // refreshes the "also here" decoration as peers come and go

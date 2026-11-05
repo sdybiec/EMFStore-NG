@@ -12,6 +12,7 @@ import com.vellum.workbench.ui.session.RepositoryServerNode;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.SavedServer;
 import com.vellum.workbench.ui.session.SavedServerRegistry;
+import com.vellum.workbench.ui.session.SessionListener;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.ArrayList;
 import java.util.List;
@@ -61,7 +62,7 @@ public final class ModelRepositoriesView extends ViewPart {
     private final List<Bound> bound = new ArrayList<>();
     private Image serverImage;
     private Image projectImage;
-    private final Runnable sessionListener = this::onSessionChangedAsync;
+    private final SessionListener sessionListener = this::onSessionChangedAsync;
     private final Runnable registryListener = this::onSessionChangedAsync;
     private final Runnable modelListener = this::refreshRowsAsync;
 

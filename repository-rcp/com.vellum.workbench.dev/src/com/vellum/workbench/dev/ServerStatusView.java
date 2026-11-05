@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.clientkit.diag.TraceEntry;
 import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
 import com.vellum.workbench.ui.actions.ViewRefresh;
 import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.SessionListener;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -49,7 +50,7 @@ public final class ServerStatusView extends ViewPart {
     private TraceCorrelation correlation;  // set when a Sync Trace row is selected (M10 §5)
     private final ISelectionListener selectionListener = this::onSelection;
     private final Runnable operatorListener = this::onOperatorChange; // shared operator sign-in state changed
-    private final Runnable sessionListener = this::onSessionChange;   // repository connect/disconnect
+    private final SessionListener sessionListener = this::onSessionChange;   // repository connect/disconnect
 
     @Override
     public void createPartControl(Composite parent) {

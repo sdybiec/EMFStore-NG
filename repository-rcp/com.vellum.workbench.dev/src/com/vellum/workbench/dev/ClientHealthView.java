@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.client.health.IncidentRecorder;
 import com.humanfactor.emf.repository.client.health.IncidentSink;
 import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.SessionListener;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -86,7 +87,7 @@ public final class ClientHealthView extends ViewPart {
     private ClientHealth attachedTo;
 
     private final Consumer<ClientState> stateListener = state -> refreshAsync();
-    private final Runnable sessionListener = this::onSessionChanged;
+    private final SessionListener sessionListener = this::onSessionChanged;
     private final Runnable tick = this::onTick;
 
     @Override

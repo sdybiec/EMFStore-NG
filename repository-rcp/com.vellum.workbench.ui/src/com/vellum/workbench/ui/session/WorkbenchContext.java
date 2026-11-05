@@ -22,7 +22,9 @@ import java.util.function.Supplier;
  * Eclipse command framework instantiates with no constructor of their own.
  *
  * <p>Session-change listeners may be notified off the UI thread; a listener that touches widgets must marshal onto
- * its display (as the views do).
+ * its display (as the views do). That is {@link SessionListener}'s contract, and it is named rather than raw
+ * {@code Runnable} so the contract can be derived from bytecode instead of read from twelve call sites — see
+ * that interface for the commit in which reading them went wrong.
  *
  * <p><b>Why this exists</b> is a story worth reading before changing it: eleven SWTBot UI tests passed alone and
  * failed together, because a sibling unit test swapped the process-wide session state out from under views that
@@ -36,7 +38,7 @@ public final class WorkbenchContext {
     private volatile RepositorySession repositorySession;
     private volatile DiagnosticsRecorder diagnostics;
     private final List<RepositorySession> repositorySessions = new CopyOnWriteArrayList<>();
-    private final List<Runnable> sessionListeners = new CopyOnWriteArrayList<>();
+    private final List<SessionListener> sessionListeners = new CopyOnWriteArrayList<>();
 
     /**
      * Publishes (or clears, with {@code null}) the local workspace model and notifies observers. The advisor restores
@@ -113,8 +115,8 @@ public final class WorkbenchContext {
     }
 
     private void notifyListeners() {
-        for (Runnable listener : sessionListeners) {
-            listener.run();
+        for (SessionListener listener : sessionListeners) {
+            listener.onSessionChanged();
         }
     }
 
@@ -131,11 +133,11 @@ public final class WorkbenchContext {
     }
 
     /** Registers a listener fired whenever the repository session is published or cleared. */
-    public void addSessionListener(Runnable listener) {
+    public void addSessionListener(SessionListener listener) {
         sessionListeners.add(listener);
     }
 
-    public void removeSessionListener(Runnable listener) {
+    public void removeSessionListener(SessionListener listener) {
         sessionListeners.remove(listener);
     }
 

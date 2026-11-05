@@ -11,6 +11,7 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchContext;
+import com.vellum.workbench.ui.session.SessionListener;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.ArrayList;
 import java.util.List;
@@ -52,7 +53,7 @@ public final class SpeculationService {
 
     private final WorkbenchContext context;
     private final SpeculationManager manager;
-    private final Runnable sessionListener = this::onChanged;
+    private final SessionListener sessionListener = this::onChanged;
     private final WorkspaceListener workspaceListener = event -> onChanged();
     private boolean started;
 

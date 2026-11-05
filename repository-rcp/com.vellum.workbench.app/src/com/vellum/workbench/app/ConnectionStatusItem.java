@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.clientkit.net.ConnectionStatus;
 import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor;
 import com.humanfactor.emf.repository.clientkit.session.ClientSession;
 import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.SessionListener;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.jface.action.ContributionItem;
 import org.eclipse.swt.SWT;
@@ -28,7 +29,7 @@ public final class ConnectionStatusItem extends ContributionItem {
     private static final String ID = "com.vellum.workbench.connectionStatus";
 
     private CLabel label;
-    private final Runnable sessionListener = this::onStateChangedAsync;
+    private final SessionListener sessionListener = this::onStateChangedAsync;
     private AutoCloseable clientSessionSubscription;
     private AutoCloseable connectivitySubscription;
 

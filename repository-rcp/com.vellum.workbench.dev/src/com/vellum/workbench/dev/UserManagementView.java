@@ -5,6 +5,7 @@ import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
 import com.vellum.workbench.ui.actions.ViewRefresh;
 import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.SessionListener;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.List;
 import java.util.function.Function;
@@ -50,7 +51,7 @@ public final class UserManagementView extends ViewPart {
     private Button delete;
 
     private final Runnable operatorListener = this::onOperatorChange;
-    private final Runnable sessionListener = this::onSessionChange;
+    private final SessionListener sessionListener = this::onSessionChange;
     private Display display;
     private boolean disposed;
 

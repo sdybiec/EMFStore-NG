@@ -13,6 +13,7 @@ import com.humanfactor.emf.repository.clientkit.realtime.UpdateAdmission;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchContext;
+import com.vellum.workbench.ui.session.SessionListener;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.List;
 import java.util.Objects;
@@ -34,7 +35,7 @@ public final class AutoUpdateService {
     private final AutoUpdateReactions reactions; // kept for the externally-driven reloadProjectEditors (Revert)
     private final AutoUpdateManager manager;
 
-    private final Runnable sessionListener = this::onChanged;
+    private final SessionListener sessionListener = this::onChanged;
     // A local model change may have opened the admission gate (a commit/revert cleared the pending edits), so re-attempt
     // any deferred auto-update before reconciling the watch set.
     private final WorkspaceListener workspaceListener = event -> onWorkspaceChanged();

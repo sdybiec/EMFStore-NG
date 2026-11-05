@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.clientkit.WorkspaceStorageReport;
 import com.humanfactor.emf.repository.clientkit.WorkspaceUsage;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.vellum.workbench.ui.actions.BlobActions;
+import com.vellum.workbench.ui.session.SessionListener;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.List;
 import java.util.function.Function;
@@ -54,7 +55,7 @@ public final class ManageLocalDataView extends ViewPart {
     private WorkspaceView workspace;
     private WorkspaceAdmin admin;
 
-    private final Runnable sessionListener = this::rebindAsync;
+    private final SessionListener sessionListener = this::rebindAsync;
     private final com.humanfactor.emf.repository.clientkit.WorkspaceListener workspaceListener = event -> refreshAsync();
 
     @Override

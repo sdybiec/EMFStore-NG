@@ -31879,3 +31879,91 @@ and after, the falsification, `mvn install`, the engine-bundle rebuild, the serv
 integration module, the `--anchors` pre-flight, the release gate and `staleArtifacts([])`.
 
 **Windows is green** — last green `cb712df`, 0 ledger entries ago.
+
+## 2026-11-05 — the session-listener contract becomes derivable, and the hand audit that preceded it was wrong twice
+
+`WorkbenchContext` notifies session listeners on whatever thread published, so a listener touching a widget
+must marshal itself. That convention was **read** from its call sites and never derived — and this branch has
+now got it wrong twice in a row.
+
+### Two corrections owed before the new work
+
+**The count.** The withdrawal entry said *"all six registered session listeners do it"*. There are **twelve**:
+`ConnectionStatusItem`, `UserManagementView`, `ClientHealthView`, `ServerStatusView`, four services,
+`ManageLocalDataView`, `WorkbenchSessionSourceProvider`, `ModelExplorerView`, `ModelRepositoriesView`. Three had
+been read, four inferred from "the services do their own", and **five never looked at at all**.
+
+**The depth.** All five unexamined ones were checked for this entry and all marshal, so the conclusion survived.
+But the audit was shallower than it read: `ModelRepositoriesView` and `ManageLocalDataView` were recorded as
+marshalling *"through `*Async` methods"*, which is true and stops one frame short — those methods delegate to
+`runOnViewer` and `runOnDisplay`, two helpers **nobody had read**. The new guard found them on its first run.
+
+### Why it is derivable now and was not a commit ago
+
+Every listener is a method reference held in a field and registered from a different method, so pairing a
+callback with its registration needs field dataflow `CallGraph` does not have. The coarse alternative — every
+`Runnable` in a registering class — flags the body of every `asyncExec`, which is the marshalling pattern
+itself, so the data file would have filled with ~20 lines of noise describing the thing being rewarded.
+
+**Naming the seam removed the problem rather than working around it.** `addSessionListener` now takes
+`SessionListener`, a functional interface. A method reference compiles to an `invokedynamic` whose bootstrap
+names both the interface and the implementation method, so the callbacks are found by asking for the sites
+whose SAM is `SessionListener#onSessionChanged` and reading their target: no dataflow, and an `asyncExec` body
+is a plain `Runnable` that cannot be mistaken for one. `CallGraph` gained one accessor for it — `callsMatching`,
+which answers "which calls are they" where `seeds` answers "which methods make them".
+
+### What the first run found, in order
+
+1. **A crash.** `ClassFile.Call.owner()` is null for a dynamic site whose bootstrap names no implementation
+   method — string concatenation, of which this tree has plenty. The sibling predicate never noticed because it
+   compares a constant with `equals`, which is null-safe by accident rather than by care.
+2. **Its own sibling's negative case.** `SessionListenersRunOnThePublishersThreadTest` registers a listener that
+   touches a widget from a worker *on purpose*, to prove SWT refuses it. The guard now skips `.tests` bundles —
+   that flag was the sibling working.
+3. **`runOnDisplay` and `runOnViewer`**, the two unread helpers above. Both `viewer.getControl().getDisplay()
+   .asyncExec(...)` unconditionally; read, then declared.
+4. **`viewer.getControl()`**, which is how four of the twelve open their guard clause. Allowed, but in a
+   **separate set** from SWT's documented cross-thread surface, because the claim is weaker and should not
+   borrow that one's authority: SWT documents `isDisposed`/`getDisplay`/the exec methods, while JFace documents
+   nothing about `Viewer.getControl()` beyond its being a field read. Anything the returned control is then
+   *told to do* is an SWT call on an SWT owner and still seeds the graph.
+
+With those four settled the violation list is **empty**: all twelve marshal, derived.
+
+### Falsified
+
+Removing the `asyncExec` from `ModelExplorerView#onSessionChanged` flags exactly that callback and prints the
+step — `onSessionChanged -> bindModel` — which is the actionable half rather than decoration. Restored from a
+backup taken seconds earlier and proven byte-identical with `cmp`, because the production change was not yet
+committed and `git checkout HEAD` would have taken the whole migration with it.
+
+### A limitation of the freshness guard, found in passing
+
+The first build after the signature change passed compilation and then failed two tests with
+`NoSuchMethodError: addSessionListener(java.lang.Runnable)`. ECJ had not recompiled the test bundle, whose own
+sources were unchanged, so its classes still called the old signature. **`CompiledOutput.requireFresh` cannot
+catch this**: it compares a module's classes against *its own* sources, and here the staleness is relative to a
+**dependency's** sources. A clean build fixed it; the guard shipped two entries ago is narrower than its name
+suggests, and that is now written down rather than rediscovered.
+
+### What this cannot say
+
+**Nothing about listeners that are not method references.** A listener written as an anonymous class or a
+lambda would still be found — the SAM is the same — but one handed in from outside the workbench bundles, or
+stored and re-registered through a second object, is not followed. Twelve registrations, all method references,
+is what this tree has.
+
+**Nothing about JFace calls that are safe in fact.** `getControl`, `getTable`, `getTree` and `getShell` are
+allowed by name; if JFace ever made one of them do real work the guard would wave it through. SWT's half is a
+documented contract, this half is an accessor convention, and the two are kept apart so a reader can tell which
+is which.
+
+**Nothing about the other notification loops.** `LocalServer.addListener` has the same shape and no such guard;
+only the session seam was named and derived.
+
+**No torture run.** What ran: the Tycho UI tier three times (118 tests — a signature-stale failure, a clean
+rebuild, and the post-restore rebuild), the new guard four times across its findings and its falsification, the
+full integration module (**1491 / 0 / 59**, up two for the new tests), the docs-tagged pass, the `--anchors`
+pre-flight and the release gate.
+
+**Windows is unchanged** — last green `cb712df`, 1 ledger entries ago.

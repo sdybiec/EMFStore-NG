@@ -23,7 +23,7 @@ public final class WorkbenchSessionSourceProvider extends AbstractSourceProvider
     /** Boolean variable: {@code true} while a {@link RepositorySession} is published. */
     public static final String CONNECTED = "com.vellum.workbench.connected";
 
-    private final Runnable sessionListener = this::onSessionChanged;
+    private final SessionListener sessionListener = this::onSessionChanged;
     private WorkbenchContext context;
 
     /** Framework constructor: the context is bound lazily from the installed one at {@link #initialize}. */

@@ -2,6 +2,7 @@ package com.vellum.workbench.tests;
 
 import com.humanfactor.emf.repository.clientkit.session.ClientSession;
 import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.SessionListener;
 import com.vellum.workbench.ui.session.WorkbenchContext;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 
@@ -102,7 +103,7 @@ public final class WorkbenchContextTest {
     public void listenersFireOnSessionAndModelChangesAndCanDetach() {
         WorkbenchContext ctx = new WorkbenchContext();
         AtomicInteger fired = new AtomicInteger();
-        Runnable listener = fired::incrementAndGet;
+        SessionListener listener = fired::incrementAndGet;
 
         ctx.addSessionListener(listener);
         ctx.setWorkspaceView(null);                          // model publish notifies

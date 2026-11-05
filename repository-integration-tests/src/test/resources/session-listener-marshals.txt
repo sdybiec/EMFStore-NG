@@ -1,0 +1,44 @@
+# The methods past which a SessionListener callback's widget work is somebody else's thread.
+#
+# DATA for SessionListenerCallbacksMarshalTest, which asserts that NO session-listener callback can reach a
+# widget. A listener is notified on whatever thread published — a job, an executor, a shutdown hook — so one
+# that touches a widget without marshalling is Invalid thread access waiting for the wrong publisher.
+#
+# SWT's OWN EXEC METHODS. Not a judgement about this project; the display's exec methods exist to be called
+# from another thread, and a callback handed to one is running on the display's thread by definition.
+#
+#   org/eclipse/swt/widgets/Display#asyncExec
+#   org/eclipse/swt/widgets/Display#syncExec
+#   org/eclipse/swt/widgets/Display#timerExec
+#
+# OUR OWN HELPERS THAT WRAP THEM. These have to be declared, and the reason is mechanical rather than a
+# convention: CallGraph credits a lambda to the method that CREATED it, so a callback handing a lambda to its
+# own runOnUi reads as doing that work itself — one frame away from the asyncExec that makes it safe. Each line
+# below is a helper somebody read before writing it down, which is the review this guard exists to force.
+#
+#   com/vellum/workbench/dev/ClientHealthView#runOnUi
+#       status.getDisplay().asyncExec(...) unconditionally, with a disposal re-check inside. Nothing runs on
+#       the calling thread.
+#   com/vellum/workbench/ui/ManageLocalDataView#runOnDisplay
+#   com/vellum/workbench/ui/ModelRepositoriesView#runOnViewer
+#       Both: viewer.getControl().getDisplay().asyncExec(...) unconditionally, with a disposal re-check inside.
+#       THE GUARD FOUND THESE TWO ON ITS FIRST RUN, and that is the clearest argument for it existing. The
+#       hand audit that preceded it recorded these listeners as marshalling "through *Async methods" -- true,
+#       and it never looked at what those methods delegated to. Two helpers nobody had read.
+#   com/vellum/workbench/app/ConnectionStatusItem#runOnUi
+#       asyncExec, EXCEPT when display.getThread() == Thread.currentThread(), where it runs the action inline.
+#       That inline branch is safe for the reason it tests — it is already the display's thread — but it is a
+#       RUNTIME fact and this file is derived from bytecode, so no rule could establish it. The same shape as
+#       WorkbenchConflictResolution#resolve's Display.getCurrent() branch, which is why that entry can never
+#       leave display-thread-transport-calls.txt.
+#
+# A line ADDED here is a claim that a callback's widget work has moved to the display thread — check it by
+# reading the helper, because nothing else will. A line REMOVED is safe: the callback goes back to being
+# followed, and the guard gets louder rather than quieter.
+org/eclipse/swt/widgets/Display#asyncExec
+org/eclipse/swt/widgets/Display#syncExec
+org/eclipse/swt/widgets/Display#timerExec
+com/vellum/workbench/app/ConnectionStatusItem#runOnUi
+com/vellum/workbench/ui/ManageLocalDataView#runOnDisplay
+com/vellum/workbench/ui/ModelRepositoriesView#runOnViewer
+com/vellum/workbench/dev/ClientHealthView#runOnUi

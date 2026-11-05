@@ -11,6 +11,7 @@ import com.humanfactor.emf.repository.clientkit.sync.SyncEngine;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchContext;
+import com.vellum.workbench.ui.session.SessionListener;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.time.Duration;
 import java.util.List;
@@ -55,7 +56,7 @@ public final class SyncEngineService {
 
     private final WorkbenchContext context;
     private final OutboxPusher pusher; // the relocated SDK retry; serializes its model mutation via the UiExecutor
-    private final Runnable sessionListener = this::onSessionChanged;
+    private final SessionListener sessionListener = this::onSessionChanged;
     private final List<BiConsumer<String, ProjectSyncStatus>> listeners = new CopyOnWriteArrayList<>();
 
     private RepositorySession boundSession;

@@ -467,6 +467,31 @@ final class CallGraph {
         return List.of();
     }
 
+    /** One call instruction and the method whose body makes it. */
+    record Site(Ref in, ClassFile.Call call) {
+        @Override public String toString() {
+            return in + " calls " + call.owner() + "#" + call.name();
+        }
+    }
+
+    /**
+     * Every call matching {@code predicate}, with the method it is made from.
+     *
+     * <p>{@link #seeds} answers "which methods make such a call", which is what a reachability question needs.
+     * This answers "which calls are they", which is what a question about the call's own operands needs — and
+     * the operand that matters here is an {@code invokedynamic}'s <em>implementation</em> method. A method
+     * reference handed to a named functional interface records both in its bootstrap, so asking for the sites
+     * whose {@link ClassFile.Call#sam()} is a given interface method yields its callbacks exactly, with no
+     * dataflow. {@code SessionListenerCallbacksMarshalTest} is built on that and could not have been while the
+     * seam it checks took a raw {@code Runnable}.
+     */
+    List<Site> callsMatching(Predicate<ClassFile.Call> predicate) {
+        List<Site> found = new ArrayList<>();
+        bodies.forEach((method, calls) -> calls.stream().filter(predicate)
+                .forEach(call -> found.add(new Site(method, call))));
+        return found;
+    }
+
     /** Whether any method in {@code candidates} calls {@code target}. */
     boolean calledFromAny(Ref target, Set<Ref> candidates) {
         return backward.getOrDefault(target, Set.of()).stream().anyMatch(candidates::contains);
