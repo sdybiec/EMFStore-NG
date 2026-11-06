@@ -32780,3 +32780,75 @@ no `import` statement, so neither rule sees it — for a fragment exactly as for
 resolve remains the only complete check, and it already covered all eleven.
 
 **Windows is unchanged** — last green `cb712df`, 12 ledger entries ago.
+
+## 2026-11-06 — the inventory is five, and the note that explained the sixth was wrong
+
+`UpdateHandler#execute` is retired. **`display-thread-transport-calls.txt` is down to five entries from a list
+that ran to a dozen**, and of the five none is a leftover: two are a stated contract, one is deliberate, one is
+fixed-and-unretirable, and exactly one — `SyncHandler#execute` — still needs a design rather than a fix.
+
+### The finding, and how it was found
+
+The campaign had been doing adjacent infrastructure for several commits, so the thing to do was read the
+inventory again. Its note said the two remaining handlers needed a design, so the obvious move was to see the
+chains rather than trust the note: **delete the two lines and let the guard print them.** That is three seconds
+of work and it is the whole finding.
+
+```
+[SyncHandler.execute, SyncHandler.lambda$2, CommitViewModel.sync, ControllerSyncGateway.sync,
+ SynchronizationController.sync, RemoteRepositoryService.acquireLock, RemoteRepositoryService.call]
+[UpdateHandler.execute, ControllerSyncGateway.conflicts, SynchronizationController.previewUpdate,
+ RepositoryEndpoint.update, HybridRepositoryClient.getChanges]
+```
+
+Sync's chain is the locked update-then-commit its source argues at length — a real design problem, left alone.
+**Update's chain goes nowhere near the apply the note blamed.** `sync.conflicts()` reads like an accessor and
+is a round trip: `ControllerSyncGateway.conflicts` calls `controller.previewUpdate()` for the incoming span
+before it can build the unified inbox. So the workbench froze in the `CONFLICT` branch, *after* the Update
+dialog closed and *before* the merge wizard appeared, over a read nobody had looked at — with a preview for the
+same project already in hand from earlier in the same method.
+
+### The note was wrong, and that is worth more than the fix
+
+The file said *"Update's residual apply is named in BackgroundWork's own javadoc"*. That apply **had already
+been fixed** — fetched on a worker, hopped back with `syncExec` inside the modal dialog, with a paragraph in the
+source explaining why. The entry stayed true for an entirely different reason than the file gave, and nothing
+noticed because nobody re-derived it.
+
+This is the same failure as the drifted counts, in prose rather than in a number: **a note explaining *why* an
+entry survives is a hand-maintained claim.** The difference is that this one had a derivation available for
+free the whole time. The lesson is now in the file, pointed at itself: read the chain before believing the
+paragraph, including that paragraph.
+
+### The fix was already in the codebase
+
+`WorkbenchAutoUpdateReactions#openMergeWizard` was on this list for the **identical call** and was fixed by
+wrapping it in `BackgroundWork`. So nothing new was invented: both copies now go through
+`MergeActions#readConflicts`, which forks the inbox read and the row-description build and lets the wizard open
+on the display thread where a modal dialog belongs. `space.project()` crosses with it because building
+descriptions is model work, and the modal wizard is the lock on editing that makes that read safe — the
+argument `ShareActions` records for its whole-project encode, now in one place instead of none.
+
+Failure handling stays per-caller and the helper refuses to pick: the auto-update reaction returns `false` and
+leaves the project badged, the handler reports to the user who asked. A helper that chose one would have been
+bypassed by the other.
+
+### Falsified
+
+Restoring the inline `sync.conflicts()` call reds the guard with the same chain, verbatim. Reverted with
+`git checkout HEAD --`, workbench rebuilt, then **three** green repeats at 1.88–1.99 s. No manifest row: a
+Tycho build, as recorded four entries up. The guard is itself the regression test here — it asserts the entry's
+absence in both directions, which is the campaign's whole mechanism.
+
+### What this cannot say
+
+**No test exercises the fixed branch end to end.** Reaching `CONFLICT` from the Update action needs a real
+divergence between a workspace and a server; the evidence here is the bytecode guard plus the fact that the
+auto-update path has run this exact read under `BackgroundWork` since it was fixed. A wizard that opens with an
+empty inbox because the read failed would look the same to the guard.
+
+**And the remaining five are not a backlog.** `SyncHandler` is the only one a fix could even address, and its
+note explains why a worker thread and a hopped-back apply are both worse than the freeze. The other four are
+decisions already taken — removing any of them means changing a stated contract, not writing code.
+
+**Windows is unchanged** — last green `cb712df`, 13 ledger entries ago.
