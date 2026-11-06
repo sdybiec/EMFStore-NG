@@ -12,6 +12,7 @@ import com.humanfactor.emf.repository.client.PendingUpdate;
 import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.actions.BlobActions;
+import com.vellum.workbench.ui.actions.MergeActions;
 import com.vellum.workbench.ui.actions.OpenedProject;
 import com.vellum.workbench.ui.dialogs.MergeWizard;
 import com.vellum.workbench.ui.dialogs.UpdateDialog;
@@ -128,11 +129,27 @@ public final class UpdateHandler extends AbstractHandler {
             }
             case CONFLICT -> {
                 SyncEngineService.get().markConflicted(project.projectId()); // badge it until the merge is resolved
-                com.humanfactor.emf.repository.client.workspace.ConflictInbox inbox = sync.conflicts();
-                MergeSession merge = new MergeSession(inbox,
-                        com.humanfactor.emf.repository.clientkit.merge.MergeDescriptions.forInbox(space.project(), inbox));
+                // OFF THE DISPLAY THREAD, which this was not. sync.conflicts() reads like an accessor and is a
+                // server round trip -- ControllerSyncGateway.conflicts calls previewUpdate() for the incoming
+                // span before it can build the unified inbox -- so this froze the workbench after the Update
+                // dialog closed and before the wizard appeared. The auto-update path had already been fixed this
+                // exact way; see MergeActions for what crosses and why the modal wizard makes it safe.
+                MergeSession merge;
+                try {
+                    merge = MergeActions.readConflicts(shell,
+                            "Reading the conflicts in " + project.projectId() + "…", sync, space);
+                } catch (RuntimeException unreachable) {
+                    // The badge stays: the conflict is real and unresolved, and the user can Update again when
+                    // the server is back. Reported rather than returned, unlike the auto-update reaction's
+                    // silent false, because this user asked for it.
+                    MessageDialog.openError(shell, "Update",
+                            "Updated " + project.projectId() + " to a conflict, but the conflicts could not be "
+                                    + "read.\n\n" + unreachable.getMessage());
+                    BlobActions.refreshNavigator(event);
+                    return null;
+                }
                 boolean resolved = new WizardDialog(shell, new MergeWizard(project.projectId(), merge, sync)).open()
-                        == org.eclipse.jface.window.Window.OK;
+                        == Window.OK;
                 if (resolved) {
                     SyncEngineService.get().clearConflicted(project.projectId());
                 }

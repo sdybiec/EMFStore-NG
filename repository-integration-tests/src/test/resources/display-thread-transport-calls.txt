@@ -9,9 +9,9 @@
 #   a line that GOES    is a fix — delete the line in the commit that earned it
 #
 # THIS FILE USED TO OPEN BY EXPLAINING ITS OWN LENGTH — "the list is long because the property is
-# workbench-wide, not because anyone let it rot" — and the length is gone. Six entries remain of a list that
-# ran to a dozen, and none of the six is a leftover: two are a stated contract (the scripted history paths),
-# one is deliberate (shareLocal), two need a design rather than a fix (Sync, Update), and one is FIXED and
+# workbench-wide, not because anyone let it rot" — and the length is gone. Five entries remain of a list that
+# ran to a dozen, and none of the five is a leftover: two are a stated contract (the scripted history paths),
+# one is deliberate (shareLocal), ONE needs a design rather than a fix (Sync), and one is FIXED and
 # unretirable — see WorkbenchConflictResolution#resolve below, and do not read its presence as a freeze. The
 # clusters below still
 # describe the shape of the problem, so they stay even where their entries have all cleared; what each cluster
@@ -144,10 +144,28 @@
 #           when it is already off the display thread. That direct path is a real edge to the wire, so the
 #           graph reports it, correctly. No rule can retire this one: whether a branch runs on the display
 #           thread is a runtime fact, and this file is derived from bytecode.
-#   SyncHandler#execute and UpdateHandler#execute
-#       argued in place, in the source, at length. Sync holds a fleet-wide lock across an update-then-commit
-#       and its note says why a worker thread is not an improvement; Update's residual apply is named in
-#       BackgroundWork's own javadoc. These are the two entries whose removal needs a design, not a fix.
+#   SyncHandler#execute
+#       argued in place, in the source, at length: Sync is a locked update-then-commit, the server holds a
+#       fleet-wide lock across the whole call, and the note there says why a worker thread races editing while
+#       hopping the apply back would hold that lock behind the SWT event queue. Neither is an improvement on a
+#       freeze. This is the ONE entry left whose removal needs a design rather than a fix.
+#
+#       UpdateHandler#execute WAS IN THIS CLUSTER AND IS DONE — and the reason it was here was WRONG, which is
+#       the part worth keeping. This note said "Update's residual apply is named in BackgroundWork's own
+#       javadoc", and that apply had already been fixed: it is fetched on a worker and hopped back with
+#       syncExec INSIDE the modal dialog. The surviving edge was somewhere else entirely —
+#       sync.conflicts() in the CONFLICT branch, which reads like an accessor and is a round trip
+#       (ControllerSyncGateway.conflicts calls previewUpdate() for the incoming span before it can build the
+#       unified inbox). So the workbench froze after the Update dialog closed and before the merge wizard
+#       appeared, over a read nobody had looked at, while this file explained the entry by a cause that no
+#       longer existed.
+#       THE LESSON IS CHEAPER THAN THE FIX: this guard prints the chain for any entry you remove from the
+#       file, and the chain is three seconds of work. A note explaining WHY an entry survives is a
+#       hand-maintained claim like any other — it outlived its reason here for as long as nobody re-derived
+#       it. Read the chain before believing the paragraph, including this one.
+#       The fix is MergeActions#readConflicts, shared with the auto-update path, which had already been fixed
+#       this exact way and was the second copy of the same read; the wizard still opens on the display thread,
+#       where a modal dialog belongs.
 #
 # ONE LINE HERE IS NOT A FREEZE, and this paragraph has had to be rewritten for the second time to say so.
 # WorkbenchConflictResolution#resolve is fixed — its display-thread caller goes through busyCursorWhile — and
@@ -182,5 +200,4 @@ com/vellum/workbench/emf/ExportHistoryHandler#execute(Lorg/eclipse/core/commands
 com/vellum/workbench/emf/ImportHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/actions/ShareActions#shareLocal(Lcom/vellum/workbench/ui/session/RepositorySession;Lcom/humanfactor/emf/repository/clientkit/WorkspaceView;Lcom/humanfactor/emf/repository/clientkit/ProjectSpaceView;Ljava/lang/String;Ljava/lang/String;)Lcom/humanfactor/emf/repository/version/VersionId;
 com/vellum/workbench/ui/handlers/SyncHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
-com/vellum/workbench/ui/handlers/UpdateHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/services/WorkbenchConflictResolution#resolve(Ljava/lang/String;Lcom/humanfactor/emf/repository/clientkit/sync/SyncGateway;Ljava/lang/String;)Z

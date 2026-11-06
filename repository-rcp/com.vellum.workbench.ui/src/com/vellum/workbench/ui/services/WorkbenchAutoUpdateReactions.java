@@ -1,14 +1,12 @@
 package com.vellum.workbench.ui.services;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
-import com.humanfactor.emf.repository.clientkit.merge.MergeDescriptions;
 import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
 import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateReactions;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.vellum.workbench.ui.HistoryBrowserView;
 import com.vellum.workbench.ui.ModelExplorerView;
-import com.vellum.workbench.ui.actions.BackgroundWork;
+import com.vellum.workbench.ui.actions.MergeActions;
 import com.vellum.workbench.ui.dialogs.MergeWizard;
 import com.vellum.workbench.ui.logging.PlatformLog;
 import com.vellum.workbench.ui.providers.WorkspaceViewEditor;
@@ -74,11 +72,10 @@ public final class WorkbenchAutoUpdateReactions implements AutoUpdateReactions {
      * {@code openMergeWizard} on {@code display-thread-transport-calls.txt}: a conflict arriving from a remote commit
      * froze the workbench before the wizard it was about had even appeared.
      *
-     * <p>Reading the inbox now happens under {@code BackgroundWork}, which forks it and shows progress; the wizard
-     * then opens on this thread, where a modal dialog belongs. {@code space.project()} crosses to the worker with
-     * it, because building the row descriptions is model work rather than a widget call — and the modal dialog is
-     * what makes that read safe from a concurrent edit, the same argument {@code ShareActions} records for its own
-     * whole-project encode.
+     * <p>Reading the inbox now happens under {@link MergeActions#readConflicts}, which forks it and shows
+     * progress; the wizard then opens on this thread, where a modal dialog belongs. That helper carries the
+     * argument for what crosses to the worker and why it is safe — it is shared with {@code UpdateHandler}'s
+     * {@code CONFLICT} branch, which was the second copy of this read and was still inline.
      *
      * <p>A failure reading the inbox returns {@code false} rather than throwing: the contract is <i>"{@code false} if
      * there was no UI to host it or the user dismissed it (the project stays flagged)"</i>, and an unreachable server
@@ -95,10 +92,7 @@ public final class WorkbenchAutoUpdateReactions implements AutoUpdateReactions {
         Shell shell = window.getShell();
         MergeSession merge;
         try {
-            merge = BackgroundWork.run(shell, "Reading the conflicts…", () -> {
-                ConflictInbox inbox = sync.conflicts();
-                return new MergeSession(inbox, MergeDescriptions.forInbox(space.project(), inbox));
-            });
+            merge = MergeActions.readConflicts(shell, "Reading the conflicts…", sync, space);
         } catch (RuntimeException unreachable) {
             LOG.warn("Could not read the conflicts for " + projectId + "; it stays flagged as conflicted: "
                     + unreachable.getMessage());
