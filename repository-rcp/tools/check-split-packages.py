@@ -7,18 +7,28 @@ common regressions fail in seconds with a readable message. It does NOT replace 
 resolve (only a resolve catches transitive-supertype and method-chain deps); it runs before it.
 
 WHICH BUNDLES ARE CHECKED IS DERIVED, NOT LISTED. Every directory under repository-rcp/ with a
-META-INF/MANIFEST.MF whose Bundle-SymbolicName is one of ours (com.vellum.*) and which is not a
-fragment. That replaces a hand-maintained list of seven, which had gone three bundles short without
-anything noticing — and one of the three, com.vellum.workbench.minimal, was in live breach of rule 4
-below while the lint reported OK. A list naming the bundles a rule applies to is a second place for
-the rule to be wrong; this ADR's own text says "every bundle", so the code now says it too.
+META-INF/MANIFEST.MF whose Bundle-SymbolicName is one of ours (com.vellum.*). That replaces a
+hand-maintained list of seven, which had gone three bundles short without anything noticing — and
+one of the three, com.vellum.workbench.minimal, was in live breach of rule 4 below while the lint
+reported OK. A list naming the bundles a rule applies to is a second place for the rule to be wrong;
+this ADR's own text says "every bundle", so the code now says it too.
 
-Fragments are skipped, and that is a limitation rather than a tidy-up: a fragment has no
-Import-Package or Require-Bundle of its own — it inherits its host's — so rules 3 and 4 would demand
-headers that must not be there and fail it on a correct manifest. Measured on
-com.vellum.workbench.app.tests, the one fragment in this tree. Making the rules Fragment-Host-aware
-(resolving the host and checking the fragment's sources against the host's headers) is the honest
-fix and is deliberately not done here, because it changes what this gate asserts.
+FRAGMENTS ARE CHECKED AGAINST THEIR HOST'S HEADERS, not skipped and not failed. A fragment is
+loaded by its host's classloader and has no Import-Package or Require-Bundle of its own to speak of
+— it inherits them — so a naive per-bundle rule 3 or 4 demands headers that must NOT be there and
+reds a correct manifest. For a fragment the coverage sets are therefore the UNION of its own headers
+and its host's, which is what the OSGi runtime actually gives it. Two asymmetries are deliberate:
+
+  * rule 4's first half (no Require-Bundle may name an SDK bundle) is checked against the fragment's
+    OWN Require-Bundle only. The host's is checked when the host is checked, and reporting one
+    violation twice teaches a reader that the fragment has a problem it cannot fix;
+  * an UNRESOLVABLE Fragment-Host is an error, not a skip. A fragment whose host is not one of our
+    bundles has no computable coverage, and reporting OK for it would be the vacuous pass this
+    file's anti-vacuity floor exists to prevent. It says so and exits non-zero.
+
+This was deferred once as "a change to what this gate asserts" and is deliberate now. What it buys:
+com.vellum.workbench.app.tests, the one fragment in this tree, goes from uncovered to covered, and
+a second fragment is covered by existing rather than by someone remembering this paragraph.
 
 Checks, per bundle:
   1. Header well-formedness  — Import-Package / Require-Bundle unfold cleanly, no empty tokens
@@ -160,30 +170,40 @@ def sdk_packages(bundle_dir: str) -> set[str]:
     return pkgs
 
 
-def our_bundles() -> tuple[list[str], list[str]]:
-    """Every one of our non-fragment bundle directories under RCP_ROOT, and the fragments skipped.
+def our_bundles() -> tuple[list[str], dict[str, str]]:
+    """Every one of our bundle directories under RCP_ROOT, and a symbolic-name → directory index.
 
     Keyed on the manifest rather than the directory name: a directory is a bundle because it has a
-    META-INF/MANIFEST.MF, it is ours because the Bundle-SymbolicName says so, and it is a fragment
-    because Fragment-Host says so. Nothing here depends on a directory being named after its bundle.
+    META-INF/MANIFEST.MF and it is ours because the Bundle-SymbolicName says so. Nothing here depends
+    on a directory being named after its bundle, which is also why the index is needed at all — a
+    fragment names its host by symbolic name, not by directory.
     """
-    bundles, fragments = [], []
+    bundles: list[str] = []
+    by_name: dict[str, str] = {}
     for entry in sorted(os.listdir(RCP_ROOT)):
         mf = os.path.join(RCP_ROOT, entry, "META-INF", "MANIFEST.MF")
         if not os.path.isfile(mf):
             continue
-        lines = unfold(mf)
-        symbolic = header_values(lines, "Bundle-SymbolicName").strip().split(";")[0].strip()
+        symbolic = symbolic_name(unfold(mf))
         if not symbolic.startswith(OUR_BUNDLE_PREFIX):
             continue
-        if header_values(lines, "Fragment-Host").strip():
-            fragments.append(entry)
-            continue
         bundles.append(entry)
-    return bundles, fragments
+        by_name[symbolic] = entry
+    return bundles, by_name
 
 
-def check_bundle(bundle: str) -> list[str]:
+def symbolic_name(lines: list[str]) -> str:
+    """The Bundle-SymbolicName with its directives stripped (`...;singleton:=true` → `...`)."""
+    return header_values(lines, "Bundle-SymbolicName").strip().split(";")[0].strip()
+
+
+def fragment_host(lines: list[str]) -> str | None:
+    """The host's symbolic name for a fragment, or None for an ordinary bundle."""
+    raw = header_values(lines, "Fragment-Host").strip()
+    return raw.split(";")[0].strip() or None if raw else None
+
+
+def check_bundle(bundle: str, by_name: dict[str, str]) -> list[str]:
     bundle_dir = os.path.join(RCP_ROOT, bundle)
     mf = os.path.join(bundle_dir, "META-INF", "MANIFEST.MF")
     if not os.path.isfile(mf):
@@ -194,7 +214,28 @@ def check_bundle(bundle: str) -> list[str]:
     requires, req_empty = parse_list(header_values(lines, "Require-Bundle"))
     import_set = set(imports)
     require_set = set(requires)
+    own_require_set = set(require_set)  # rule 4a is about what THIS manifest asks for, not the host's
     errs: list[str] = []
+
+    # A fragment is loaded by its host's classloader, so what covers its source is the UNION of its
+    # own headers and the host's. Computing that is the whole of the Fragment-Host support; the rest
+    # of this function then reads exactly as it did for an ordinary bundle.
+    host = fragment_host(lines)
+    if host is not None:
+        host_dir = by_name.get(host)
+        if host_dir is None:
+            # Not a skip. A fragment whose host is not one of our bundles has no computable coverage,
+            # and an OK for it is the vacuous pass the floor in main() exists to prevent.
+            return [f"{bundle}: Fragment-Host names '{host}', which is not one of this tree's bundles, "
+                    f"so its inherited Import-Package / Require-Bundle cannot be resolved and rules 3 "
+                    f"and 4 cannot be applied. Point it at a com.vellum.* bundle, or teach this lint "
+                    f"how to read that host's manifest."]
+        host_lines = unfold(os.path.join(RCP_ROOT, host_dir, "META-INF", "MANIFEST.MF"))
+        host_imports, _ = parse_list(header_values(host_lines, "Import-Package"))
+        host_requires, _ = parse_list(header_values(host_lines, "Require-Bundle"))
+        import_set |= set(host_imports)
+        require_set |= set(host_requires)
+        require_set.add(host)  # the host's own exported packages are on the fragment's classpath
 
     # 1. Header well-formedness.
     if imp_empty:
@@ -224,7 +265,7 @@ def check_bundle(bundle: str) -> list[str]:
     #    e.g. org.eclipse.emf.examples.library exports org.eclipse.emf.examples.extlibrary).
     sibling_exports: set[str] = set()
     for r in require_set:
-        sib_mf = os.path.join(RCP_ROOT, r, "META-INF", "MANIFEST.MF")
+        sib_mf = os.path.join(RCP_ROOT, by_name.get(r, r), "META-INF", "MANIFEST.MF")
         if os.path.isfile(sib_mf):
             exp, _ = parse_list(header_values(unfold(sib_mf), "Export-Package"))
             sibling_exports.update(exp)
@@ -247,7 +288,10 @@ def check_bundle(bundle: str) -> list[str]:
     #    names the workbench's one inconsistency: taking the bnd-wrapped SDK by Require-Bundle while also
     #    importing its packages. Both halves are checked, because only the pair is a rule -- forbidding the
     #    Require-Bundle without requiring the imports would just move the breakage to the resolve.
-    for req in sorted(r for r in require_set if r.startswith(SDK_BUNDLE_PREFIX)):
+    #    For a FRAGMENT this half uses its OWN Require-Bundle: a host that takes the SDK by bundle is the
+    #    host's violation, reported against the host, and repeating it here would name a defect the
+    #    fragment's manifest cannot fix.
+    for req in sorted(r for r in own_require_set if r.startswith(SDK_BUNDLE_PREFIX)):
         errs.append(
             f"{bundle}: Require-Bundle names the SDK bundle '{req}'; the SDK is consumed by package "
             f"(it is bnd-wrapped with a generated manifest), so import the packages it needs instead (ADR 0010)."
@@ -264,7 +308,7 @@ def check_bundle(bundle: str) -> list[str]:
 
 
 def main() -> int:
-    bundles, fragments = our_bundles()
+    bundles, by_name = our_bundles()
     missing = MUST_BE_FOUND - set(bundles)
     if missing:
         print(
@@ -277,7 +321,7 @@ def main() -> int:
 
     all_errs: list[str] = []
     for bundle in bundles:
-        all_errs.extend(check_bundle(bundle))
+        all_errs.extend(check_bundle(bundle, by_name))
     if all_errs:
         print("Split-package / manifest-hygiene lint FAILED:\n", file=sys.stderr)
         for e in all_errs:
@@ -287,8 +331,16 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    skipped = f", {len(fragments)} fragment(s) skipped: {', '.join(fragments)}" if fragments else ""
-    print(f"Split-package / manifest-hygiene lint OK ({len(bundles)} bundles checked{skipped}).")
+    # Name the fragments and their hosts in the OK line. A fragment's rules 3 and 4 were satisfied partly
+    # by headers that are not in its own manifest, and a reader who greps this output for what was checked
+    # should be able to see that without reading this file.
+    fragments = []
+    for bundle in bundles:
+        host = fragment_host(unfold(os.path.join(RCP_ROOT, bundle, "META-INF", "MANIFEST.MF")))
+        if host is not None:
+            fragments.append(f"{bundle} → {host}")
+    inherited = f", {len(fragments)} against a host's headers: {'; '.join(fragments)}" if fragments else ""
+    print(f"Split-package / manifest-hygiene lint OK ({len(bundles)} bundles checked{inherited}).")
     return 0
 
 
