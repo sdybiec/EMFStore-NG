@@ -39,13 +39,11 @@
     xvfb and costs a framework start rather than a workbench start. If a future test in here does need the
     workbench, it belongs in com.vellum.workbench.tests, not in a second configuration of this one.
 
-    NOT COVERED BY tools/check-split-packages.py, deliberately and recorded rather than silent: that script's
-    BUNDLES list is hand-maintained and this fragment is not in it. Adding it would make the script FAIL on a
-    correct manifest — it checks per-bundle Import-Package coverage for every SDK package a bundle's sources
-    import, and a fragment has no Import-Package of its own because it inherits its host's. Teaching it to
-    resolve Fragment-Host changes what that gate asserts, which is a decision to raise and not a fix to apply.
-    The authoritative gate (the Tycho resolve in .github/workflows/rcp-resolve.yml) does cover this bundle,
-    because it compiles the whole reactor.
+    COVERED BY tools/check-split-packages.py, which it was not when this bundle was added. That script resolves
+    Fragment-Host now and checks a fragment's sources against the union of its own headers and its host's — so
+    this manifest's near-empty Import-Package is correct rather than suspicious, and an SDK package this
+    fragment's sources import but com.vellum.workbench.app does not will still red. Watch the Import-Package
+    you DON'T have: the coverage is the host's, so a change to the host's manifest can red this bundle.
   -->
   <packaging>eclipse-test-plugin</packaging>
 

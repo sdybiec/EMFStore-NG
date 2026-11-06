@@ -322,10 +322,19 @@ shipped**, each one annotated below with what a resolve corrected along the way.
    `com.vellum.workbench.minimal` — was in live breach of the fourth rule, taking `repository-clientkit` by
    `Require-Bundle`, while the lint reported OK and the resolve passed (the `Require-Bundle` does supply the packages,
    so nothing turned red). A list naming the bundles a rule applies to is a second place for the rule to be wrong. The
-   script now walks `repository-rcp/` for our own non-fragment bundles, which is what "every bundle" above always
-   meant. **Fragments are skipped and the output names them**: a fragment inherits its host's `Import-Package`, so
-   rules 3 and 4 would fail it on a correct manifest — making those rules `Fragment-Host`-aware is the honest fix and
-   is not done.
+   script now walks `repository-rcp/` for our own bundles, which is what "every bundle" above always meant.
+
+   **Fragments are resolved against their host's headers**, which the first version of that walk skipped. A fragment
+   is loaded by its host's classloader and has no `Import-Package` or `Require-Bundle` of its own to speak of, so a
+   per-bundle rule 3 or 4 demands headers that must *not* be there and reds a correct manifest; for a fragment the
+   coverage sets are the union of its own headers and its host's. Two asymmetries are deliberate: rule 4's first
+   half is checked against the fragment's **own** `Require-Bundle`, because a host taking the SDK by bundle is the
+   host's violation and naming it twice points a reader at a manifest that cannot fix it; and an **unresolvable**
+   `Fragment-Host` is an error rather than a skip, since a fragment whose host is not one of our bundles has no
+   computable coverage and an OK for it would be vacuous. All four are falsified — an SDK package the fragment's
+   source imports and its host does not reds the fragment; removing that package from the *host* reds both; a
+   host-taken SDK `Require-Bundle` reds exactly once; a bogus `Fragment-Host` reds with its own message. The OK
+   line names each fragment and the host it was resolved against.
 
    Then the authoritative stage: a **Tycho resolve + compile** of the whole `-Ptycho` reactor against the
    pinned `.target`, which is the only complete check — it catches the split (`accessible from more than one module`),

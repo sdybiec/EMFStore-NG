@@ -32708,3 +32708,75 @@ workspace directory with a space in its name. The 54 checks cover the code; the 
 machine none of them run on.
 
 **Windows is unchanged** — last green `cb712df`, 11 ledger entries ago.
+
+## 2026-11-06 — Fragment-Host resolved, and the lint's last uncovered bundle covered
+
+The third and last of this session's raised decisions, taken. `check-split-packages.py` resolves
+`Fragment-Host` and checks a fragment's sources against the union of its own headers and its host's.
+`com.vellum.workbench.app.tests` goes from the one bundle the lint did not look at to a covered one — eleven
+bundles, and the OK line names what was inherited:
+
+```
+Split-package / manifest-hygiene lint OK (11 bundles checked, 1 against a host's headers:
+com.vellum.workbench.app.tests → com.vellum.workbench.app).
+```
+
+### Why the naive widening fails, which is what made this a decision
+
+A fragment is loaded by its host's classloader and has no `Import-Package` or `Require-Bundle` of its own to
+speak of — it inherits them. So a per-bundle rule 3 or 4 demands headers that must **not** be there and reds a
+correct manifest; that was measured on this very fragment when the three omitted bundles were first added to the
+old list. The fix is not an exemption but a computation: the coverage sets are the union of the fragment's
+headers, its host's, and the host's symbolic name, which is what the OSGi runtime actually gives it.
+
+### Two asymmetries, both deliberate
+
+**Rule 4's first half uses the fragment's OWN `Require-Bundle`.** A host that takes the bnd-wrapped SDK by
+bundle is the host's violation; it is reported when the host is checked, and reporting it again against the
+fragment would point a reader at a manifest that cannot fix it. Falsified: adding an SDK `Require-Bundle` to
+`com.vellum.workbench.app` reds **exactly once**, against the host.
+
+**An unresolvable `Fragment-Host` is an error, not a skip.** A fragment whose host is not one of our bundles has
+no computable coverage, so an OK for it is the vacuous pass the discovery floor already exists to prevent. It
+says which host it could not find and what to do about it.
+
+### Falsified five ways, all sub-second
+
+1. **The union is not a blanket exemption** — the load-bearing one. An SDK package the fragment's source imports
+   and its host does **not** (`com.humanfactor.emf.repository.version`) reds the fragment. Without this the
+   change would be indistinguishable from an exemption that happens to be spelled differently.
+2. **The coverage really is the host's.** Dropping `clientkit.server` from the *host's* `Import-Package` reds
+   **both** bundles — the host for its own source, the fragment for inheriting a header that is now absent.
+3. A bogus `Fragment-Host` reds with its own message rather than passing.
+4. The rule-4a asymmetry, above.
+5. The anti-vacuity floor still fires after the discovery signature changed — re-run rather than assumed, since
+   `our_bundles()` now returns an index instead of a skip list.
+
+Injections 1–3 and 4 were into committed files, so each revert was `git checkout HEAD --`; 5 used a copy of the
+script in a scratch directory. No manifest rows: the manifest replays a row with `mvn -Dtest=<subject>` and a
+Python gate check is not that, as recorded three entries up.
+
+### One thing fixed in passing, and three documents that had gone wrong
+
+The sibling-`Export-Package` lookup joined `RCP_ROOT` with a `Require-Bundle`'s **symbolic name**, which works
+only while every directory is named after its bundle. It now resolves through the same symbolic-name index the
+`Fragment-Host` support needed — which is what the discovery docstring already claimed ("nothing here depends on
+a directory being named after its bundle") while one function still did.
+
+And three places said fragments were skipped and that host-awareness was deliberately not done: this script's
+docstring, ADR 0010's phase-4 section, and the fragment's own pom. All three are now the opposite of the code,
+so all three are rewritten. The pom's replacement carries the consequence rather than the history: **the
+coverage is the host's, so a change to the host's manifest can red this bundle** — which falsification 2 is
+exactly.
+
+### What this cannot say
+
+**Nothing about a fragment of a platform bundle.** The unresolvable-host branch refuses one rather than guessing;
+reading a target-platform bundle's manifest is a different capability this lint does not have and does not need
+while the only fragment in the tree hosts one of ours.
+
+**And the blind spot rules 3 and 4 share is untouched.** A package reached only through a method chain appears in
+no `import` statement, so neither rule sees it — for a fragment exactly as for the other ten bundles. The Tycho
+resolve remains the only complete check, and it already covered all eleven.
+
+**Windows is unchanged** — last green `cb712df`, 12 ledger entries ago.
