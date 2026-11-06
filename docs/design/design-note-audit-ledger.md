@@ -32624,3 +32624,87 @@ re-encodes; nothing here was measured about its other methods, and `toFile(URI)`
 fine — it is the pairing with `toURI` that loses.
 
 **Windows is unchanged** — last green `cb712df`, 10 ledger entries ago.
+
+## 2026-11-06 — the whole gate swept after the fragment and the location fix, and two audits that found nothing
+
+Five commits had landed since the last full sweep — a new Tycho module, a production parse moved between two
+bundles, a gate check's coverage derived instead of listed, and a manifest brought into line with ADR 0010 —
+and only the `rcp-resolve` workflow had been run against them. **All 54 checks pass, 0 skipped.**
+
+### Provision, then sweep, then read the count — which confirmed itself again
+
+`--list` said *1 skipped* on arrival and **0 skipped** after `pg_ctlcluster 16 main start`, so this sweep covers
+all 54 rather than 53 with a green headline. That is the corollary this session added to `CLAUDE.md`,
+demonstrating itself for the second time in two days from the same direction.
+
+Postgres was down again with a **stale pid file** ("Removed stale pid file"), in a container that had been
+serving this session for hours — the entry about the cluster being reaped mid-session, confirming itself too.
+The role and database were already present in this data directory, so only the start was needed.
+
+`staleArtifacts([])` returned `[]` beforehand and the Tycho jar guard had passed twenty minutes earlier, so
+neither the dist rebuild nor an `install` was owed. Both checked rather than assumed.
+
+### Timing, stated and not compared
+
+The tier times sum to **1076 s (17.9 min)**; the slowest are the supply-chain full-reactor `verify` at 505 s,
+then the two Tycho tiers at 130.4 s and 74.2 s. Logs under `/tmp/vellum-tiers-wa8hk2`, taken from the line the
+runner printed rather than from the glob. **No comparison is drawn to any earlier sweep.** This file's own
+Timing section says an absolute across runs is uninformative and has four withdrawn claims to show for it; one
+number from one container is this run's cost and nothing else.
+
+### An audit that found nothing: silent fallbacks in the workbench
+
+The location-path defect was a `catch` that returned `null` behind a wrong fallback, found twice in two days, so
+the four workbench bundles were swept for the same shape — every `catch` returning a default value. Almost all
+the hits are `AbstractHandler.execute()` returning `null`, which is that method's contract and not a fallback at
+all. Two were real choices and **both are correct**:
+
+- `VellumTrustStore.location()` falls back to `~/.vellum/truststore.p12` when the platform is not running. Fail
+  **closed**: a truststore that is missing its pinned certificates re-prompts the user to trust, it does not
+  auto-trust. The one hazard is that `get()` caches the first answer for the session, so a `location()` call
+  before `Platform.isRunning()` would bind the home-directory copy for good — not reachable, because every
+  caller (the Certificates page, `RepositoryConnector` on each TLS connect) runs well after start-up.
+- `WorkbenchConflictResolution.resolve()` returns `false` when the policy cannot be applied, which means *not
+  resolved* — the project stays flagged and the merge UI opens. The safe direction, and the comment already
+  says so.
+
+Nothing changed. Recording the miss is the point: the sweep that found two real ones also has a denominator.
+
+### A second audit that found nothing, and was deliberately not "fixed"
+
+`StartLocalServerHandler.startLocalServer` raises `LocalServer.markStarting()` **before** scheduling the job and
+clears it on three of the job's exit paths. The shape is exactly the kind that strands a UI: a stuck `starting`
+makes `isBusy()` true forever, which disables Start for the rest of the session — and the source provider reads
+the same flag.
+
+Every path was traced. The two failure returns call `clearStarting()`; `LocalServer.set` clears it before
+anything in `set` can throw; everything after `set` is covered by `isRunning()`. **The one unguarded window is
+`reconcile()` throwing**, and no throw could be reached:
+
+- `LocalServerRegistry.read()` catches everything and returns empty;
+- `ProcessHandle.of` **never throws for any pid**, measured across `-1`, `0`, `Long.MIN_VALUE`,
+  `Long.MAX_VALUE` and `Integer.MAX_VALUE` — all `Optional.empty`. So a corrupt run-record with a nonsense pid
+  cannot get there, which was the most promising candidate;
+- `ReadinessProbe.httpReadyz()` catches `Exception`;
+- `LocalServerController.adopt` throws `IllegalStateException` only when `state.isActive()`, and the reaper
+  hands it a freshly constructed controller;
+- `OperatorEndpoints.setEmbedded` is two field writes.
+
+A `finally` clearing the flag whenever the job ends without a running server is three lines and would close the
+question permanently. **It was not written**, and the reason is this session's own precedent: an unfalsifiable
+assertion shipped here earlier had to be withdrawn, and a fix for a failure nobody can reach is the same thing
+wearing a more useful hat — it cannot be falsified, so nothing would notice if it were wrong or if a later edit
+undid it. Raised here instead, with the search recorded so the next person does not repeat it.
+
+### What this cannot say
+
+**A green sweep is not a green CI run.** `--all` runs what the workflow YAML declares, on this machine, with
+this container's provisioning; it is not GitHub Actions and says nothing about Windows, where the last green is
+still `cb712df`.
+
+**And it says nothing about the two defects this session fixed in the place they bite.** Both the `isBusy`
+reaper guard and the location parse are about paths this gate does not walk — a packaged product install, a
+workspace directory with a space in its name. The 54 checks cover the code; the reports they answer came from a
+machine none of them run on.
+
+**Windows is unchanged** — last green `cb712df`, 11 ledger entries ago.
