@@ -12,7 +12,15 @@
 # workbench-wide, not because anyone let it rot" — and the length is gone. Five entries remain of a list that
 # ran to a dozen, and none of the five is a leftover: two are a stated contract (the scripted history paths),
 # one is deliberate (shareLocal), ONE needs a design rather than a fix (Sync), and one is FIXED and
-# unretirable — see WorkbenchConflictResolution#resolve below, and do not read its presence as a freeze. The
+# unretirable — see WorkbenchConflictResolution#resolve below, and do not read its presence as a freeze.
+#
+# ALL FIVE NOTES WERE RE-DERIVED FROM THE CHAINS, once, because one of them had been wrong. Delete the entries
+# and the guard prints a chain per entry; that is the cheapest audit in this repository and it is what found
+# the Update entry's note explaining it by a cause that had already been fixed. Of the five that remained:
+# shareLocal, Sync and WorkbenchConflictResolution#resolve matched their notes exactly, chain for chain. The
+# two history handlers did not — they carried a refreshAllAsync reason that had been dead since the views
+# cluster was fixed, stated in the present tense. Corrected below.
+# A note that says WHY an entry survives is a hand-maintained claim, and this file holds six of them. The
 # clusters below still
 # describe the shape of the problem, so they stay even where their entries have all cleared; what each cluster
 # DECIDED is the part worth keeping, and a cluster with nothing left in it is the record of a thing finished.
@@ -26,9 +34,14 @@
 #       SIX HAVE GONE: ChangePassword, Connect, ConnectServer, ProjectProperties, OpenModel, OpenVersion —
 #       every handler that made its own round trip and then only reported. What is left of this cluster is
 #       left for a reason, and the reasons are not the same:
-#         - DeleteProject, ImportHistory end by calling ModelRepositoriesView.refreshAllAsync, whose
-#           asyncExec lambda lists projects on the display thread. The handler is fixed; the refresh is the
-#           views cluster below. Read the chain in the failure message and it says so.
+#         - the refreshAllAsync reason is DEAD, and this bullet asserted it in the present tense long after
+#           it was. It read: "DeleteProject, ImportHistory end by calling ModelRepositoriesView.
+#           refreshAllAsync, whose asyncExec lambda lists projects on the display thread." Both handlers
+#           still call it; the lambda no longer reaches the wire, because refresh() now goes through
+#           listBoundServersAsync() — the views-cluster fix below. THE PROOF IS IN THIS FILE: DeleteProject's
+#           only stated reason was that refresh, and DeleteProject is not on the list, so the path through
+#           refreshAllAsync cannot still freeze. Nothing is left of this reason, and ImportHistory stays
+#           listed for the scripted-path bullet alone.
 #         - ExportHistory, ImportHistory also keep an INLINE call on their scripted path (`notify == false`
 #           / `interactive == false`), which that command documents as opening no dialogs — and a progress
 #           dialog is a dialog. The interactive paths are wrapped; the scripted one is a display-thread
@@ -49,8 +62,10 @@
 #           three phases on the calling thread, and fourteen SWTBot tests call it from inside a UI-thread
 #           runnable on purpose — a share that returns before the assertion runs is the point of the test.
 #           Net four entries for one.
-#         - Show*History, Show*Permissions, ClearElementScope, CompareVersions, TagVersion, RemoveTag reach
-#           the wire inside HistoryBrowserView / PermissionsView. They are view fixes wearing handler names.
+#         - Show*History, Show*Permissions, ClearElementScope, CompareVersions, TagVersion, RemoveTag were
+#           "view fixes wearing handler names" — they reached the wire inside HistoryBrowserView /
+#           PermissionsView — and all six are DONE, retired by those views' ViewRefresh cuts rather than by
+#           anything in the handlers. Kept as the record of a thing finished, like the clusters above.
 #         - StartLocalServer is DONE, and it took WorkbenchAdvisor#postStartup with it — TWO ENTRIES FOR ONE
 #           INLINE CALL, which is why they are retired in the same commit. Both ran
 #           LocalServerReaper().reconcile() on the display thread: it probes /readyz when a process's command

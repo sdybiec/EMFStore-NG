@@ -32852,3 +32852,56 @@ note explains why a worker thread and a hopped-back apply are both worse than th
 decisions already taken — removing any of them means changing a stated contract, not writing code.
 
 **Windows is unchanged** — last green `cb712df`, 13 ledger entries ago.
+
+## 2026-11-06 — all five inventory notes re-derived, and two of them were explaining a dead reason
+
+The previous entry ended by writing a lesson into `display-thread-transport-calls.txt`: *read the chain before
+believing the paragraph, including this one.* It had been applied to two of six entries. This applies it to the
+rest, which is the difference between recording a lesson and following it.
+
+**The audit is one command.** Delete the entries, run `DisplayThreadTransportCallsTest`, and it prints a chain
+per entry; put the file back with `git checkout HEAD --`. Five chains, three seconds, and it is the cheapest
+audit in this repository.
+
+### Three notes held exactly
+
+`ShareActions#shareLocal` (→ `WorkspaceActions.sendShare` → the wire), `SyncHandler#execute` (→
+`CommitViewModel.sync` → `RemoteRepositoryService.acquireLock`) and `WorkbenchConflictResolution#resolve` (→
+`PolicyMerge.resolve` → `ControllerSyncGateway.conflicts`) each matched their note chain for chain. The third is
+worth a line: its note says it reaches the wire *through `PolicyMerge` in the kit*, and the chain confirms it —
+and its tail is the same `conflicts()` round trip that the Update fix moved off the thread, arriving here from a
+worker where it is not a freeze. One call, two call sites, two correct and opposite verdicts.
+
+### Two did not, and they had been wrong for a while
+
+The two history handlers carried this bullet, in the present tense: *"DeleteProject, ImportHistory end by
+calling `ModelRepositoriesView.refreshAllAsync`, whose asyncExec lambda lists projects on the display thread.
+The handler is fixed; the refresh is the views cluster below."*
+
+Both handlers still call `refreshAllAsync`. **The lambda no longer reaches the wire**, because `refresh()` now
+goes through `listBoundServersAsync()` — the views-cluster fix the bullet itself points at as future work.
+Checked two ways, and the second is the one worth having: the source says `listBoundServersAsync`, and **the
+file's own data proves it** — `DeleteProject`'s *only* stated reason for being listed was that refresh, and
+`DeleteProject` is not on the list, so the path through `refreshAllAsync` cannot still freeze. A note can be
+falsified by the list it sits above.
+
+The neighbouring bullet had the same tense problem: six handlers (`Show*History`, `Show*Permissions`,
+`ClearElementScope`, `CompareVersions`, `TagVersion`, `RemoveTag`) were described as reaching the wire inside
+`HistoryBrowserView` / `PermissionsView`, and all six were retired when those views were cut over to
+`ViewRefresh`. Both bullets now say what is true, and keep what they used to say — this file is a record, and a
+corrected sentence with no trace of the correction teaches nobody.
+
+So `ImportHistory` and `ExportHistory` stay listed for the scripted-path reason **alone**: `notify == false` /
+`interactive == false` documents those commands as opening no dialogs, and a progress dialog is a dialog.
+
+### What this cannot say
+
+**This audited the notes, not the code.** Every chain was re-derived, so every *reason* is now checked against
+bytecode — but the three accurate notes were accurate already, and nothing about the five entries changed. No
+freeze was fixed here.
+
+**And six hand-maintained claims remain**, one per entry plus the cluster prose. The audit is cheap and was run
+once; it is not a guard, and nothing will tell the next reader that a note has gone stale again. The header now
+says so, and says what to run.
+
+**Windows is unchanged** — last green `cb712df`, 14 ledger entries ago.
