@@ -32961,3 +32961,74 @@ asynchronous, and a synchronous one would be exactly the silent suppression this
 audit, not one performed here.
 
 **Windows is unchanged** — last green `cb712df`, 15 ledger entries ago.
+
+## 2026-11-07 — the Executor wiring audited, the dangerous half guarded, and a falsification I had to redo
+
+The previous entry closed by naming this as the next audit: `detached-callbacks.txt` detaches
+`Executor#execute` unconditionally, and says so itself — *"an Executor MAY be synchronous. This line is a
+statement about how this project wires them, not about the type, and it is the one entry here that a change of
+wiring could falsify."* Audited.
+
+### The wiring is in better shape than the note claimed
+
+Five `execute` sites are reachable from the workbench, and **only one is injectable at all**:
+
+| site | executor | injectable | production wiring |
+|---|---|---|---|
+| `SyncEngine:109,215` | `drainExecutor` | **yes** | `SyncEngineService` → `newSingleThreadExecutor`; every other `new SyncEngine(` is in `SyncEngineTest` |
+| `AutoUpdateManager:98` | `opener` | no | final field, `newSingleThreadExecutor` in place |
+| `PresenceManager:113` | `opener` | no | same |
+| `SpeculationManager:152` | `opener` | no | same |
+| `RepositoryHttpClient:1376,1417` | `reconnector`, `sender` | no | final, constructor, `daemonExecutor()` → `newSingleThreadExecutor` |
+
+Four of five cannot be got wrong by a caller; the fifth has exactly one.
+
+### And the tree does contain a same-thread Executor
+
+`InMemoryNotificationTransport.direct()` is `Runnable::run` — public, documented as *"dispatches on the calling
+thread"*, and explicitly *"Not for a server"*. It hides nothing, for a reason the note never gave: **no
+workbench class references that type**, and its only callers are two tests. That is a fact about today's
+callers rather than about the type, which is precisely the kind of claim this project has learned to derive.
+
+### So the dangerous half is a guard
+
+`nothingTheWorkbenchReachesCreatesASameThreadExecutor` fails if any method the workbench reaches builds an
+`Executor` out of `Runnable::run`. An `invokedynamic` records its SAM in `Call#sam()` and its
+**implementation** in owner/name, so that shape is `sam = Executor#execute` with an implementation of
+`Runnable#run` — recognisable directly, no data flow.
+
+**It carries a positive control**, because its real assertion is that a set is *empty* and a recogniser
+matching nothing would satisfy that for free. So it first asserts the recogniser still finds
+`InMemoryNotificationTransport#direct`. One run proves two things: the recogniser fires, and the
+workbench-reachability filter excludes that site.
+
+### The falsification I had to redo, which is the transferable part
+
+Both halves were falsified — a `Runnable::run` executor injected into `SyncEngineService` reds the guard
+naming `SyncEngineService#rebind`; a broken recogniser reds the **positive control** with its own message
+instead of letting the empty assertion pass.
+
+But the second attempt was **void the first time**, and the reason is a trap `CLAUDE.md` already documents
+from the other direction. Reverting the first injection with `git checkout HEAD --` moved that file's mtime, so
+`CompiledOutput.requireFresh` refused and **all seven tests failed** — including the one I was trying to
+falsify. A red test proved nothing, because it was red for the wrong reason, and only the uniform 7-of-7
+failure gave it away.
+
+**So: when falsifying a guard that reads compiled output, rebuild between injections.** The freshness guard
+sits between the injection and the assertion, and a falsification that skips the rebuild measures the guard
+rather than the claim. Redone from a confirmed-green baseline, both messages arrived as intended, then three
+green repeats at 1.68–1.76 s.
+
+### What this cannot say
+
+**The lambda spellings are not covered.** `r -> r.run()` and friends compile to a `lambda$` implementation
+whose body calls `Runnable#run`, which needs the body read rather than the handle. A grep finds none in this
+tree, so the method-reference form covers everything present — but "everything present" is a statement about
+today, exactly like the note this guard replaced.
+
+**And nothing was audited about `ScheduledExecutorService`.** Several exist (`LEASE_KEEPER`,
+`ConnectivityMonitor`'s heartbeat, `BufferedProjection`'s scheduler), and they are not in
+`detached-callbacks.txt` at all — so the graph follows them, which is the safe direction and the reason they
+were out of scope here.
+
+**Windows is unchanged** — last green `cb712df`, 16 ledger entries ago.
