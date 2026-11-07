@@ -641,6 +641,65 @@ class DisplayThreadTransportCallsTest {
                         + "stop detaching Executor#execute and detach the specific wirings instead.");
     }
 
+    /**
+     * A declared consumer that is <b>our own method</b> only runs the callback elsewhere if it hands it onward,
+     * so this asserts that it does.
+     *
+     * <h2>The remaining hand-maintained claim in that file</h2>
+     * Seven of its nine entries are somebody else's code, safe by a type's contract or because a thread is a
+     * thread. The two guarded already were the wiring-dependent ones. That leaves the entries that are
+     * <em>ours</em> — where the declaration is a statement about a method in this tree, and an edit to that
+     * method can falsify it with nothing looking. {@code UserManagementView#run} is the live one: its javadoc
+     * says <i>"Runs one admin write off the display thread"</i>, and it is true only because the body forwards
+     * to {@code BackgroundWork.run}. Rewrite it to call the admin API inline and the declaration starts cutting
+     * four handlers' callbacks out of the graph, silently.
+     *
+     * <h2>The group is derived from the data, not from the comments</h2>
+     * {@code detached-callbacks.txt} is one flat list; its two halves — IT RUNS ELSEWHERE and IT IS STORED —
+     * live in prose. But the discriminator is in the data: every stored entry is a {@code <init>} (a
+     * constructor cannot run anything later) and every runs-elsewhere entry is not. So "ours, and expected to
+     * fork" is {@code com/vellum/} or {@code com/humanfactor/} and not a constructor, which needs no second
+     * list to maintain.
+     *
+     * <p>Forwarding counts when the body calls a cut utility ({@link #UTILITIES}, whose statics are the derived
+     * cut) or another declared consumer — the second because a chain of two of ours is still a fork, and
+     * requiring {@code BackgroundWork} by name would forbid it for no reason.
+     */
+    @Test
+    void everyDeclaredConsumerOfOursHandsTheCallbackOnward() throws IOException {
+        CallGraph graph = graph(true);
+        List<String> declared = lines(detachedFile());
+        Set<String> mustFork = new TreeSet<>();
+        for (String entry : declared) {
+            boolean ours = entry.startsWith("com/vellum/") || entry.startsWith("com/humanfactor/");
+            if (ours && !entry.endsWith("#<init>")) {
+                mustFork.add(entry);
+            }
+        }
+
+        Set<String> forwarding = new TreeSet<>();
+        for (CallGraph.Site site : graph.callsMatching(call -> call.owner() != null
+                && (UTILITIES.contains(call.owner())
+                        || declared.contains(call.owner() + "#" + call.name())))) {
+            forwarding.add(site.in().owner() + "#" + site.in().name());
+        }
+
+        Set<String> inlining = new TreeSet<>(mustFork);
+        inlining.removeAll(forwarding);
+        assertEquals(Set.of(), inlining,
+                "these are declared in " + DETACHED + " as running a callback elsewhere, and they are OUR "
+                        + "methods, and their bodies hand the callback to nothing that does. A declaration like "
+                        + "that cuts every caller's callback out of the graph, so a freeze inside one stops "
+                        + "appearing in " + INVENTORY + " with nothing to say so. Either forward to "
+                        + "BackgroundWork / ViewRefresh (or another declared consumer), or remove the line and "
+                        + "let the graph follow the callback where it actually runs.");
+        assertFalse(mustFork.isEmpty(),
+                "no entry in " + DETACHED + " is one of our own non-constructor methods, so this check is "
+                        + "asserting over an empty set. Either every runs-elsewhere consumer is now somebody "
+                        + "else's code — in which case this test is dead and should go — or the entries have "
+                        + "stopped being spelled owner#name and the filter above no longer recognises them.");
+    }
+
     private static Path resource(String name) {
         return repoRoot().resolve("repository-integration-tests").resolve("src").resolve("test")
                 .resolve("resources").resolve(name);

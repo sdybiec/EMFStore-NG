@@ -75,6 +75,14 @@
 #       Enable/Disable and Delete, and its own javadoc states the contract: "Runs one admin write off the
 #       display thread, then re-lists." Listed rather than inlined four times, because four copies of a
 #       BackgroundWork call would be worse code bought with one fewer line of data.
+#       THE ONLY ENTRY HERE THAT IS OUR OWN CODE AND RUNS SOMETHING, so it is the only one an edit in this tree
+#       can falsify: the contract holds because the body forwards to BackgroundWork.run, and rewriting it to
+#       call the admin API inline would start cutting four handlers' callbacks out of the graph silently.
+#       everyDeclaredConsumerOfOursHandsTheCallbackOnward derives that instead of trusting the javadoc — it
+#       requires every declared consumer of ours that is NOT a constructor to hand the callback to a cut
+#       utility or to another declared consumer. The constructor test is the data's own discriminator for the
+#       two halves of this file: a constructor cannot run anything later, which is what puts the two <init>
+#       entries below in the STORED half and everything above in this one.
 #   java/lang/Thread#<init>
 #       a thread is a thread. LocalServer hands LocalServer::stopIfRunning to a JVM shutdown hook.
 #
