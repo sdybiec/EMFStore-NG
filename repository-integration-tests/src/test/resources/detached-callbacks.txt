@@ -18,8 +18,20 @@
 #       `run(true, false, …)` — fork=true, which JFace documents as running the operation in a non-UI thread
 #       while the wizard shows its own progress. It is the same mechanism BackgroundWork is built on
 #       (ProgressMonitorDialog.run(true, …)), reached through the wizard the user already has open instead of a
-#       second modal window on top of it. MergeWizard#performFinish is the only caller; it left the inventory
-#       in the commit that added this line.
+#       second modal window on top of it. MergeWizard#performFinish left the inventory in the commit that added
+#       this line.
+#       THIS NOTE SAID "THE ONLY CALLER" AND THERE WERE TWO. EXTLibraryModelWizard, in the vendored
+#       org.eclipse.emf.examples.library.editor bundle, calls getContainer().run(FALSE, false, operation) — and
+#       that bundle IS among the scanned roots, because the scan takes every repository-rcp module with Java in
+#       it. Nothing hid behind it, for a reason this note never gave: the operation it forks is built from EMF
+#       classes, and the graph only follows callees under com/humanfactor/emf/ or com/vellum/. THE SAFETY WAS A
+#       SCOPE PROPERTY, NOT THE fork=true CITED HERE.
+#       So the claim is now derived instead of asserted: theOnlyCallerOfTheWizardContainersForkingRunIsThe
+#       OneWhoseForkFlagWasRead fails if any com.vellum class other than MergeWizard#performFinish calls this
+#       method. A second caller is not a defect — it is a place someone has to open and check the first
+#       argument, which is what that failure says. This is the weakest entry in this file for the reason
+#       busyCursorWhile below is the strongest: there, the TYPE guarantees the fork and there is no parameter
+#       to get wrong; here, fork is an argument the data cannot read.
 #   org/eclipse/ui/progress/IProgressService#busyCursorWhile
 #       THE STRONGEST ENTRY IN THIS FILE, because the type says it and not the call site. Its javadoc, quoted:
 #       "Set the cursor to busy and run the runnable in a non-UI Thread. The calling thread will be blocked for

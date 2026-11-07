@@ -520,6 +520,59 @@ class DisplayThreadTransportCallsTest {
         return resource(INVENTORY);
     }
 
+    /**
+     * {@code IWizardContainer#run} is declared detached on the strength of ONE CALL SITE passing
+     * {@code fork=true}, so this asserts that it is still the only one of ours.
+     *
+     * <h2>Why this entry and not the others</h2>
+     * {@code detached-callbacks.txt} calls {@code IProgressService#busyCursorWhile} its strongest entry
+     * because the <em>type</em> guarantees the fork — "run the runnable in a non-UI Thread" — with no
+     * parameter to get wrong. {@code IWizardContainer#run} is the opposite: {@code run(false, …)} runs the
+     * operation on the <b>calling</b> thread, which in a wizard is the display thread. The declaration is
+     * per-method, and {@code fork} is an argument this graph does not read, so the entry is only as safe as
+     * the call sites behind it.
+     *
+     * <h2>The note said "the only caller" and there were two</h2>
+     * That claim was false when this test was written: {@code EXTLibraryModelWizard}, in the vendored
+     * {@code org.eclipse.emf.examples.library.editor} bundle, calls {@code getContainer().run(false, false,
+     * operation)} — and that bundle IS among the scanned roots, because the scan takes every
+     * {@code repository-rcp} module with Java in it. Nothing hid behind it, for a reason the note never gave:
+     * the operation it forks is built from EMF classes, and this graph only follows callees under
+     * {@code com/humanfactor/emf/} or {@code com/vellum/}. The safety was a <em>scope</em> property, not the
+     * {@code fork=true} the note cited — which is the same failure as an inventory note explaining an entry by
+     * a cause that had already been fixed.
+     *
+     * <p>So the claim worth holding is the narrow one: among OUR classes, that method has exactly one caller,
+     * and it is the one whose {@code fork=true} was read by hand. A second caller is not a defect — it is a
+     * place someone has to go and check the first argument, which is what this failure says.
+     *
+     * <h2>What it does not cover</h2>
+     * A transport-reaching lambda of ours handed to somebody <em>else's</em> {@code run(false, …)} would still
+     * be cut, and no caller of ours would appear. That needs the argument, and reading constant operands is
+     * more than {@link ClassFile} does today. Named rather than built, because nothing in this tree does it.
+     */
+    @Test
+    void theOnlyCallerOfTheWizardContainersForkingRunIsTheOneWhoseForkFlagWasRead() throws IOException {
+        CallGraph graph = graph(true);
+        Set<String> ourCallers = new TreeSet<>();
+        for (CallGraph.Site site : graph.callsMatching(
+                call -> "org/eclipse/jface/wizard/IWizardContainer".equals(call.owner())
+                        && "run".equals(call.name()))) {
+            if (site.in().owner().startsWith("com/vellum/")) {
+                ourCallers.add(site.in().owner() + "#" + site.in().name());
+            }
+        }
+
+        assertEquals(Set.of("com/vellum/workbench/ui/dialogs/MergeWizard#performFinish"), ourCallers,
+                "detached-callbacks.txt declares IWizardContainer#run as running its callback elsewhere, and "
+                        + "that is true only of run(fork=true, …) — run(false, …) runs it on the calling "
+                        + "thread, which in a wizard is the display thread. The declaration is per-method and "
+                        + "this graph does not read the fork argument, so a new caller has to be checked by "
+                        + "hand: open it, confirm the first argument is true, and add it here. If it passes "
+                        + "false and hands over a callback that reaches the network, the detachment is hiding "
+                        + "a freeze and the right fix is at that call site.");
+    }
+
     private static Path resource(String name) {
         return repoRoot().resolve("repository-integration-tests").resolve("src").resolve("test")
                 .resolve("resources").resolve(name);
