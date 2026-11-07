@@ -32905,3 +32905,59 @@ once; it is not a guard, and nothing will tell the next reader that a note has g
 says so, and says what to run.
 
 **Windows is unchanged** — last green `cb712df`, 14 ledger entries ago.
+
+## 2026-11-07 — the same audit on the file where being wrong hides a freeze
+
+The inventory's notes turned out stale, so its sibling got the same treatment. **`detached-callbacks.txt` is
+the higher-stakes file**: the inventory's notes merely *explain* entries, while this one declares where the call
+graph **stops looking**. A wrong note misleads a reader; a wrong line here suppresses an entry.
+
+### Eight of nine are safe for a reason the data carries
+
+A thread is a thread (`Thread#<init>`); an Eclipse job runs on a worker (`Job#create`);
+`IProgressService#busyCursorWhile` is guaranteed by its own javadoc — *"run the runnable in a non-UI Thread"* —
+with no parameter to get wrong, which is why the file already calls it the strongest entry; the two
+`<init>` stores are handled by rule 4; `UserManagementView#run` states its contract in its javadoc; and the
+`Executor` pair the file itself flags as *"the one entry here that a change of wiring could falsify"*.
+
+### The ninth was the weak one, and the file knew it without knowing why
+
+`IWizardContainer#run` is declared detached on the strength of **one call site passing `fork=true`**, because
+`run(false, …)` runs the operation on the **calling** thread — in a wizard, the display thread. The declaration
+is per-method and `fork` is an argument the graph does not read.
+
+**Its note said "MergeWizard#performFinish is the only caller" and there were two.** `EXTLibraryModelWizard`,
+in the vendored `org.eclipse.emf.examples.library.editor` bundle, calls
+`getContainer().run(false, false, operation)` — and **that bundle is among the scanned roots**, because
+`declaredJavaModules()` takes every `repository-rcp` module with Java in it.
+
+Nothing was hidden, for a reason the note never gave: the operation it forks is built from EMF classes, and the
+graph only follows callees under `com/humanfactor/emf/` or `com/vellum/`. **The safety was a scope property,
+not the `fork=true` the note cited.** That is the same shape as the inventory note that explained an entry by a
+cause already fixed — a justification that reads as true and is not the one load-bearing.
+
+### So the claim is derived now
+
+`theOnlyCallerOfTheWizardContainersForkingRunIsTheOneWhoseForkFlagWasRead` fails if any `com.vellum` class other
+than `MergeWizard#performFinish` calls that method. A second caller is **not** a defect — it is a place someone
+has to open and read the first argument — and the failure message says that, and says what to do if the
+argument turns out to be `false`.
+
+Falsified: a second caller injected into `MergeWizard` passing `fork=false` reds it, naming the method —
+*expected `[MergeWizard#performFinish]` but was `[MergeWizard#injectedSecondCaller,
+MergeWizard#performFinish]`*. Reverted with `git checkout HEAD --`, the `ui` bundle rebuilt, then three green
+repeats at 1.56–1.66 s. No manifest row: a Tycho build.
+
+### What this cannot say
+
+**It does not read the fork argument, so it does not close the hole it describes.** A transport-reaching lambda
+of ours handed to somebody *else's* `run(false, …)` would still be cut, with no caller of ours to notice.
+That needs constant-operand reading, which is more than `ClassFile` does; named rather than built, because
+nothing in this tree does it.
+
+**And the `Executor` pair is still a hand-checked claim.** The file says so itself, and this entry did not
+audit the wiring behind it — every production `Executor` feeding a followed `execute` would have to be shown
+asynchronous, and a synchronous one would be exactly the silent suppression this file risks. That is the next
+audit, not one performed here.
+
+**Windows is unchanged** — last green `cb712df`, 15 ledger entries ago.
