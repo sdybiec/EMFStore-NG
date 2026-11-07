@@ -3,9 +3,15 @@ package com.humanfactor.emf.repository.clientkit.sync;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
+import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
+import com.humanfactor.emf.repository.client.workspace.RebasingPush;
+import com.humanfactor.emf.repository.client.workspace.SyncRetry;
+import com.humanfactor.emf.repository.version.VersionId;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * Backs the Commit dialog (drill-down {@code vellum-rcp-commit-update-dialogs.md} §3, §5): previews the canonized
@@ -79,5 +85,68 @@ public final class CommitViewModel {
             history.record(message);
         }
         return result;
+    }
+
+    /**
+     * The optimistic alternative to {@link #sync}: commit onto the head, rebasing for as many rounds as the head
+     * keeps moving, under {@link RebasingPush}.
+     *
+     * <p><b>Why a host would prefer this to {@code sync}.</b> {@code sync} is an update-then-commit inside the
+     * server's lock, so it cannot interleave — and it holds that lock across two round trips. This holds no lock
+     * at all: {@code commit} is lock-free and the loop pays for a lost race with a retry rather than with a
+     * tenure. It is the shape the browser tier defaults to, for a reason that is not latency — committing first
+     * is what makes recovery after an uncertain commit exactly-once (spec §14.3). See
+     * {@code docs/design/the-workbench-sync-lock.md}.
+     *
+     * <p><b>Why {@code update} is a parameter and not {@code gateway::update}.</b> Because an update
+     * <em>mutates the local model</em>, and a host that serialises model writes onto one thread cannot have the
+     * loop do that wherever the loop happens to be running. The Vellum workbench runs this whole call on a
+     * worker and marshals the apply back onto its display thread — {@code SyncGateway} offers
+     * {@code fetchUpdate} / {@code applyUpdate} precisely so the round trip and the mutation can go to different
+     * threads. A headless caller with no such rule passes {@link #push(String, String, VersionId)}, which uses
+     * the gateway's own update.
+     *
+     * @param base what to answer when there was nothing pending; the gateway cannot supply it
+     * @return the version the commit landed on
+     * @throws com.humanfactor.emf.repository.client.workspace.PushConflictException the policy declined a merge;
+     *         carries the live inbox, so an interactive host can open a merge over it instead of reporting text
+     * @throws com.humanfactor.emf.repository.client.workspace.SyncNotConvergedException the budget was spent
+     */
+    public VersionId push(String author, String message, VersionId base, Supplier<UpdateResult> update,
+                          SyncRetry retry) {
+        return push(author, message, base, update, retry, Instant.now());
+    }
+
+    /** {@link #push(String, String, VersionId, Supplier, SyncRetry)} with an explicit timestamp (test-friendly). */
+    public VersionId push(String author, String message, VersionId base, Supplier<UpdateResult> update,
+                          SyncRetry retry, Instant timestamp) {
+        Objects.requireNonNull(update, "update");
+        VersionId landed = RebasingPush.run("sync", projectId, new RebasingPush.Steps() {
+            @Override public CommitResult commit() {
+                return gateway.commit(new LogMessage(author, timestamp, message));
+            }
+
+            @Override public UpdateResult update() {
+                return update.get();
+            }
+
+            @Override public ConflictInbox conflicts() {
+                return gateway.conflicts();
+            }
+
+            @Override public VersionId baseVersion() {
+                return base;
+            }
+        }, retry);
+        // Recorded only once the push has landed, which is the same rule commit() and sync() follow: a message
+        // the server never took is not a message the user sent. A rebase round that commits on the third attempt
+        // records once, not three times, because this is outside the loop.
+        history.record(message);
+        return landed;
+    }
+
+    /** {@link #push(String, String, VersionId, Supplier, SyncRetry)} using the gateway's own update and budget. */
+    public VersionId push(String author, String message, VersionId base) {
+        return push(author, message, base, gateway::update, SyncRetry.defaults());
     }
 }

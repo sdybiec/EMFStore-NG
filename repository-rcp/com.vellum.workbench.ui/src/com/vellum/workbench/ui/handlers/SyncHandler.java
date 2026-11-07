@@ -1,9 +1,15 @@
 package com.vellum.workbench.ui.handlers;
 
+import com.humanfactor.emf.repository.client.PendingUpdate;
 import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
+import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.progress.OperationAbandoned;
+import com.humanfactor.emf.repository.client.progress.ProgressSink;
+import com.humanfactor.emf.repository.client.workspace.PushConflictException;
+import com.humanfactor.emf.repository.client.workspace.SyncNotConvergedException;
+import com.humanfactor.emf.repository.client.workspace.SyncRetry;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
+import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
 import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
@@ -20,6 +26,7 @@ import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.window.Window;
+import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.handlers.HandlerUtil;
 
@@ -80,28 +87,58 @@ public final class SyncHandler extends AbstractHandler {
             int uploaded = BackgroundWork.abandonable(shell,
                     "Uploading attachments for " + project.projectId() + "…", blobs::uploadPending);
             String base = space.baseVersion().value(); // the version this sync applies onto (M10 §5 range)
-            // STILL ON THE DISPLAY THREAD, and this one is not simply waiting for the fetch/apply split.
+            // OFF THE DISPLAY THREAD, which it was not, and by a different route than the rest of this campaign.
             //
-            // Sync is a locked update-then-commit: the server holds a fleet-wide lock across the whole call, and
-            // the update inside it mutates the model. Running it on a worker thread races editing; hopping the
-            // apply back onto this loop would hold that lock while queueing behind the SWT event queue, which is
-            // worse — every other writer in the fleet waits on this workbench's repaints. Neither is an
-            // improvement on a freeze, so Sync keeps its freeze until it has an answer that is one.
-            SyncResult result = WorkbenchSession.tracedVersioned("sync", project.projectId(), base,
-                    () -> commit.sync(author, dialog.message()), r -> r.status().name(),
-                    r -> r.isConflict() ? null : r.version().value());
-            if (result.isConflict()) {
-                MessageDialog.openWarning(shell, "Sync — conflict",
-                        "Incoming changes conflict with your local changes on " + project.projectId()
-                                + ". Your workspace is unchanged.\n\n"
-                                + "Update " + project.projectId() + " to merge the incoming changes (resolving in the "
-                                + "Merge Wizard), then Sync again.");
-            } else {
-                BlobActions.refreshNavigator(event);
-                String blobNote = uploaded > 0 ? " (" + uploaded + " blob(s) uploaded)" : "";
-                MessageDialog.openInformation(shell, "Sync",
-                        "Synced " + project.projectId() + " at " + result.version().value() + blobNote + ".");
-            }
+            // This used to call CommitViewModel.sync -- a locked update-then-commit, the server holding the
+            // project's lock across two round trips -- inline. Both obvious fixes were dead ends and the comment
+            // that stood here said so: a worker races editing because the update mutates the model, and hopping
+            // the apply back would hold the lock behind the SWT event queue, which the kit itself refuses one
+            // layer down (sync(log, policy) throws on an InteractiveMergePolicy for exactly that reason).
+            //
+            // The way out is to stop holding a lock. push() commits optimistically and rebases when the head
+            // moved, so there is no tenure to hold across anything -- RebasingPush, reached here through
+            // CommitViewModel, and the same loop WorkspaceProject.push has always used. It is also the shape the
+            // browser tier defaults to, and not for latency: committing first is what makes recovery after an
+            // uncertain commit exactly-once. docs/design/the-workbench-sync-lock.md is the decision.
+            //
+            // The update inside the loop still mutates the model, so it still belongs on this thread: the
+            // lambda below fetches on the worker and hops ONLY the apply back with syncExec, inside the modal
+            // dialog BackgroundWork opened -- the division UpdateHandler already makes, now reused rather than
+            // repeated.
+            final Display display = shell.getDisplay();
+            final String message = dialog.message();
+            VersionId landed = BackgroundWork.reporting(shell, "Syncing " + project.projectId() + "…", progress ->
+                    WorkbenchSession.tracedVersioned("sync", project.projectId(), base,
+                            () -> commit.push(author, message, space.baseVersion(), () -> {
+                                progress.begin("Rebasing onto incoming changes", ProgressSink.UNKNOWN);
+                                PendingUpdate fetched = gateway.fetchUpdate();
+                                progress.done();
+                                UpdateResult[] applied = new UpdateResult[1];
+                                display.syncExec(() -> applied[0] = gateway.applyUpdate(fetched, progress));
+                                return applied[0];
+                            }, SyncRetry.defaults()),
+                            version -> "SYNCED", VersionId::value));
+            BlobActions.refreshNavigator(event);
+            String blobNote = uploaded > 0 ? " (" + uploaded + " blob(s) uploaded)" : "";
+            MessageDialog.openInformation(shell, "Sync",
+                    "Synced " + project.projectId() + " at " + landed.value() + blobNote + ".");
+        } catch (PushConflictException conflicted) {
+            // The same outcome the locked sync reported as SyncResult.isConflict(), arriving as an exception
+            // because the loop cannot answer with a version it never landed. The inbox is on the exception, so
+            // opening the Merge Wizard straight from here is available and deliberately not done in this commit:
+            // it changes what Sync does, where everything above only changes which thread it does it on.
+            MessageDialog.openWarning(shell, "Sync — conflict",
+                    "Incoming changes conflict with your local changes on " + project.projectId()
+                            + ". Your workspace is unchanged.\n\n"
+                            + "Update " + project.projectId() + " to merge the incoming changes (resolving in the "
+                            + "Merge Wizard), then Sync again.");
+        } catch (SyncNotConvergedException busy) {
+            // New, and only reachable now: the locked sync could not run out of attempts because it did not
+            // retry. Other clients kept landing versions faster than this one could rebase onto them.
+            MessageDialog.openInformation(shell, "Sync — still busy",
+                    project.projectId() + " is being changed faster than this workspace could rebase onto it: "
+                            + busy.getMessage() + "\n\nYour local changes are unchanged and still pending. Try "
+                            + "again, or Update and Commit when the project is quieter.");
         } catch (OperationAbandoned stopped) {
             // Ahead of the catch-all: a stop is not a failure, and "Could not sync" over a deliberate one is a
             // misreport of exactly the kind §4 says makes a stop button worse than no stop button.

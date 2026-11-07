@@ -1,7 +1,12 @@
 # The workbench's Sync holds a lock on the display thread
 
-*For whoever decides whether that stays true. Nothing here is implemented — this note exists because the
-decision needs inputs, and the inputs turned out to be measurable.*
+*The decision was taken and **option C is implemented**: the workbench's Sync no longer holds a lock and no
+longer runs on the display thread. `SyncHandler#execute` has left
+`display-thread-transport-calls.txt`, which is now four entries, none of them reachable by a fix.*
+
+*This note is kept as written — the argument, the options, the measurement, and its own mid-course correction —
+because what it was for was making the decision checkable, and a note rewritten after the fact to look like it
+always knew is worth nothing. §9 records what was built.*
 
 `SyncHandler#execute` is the last entry on `display-thread-transport-calls.txt` that a fix could remove. The
 other four are stated contracts or a derived false positive; this one the inventory describes as needing *"a
@@ -178,3 +183,30 @@ already shows on a conflict.* That is the whole of it. The first version of this
 operation does not exist in Java", which was simply false — see §4. The decision is smaller than this note
 first made it look, and the correction is left visible because a design note that quietly grew easier is one
 nobody can audit.
+
+
+---
+
+## 9. What was built
+
+**Option C, as §5 restates it.** The loop moved out of `WorkspaceProject#push` into `RebasingPush`, which takes
+its four steps as an interface and knows neither stack; `WorkspaceProject#push` delegates to it with behaviour
+unchanged (252 `repository-client` tests green across the move). `CommitViewModel#push` is the kit-side caller,
+and `SyncHandler` runs it under `BackgroundWork`.
+
+**No new gateway method was needed**, as §5 predicted: `SyncGateway` already exposed `commit`, `update` and
+`conflicts`.
+
+**The one thing §5 did not anticipate**: the update inside the loop still mutates the model, so it cannot simply
+go to the worker with the rest. `CommitViewModel#push` therefore takes the update as a **parameter** — the
+workbench passes a lambda that fetches on the worker and marshals only the apply back with `syncExec`, which is
+the division `UpdateHandler` already made, and a headless caller passes the gateway's own `update`. That is why
+the signature has a `Supplier<UpdateResult>` in it rather than reading one off the gateway.
+
+**A failure mode arrived with the retry.** `SyncNotConvergedException` could not happen before, because the
+locked sync did not retry. The handler reports it as *"still busy"* and leaves the pending intact.
+
+**And one thing was deliberately not done.** `PushConflictException` carries the live inbox, so Sync could open
+the Merge Wizard directly instead of telling the user to Update first. It still tells them, because that
+changes what Sync *does*, where everything else here changed only which thread it does it on. The inbox is on
+the exception whenever somebody wants that.

@@ -143,41 +143,31 @@ public final class WorkspaceProject {
      * optimistic commit is only worth retrying against the head that refused it.
      */
     public VersionId push(String message, HeadlessMergePolicy policy, SyncRetry retry) {
-        SyncRetry.Budget budget = retry.begin();
-        while (budget.mayAttempt()) {
-            budget.attempted();
-            CommitResult r = sdk.commit(name, message);
-            switch (r.status()) {
-                case COMMITTED -> { return r.newVersion(); }
-                case NOTHING_TO_COMMIT -> { return baseVersion(); }
-                case INVALID -> throw new IllegalStateException(
-                        "commit of '" + name + "' was invalid: " + r.violations());
-                case REJECTED -> {
-                    // Not every rejection wants an update. A commit refused because another client holds the sync
-                    // lock is not stale — the head has not moved, and updating is a round trip that returns
-                    // UP_TO_DATE and changes nothing. Only the wait helps, so take it and re-commit. This is the
-                    // distinction CommitRejectedException.Reason exists for; before it, both refusals were one
-                    // REJECTED and this loop had to answer them identically.
-                    if (r.isLockedByOther()) {
-                        if (!budget.pause(SyncWait.Cause.lockHeld("push", name, null, null))) {
-                            break;
-                        }
-                        continue;
-                    }
-                    UpdateResult u = sdk.update(name, policy);
-                    if (u.status() == UpdateResult.Status.CONFLICT) {
-                        throw new PushConflictException(name, conflicts());
-                    }
-                    // UPDATED / MERGED / UP_TO_DATE → head advanced. Wait before re-committing: without the
-                    // pause every contender re-asks the instant the winner lands, and none of them converges.
-                    if (!budget.pause(SyncWait.Cause.headMoved("push", name))) {
-                        break; // interrupted — let the interrupt stand rather than spinning through it
-                    }
-                }
+        // The loop itself is RebasingPush, which takes the four steps below and knows neither stack. It was this
+        // method's body until the workbench needed the same thing through SyncGateway and could not reach it --
+        // see that class, and docs/design/the-workbench-sync-lock.md. The behaviour here is unchanged; what
+        // moved is where it lives.
+        return RebasingPush.run("push", name, new RebasingPush.Steps() {
+            @Override public CommitResult commit() {
+                return sdk.commit(name, message);
             }
-        }
-        sdk.recordRetriesExhausted(name);
-        throw new SyncNotConvergedException("push", name, budget.attempts(), budget.elapsed());
+
+            @Override public UpdateResult update() {
+                return sdk.update(name, policy); // the policy binds here; the loop never sees one
+            }
+
+            @Override public ConflictInbox conflicts() {
+                return WorkspaceProject.this.conflicts();
+            }
+
+            @Override public VersionId baseVersion() {
+                return WorkspaceProject.this.baseVersion();
+            }
+
+            @Override public void retriesExhausted() {
+                sdk.recordRetriesExhausted(name);
+            }
+        }, retry);
     }
 
     /** {@link #push(String, HeadlessMergePolicy)} under the {@link #DEFAULT_MERGE_POLICY}. */

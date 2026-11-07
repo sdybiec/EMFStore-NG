@@ -10,17 +10,23 @@
 #
 # THIS FILE USED TO OPEN BY EXPLAINING ITS OWN LENGTH — "the list is long because the property is
 # workbench-wide, not because anyone let it rot" — and the length is gone. Five entries remain of a list that
-# ran to a dozen, and none of the five is a leftover: two are a stated contract (the scripted history paths),
-# one is deliberate (shareLocal), ONE needs a design rather than a fix (Sync), and one is FIXED and
-# unretirable — see WorkbenchConflictResolution#resolve below, and do not read its presence as a freeze.
+# ran to a dozen, and none of the four is a leftover: two are a stated contract (the scripted history paths),
+# one is deliberate (shareLocal), and one is FIXED and unretirable — see WorkbenchConflictResolution#resolve
+# below, and do not read its presence as a freeze.
 #
-# ALL FIVE NOTES WERE RE-DERIVED FROM THE CHAINS, once, because one of them had been wrong. Delete the entries
+# NOTHING HERE IS WAITING FOR A FIX ANY MORE. That is new, and it is the end of this campaign rather than a
+# pause in it: every line left is a decision somebody took, and removing one means changing what the workbench
+# promises, not moving a call. Sync was the last that a fix could reach and it is gone — see its cluster below.
+# A line that APPEARS from here is a regression, not a backlog item.
+#
+# EVERY NOTE WAS RE-DERIVED FROM THE CHAINS, once, because one of them had been wrong. Delete the entries
 # and the guard prints a chain per entry; that is the cheapest audit in this repository and it is what found
 # the Update entry's note explaining it by a cause that had already been fixed. Of the five that remained:
 # shareLocal, Sync and WorkbenchConflictResolution#resolve matched their notes exactly, chain for chain. The
 # two history handlers did not — they carried a refreshAllAsync reason that had been dead since the views
 # cluster was fixed, stated in the present tense. Corrected below.
-# A note that says WHY an entry survives is a hand-maintained claim, and this file holds six of them. The
+# A note that says WHY an entry survives is a hand-maintained claim, and this file holds one per entry.
+# (That audit covered five entries. Sync has gone since, so four of the five it checked remain.) The
 # clusters below still
 # describe the shape of the problem, so they stay even where their entries have all cleared; what each cluster
 # DECIDED is the part worth keeping, and a cluster with nothing left in it is the record of a thing finished.
@@ -159,11 +165,31 @@
 #           when it is already off the display thread. That direct path is a real edge to the wire, so the
 #           graph reports it, correctly. No rule can retire this one: whether a branch runs on the display
 #           thread is a runtime fact, and this file is derived from bytecode.
-#   SyncHandler#execute
-#       argued in place, in the source, at length: Sync is a locked update-then-commit, the server holds a
-#       fleet-wide lock across the whole call, and the note there says why a worker thread races editing while
-#       hopping the apply back would hold that lock behind the SWT event queue. Neither is an improvement on a
-#       freeze. This is the ONE entry left whose removal needs a design rather than a fix.
+#   SyncHandler#execute is DONE, and it is the only entry here that needed a DECISION rather than a fix.
+#       What it used to say: Sync is a locked update-then-commit, the server holds the project's lock across the
+#       whole call, a worker thread races editing because the update mutates the model, and hopping the apply
+#       back would hold that lock behind the SWT event queue. All of that was true, and both ways out were
+#       dead ends, which is why this sat here while everything around it cleared.
+#
+#       THE WAY OUT WAS TO STOP HOLDING A LOCK, not to move one. CommitViewModel#push commits optimistically and
+#       rebases when the head moved, so there is no tenure to hold across anything, and its commit is lock-free
+#       — which is what takes the whole call off this thread. Three things made that a decision somebody could
+#       take rather than a judgement call, and all three are in docs/design/the-workbench-sync-lock.md:
+#         - the kit ALREADY refuses the rejected option one layer down. sync(log, policy) throws on an
+#           InteractiveMergePolicy because "it would hold the sync lock across user prompts", and holding it
+#           across the event loop is the same thing. That error message also names the alternative.
+#         - the browser tier settled the identical trade-off in the OPPOSITE direction, and not for latency:
+#           committing first is what makes recovery after an uncertain commit exactly-once.
+#         - HundredClientContentionBenchmarkTest already ran both modes side by side, so the contention half was
+#           measured rather than argued. Optimistic needed fewer attempts per landed edit in all four pairs.
+#       The loop is RebasingPush, which was WorkspaceProject#push's body and is now neither stack's — the same
+#       composition, reachable from both, rather than a second copy.
+#
+#       THE UPDATE INSIDE THE LOOP STILL MUTATES THE MODEL, so it still runs on the display thread: the handler
+#       fetches on the worker and hops only the apply back with syncExec, which is UpdateHandler's division
+#       reused. If that ever stops being true, this entry comes back and it will be right to.
+#       One new failure mode arrived with the retry: SyncNotConvergedException, which the locked sync could not
+#       produce because it did not retry. The handler reports it as "still busy" and leaves the pending intact.
 #       THE DESIGN IS NOW WRITTEN, and the decision is what is open: docs/design/the-workbench-sync-lock.md.
 #       Three things in it are worth knowing before touching this entry. Hopping the apply back is ruled out by
 #       an invariant the kit ALREADY enforces -- sync(log, policy) throws on an InteractiveMergePolicy because
@@ -222,5 +248,4 @@
 com/vellum/workbench/emf/ExportHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/emf/ImportHistoryHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/actions/ShareActions#shareLocal(Lcom/vellum/workbench/ui/session/RepositorySession;Lcom/humanfactor/emf/repository/clientkit/WorkspaceView;Lcom/humanfactor/emf/repository/clientkit/ProjectSpaceView;Ljava/lang/String;Ljava/lang/String;)Lcom/humanfactor/emf/repository/version/VersionId;
-com/vellum/workbench/ui/handlers/SyncHandler#execute(Lorg/eclipse/core/commands/ExecutionEvent;)Ljava/lang/Object;
 com/vellum/workbench/ui/services/WorkbenchConflictResolution#resolve(Ljava/lang/String;Lcom/humanfactor/emf/repository/clientkit/sync/SyncGateway;Ljava/lang/String;)Z
