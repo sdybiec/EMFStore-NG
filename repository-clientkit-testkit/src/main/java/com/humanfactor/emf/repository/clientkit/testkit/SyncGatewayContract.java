@@ -295,4 +295,26 @@ public abstract class SyncGatewayContract {
         // The default is by-id; a production binding overrides it. Either way the view-models may call it.
         assertNotNull(gateway(Scenario.CLEAN).names(), "the change tree always has a base resolver to fall back on");
     }
+
+    // ---- giving up -----------------------------------------------------------------------------------------------
+
+    /**
+     * Reporting a spent retry budget must not throw, for any binding.
+     *
+     * <p>This is thin on purpose and it is still a promise worth holding. {@code RebasingPush} calls
+     * {@code recordRetriesExhausted} on the line <em>above</em> the {@code throw new SyncNotConvergedException},
+     * with no {@code try} around it, because a report is a report. A binding that threw there would replace the
+     * exception the caller is waiting for with a different one, and the retry budget's own diagnosis — how many
+     * attempts, against which project — would be lost in favour of whatever the reporting failed with.
+     *
+     * <p>Both states are exercised because the counter is wired differently either side of a commit: a binding
+     * may hold a {@code ClientHealth} only once it has a project to report against.
+     */
+    @Test
+    void reportingASpentBudgetNeverThrows() {
+        gateway(Scenario.CLEAN).recordRetriesExhausted("sync", 3);
+        gateway(Scenario.DIRTY).recordRetriesExhausted("push", 7);
+        // No assertion: the promise IS the absence of a throw, and asserting something else here would be
+        // pretending to check a return value this seam deliberately does not have.
+    }
 }

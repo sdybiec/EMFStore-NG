@@ -78,7 +78,7 @@ class SeamContractCoverageTest {
             new Seam("HistoryGateway", SEAMS + "history/HistoryGateway.java",
                     CONTRACTS + "HistoryGatewayContract.java", 7),
             new Seam("SyncGateway", SEAMS + "sync/SyncGateway.java",
-                    CONTRACTS + "SyncGatewayContract.java", 10),
+                    CONTRACTS + "SyncGatewayContract.java", 11),
             new Seam("BlobTransport", SEAMS + "files/BlobTransport.java",
                     CONTRACTS + "BlobTransportContract.java", 2),
             new Seam("FileNodeStore", SEAMS + "files/FileNodeStore.java",
