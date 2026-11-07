@@ -135,6 +135,15 @@ class CommitViewModelPushTest {
                 "a message the server never took is not a message the user sent");
         assertTrue(thrown.getMessage().contains("sync"),
                 "the operation label is the verb the user invoked, not the loop's name: " + thrown.getMessage());
+
+        // The counter an operator alerts on. This view model gave up WITHOUT reporting until
+        // EveryGiveUpIsCountedTest caught it -- that guard scans for the call beside the throw, and this asserts
+        // the call actually reaches a counter, which a scan cannot. Both are needed: the scan covers loops nobody
+        // thought to test, this covers a report that is present and wired to nothing.
+        assertEquals(1, gateway.exhaustedReports, "giving up must be counted exactly once");
+        assertEquals("sync", gateway.exhaustedOperation, "named by the verb the user invoked");
+        assertEquals(3, gateway.exhaustedAttempts,
+                "failed immediately and failed after three attempts are different defects, so the count travels");
     }
 
     private static SyncRetry retries(int attempts) {
@@ -165,6 +174,9 @@ class CommitViewModelPushTest {
         ConflictInbox conflictInbox = new ConflictInbox(List.of(), List.of());
         int commits;
         int updates;
+        int exhaustedReports;
+        String exhaustedOperation;
+        int exhaustedAttempts;
 
         ScriptedGateway commits(CommitResult... results) {
             scripted.addAll(List.of(results));
@@ -195,6 +207,12 @@ class CommitViewModelPushTest {
 
         @Override public ConflictInbox conflicts() {
             return conflictInbox;
+        }
+
+        @Override public void recordRetriesExhausted(String operation, int attempts) {
+            exhaustedReports++;
+            exhaustedOperation = operation;
+            exhaustedAttempts = attempts;
         }
 
         @Override public UpdateResult resolveWith(InteractiveMergePolicy.MergeChoicePrompt prompt) {

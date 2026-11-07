@@ -164,8 +164,8 @@ public final class WorkspaceProject {
                 return WorkspaceProject.this.baseVersion();
             }
 
-            @Override public void retriesExhausted() {
-                sdk.recordRetriesExhausted(name);
+            @Override public void recordRetriesExhausted(String operation, int attempts) {
+                sdk.recordRetriesExhausted(name); // the SDK holds several projects, so its overload takes a name
             }
         }, retry);
     }

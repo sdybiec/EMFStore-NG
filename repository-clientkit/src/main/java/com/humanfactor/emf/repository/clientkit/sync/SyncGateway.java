@@ -69,6 +69,19 @@ public interface SyncGateway {
     }
 
     /**
+     * Report that a retry loop over this gateway spent its budget without converging — the one counter an
+     * operator alerts on, since every other failure the client counts is a condition it handles.
+     *
+     * <p>Here because {@code CommitViewModel#push} runs such a loop and had no route to the counter: it gave up
+     * silently until {@code EveryGiveUpIsCountedTest} said so. A binding with no controller behind it inherits a
+     * default that reports nowhere, which is honest — a test double has no {@code ClientHealth} to count into —
+     * and is deliberately <em>not</em> the shape {@code RebasingPush.Steps} uses, where an implementer must
+     * answer because that is the seam the defect hid in.
+     */
+    default void recordRetriesExhausted(String operation, int attempts) {
+    }
+
+    /**
      * Locked update-then-commit as a single unit of work (spec §7.3). The server holds a lock across the update and
      * the commit so the two cannot interleave with another client's sync; a {@code CONFLICT} leaves the workspace
      * untouched (the caller updates and resolves, then syncs again). Maps to

@@ -122,6 +122,11 @@ public final class ControllerSyncGateway implements SyncGateway {
     }
 
     @Override
+    public void recordRetriesExhausted(String operation, int attempts) {
+        controller.recordRetriesExhausted(operation, attempts);
+    }
+
+    @Override
     public UpdateResult applyUpdate(PendingUpdate fetched, ProgressSink progress) {
         return controller.applyUpdate(fetched, progress);
     }

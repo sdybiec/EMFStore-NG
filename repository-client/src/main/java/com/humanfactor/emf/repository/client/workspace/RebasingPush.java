@@ -67,9 +67,20 @@ public final class RebasingPush {
         /** The version to report when there was nothing pending to commit. */
         VersionId baseVersion();
 
-        /** Tell the caller's health reporting that the budget ran out. Default: nothing to report to. */
-        default void retriesExhausted() {
-        }
+        /**
+         * Tell the caller's health reporting that the budget was spent without converging.
+         *
+         * <p><b>Named {@code recordRetriesExhausted} on purpose, and not defaulted to nothing on purpose
+         * either.</b> {@code retriesExhausted} is the one counter an operator alerts on — every other failure
+         * the client counts is a condition it handles, and this is the client stopping — so
+         * {@code EveryGiveUpIsCountedTest} scans for a {@code recordRetriesExhausted(} beside every
+         * {@code new SyncNotConvergedException(}. That scan caught this seam twice: once because it was called
+         * {@code retriesExhausted} and the scan could not see it, and once because the kit's caller had quietly
+         * inherited an empty default and was giving up without counting. A no-op default here would make the
+         * second mistake available again, so there is none: an implementer has to say where the report goes,
+         * even if the answer is nowhere.
+         */
+        void recordRetriesExhausted(String operation, int attempts);
     }
 
     /**
@@ -119,7 +130,7 @@ public final class RebasingPush {
                         "unhandled commit status " + result.status() + " for '" + subject + "'");
             }
         }
-        steps.retriesExhausted();
+        steps.recordRetriesExhausted(operation, budget.attempts());
         throw new SyncNotConvergedException(operation, subject, budget.attempts(), budget.elapsed());
     }
 }

@@ -137,6 +137,10 @@ public final class CommitViewModel {
             @Override public VersionId baseVersion() {
                 return base;
             }
+
+            @Override public void recordRetriesExhausted(String operation, int attempts) {
+                gateway.recordRetriesExhausted(operation, attempts);
+            }
         }, retry);
         // Recorded only once the push has landed, which is the same rule commit() and sync() follow: a message
         // the server never took is not a message the user sent. A rebase round that commits on the third attempt
