@@ -860,10 +860,10 @@ same six-point structural contract (identity, type, features, containment, order
   display thread.* The one remaining entry on `display-thread-transport-calls.txt` that a fix could remove, taken
   as far as it goes without taking the decision: why running it on a worker races editing and why hopping the
   apply back is ruled out by an invariant the kit already enforces, how the browser tier settled the same
-  trade-off in the opposite direction and for a crash-recovery reason rather than a latency one, which
-  ingredients of the optimistic path already exist in Java and which composition does not, and the in-tree
-  benchmark that runs both modes side by side. Nothing is implemented; the recommendation is argued and the
-  decision is open.
+  trade-off in the opposite direction and for a crash-recovery reason rather than a latency one, why the
+  composed optimistic loop already exists as `WorkspaceProject#push` but is bound to a stack the workbench is
+  not on, and the in-tree benchmark that runs both modes side by side. Carries its own correction: the first
+  version claimed that composition did not exist in Java, and it does.
 - **[lease-renewal.md](lease-renewal.md)** — *Lease renewal on the sync lock.* Why a lock a live client is still
   using can expire underneath it, and what both clients now do about it. Covers the argument for a heartbeat
   rather than one extension at the end (by the end the lease is gone, and a lapsed lease is deliberately not

@@ -80,10 +80,21 @@ currently takes the weaker recovery and pays a freeze for it.
 | `update()` / `fetchUpdate()` + `applyUpdate()` split | **yes**, and the workbench already uses it off-thread in `UpdateHandler` | yes |
 | rebase onto a moved head | **yes** — `ProjectSpace#rebaseTo` | yes |
 | durable idempotency token | **yes** — `ProjectSpace#commitToken`, `PendingLogHeader.commitToken` | yes |
-| the **composed** commit-first-then-rebase operation | **no** | yes — `commitWithRebase` |
+| the **composed** commit-first-then-rebase operation | **yes** — `WorkspaceProject#push` | yes — `commitWithRebase` |
 
-Every ingredient is on the Java side. What is missing is the composition, which the browser has as one named
-operation with one set of semantics and a retry budget.
+**This table's last row said "no" when this note was first written, and that was wrong.**
+`WorkspaceProject#push` is the composed operation and has been all along: it commits optimistically, returns on
+`COMMITTED` / `NOTHING_TO_COMMIT`, throws on `INVALID`, and on `REJECTED` distinguishes *locked by another
+client* (wait, re-commit — updating cannot release someone else's lock) from *stale base* (update under the
+policy, wait, re-commit), throwing `PushConflictException` with the live inbox if the policy declines. It runs
+under a `SyncRetry` budget with `SyncWait` backoff and ends in `SyncNotConvergedException`. The surrounding
+machinery is there too — `SyncRefusal` folds the two refusal shapes into one value, and its own javadoc names
+`push` and `syncWhenFree` as *"the golden-path verbs [that] already make those decisions"*.
+
+So nothing needs lifting, and §5's option C was mis-stated. **The composition exists; it is bound to the wrong
+stack.** `push` is written against `WorkspaceSdk` (the `workspace` SDK layer), while the workbench reaches the
+server through `SyncGateway` → `SynchronizationController`. Two parallel stacks, one loop, reachable from one of
+them.
 
 ## 5. The options
 
@@ -95,9 +106,18 @@ rejection, update and retry. Removes the entry, because `commit` is lock-free an
 the server confirms, so the whole thing can live on a worker. **The cost is a second copy of a composition the
 browser already owns**, and this project's recent history is a series of entries about exactly that.
 
-**C — lift `commitWithRebase` into the Java client**, and have the workbench call it off the display thread.
-One composition, two tiers, one place for the retry budget and the token semantics. Removes the entry as a side
-effect of the better structure. This is a kit API addition, which is why it is a decision and not a fix.
+**C — make the existing loop reachable from the workbench's stack**, and call it off the display thread. As
+first written this option said "lift `commitWithRebase` into the Java client", which was wrong for the reason
+§4 now records: the loop is already here as `WorkspaceProject#push`. What it is not is reachable — it is
+written against `WorkspaceSdk`, and the workbench is on `SyncGateway`.
+
+The shape that avoids a second copy: extract the loop so it depends on neither stack — a commit function, an
+update function, a conflicts supplier, a retry budget — in `repository-client`, where both can see it
+(`clientkit` depends on `client`, so a loop in `clientkit` could not serve `WorkspaceProject`). Then
+`WorkspaceProject#push` delegates to it, and the workbench reaches it through `SyncGateway`, whose seam already
+exposes `commit`, `update` and `conflicts` — **no new gateway method is needed.** One composition, two callers.
+
+Removes the inventory entry as a side effect, because the loop's commit is lock-free.
 
 ## 6. The measurement, which was already in the tree
 
@@ -152,6 +172,9 @@ workbench currently takes *"ordinary"* crash recovery where the browser takes ex
 pessimistic default its sibling tier documents as the exception, and pays a two-round-trip freeze for the
 privilege. The inventory entry would clear as a side effect.
 
-What stops this being a fix: the composed operation does not exist in Java, Sync's contract changes from
-atomic-under-lock to optimistic-with-retry, and a user who loses the race is told to update and sync again —
-which is, notably, *the message the current Sync already shows on a conflict.*
+What stops this being a fix: Sync's contract changes from atomic-under-lock to optimistic-with-retry, and a
+user who loses the race is told to update and sync again — which is, notably, *the message the current Sync
+already shows on a conflict.* That is the whole of it. The first version of this note also listed "the composed
+operation does not exist in Java", which was simply false — see §4. The decision is smaller than this note
+first made it look, and the correction is left visible because a design note that quietly grew easier is one
+nobody can audit.

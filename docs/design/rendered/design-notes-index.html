@@ -806,10 +806,11 @@
           back is ruled out by an invariant the kit already enforces &mdash; the policy overload refuses an
           interactive merge because it would hold the sync lock across user prompts, and names the alternative in
           the same breath; how the browser tier settled the identical trade-off in the opposite direction, and for
-          a crash-recovery reason rather than a latency one; which ingredients of the optimistic path already
-          exist on the Java side and which composition does not; and the in-tree benchmark that runs both modes
-          side by side, with what its numbers cannot say. Nothing is implemented: the recommendation is argued and
-          the decision is open.</p>
+          a crash-recovery reason rather than a latency one; why the composed optimistic loop already exists as
+          <code>WorkspaceProject#push</code> but is bound to a stack the workbench is not on; and the in-tree
+          benchmark that runs both modes side by side, with what its numbers cannot say. The note carries its own
+          correction &mdash; its first version claimed that composition did not exist on the Java side, and it
+          does.</p>
         </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../lease-renewal.md">Lease renewal on the sync lock</a></span><span class="src">lease-renewal.md</span></div>
