@@ -33032,3 +33032,64 @@ today, exactly like the note this guard replaced.
 were out of scope here.
 
 **Windows is unchanged** — last green `cb712df`, 16 ledger entries ago.
+
+## 2026-11-07 — the last detached-callbacks claim about our own code, derived
+
+Third and last of that file's falsifiable claims, closing the audit the two previous entries began. Of its
+nine entries: seven are somebody else's code, safe by a type's contract or because a thread is a thread; two
+were wiring-dependent and are guarded; and **the remainder is the one that is ours**, where the declaration
+is a statement about a method in this tree that an edit can falsify with nothing looking.
+
+### `UserManagementView#run`
+
+Its javadoc says *"Runs one admin write off the display thread"*, and that is true **only because the body
+forwards to `BackgroundWork.run`**. Rewrite it to call the admin API inline and the declaration starts cutting
+four handlers' callbacks out of the graph — Create, Reset Password, Enable/Disable and Delete, which all route
+through it precisely so there is one copy of the wrapper.
+
+### The group is derived from the data, not from the comments
+
+`detached-callbacks.txt` is one flat list, and its two halves — IT RUNS ELSEWHERE and IT IS STORED — live in
+prose. **The discriminator is in the data**: every stored entry is a `<init>`, because a constructor cannot run
+anything later, and every runs-elsewhere entry is not. So "ours, and expected to fork" is `com/vellum/` or
+`com/humanfactor/` and not a constructor — no second list to maintain, and a future entry of ours is covered by
+existing.
+
+Forwarding counts when the body calls a cut utility (`BackgroundWork`, `ViewRefresh`, whose statics are the
+derived cut) **or another declared consumer**, the second because a chain of two of ours is still a fork and
+demanding `BackgroundWork` by name would forbid it for no reason.
+
+### Falsified, both halves
+
+Inlining the forward reds the guard naming `UserManagementView#run`. Removing the data line empties the set the
+guard asserts over, and the **anti-vacuity floor** fires with its own message instead — two failures in that
+run, the floor and the sibling detachment check noticing the entry had appeared, which is right.
+
+**The rebuild-between-injections lesson from the previous entry was applied**, and it worked: baseline
+re-established at 8 green after the first revert, before the second injection went in. That is the one
+sequencing error this series has made, and not repeating it is the only evidence that writing it down helped.
+
+### A second way the injection machinery can mislead you
+
+The first attempt at the floor's falsification did not run at all, because the anchor
+`com/vellum/workbench/dev/UserManagementView#run\n` matched **twice** — the data line, and the comment line
+`#   com/vellum/…#run` that this very commit had just added above it. The `assert t.count(a) == 1` in the
+injection script caught it and nothing was written.
+
+That is worth recording for the same reason as the mtime trap: **the hazard was in the tooling, not the claim.**
+A substring anchor in a file that documents its own entries will match the prose as well as the data, and a
+script that replaced "the first occurrence" would have edited the comment, left the data intact, and reported a
+passing guard as proof. Anchor on a whole line when the file talks about itself — and keep the count assertion,
+which is what turned a wrong answer into a stack trace.
+
+### What this cannot say
+
+**The two `<init>` entries are not covered by this.** They are the stored half, and their soundness is rule 4's
+business — already checked by `ruleFourEarnsItsKeep`. Nothing here re-derives them.
+
+**And `detached-callbacks.txt` now has no hand-maintained claim left that this project can check** — which is
+not the same as having none. The seven third-party entries rest on javadoc read by a human: `busyCursorWhile`'s
+contract, `Job`'s worker, a `Thread` being a thread. If the Eclipse platform ever changed one of those, nothing
+here would notice, and that is a dependency on an external promise rather than a gap in this tree.
+
+**Windows is unchanged** — last green `cb712df`, 17 ledger entries ago.
