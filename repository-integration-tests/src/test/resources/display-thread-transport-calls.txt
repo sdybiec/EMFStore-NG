@@ -171,9 +171,15 @@
 #       back would hold that lock behind the SWT event queue. All of that was true, and both ways out were
 #       dead ends, which is why this sat here while everything around it cleared.
 #
-#       THE WAY OUT WAS TO STOP HOLDING A LOCK, not to move one. CommitViewModel#push commits optimistically and
-#       rebases when the head moved, so there is no tenure to hold across anything, and its commit is lock-free
-#       — which is what takes the whole call off this thread. Three things made that a decision somebody could
+#       THE WAY OUT WAS TO STOP HOLDING A LOCK, not to move one. CommitViewModel#push tries the commit first and
+#       only asks what is incoming if the server refuses it, so there is no tenure to hold across anything, and
+#       its commit is lock-free — which is what takes the whole call off this thread.
+#       WHAT IT DID NOT BUY, measured after the fact by TheWorkbenchSyncAgainstARealServerTest: the rebase ROUNDS
+#       the loop offers are unreachable through a default gateway, because AlwaysConflictDetection treats any
+#       incoming change against any local pending as a conflict and both are non-empty inside the loop. A moved
+#       head still reports a conflict, exactly as the locked sync did. What changed is the ORDER — sync updated
+#       before committing every time, so a peer's commit made it conflict even when a plain commit would have
+#       landed — and the thread it all happens on, which is this entry. Three things made that a decision somebody could
 #       take rather than a judgement call, and all three are in docs/design/the-workbench-sync-lock.md:
 #         - the kit ALREADY refuses the rejected option one layer down. sync(log, policy) throws on an
 #           InteractiveMergePolicy because "it would hold the sync lock across user prompts", and holding it

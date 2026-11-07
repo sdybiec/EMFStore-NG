@@ -206,6 +206,32 @@ the signature has a `Supplier<UpdateResult>` in it rather than reading one off t
 **A failure mode arrived with the retry.** `SyncNotConvergedException` could not happen before, because the
 locked sync did not retry. The handler reports it as *"still busy"* and leaves the pending intact.
 
+### 9a. And what it did NOT buy, found by the test that was written to confirm it
+
+The section above was written from the implementation. A test against a real server was then written to close
+the gap this note had already named — *nothing exercised the new Sync against a real server* — and it
+**contradicted the claim.** `TheWorkbenchSyncAgainstARealServerTest` is that test and it now pins the truth.
+
+**The rebase rounds are unreachable through a default gateway.** A round needs `update()` to answer anything
+but `CONFLICT`, and `ControllerSyncGateway`'s controller detects conflicts with `AlwaysConflictDetection` — spec
+§8.3's coarse Phase-3 default, whose rule is *any* incoming change against *any* local pending change. Inside
+the loop both are non-empty by construction: the pending is what the push is trying to land, and a moved head
+is why it was refused. So the first stale-base refusal becomes a `PushConflictException` rather than a second
+attempt, and a moved head reports a conflict exactly as the locked `sync` did.
+
+**What the workbench actually gained is the order, and the thread.** `sync` ran `update()` *before* its commit
+every time, so a peer's commit made it conflict even when a plain commit would have landed; the new path tries
+the commit first and only looks at the head if the server refuses. And the whole call is on a worker whichever
+branch it takes, which is the inventory entry. Nothing regressed — the conflict outcome is the one that was
+there before.
+
+**The loop is still right**, and becomes more than commit-first the moment a finer detection is the default. The
+test's wait-count assertions are written so that *becoming reachable* fails them, with a message saying to come
+back here — which is the only way a note like this survives a change it predates.
+
+*§9 above is left as written. It was accurate about what was built and wrong about what that bought, and a
+design note that edits its own optimism away is one nobody can audit.*
+
 **And one thing was deliberately not done.** `PushConflictException` carries the live inbox, so Sync could open
 the Merge Wizard directly instead of telling the user to Update first. It still tells them, because that
 changes what Sync *does*, where everything else here changed only which thread it does it on. The inbox is on

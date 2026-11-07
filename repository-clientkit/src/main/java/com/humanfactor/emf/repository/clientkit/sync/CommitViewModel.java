@@ -88,13 +88,22 @@ public final class CommitViewModel {
     }
 
     /**
-     * The optimistic alternative to {@link #sync}: commit onto the head, rebasing for as many rounds as the head
-     * keeps moving, under {@link RebasingPush}.
+     * The optimistic alternative to {@link #sync}: try the commit first, and only ask what is incoming if the
+     * server refuses it, under {@link RebasingPush}.
+     *
+     * <p><b>The rebase rounds the loop offers are not reachable through a default gateway, and that is measured
+     * rather than assumed.</b> A round needs {@code update()} to answer anything but {@code CONFLICT}, and
+     * {@code ControllerSyncGateway}'s controller detects conflicts with {@code AlwaysConflictDetection} — <em>any</em>
+     * incoming change against <em>any</em> local pending change. Inside the loop both are non-empty by
+     * construction, so the first stale-base refusal becomes a {@code PushConflictException} instead of a second
+     * attempt. {@code TheWorkbenchSyncAgainstARealServerTest} pins both halves against a real server, and will
+     * fail if a finer detection ever makes the rounds reachable — which is the notice to come back here.
      *
      * <p><b>Why a host would prefer this to {@code sync}.</b> {@code sync} is an update-then-commit inside the
      * server's lock, so it cannot interleave — and it holds that lock across two round trips. This holds no lock
-     * at all: {@code commit} is lock-free and the loop pays for a lost race with a retry rather than with a
-     * tenure. It is the shape the browser tier defaults to, for a reason that is not latency — committing first
+     * at all: {@code commit} is lock-free. The concrete gain even without the rounds is the <em>order</em>:
+     * {@code sync} updates before committing every time, so a peer's commit made it conflict even when a plain
+     * commit would have landed. This tries the commit first. It is the shape the browser tier defaults to, for a reason that is not latency — committing first
      * is what makes recovery after an uncertain commit exactly-once (spec §14.3). See
      * {@code docs/design/the-workbench-sync-lock.md}.
      *
