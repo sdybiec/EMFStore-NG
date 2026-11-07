@@ -856,6 +856,14 @@ same six-point structural contract (identity, type, features, containment, order
   exactly-once), the three differently-scoped locks the browser tier holds and which of them a server can see,
   the worker-boundary fix that makes `instanceof` work on an error thrown in the worker, and the backoff the
   optimistic loop grew. Written for the application developer and the operator behind them.
+- **[the-workbench-sync-lock.md](the-workbench-sync-lock.md)** — *The workbench's Sync holds a lock on the
+  display thread.* The one remaining entry on `display-thread-transport-calls.txt` that a fix could remove, taken
+  as far as it goes without taking the decision: why running it on a worker races editing and why hopping the
+  apply back is ruled out by an invariant the kit already enforces, how the browser tier settled the same
+  trade-off in the opposite direction and for a crash-recovery reason rather than a latency one, which
+  ingredients of the optimistic path already exist in Java and which composition does not, and the in-tree
+  benchmark that runs both modes side by side. Nothing is implemented; the recommendation is argued and the
+  decision is open.
 - **[lease-renewal.md](lease-renewal.md)** — *Lease renewal on the sync lock.* Why a lock a live client is still
   using can expire underneath it, and what both clients now do about it. Covers the argument for a heartbeat
   rather than one extension at the end (by the end the lease is gone, and a lapsed lease is deliberately not

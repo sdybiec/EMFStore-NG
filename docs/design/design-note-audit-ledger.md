@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 105 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 102 design notes that leaves, **all 102 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
+what is still owed · **Coverage:** `docs/design/` holds 106 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 103 design notes that leaves, **all 103 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
 OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
@@ -33135,3 +33135,72 @@ launches the workbench against a real server from a path with a space, or drives
 sweep says the checks pass; the audits said what the checks mean.
 
 **Windows is unchanged** — last green `cb712df`, 18 ledger entries ago.
+
+## 2026-11-07 — the Sync design, written: the decision is open and the inputs are no longer missing
+
+The inventory has said for several commits that `SyncHandler#execute` *"needs a design, not a fix"*, and left it
+there. `the-workbench-sync-lock.md` is that design, taken as far as it goes without taking the decision.
+Nothing is implemented.
+
+### Three things turned a judgement call into a decidable one
+
+**The kit already forbids the move the inventory rejected on taste.** `sync(log, policy)` throws on an
+interactive policy: *"it would hold the sync lock across user prompts; resolve interactively via update/resolve,
+then sync to commit."* Hopping the apply back onto the display thread is holding the lock across the event
+loop, which is holding it across user prompts among other things — so option two is ruled out by an enforced
+invariant one layer down, and the error message names the alternative in its own words.
+
+**The browser tier settled the identical trade-off in the opposite direction, for a reason the display thread
+has nothing to do with.** `browser-locked-sync.md`: *"`commitWithRebase` is the default and should stay the
+default. Committing first is what makes recovery after an uncertain commit exactly-once."* So the question
+sharpens from *invent a trade-off* to **why does the workbench default to the path its sibling tier documents
+as the exception?** — and the answer carries a correctness argument, not a latency one: the workbench takes
+"ordinary" crash recovery where the browser takes exactly-once, and pays a two-round-trip freeze for it.
+
+**The lock is also smaller than the inventory says.** It is per-project (`acquireLock(projectId, clientId)`),
+and it is leased — renewed every 10 s against a 30 s lease, from a daemon thread that is not the display
+thread. "Fleet-wide" is right about who waits and overstates how much of the fleet.
+
+### And the contention half was already measured in the tree
+
+`HundredClientContentionBenchmarkTest` (gated `-Dvellum.bench=true`) runs **both modes** — locked sync and
+optimistic update+commit — at three project sizes, 100 clients × 5 edits on one project. Nobody had to write a
+benchmark; it was sitting behind a flag. Optimistic needed **fewer attempts per landed edit in all four
+within-run pairs** (2.00/2.88, 2.09/2.17, 2.59/2.97, 4.90/6.61), with p95 latency lower in three and ~4% higher
+at 5000 books. Both modes land all 500 commits with perfect fairness. The refusals do not vanish — they move
+from lock refusals to stale-base rejections, at a comparable rate.
+
+**Read as "not worse", not as a speedup.** The two 200-book locked rows are the same workload in the same JVM
+and differ by 2.88 vs 2.17 attempts and 530 vs 172 ms, so the run-to-run spread swallows most of the gaps. What
+survives it is the direction, which held in all four pairs.
+
+### Two docs guards taught me obligations I did not know about
+
+Adding a note to `docs/design/` is not one file. `DocLinksTest` requires it in `README.md`'s index — expected,
+and the failure says so. The two that were news:
+
+- **`RenderedTwinsTest`** — some notes have hand-authored HTML twins under `docs/design/rendered/`, with a
+  hash lock file. Changing `README.md` moved it ahead of `design-notes-index.html`, and the failure prescribes
+  the order: read the diff, **correct the twin**, then re-lock — *"re-locking without step 2 defeats this
+  guard."* Done in that order; the rendered index now carries the new note.
+- **`LedgerCoverageTest`** — the ledger quotes a count of notes it has not audited, and asserts
+  `audited + outstanding == notes`. A new note has to be mentioned here or counted as outstanding, in both
+  directions. This entry mentioning `the-workbench-sync-lock.md` by name is what settles it.
+
+Both are the same shape as everything else in this file: a claim in a document, held to by something derived.
+
+### What this cannot say
+
+**The recommendation is argued, not validated.** Option C — lift `commitWithRebase` into the Java client — is
+what the note recommends, and no line of it is written. The composed operation does not exist on the Java side;
+every ingredient does (`commit` is lock-free, `rebaseTo` exists, `commitToken` exists, and `UpdateHandler`
+already runs the update off-thread), which is what makes it a composition rather than a design from scratch.
+
+**The benchmark has no network in it.** A p50 of 0.05–0.34 ms per landed edit is in-process. It answers *does
+the server cope without the lock*, and says nothing about the freeze, which is answered structurally: `commit`
+takes no lock and mutates nothing locally until the server confirms, so it can leave the display thread.
+
+**And it is one run.** Three repeats are this project's own minimum before a figure is quoted as its own; the
+table is marked as a dated observation with the command beside it.
+
+**Windows is unchanged** — last green `cb712df`, 19 ledger entries ago.

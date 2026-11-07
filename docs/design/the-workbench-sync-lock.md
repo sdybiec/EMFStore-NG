@@ -1,0 +1,157 @@
+# The workbench's Sync holds a lock on the display thread
+
+*For whoever decides whether that stays true. Nothing here is implemented — this note exists because the
+decision needs inputs, and the inputs turned out to be measurable.*
+
+`SyncHandler#execute` is the last entry on `display-thread-transport-calls.txt` that a fix could remove. The
+other four are stated contracts or a derived false positive; this one the inventory describes as needing *"a
+design, not a fix"*, and that was where it stopped. This is the design, as far as it can be taken without
+taking the decision.
+
+---
+
+## 1. What the freeze actually is
+
+`SynchronizationController.sync` is an **update-then-commit inside the server's lock**:
+
+```java
+LockToken token = server.acquireLock(projectSpace.projectId(), clientId);
+Runnable stopKeeping = keepLease(token);
+try {
+    UpdateResult update = update();                       // round trip, and it MUTATES the local model
+    if (update.isConflict()) { return syncConflict(...); }
+    return settle(doCommit(log, clientId), heldFrom, ...); // second round trip
+} finally {
+    stopKeeping.run();
+    server.releaseLock(projectSpace.projectId(), token);
+}
+```
+
+The workbench calls it from `SyncHandler#execute` on the display thread, so the workbench is unresponsive for
+two server round trips. Two details matter and neither is obvious from the call site:
+
+- **The lock is per-project, not server-wide.** `acquireLock(projectSpace.projectId(), …)`. The blast radius is
+  the other writers of that one project. The inventory's phrase "fleet-wide" is right about *who waits* and
+  overstates *how much of the fleet*.
+- **The lock has a lease, renewed from a daemon thread.** `keepLease` schedules on
+  `SynchronizationController.LEASE_KEEPER`, renewing every 10 s against a 30 s default lease. So a long hold
+  does not silently lose the lock — the keeper is not on the display thread and keeps renewing while the UI is
+  blocked.
+
+## 2. Why the obvious fix is not available
+
+Two moves suggest themselves and the inventory already rejects both: running the whole thing on a worker races
+editing, because the update mutates the model; and hopping the apply back onto the display thread holds the
+lock behind the SWT event queue.
+
+**The second is not merely bad taste — the kit already refuses the same thing one layer down.** The
+policy-taking overload throws on an interactive policy:
+
+> `sync cannot use an InteractiveMergePolicy — it would hold the sync lock across user prompts; resolve
+> interactively via update/resolve, then sync to commit`
+
+Holding the lock across the event loop is holding it across whatever the event loop is doing, user prompts
+included. So option two is ruled out by an invariant this project already enforces, not by a judgement call —
+and the error message names the alternative in its own words: **update first, then commit.**
+
+## 3. The project has already decided this, in the other direction, for the browser
+
+[browser-locked-sync.md](browser-locked-sync.md) is the same trade-off, settled. The browser tier has both
+paths, and:
+
+> **`commitWithRebase` is the default and should stay the default.** Committing first is what makes recovery
+> after an uncertain commit exactly-once: the durable token (spec §14.3) de-duplicates this client's own
+> already-landed change *before* an update could re-merge and double-apply a non-idempotent operation. Reach
+> for `syncLocked` when interleaving is not merely awkward but wrong.
+
+So the sharp question is not *"invent a trade-off for the workbench"*. It is:
+
+> **Why does the workbench default to the path the browser tier documents as the non-default, and should it?**
+
+That reframing carries an argument the display thread has nothing to do with: the optimistic path is
+**exactly-once under an uncertain commit** and the locked path is *"ordinary"* crash recovery. The workbench
+currently takes the weaker recovery and pays a freeze for it.
+
+## 4. What exists already, and what does not
+
+| piece | Java client | browser tier |
+|---|---|---|
+| lock-free `commit(log)` | **yes** — `SynchronizationController#commit`, `doCommit(log, null)`, takes no lock | yes |
+| `update()` / `fetchUpdate()` + `applyUpdate()` split | **yes**, and the workbench already uses it off-thread in `UpdateHandler` | yes |
+| rebase onto a moved head | **yes** — `ProjectSpace#rebaseTo` | yes |
+| durable idempotency token | **yes** — `ProjectSpace#commitToken`, `PendingLogHeader.commitToken` | yes |
+| the **composed** commit-first-then-rebase operation | **no** | yes — `commitWithRebase` |
+
+Every ingredient is on the Java side. What is missing is the composition, which the browser has as one named
+operation with one set of semantics and a retry budget.
+
+## 5. The options
+
+**A — status quo.** Keep the locked Sync and the freeze. Costs nothing, decides nothing, and leaves the last
+removable inventory entry in place.
+
+**B — compose the optimistic path in the workbench.** `commit(log)` under `BackgroundWork`; on a stale-base
+rejection, update and retry. Removes the entry, because `commit` is lock-free and mutates nothing locally until
+the server confirms, so the whole thing can live on a worker. **The cost is a second copy of a composition the
+browser already owns**, and this project's recent history is a series of entries about exactly that.
+
+**C — lift `commitWithRebase` into the Java client**, and have the workbench call it off the display thread.
+One composition, two tiers, one place for the retry budget and the token semantics. Removes the entry as a side
+effect of the better structure. This is a kit API addition, which is why it is a decision and not a fix.
+
+## 6. The measurement, which was already in the tree
+
+`HundredClientContentionBenchmarkTest` (gated: `-Dvellum.bench=true`) runs **both modes** — *locked sync* and
+*optimistic update+commit* — at several project sizes, 100 clients × 5 edits on one project. One run,
+2026-11-07:
+
+| books | mode | attempts per landed edit | p95 to land an edit | stale-base rejections | lock contention |
+|---|---|---|---|---|---|
+| 200 | locked | 2.88 | 530 ms | 0% | 65.3% |
+| 200 | optimistic | **2.00** | **211 ms** | 50.1% | — |
+| 200 | locked | 2.17 | 172 ms | 0% | 53.9% |
+| 200 | optimistic | **2.09** | **150 ms** | 52.2% | — |
+| 1000 | locked | 2.97 | 589 ms | 0% | 66.4% |
+| 1000 | optimistic | **2.59** | **544 ms** | 61.4% | — |
+| 5000 | locked | 6.61 | 2719 ms | 0% | — |
+| 5000 | optimistic | **4.90** | 2837 ms | 79.6% | — |
+
+Both modes land all 500 commits, with perfect fairness in every row (min 5, max 5 edits per client). The
+refusals do not disappear in the optimistic mode; they **move**, from lock refusals to stale-base rejections,
+at a comparable rate.
+
+**Read this as "optimistic is not worse", not as a speedup.** The pairs are within-run, which is the only
+comparison this project trusts — but the two 200-book locked rows are the *same workload in the same JVM* and
+differ by 2.88 vs 2.17 attempts and 530 vs 172 ms, so the run-to-run spread is larger than most of the
+gaps. What survives that spread is the direction: optimistic needed fewer attempts per landed edit in **all
+four** pairs.
+
+## 7. What the measurement cannot say
+
+**It has no network in it.** A p50 of 0.05–0.34 ms to land an edit is an in-process benchmark. The workbench's
+problem is a *freeze over a real round trip*, and this says nothing about that. It answers the contention half
+of the decision — *does the server cope without the lock?* — and the freeze half is answered by structure
+rather than by numbers: `commit` is lock-free, so it can leave the display thread.
+
+**It does not model an uncertain commit**, which is the browser tier's actual reason for preferring the
+optimistic path. Nothing here measures the exactly-once property; it is read from spec §14.3 and from the
+browser note.
+
+**And it is one run.** Three repeats would be the minimum before quoting any single figure as this project's,
+per the Timing section of `CLAUDE.md`. The table above is a dated observation and the command is the authority:
+
+```
+mvn -B -ntp -pl repository-integration-tests test \
+  -Dtest=HundredClientContentionBenchmarkTest -Dvellum.bench=true
+```
+
+## 8. Recommendation
+
+**C**, and not because of the display thread. The freeze is the cheapest of the three arguments for it: the
+workbench currently takes *"ordinary"* crash recovery where the browser takes exactly-once, maintains a
+pessimistic default its sibling tier documents as the exception, and pays a two-round-trip freeze for the
+privilege. The inventory entry would clear as a side effect.
+
+What stops this being a fix: the composed operation does not exist in Java, Sync's contract changes from
+atomic-under-lock to optimistic-with-retry, and a user who loses the race is told to update and sync again —
+which is, notably, *the message the current Sync already shows on a conflict.*

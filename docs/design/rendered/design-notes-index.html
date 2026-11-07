@@ -800,6 +800,18 @@
           the worker; and the backoff the optimistic loop grew.</p>
         </div>
         <div class="note">
+          <div class="top"><span class="name"><a href="../the-workbench-sync-lock.md">The workbench&rsquo;s Sync holds a lock on the display thread</a></span><span class="src">the-workbench-sync-lock.md</span></div>
+          <p>The one remaining entry on the display-thread inventory that a fix could remove, taken as far as it
+          goes without taking the decision. Why running Sync on a worker races editing and why hopping the apply
+          back is ruled out by an invariant the kit already enforces &mdash; the policy overload refuses an
+          interactive merge because it would hold the sync lock across user prompts, and names the alternative in
+          the same breath; how the browser tier settled the identical trade-off in the opposite direction, and for
+          a crash-recovery reason rather than a latency one; which ingredients of the optimistic path already
+          exist on the Java side and which composition does not; and the in-tree benchmark that runs both modes
+          side by side, with what its numbers cannot say. Nothing is implemented: the recommendation is argued and
+          the decision is open.</p>
+        </div>
+        <div class="note">
           <div class="top"><span class="name"><a href="../lease-renewal.md">Lease renewal on the sync lock</a></span><span class="src">lease-renewal.md</span></div>
           <p>Why a lock a live client is still using can expire underneath it, and what both clients now do about
           it. The argument for a heartbeat rather than one extension at the end &mdash; by the end the lease is

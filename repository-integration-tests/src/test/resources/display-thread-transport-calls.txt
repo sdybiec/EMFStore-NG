@@ -164,6 +164,14 @@
 #       fleet-wide lock across the whole call, and the note there says why a worker thread races editing while
 #       hopping the apply back would hold that lock behind the SWT event queue. Neither is an improvement on a
 #       freeze. This is the ONE entry left whose removal needs a design rather than a fix.
+#       THE DESIGN IS NOW WRITTEN, and the decision is what is open: docs/design/the-workbench-sync-lock.md.
+#       Three things in it are worth knowing before touching this entry. Hopping the apply back is ruled out by
+#       an invariant the kit ALREADY enforces -- sync(log, policy) throws on an InteractiveMergePolicy because
+#       "it would hold the sync lock across user prompts" -- and that error message names the alternative:
+#       update first, then commit. The browser tier settled this same trade-off in the OPPOSITE direction and
+#       for a reason the display thread has nothing to do with, crash recovery being exactly-once when you
+#       commit first. And HundredClientContentionBenchmarkTest already runs both modes side by side, so the
+#       contention half of the question is measured rather than argued.
 #
 #       UpdateHandler#execute WAS IN THIS CLUSTER AND IS DONE — and the reason it was here was WRONG, which is
 #       the part worth keeping. This note said "Update's residual apply is named in BackgroundWork's own
