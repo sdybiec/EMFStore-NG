@@ -33093,3 +33093,45 @@ contract, `Job`'s worker, a `Thread` being a thread. If the Eclipse platform eve
 here would notice, and that is a dependency on an external promise rather than a gap in this tree.
 
 **Windows is unchanged** — last green `cb712df`, 17 ledger entries ago.
+
+## 2026-11-07 — 54/54 after the audit series, and a timing number deliberately left unread
+
+Eleven commits had landed since the last full gate run — the Update conflict-branch fix, the `Fragment-Host`
+lint change, three new guards, and the inventory and detachment note corrections — with only the
+`rcp-resolve` workflow and the integration module run against them. **All 54 checks pass, 0 skipped, 0
+failures.**
+
+### Provisioning, and the entry that keeps confirming itself
+
+Postgres was down with a **stale pid file** for the third consecutive container, and the role and database
+were already present in the data directory, so only the start was needed. `--list` read 0 skipped after it,
+so the sweep covers all 54 rather than 53 under a green headline. `staleArtifacts([])` was `[]` beforehand.
+
+### The torture tiers were not run, and that is a decision rather than an omission
+
+`CLAUDE.md`'s rule is to check the diff before the stopwatch. The interval touches no production source under
+`repository-core`, `repository-client` or `repository-clientkit` — it is workbench bundles, test code, test
+resources and documents — so the gated classes cannot reach any of it. A run would have cost fifteen minutes
+to re-confirm the 18-skip delta against code none of them can see.
+
+### 867 s, and no comparison drawn
+
+The tiers sum to **867 s (14.5 min)**; logs under `/tmp/vellum-tiers-PaG3AO`, taken from the line the runner
+printed rather than from the glob. The previous sweep's figure is in this file two entries up and **it is
+deliberately not compared to it.** This is a different container, the Timing section says an absolute across
+runs is uninformative, and it has four withdrawn claims behind that. Nor is the move evidence *for* the
+container-speed model: that series was declared finished as an instrument, and a number from another machine
+is not the next point in it. There is no hypothesis here for a stopwatch to test — the interval is mostly
+documents and test code.
+
+### What this cannot say
+
+**A green sweep is not a green CI run**, and says nothing about Windows, where the last green is still
+`cb712df`.
+
+**And it did not exercise the thing this series spent its effort on.** The three new guards are *in* the 54,
+so they ran — but what they protect is the call graph's honesty about the workbench, and nothing in the gate
+launches the workbench against a real server from a path with a space, or drives Update to a conflict. The
+sweep says the checks pass; the audits said what the checks mean.
+
+**Windows is unchanged** — last green `cb712df`, 18 ledger entries ago.
