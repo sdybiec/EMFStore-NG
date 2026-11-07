@@ -33204,3 +33204,89 @@ takes no lock and mutates nothing locally until the server confirms, so it can l
 table is marked as a dated observation with the command beside it.
 
 **Windows is unchanged** — last green `cb712df`, 19 ledger entries ago.
+
+## 2026-11-07 — option C built; the inventory is four and nothing in it is reachable by a fix
+
+The decision in `the-workbench-sync-lock.md` was taken and implemented. **`SyncHandler#execute` has left
+`display-thread-transport-calls.txt`**, which is now four entries — and for the first time since this campaign
+started, **every line left is a decision somebody took.** A line that appears from here is a regression, not a
+backlog item.
+
+### What was built
+
+`RebasingPush` is the loop, extracted from `WorkspaceProject#push` and bound to neither stack: it takes commit /
+update / conflicts / baseVersion as an interface, and lives in `repository-client` because `clientkit` depends
+on `client` and not the reverse. `WorkspaceProject#push` delegates to it unchanged. `CommitViewModel#push` is
+the kit-side caller, and `SyncHandler` runs it under `BackgroundWork`. **No new gateway method was needed for
+the loop itself** — the seam already exposed `commit`, `update` and `conflicts`, exactly as §5 of the note
+predicted.
+
+The one thing the options did not anticipate: the update inside the loop still mutates the model, so `push`
+takes the update as a **parameter**. The workbench passes a lambda that fetches on the worker and marshals only
+the apply back with `syncExec` — `UpdateHandler`'s division, reused — and a headless caller passes the
+gateway's own `update`.
+
+### Two defects in that commit, both found by guards I did not know existed
+
+**`EveryGiveUpIsCountedTest` was right twice over.** It scans for a `recordRetriesExhausted(` beside every
+`new SyncNotConvergedException(`, because that counter is the one an operator alerts on — every other failure
+the client counts is a condition it handles, and this is the client stopping. It named `RebasingPush.java:123`.
+The seam method was called `retriesExhausted()`, so the scan could not see it; **and `CommitViewModel#push`
+had never implemented it**, inheriting the interface's empty default, so the workbench's Sync gave up silently.
+A rename alone would have satisfied the scan while leaving the counter wrong — defeating the guard rather than
+answering it. Both halves are fixed, and `Steps#recordRetriesExhausted` now has **no default**: a no-op default
+on a seam whose purpose is to be reported through is an invitation to the same mistake, and this seam took it
+once already.
+
+**`SeamContractCoverageTest` has two halves and the new gateway member tripped both** — every seam member must
+be exercised by its conformance contract, and each seam declares a member count so that gaining one is noticed
+in the commit that gains it (10 → 11). The member is **covered rather than listed as `NOT_EXERCISED`**, which
+that map's own javadoc asks for: *"a member that simply is not reached yet belongs in the contract, not on this
+list."* What a contract can assert about a fire-and-forget report is thin and still worth holding — it must not
+throw, for any binding, because `RebasingPush` calls it on the line above the throw with no `try` around it.
+
+### Two process failures of mine, both worth more than the fixes
+
+**I ran `mvn install` and edited source while a reactor build was in flight**, which `CLAUDE.md` forbids in one
+sentence — *"Both read the tree as they go and will report on something that was never a commit."* The gated
+run came back with compile errors against a jar swapped under it (`cannot find symbol: variable Status`), which
+read exactly like a defect and was my own concurrency. That result is **void**, and the pair below was re-run
+with nothing else touching the tree. The rule is one line long and I still broke it while holding it in
+context; what makes it easy to break is that the forbidden thing feels like unrelated work.
+
+**And my wait loop was matching its own negation.** `grep -q "GATED="` matches `UNGATED=0`, so every "wait for
+the gated run" returned instantly for six turns — I was polling a tight loop and reading the same unchanged
+output, mistaking a stuck clock for a slow build. Anchoring it (`^GATED=`) fixed it. Same shape as the anchor
+collision two entries up: **the hazard was in the tooling, and a substring test on a file that also contains
+the negative is a coin that always lands the same way.**
+
+### The torture pair, run cleanly
+
+| | tests | failures | skipped |
+|---|---|---|---|
+| ungated | 1496 | 0 | 59 |
+| `-Dvellum.torture=true` | 1496 | 0 | 41 |
+
+**59 − 41 = 18**, the invariant exactly, measured as one adjacent pair at one commit rather than inferred across
+two. 18 gated methods across 7 classes confirmed by `grep` beforehand. This interval earned the run by touching
+`repository-client` and `repository-clientkit` production source — the previous sweep skipped it correctly,
+because that interval did not.
+
+The wait-bound pair: `TortureContentionTest` **207.4 s**, `HttpTortureTest` **174.0 s**. Both sit just under the
+intervals this file used to quote, and **that is not news in either direction** — endpoint-quoting was withdrawn
+precisely so a 1% miss could not be reported as a finding. Flat to ~1–2% across machines is what the model
+claims and what these show.
+
+### What this cannot say
+
+**The defect the torture run surfaced was not found by a torture test.** `EveryGiveUpIsCountedTest` lives in
+`it.health` and runs in the ordinary module pass too, so a plain `-pl repository-integration-tests test` would
+have caught it. The gated flag bought the 18 methods and nothing about this bug; claiming the torture tier
+found it would be claiming credit for the wrong instrument.
+
+**And nothing here exercised the new Sync against a real server.** The loop's branches are covered by six unit
+tests over a scripted gateway, the inventory guard proves the call left the display thread, and the 119 SWTBot
+tests still pass — but no test drives the workbench's Sync into a contended rebase. The benchmark that measured
+contention did it below the UI.
+
+**Windows is unchanged** — last green `cb712df`, 20 ledger entries ago.
