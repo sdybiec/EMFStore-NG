@@ -573,6 +573,74 @@ class DisplayThreadTransportCallsTest {
                         + "a freeze and the right fix is at that call site.");
     }
 
+    /**
+     * The {@code Executor#execute} detachment is a claim about this project's WIRING, and this derives the half
+     * of it that bytecode can see: nothing the workbench reaches creates a same-thread {@code Executor}.
+     *
+     * <h2>Why this entry needs it and the others do not</h2>
+     * {@code detached-callbacks.txt} says it outright — <i>"an Executor MAY be synchronous. This line is a
+     * statement about how this project wires them, not about the type, and it is the one entry here that a
+     * change of wiring could falsify."</i> A {@code Job} runs on a worker and a {@code Thread} is a thread, but
+     * {@code Executor} is an interface with a legal same-thread implementation, and this tree ships one:
+     * {@code InMemoryNotificationTransport.direct()} is {@code Runnable::run}, public and documented as
+     * <i>"dispatches on the calling thread"</i>. If such an executor were ever handed to a workbench-reachable
+     * {@code execute} that takes a transport-reaching callback, the graph would cut the callback and the freeze
+     * would vanish from the inventory — silently, which is the one failure direction this whole file is built
+     * to avoid.
+     *
+     * <h2>What the audit found, so this test knows what it is protecting</h2>
+     * Five workbench-reachable {@code execute} sites, and only one is injectable at all: {@code SyncEngine}'s
+     * {@code drainExecutor}, whose single production constructor is {@code SyncEngineService} passing
+     * {@code Executors.newSingleThreadExecutor}. The three {@code opener}s ({@code AutoUpdateManager},
+     * {@code PresenceManager}, {@code SpeculationManager}) and the HTTP client's {@code reconnector} /
+     * {@code sender} are all final fields initialised in place from {@code Executors}, so there is no wiring to
+     * get wrong. {@code direct()} is reachable from no workbench class and is called only by two tests.
+     *
+     * <h2>How a same-thread executor is recognised</h2>
+     * An {@code invokedynamic} whose SAM is {@code Executor#execute} records the functional interface in
+     * {@link ClassFile.Call#sam()} and the IMPLEMENTATION method in its owner/name — so {@code Runnable::run}
+     * as an {@code Executor} is exactly {@code sam = Executor#execute} with an implementation of
+     * {@code Runnable#run}. That is the only same-thread spelling in this tree; a grep for the lambda forms
+     * ({@code r -> r.run()} and friends) finds none, and those would need the lambda body read instead, which
+     * is named here rather than built.
+     */
+    @Test
+    void nothingTheWorkbenchReachesCreatesASameThreadExecutor() throws IOException {
+        CallGraph graph = graph(true);
+        Set<CallGraph.Ref> downstream = graph.reachableFrom(m -> m.owner().startsWith(WORKBENCH));
+        List<CallGraph.Site> everywhere = graph.callsMatching(
+                call -> "java/util/concurrent/Executor#execute".equals(call.sam())
+                        && "java/lang/Runnable".equals(call.owner())
+                        && "run".equals(call.name()));
+        Set<String> sameThread = new TreeSet<>();
+        Set<String> anywhere = new TreeSet<>();
+        for (CallGraph.Site site : everywhere) {
+            anywhere.add(site.in().owner() + "#" + site.in().name());
+            if (downstream.contains(site.in())) {
+                sameThread.add(site.in().owner() + "#" + site.in().name());
+            }
+        }
+
+        // POSITIVE CONTROL, and the reason this test is not vacuous. The assertion below is that a set is
+        // EMPTY, which a predicate matching nothing at all would also satisfy -- so first prove the predicate
+        // still recognises the one same-thread Executor this tree is known to contain. If `direct()` is
+        // renamed or rewritten, THIS fails and says so, instead of the real check passing for free.
+        assertTrue(anywhere.contains("com/humanfactor/emf/repository/event/InMemoryNotificationTransport#direct"),
+                "the Runnable::run recogniser found no same-thread Executor anywhere, not even "
+                        + "InMemoryNotificationTransport#direct, which is one. So it has stopped matching -- "
+                        + "an invokedynamic's SAM is read from its NameAndType and its owner/name are the "
+                        + "implementation method, and one of those has moved. Until it matches again the "
+                        + "assertion below is empty-vs-empty and proves nothing. Found: " + anywhere);
+
+        assertEquals(Set.of(), sameThread,
+                "these are reachable from the workbench and build an Executor that runs its command on the "
+                        + "CALLING thread (Runnable::run). " + DETACHED + " detaches Executor#execute "
+                        + "unconditionally, so a transport-reaching callback handed to one of these is cut out "
+                        + "of the graph and its freeze disappears from " + INVENTORY + " without anything "
+                        + "saying so. Either keep the same-thread executor away from the workbench's reach, or "
+                        + "stop detaching Executor#execute and detach the specific wirings instead.");
+    }
+
     private static Path resource(String name) {
         return repoRoot().resolve("repository-integration-tests").resolve("src").resolve("test")
                 .resolve("resources").resolve(name);

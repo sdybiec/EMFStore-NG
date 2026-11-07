@@ -9,11 +9,29 @@
 #
 #   java/util/concurrent/Executor#execute, ExecutorService#execute
 #       SyncEngine's class note says it outright: "the drain runs on an injected Executor (a synchronous one
-#       in tests)". Production wires Executors.newSingleThreadExecutor (SyncEngineService), and
-#       AutoUpdateManager's opener.execute carries the comment "Set up the watch off the writer loop — its
-#       open() may materialize a large model". NOTE what the javadoc also admits: an Executor MAY be
-#       synchronous. This line is a statement about how this project wires them, not about the type, and it
-#       is the one entry here that a change of wiring could falsify.
+#       in tests)". NOTE what the javadoc also admits: an Executor MAY be synchronous. This line is a
+#       statement about how this project wires them, not about the type, and it was the one entry here that a
+#       change of wiring could falsify.
+#
+#       THE WIRING HAS NOW BEEN AUDITED, and it is in better shape than this note claimed. Five execute sites
+#       are reachable from the workbench and only ONE is injectable at all:
+#         - SyncEngine#drainExecutor — injectable, and its single production constructor is SyncEngineService
+#           passing Executors.newSingleThreadExecutor. Every other `new SyncEngine(` is in SyncEngineTest.
+#         - AutoUpdateManager, PresenceManager, SpeculationManager each hold `opener`, a final field
+#           initialised in place from Executors.newSingleThreadExecutor. Nothing to wire.
+#         - RepositoryHttpClient's `reconnector` and `sender` are final fields assigned in the constructor
+#           from daemonExecutor(), which is Executors.newSingleThreadExecutor. Nothing to wire.
+#       So four of the five cannot be got wrong by a caller, and the fifth has exactly one caller.
+#
+#       AND THIS TREE DOES CONTAIN A SAME-THREAD EXECUTOR: InMemoryNotificationTransport.direct() is
+#       `Runnable::run`, public, and documented as "dispatches on the calling thread". It is reachable from no
+#       workbench class and called only by two tests — which is the whole reason it hides nothing, and is a
+#       fact about today's callers rather than about the type.
+#
+#       So the dangerous half is a GUARD now, not a note: nothingTheWorkbenchReachesCreatesASameThreadExecutor
+#       fails if any method the workbench reaches builds an Executor out of Runnable::run. It carries a
+#       positive control — it first proves it still recognises direct() — because its real assertion is that a
+#       set is empty, and a recogniser that matched nothing would satisfy that for free.
 #   org/eclipse/jface/wizard/IWizardContainer#run
 #       `run(true, false, …)` — fork=true, which JFace documents as running the operation in a non-UI thread
 #       while the wizard shows its own progress. It is the same mechanism BackgroundWork is built on
