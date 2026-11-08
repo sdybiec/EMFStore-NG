@@ -1,0 +1,186 @@
+# ADR 0020 — An RCP integration kit: ship the display-thread discipline, not just the headless spine
+
+- **Status:** Proposed
+- **Date:** 2026-11-08
+- **Deciders:** Vellum maintainers
+- **Related:** [ADR 0011](0011-headless-vellum-sdk.md) (the headless SDK this amends — it decides that the
+  workbench *keeps* its UI, which is the sentence this record revisits),
+  [ADR 0004](0004-offline-client-kit.md) (the SWT-free `repository-clientkit`, whose `UiExecutor` seam this
+  builds on), [ADR 0010](0010-adding-eclipse-features-without-split-packages.md) (the packaging rule any new
+  bundle obeys), [ADR 0003](0003-local-credential-store.md) (the credential store whose Equinox binding is one
+  of the assets here);
+  companion design notes [vellum-sdk.md](../design/vellum-sdk.md) and
+  [the-workbench-sync-lock.md](../design/the-workbench-sync-lock.md) (what the thread discipline cost to get
+  right).
+
+---
+
+## Context
+
+ADR 0011 ships a headless SDK and says, twice and deliberately, that the UI stays where it is: *"the RCP
+workbench retains all of its UI (views, dialogs, wizards, preferences, the reflective editor); only reusable
+non-UI logic moves."* That was the right call for the problem it was solving — a headless integrator, a CLI, a
+server-side embedder.
+
+It leaves one audience unserved, and it is the audience most likely to adopt Vellum: **somebody building their
+own Eclipse RCP application on top of it.** For them the SDK's entire UI surface is `com.vellum.emf.ui`, which
+contains **one class** (`VellumUndoAction`). Everything else an RCP host needs sits in
+`com.vellum.workbench.ui` — 112 Java files across 10 packages — which ships only in
+`com.vellum.workbench.feature`, the *application* feature, not `com.vellum.sdk.feature`.
+
+So an integrator today either depends on the whole workbench application bundle, inheriting 41 handlers, a
+perspective, preferences pages and a reflective editor they did not ask for, or they reimplement the layer. In
+practice they reimplement it.
+
+**What they reimplement is the part that took this project longest to get right.** The display-thread
+transport-call inventory ran to a dozen entries and is now four, every one a stated decision; retiring the rest
+took a campaign spanning the share path, the history views, the auto-update reactions, the merge wizard's apply,
+and finally Sync — which needed a design note, a benchmark, and a protocol change (optimistic commit instead of
+a held lock) because moving the call was provably impossible. None of that is discoverable from the SDK. A
+freeze is invisible until a user complains, and every one of these mistakes is available to make again.
+
+Three further facts make the moment right rather than merely arguable:
+
+- **ADR 0011's own keystone is already built.** `WorkbenchSession` is no longer a god-singleton: it is a static
+  facade over an installable `WorkbenchContext` (`install` / `current` / `reset`), which is phase 2's
+  "de-static" step. The hard dependency on global state that would have blocked extraction is gone.
+- **The delivery path exists and is guarded.** `com.vellum.sdk.repository` publishes the SDK feature as a p2
+  repository; `SdkP2RepositoryTest` asserts every SDK bundle is published and that the feature names nothing
+  that does not exist; `SdkJarsAreBundlesTest` asserts each SDK module generates and ships a manifest *and* its
+  sources. Adding a bundle to the SDK is a content change to a mechanism already proven.
+- **The seam is already the right shape.** `UiExecutor` lives in `clientkit.host`, framework-neutral, and
+  `DisplayUiExecutor` is its SWT binding — twenty lines in the workbench. The kit was built expecting this; the
+  binding was simply never shipped.
+
+## Decision
+
+**Add one bundle, `com.vellum.rcp.ui`, to `com.vellum.sdk.feature`, and make `com.vellum.workbench.ui` its
+first consumer.** It carries the SWT/JFace-bound assets an RCP host needs and nothing else. ADR 0011's sentence
+is amended to: *the workbench retains its application — views, handlers, perspective, preferences, the
+reflective editor — and the reusable RCP layer beneath them moves.*
+
+Four things are in scope, in the order they should land.
+
+### 1. The display-thread discipline, and its guard
+
+`BackgroundWork` — four entry points, each a different contract and each with a reason that was paid for:
+`run` (a modal round), `reporting` (a progress-reporting round), `abandonable` (a round the user may stop, which
+only some operations may honestly offer), and the void `run`. Plus `ViewRefresh` (the superseded-read cut) and
+`DisplayUiExecutor`.
+
+**And the guard, which is the part to lead with.** `DisplayThreadTransportCallsTest` derives every workbench
+entry point from which a blocking transport call is reachable on the display thread, from one primitive
+(`HttpClient.send`) and the compiled call graph, and asserts an acknowledgement file in both directions — a line
+appearing is a freeze nobody meant to add, a line going is a fix. With it travel `detached-callbacks.txt`
+(the declared cut points), `CallGraph`, `ClassFile`, and `CompiledOutput.requireFresh`, which refuses to grade
+stale bytecode.
+
+This is the only asset here that *finds* defects rather than preventing a known one, and it is the one an
+integrator cannot write for themselves: it took this project several iterations to get the entry-point rule
+right, including a stored-callback rule (rule 4) that retired an entry no reading of the code would have cleared.
+
+### 2. The sync-interaction UI
+
+`MergeActions` (both the forking read and the no-round-trip `describe`), `MergeWizard` and `MergeWizardPage`
+over the kit's `MergeSession`, `CommitDialog` and the `changetree` package, `OpenedProject`, and
+`SyncEngineService` with the `ProjectSyncStatus` badge decorator.
+
+The view models are *already* kit-side and already shipped. It is the dialogs over them that every integrator
+would otherwise rewrite, and the wizard in particular encodes decisions that are not obvious from the outside:
+that the apply forks through the wizard's own container rather than `BackgroundWork` (a wizard already has a
+progress area), that the conflict inbox read is a round trip wearing an accessor's name, and that a merge
+resolved from a `PushConflictException` must *not* re-read it.
+
+### 3. Session, connection and trust
+
+`RepositoryConnector`, `RepositorySession`, `SavedServerRegistry`, `SavedServer`, and —  the part worth insisting
+on — `EquinoxSecureCredentialStore`, `VellumTrustStore` and `PlaintextConnectionGuard`. ADR 0011 phase 2 already
+claims the first two as non-UI; the security-relevant three are Equinox- and dialog-bound and therefore
+currently out of scope for it.
+
+An integrator who reimplements a credential store, a trust-decision prompt or a plaintext guard will get it
+worse than this does, and the consequences are not cosmetic.
+
+### 4. A handler preamble helper, and the test harness
+
+Measured rather than asserted: of 41 handlers, **12** repeat the "Connect to a server first" guard, **11** the
+selection guard, **3** the `isOnServer` guard, and **16** call `BackgroundWork`. That four-step preamble
+(connect → selection → on-server → open) is a helper, not a framework, and the handlers themselves stay in the
+application.
+
+With it, the test assets: `WorkbenchBotTest`, `StubSyncGateway`, the model-provisioning fixtures, and the
+stranded-shell teardown — without which an SWTBot case that fails with a modal dialog open reports correctly and
+then hangs the build, because `osgi.noShutdown=false` cannot close a workbench with a modal child.
+
+## Options considered
+
+### A. Status quo — the SDK stays headless and RCP integrators copy the workbench
+
+Cheapest, and what happens today. It is also how the display-thread inventory got to a dozen entries in the
+first place: the mistakes are not exotic, they are what you get by calling a gateway method that looks like an
+accessor. Every integrator rediscovers them, and unlike this project they have no guard to tell them.
+
+### B. Depend on `com.vellum.workbench.ui` directly
+
+Possible — the bundle already exports eight of its ten packages. But it drags in the whole application: 41
+handlers, a perspective, preferences pages, the reflective editor, and a `plugin.xml` contributing menus the
+host did not ask for. It also makes every workbench internal a de facto public API, including the
+`dialogs` package that is currently `x-friends` to the test bundle alone.
+
+### C. A new `com.vellum.rcp.ui` bundle in the SDK feature — **chosen**
+
+One move, one bundle, obeying ADR 0010's split-package rule, with the workbench as its first consumer — which is
+exactly the proof structure ADR 0011 used for the headless spine: if the application still works on top of the
+extraction, the extraction lost nothing.
+
+### D. Make the assets framework-neutral first, then bind to SWT
+
+Attractive and wrong for this audience. `BackgroundWork` takes a `Shell` because a modal progress dialog *is*
+the lock on concurrent editing — the share path depends on that, and the merge wizard's safety argument rests on
+it. The framework-neutral seam already exists one layer down (`UiExecutor`); duplicating it higher up would buy
+generality nobody asked for and lose the invariant.
+
+## Consequences
+
+- **`com.vellum.workbench.ui.dialogs` becomes a real export.** It is `x-friends:="com.vellum.workbench.tests"`
+  today. Promoting it is a public-API commitment, not a manifest tweak, and it should be made knowingly.
+- **This is a move, not an additive export.** ADR 0010's rule and `check-split-packages.py` (11 bundles today,
+  `Fragment-Host`-aware) forbid two bundles sharing a package, so the classes relocate and every import in the
+  workbench is rewritten. The lint is the check that it was done right.
+- **The workbench's test bundle keeps working or the extraction is wrong.** 136 tests across the four rcp
+  bundles are the regression suite for this change, and the display-thread inventory must stay at four
+  throughout — if an entry appears, the move introduced a freeze.
+- **The guard travels with an acknowledgement file that is specific to this project.**
+  `display-thread-transport-calls.txt` names *our* four entries. An integrator's copy starts empty and fills
+  with theirs, so the file ships as a template rather than as content — and that distinction needs stating in
+  the bundle's README or the first adopter will delete our entries and wonder what broke.
+- **Nothing in the wire protocol, the kit, or the headless SDK changes.** This is packaging plus relocation.
+
+## Plan
+
+Staged so that each step is independently useful and the first is the one with the highest return.
+
+1. **The thread layer and its guard** — `BackgroundWork`, `ViewRefresh`, `DisplayUiExecutor`, the inventory
+   guard and its support classes, the acknowledgement file as a template. The workbench becomes the first
+   consumer. Done when the rcp tier is green and the inventory still reads four.
+2. **The sync-interaction UI** — `MergeActions`, the wizard, `CommitDialog`, the change tree, `OpenedProject`,
+   the badge decorator.
+3. **Session, connection and trust** — including the three security-relevant stores, coordinated with ADR 0011
+   phase 2 so the non-UI halves are not lifted twice in different directions.
+4. **The preamble helper and the test harness** — and a starter host, for which `com.vellum.workbench.minimal`
+   (five classes) is already the precedent.
+
+## What this record does not decide
+
+**Whether the kit is API-stable.** An SDK bundle invites dependents, and nothing here commits to keeping
+`BackgroundWork`'s four shapes or `MergeActions`' two methods unchanged. That is a separate decision and it
+should be taken before the first external adopter, not after.
+
+**Whether the guard belongs in a shipped bundle at all.** It is test-scoped infrastructure that reads compiled
+output; shipping it means an integrator runs it against their own bundles, which is the point, but it also means
+`CallGraph` and `ClassFile` acquire users outside this repository. A test fragment, a separate
+`com.vellum.rcp.ui.guards` bundle, and a documented recipe are all plausible and this record picks none.
+
+**Whether 0011's phase 2 and this ADR's step 3 are one piece of work.** They overlap on `RepositoryConnector`
+and `RepositorySession`. Someone should decide which record owns them before either is started, because lifting
+them twice in different directions is the one outcome that would leave both worse.

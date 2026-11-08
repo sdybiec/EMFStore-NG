@@ -8,7 +8,11 @@
   [ADR 0006](0006-offline-first-client-architecture.md) (the offline-first runtime this SDK exposes),
   [ADR 0008](0008-framework-neutral-model-mapper-seam.md) (the `ModelMapper` seam the metamodel fast path builds on),
   [ADR 0009](0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (JSON-LD/JSON bindings; the CRDT
-  boundary the SDK does not cross);
+  boundary the SDK does not cross),
+  [ADR 0020](0020-an-rcp-integration-kit.md) (**amends this record's "the workbench retains all of its UI"** —
+  that sentence serves a headless integrator and leaves an RCP one with a one-class UI surface, so the reusable
+  RCP layer beneath the application is proposed for the SDK feature; its step 3 overlaps this record's phase 2
+  on `RepositoryConnector` / `RepositorySession`, and which record owns them is open);
   companion design note [vellum-sdk.md](../design/vellum-sdk.md) (the detailed map, API sketch, and refactor backlog).
 
 ---
