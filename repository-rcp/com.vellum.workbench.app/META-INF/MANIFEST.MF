@@ -10,7 +10,9 @@ Bundle-ActivationPolicy: lazy
 Export-Package: com.vellum.workbench.app
 Require-Bundle: org.eclipse.ui,
  com.vellum.workbench.ui
-Import-Package: com.humanfactor.emf.repository.client.workspace,
+Import-Package: com.vellum.rcp.platform,
+ com.vellum.rcp.ui,
+ com.humanfactor.emf.repository.client.workspace,
  com.humanfactor.emf.repository.clientkit.net,
  com.humanfactor.emf.repository.clientkit.server,
  com.humanfactor.emf.repository.clientkit.session,

@@ -1,12 +1,14 @@
 # ADR 0020 — An RCP integration kit: ship the display-thread discipline, not just the headless spine
 
-- **Status:** **Accepted — tiers 1 and 2 built.** `com.vellum.rcp.ui` ships the thread discipline
+- **Status:** **Accepted — tiers 1, 2 and 3 built.** `com.vellum.rcp.ui` ships the thread discipline
   (`BackgroundWork`, `ViewRefresh`, `DisplayUiExecutor`) and the sync-interaction UI (`MergeActions`, the merge
   wizard and its page, `CommitDialog`, the change tree behind a new `ChangeTreeSettings` seam) in both the SDK
   and application features, with four bundles as consumers. **Tier 2 was narrower than this record first
   described it**: `OpenedProject` and `SyncEngineService` depend on `RepositorySession` and three more session
-  types, so they move with tier 3 — see *Plan*. The guard was **deliberately left behind**, and tiers 3–4 are
-  unstarted.
+  types, so they move with tier 3 — see *Plan*. **Tier 3 split into two destinations and handed a third to ADR
+  0011**: `com.vellum.rcp.platform` takes the OSGi-but-not-UI bindings, the UI kit takes the plaintext guard, and
+  the SWT-free session plumbing is 0011 phase 2's, which settles the overlap this record flagged as open. The
+  guard was **deliberately left behind**, and tier 4 is unstarted.
 - **Date:** 2026-11-08
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0011](0011-headless-vellum-sdk.md) (the headless SDK this amends — it decides that the
@@ -182,8 +184,22 @@ Staged so that each step is independently useful and the first is the one with t
    `WorkbenchContext`, `SessionListener` and `WorkbenchSession` — all tier 3. Grouping them here was a guess made
    before anyone measured the coupling, and the measurement is one `grep` of each file's imports. They move with
    tier 3; the step is corrected rather than the overlap papered over.*
-3. **Session, connection and trust** — including the three security-relevant stores, coordinated with ADR 0011
-   phase 2 so the non-UI halves are not lifted twice in different directions.
+3. **Session, connection and trust.** **Built, as two moves and one hand-off**, which is what measuring the
+   imports produced rather than what this step assumed:
+
+   - `PlaintextConnectionGuard` → `com.vellum.rcp.ui`, behind a new `PlaintextPolicy` enum. It read
+     `VellumPreferences` and its refusal dialog named "Vellum ▸ Preferences" — accurate in exactly one
+     application.
+   - `EquinoxSecureCredentialStore`, `VellumTrustStore` → a new **`com.vellum.rcp.platform`**. Neither touches
+     SWT, JFace or `org.eclipse.ui`: they are OSGi bindings of client-kit seams. Putting them in the UI kit would
+     force a headless OSGi consumer to pull SWT in to get a credential store — which is the complaint this record
+     makes about the workbench, one layer down.
+   - `RepositoryConnector`, `RepositorySession`, `SavedServer`, `SavedServerRegistry` → **not moved; ADR 0011
+     phase 2's**. All four are SWT-free, which is that record's criterion, and a headless integrator should not
+     reach an SWT bundle to get a session. **This settles the overlap** this record listed as undecided, by
+     reading what each class imports rather than which list it appeared on.
+   - `OpenedProject` and `SyncEngineService`, inherited from tier 2, are **still waiting**: they import
+     `RepositorySession`, so they can only move once 0011 phase 2 has given it a home.
 4. **The preamble helper and the test harness** — and a starter host, for which `com.vellum.workbench.minimal`
    (five classes) is already the precedent.
 
@@ -245,6 +261,25 @@ not an Eclipse workbench.
 Two smaller things: both moved dialogs imported a `handlers` class for a javadoc `{@link}` alone, and
 `MergeWizard`'s own sentence said it was opened by `UpdateHandler` when `SyncHandler` has opened it since the
 conflict path became interactive.
+
+## What building tier 3 found
+
+**Tier 3 was one bucket holding three destinations**, and the discriminator was already in the files: of seven
+candidates, four import no SWT and no OSGi, two import OSGi and no UI, and one imports JFace. That is three
+different homes, and the list had them as one. The measurement is one `grep` per file for
+`^import org.eclipse.(swt|jface|ui)` against `^import org.eclipse.(equinox|core)`, which took less time than the
+paragraph arguing about it would have.
+
+**The prefix widened in tier 2 covered the new bundle with no change.** `DISPLAY_SIDE` was generalised to
+`com/vellum/workbench/` plus `com/vellum/rcp/`, so `com.vellum.rcp.platform` is inside the freeze guard's scope
+the moment it exists. Had tier 2 instead added the single literal `com/vellum/rcp/ui/`, this tier would have
+re-opened the coverage hole that tier 2 closed — and nothing would have said so, because the stale declaration
+that caught it the first time is now satisfied.
+
+**And `com.vellum.workbench.app` was never wired to the kit.** Tier 1 added the import to four bundles and `app`
+was not one of them, which only surfaced here because this is the first tier whose code `app` actually calls. A
+reminder that "the consumers" is a set discovered by compiling, not by reasoning about which bundles look like
+consumers.
 
 ## What this record does not decide
 

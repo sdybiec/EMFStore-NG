@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui.session;
+package com.vellum.rcp.platform;
 
 import com.humanfactor.emf.repository.client.workspace.credential.CredentialStore;
 import com.humanfactor.emf.repository.client.workspace.credential.Secret;

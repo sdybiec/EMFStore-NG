@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-rcp</artifactId>
+    <version>0.2.3</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>com.vellum.rcp.platform</artifactId>
+  <packaging>eclipse-plugin</packaging>
+
+  <name>Vellum SDK (OSGi platform bindings)</name>
+  <description>OSGi implementations of two client-kit seams that a plain JAR cannot provide: a CredentialStore
+    over Equinox secure storage, and a TrustStoreManager rooted in the running bundle's state location.
+
+    SEPARATE FROM com.vellum.rcp.ui ON PURPOSE, and the reason is the whole argument of ADR 0020 applied to
+    itself. Neither class touches SWT, JFace or org.eclipse.ui — they are OSGi bindings, not user interface — and
+    putting them in the RCP UI kit would force a headless OSGi consumer (an Equinox-hosted server, a CLI running
+    in a framework) to pull SWT in to get a credential store. That is precisely the complaint ADR 0020 makes
+    about the workbench: a bundle whose extra requirements make an asset unadoptable. Tier 3 of that record
+    originally listed these beside the UI assets, which was a single bucket holding two destinations.
+
+    The SWT-free session plumbing (RepositoryConnector, RepositorySession, SavedServer, SavedServerRegistry) is
+    NOT here either, and for the mirrored reason: it needs no OSGi, so it belongs in the headless SDK under ADR
+    0011 phase 2. Three destinations, told apart by what each class actually imports rather than by which list it
+    appeared on.</description>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>tycho-source-plugin</artifactId>
+        <version>${tycho.version}</version>
+        <executions>
+          <execution>
+            <id>plugin-source</id>
+            <goals>
+              <goal>plugin-source</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+</project>

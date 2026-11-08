@@ -82,11 +82,12 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
         int port = VellumPreferences.getPort();
         boolean tls = VellumPreferences.isTls();
         String user = VellumPreferences.getUser();
-        String password = com.vellum.workbench.ui.session.EquinoxSecureCredentialStore.get().loadPassword(host, port, user);
+        String password = com.vellum.rcp.platform.EquinoxSecureCredentialStore.get().loadPassword(host, port, user);
         if (host == null || host.isBlank() || password == null) {
             return; // nothing remembered to reconnect with
         }
-        if (!com.vellum.workbench.ui.session.PlaintextConnectionGuard.permitUnattended(host, tls)) {
+        if (!com.vellum.rcp.ui.PlaintextConnectionGuard.permitUnattended(host, tls,
+                com.vellum.rcp.ui.PlaintextPolicy.from(com.vellum.workbench.ui.preferences.VellumPreferences.getPlaintextPolicy()))) {
             return; // plaintext policy refuses sending the password in cleartext to a remote host, unattended
         }
         org.eclipse.core.runtime.jobs.Job job = org.eclipse.core.runtime.jobs.Job.create("Reconnecting to Vellum",

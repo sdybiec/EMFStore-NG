@@ -1,14 +1,16 @@
-package com.vellum.workbench.ui.session;
+package com.vellum.rcp.ui;
 
-import com.vellum.workbench.ui.preferences.VellumPreferences;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.swt.widgets.Shell;
 
 /**
  * Guards against putting a password on the wire in cleartext. Password authentication carries the password in the login
  * request, so a non-TLS ("http") connection to anything but the local machine exposes it to anyone on the network path.
- * This applies the user's {@link VellumPreferences#CONNECT_PLAINTEXT_POLICY plaintext policy} — silent, warn (the
- * default), or refuse — at the moment a connect would send one.
+ * This applies the {@link PlaintextPolicy} the caller supplies — allow, warn, or refuse — at the moment a connect
+ * would send one. The policy arrives as an argument because this guard is in the reusable kit: it used to read
+ * {@code VellumPreferences} and name that preference page in its refusal, which was correct in exactly one
+ * application. Where the policy comes from is the host's business; the Vellum Workbench still reads it from its
+ * own preferences and passes it in.
  *
  * <p>A loopback host (the bundled Local Vellum, which is plaintext by design) is never at risk and is always allowed
  * whatever the policy, as is any TLS connection; only a cleartext connection to a <em>remote</em> host is gated. The
@@ -55,19 +57,21 @@ public final class PlaintextConnectionGuard {
      * to proceed, {@code false} to abort. Silent always proceeds; warn asks for confirmation on an exposed connection;
      * refuse blocks it with an explanation.
      */
-    public static boolean permitInteractive(Shell shell, String host, boolean tls) {
+    public static boolean permitInteractive(Shell shell, String host, boolean tls, PlaintextPolicy policy) {
         if (!exposesPassword(host, tls)) {
             return true;
         }
-        String policy = VellumPreferences.getPlaintextPolicy();
-        if (VellumPreferences.PLAINTEXT_REFUSE.equals(policy)) {
+        if (policy == PlaintextPolicy.REFUSE) {
+            // The remedy names no preference page: this guard is in the reusable kit and does not know whether
+            // the host has one, what it is called, or where in its menus it lives. It used to say "Vellum ▸
+            // Preferences", which was accurate in exactly one application.
             MessageDialog.openError(shell, "Insecure connection blocked",
                     "Refusing to send your password unencrypted to " + host + " (no TLS).\n\n"
-                            + "Enable TLS on the connection, or change the \"Password over an unencrypted connection\" "
-                            + "setting in Vellum ▸ Preferences to Warn or Allow.");
+                            + "Enable TLS on the connection, or relax this application's policy for sending a "
+                            + "password over an unencrypted connection.");
             return false;
         }
-        if (VellumPreferences.PLAINTEXT_WARN.equals(policy)) {
+        if (policy == PlaintextPolicy.WARN) {
             return MessageDialog.openConfirm(shell, "Insecure connection",
                     "You are about to send your password unencrypted to " + host + " (no TLS). "
                             + "Anyone on the network path could read it.\n\nConnect anyway?");
@@ -80,10 +84,10 @@ public final class PlaintextConnectionGuard {
      * {@code refuse} blocks — an exposed reconnect is skipped; silent and warn proceed, since warn's prompt belongs to
      * the moment the user actively connects, not a best-effort background reconnect.
      */
-    public static boolean permitUnattended(String host, boolean tls) {
+    public static boolean permitUnattended(String host, boolean tls, PlaintextPolicy policy) {
         if (!exposesPassword(host, tls)) {
             return true;
         }
-        return !VellumPreferences.PLAINTEXT_REFUSE.equals(VellumPreferences.getPlaintextPolicy());
+        return policy != PlaintextPolicy.REFUSE;
     }
 }

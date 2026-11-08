@@ -4,7 +4,7 @@ import static org.junit.Assert.assertTrue;
 
 import com.humanfactor.emf.repository.clientkit.net.TrustStoreManager;
 import com.vellum.workbench.ui.preferences.CertificatesPreferencePage;
-import com.vellum.workbench.ui.session.VellumTrustStore;
+import com.vellum.rcp.platform.VellumTrustStore;
 import java.io.InputStream;
 import org.eclipse.jface.preference.PreferenceDialog;
 import org.eclipse.jface.preference.PreferenceManager;

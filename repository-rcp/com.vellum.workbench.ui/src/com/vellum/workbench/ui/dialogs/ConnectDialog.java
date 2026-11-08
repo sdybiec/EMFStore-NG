@@ -2,7 +2,7 @@ package com.vellum.workbench.ui.dialogs;
 
 import com.vellum.workbench.ui.handlers.ConnectHandler;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
-import com.vellum.workbench.ui.session.EquinoxSecureCredentialStore;
+import com.vellum.rcp.platform.EquinoxSecureCredentialStore;
 import com.vellum.workbench.ui.session.RepositoryConnector;
 import org.eclipse.jface.dialogs.TitleAreaDialog;
 import org.eclipse.swt.SWT;

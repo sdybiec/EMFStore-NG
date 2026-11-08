@@ -12,6 +12,7 @@ import com.humanfactor.emf.repository.clientkit.session.ClientSession;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.vellum.rcp.platform.VellumTrustStore;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
 import java.net.URI;
 import java.net.http.HttpClient;

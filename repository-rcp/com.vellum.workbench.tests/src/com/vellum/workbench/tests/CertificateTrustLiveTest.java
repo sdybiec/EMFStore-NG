@@ -17,7 +17,7 @@ import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer
 import com.vellum.workbench.ui.actions.ShareActions;
 import com.vellum.workbench.ui.session.RepositoryConnector;
 import com.vellum.workbench.ui.session.RepositorySession;
-import com.vellum.workbench.ui.session.VellumTrustStore;
+import com.vellum.rcp.platform.VellumTrustStore;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.io.InputStream;
 import java.security.KeyStore;

@@ -1,10 +1,11 @@
 package com.vellum.workbench.ui.handlers;
 
 import com.vellum.rcp.ui.BackgroundWork;
+import com.vellum.rcp.ui.PlaintextPolicy;
 import com.vellum.workbench.ui.dialogs.ConnectDialog;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
-import com.vellum.workbench.ui.session.EquinoxSecureCredentialStore;
-import com.vellum.workbench.ui.session.PlaintextConnectionGuard;
+import com.vellum.rcp.platform.EquinoxSecureCredentialStore;
+import com.vellum.rcp.ui.PlaintextConnectionGuard;
 import com.vellum.workbench.ui.session.RepositoryConnector;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.SavedServer;
@@ -44,7 +45,8 @@ public final class ConnectHandler extends AbstractHandler {
             return;
         }
         // Refuse or confirm sending the password in cleartext to a remote host, per the user's plaintext policy.
-        if (!PlaintextConnectionGuard.permitInteractive(shell, dialog.host(), dialog.tls())) {
+        if (!PlaintextConnectionGuard.permitInteractive(shell, dialog.host(), dialog.tls(),
+                PlaintextPolicy.from(VellumPreferences.getPlaintextPolicy()))) {
             return;
         }
         try {

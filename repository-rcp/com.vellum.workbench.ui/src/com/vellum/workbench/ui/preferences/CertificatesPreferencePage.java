@@ -2,7 +2,7 @@ package com.vellum.workbench.ui.preferences;
 
 import com.humanfactor.emf.repository.clientkit.net.TrustStoreManager;
 import com.humanfactor.emf.repository.clientkit.net.TrustStoreManager.CertificateInfo;
-import com.vellum.workbench.ui.session.VellumTrustStore;
+import com.vellum.rcp.platform.VellumTrustStore;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
