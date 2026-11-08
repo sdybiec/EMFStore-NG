@@ -700,6 +700,99 @@ class DisplayThreadTransportCallsTest {
                         + "stopped being spelled owner#name and the filter above no longer recognises them.");
     }
 
+    /**
+     * The conflict inbox is read in <b>one</b> place in the workbench, and {@code SyncHandler} is not it.
+     *
+     * <h2>Why a claim this narrow gets a guard</h2>
+     * {@code SyncGateway#conflicts()} reads like an accessor and is a server round trip — the finding that put
+     * two entries on {@link #INVENTORY}, because {@code ControllerSyncGateway.conflicts} calls
+     * {@code previewUpdate()} for the incoming span before it can build the unified inbox. Both of those were
+     * fixed by routing through {@code MergeActions.readConflicts}, which forks it.
+     *
+     * <p>Sync's conflict path is the third caller of the Merge Wizard and makes <b>no</b> trip at all:
+     * {@code PushConflictException} carries the inbox the push aborted on, so the handler calls
+     * {@code MergeActions.describe}. Re-reading there would be a <b>correctness</b> bug and not merely a wasted
+     * trip — the head can move again between the refusal and the wizard, and the user would be shown conflicts
+     * their push was not refused for, chosen sides and all.
+     *
+     * <p>Nothing else would catch that. The inventory guard would not: {@code readConflicts} forks, so swapping
+     * {@code describe} for it introduces no display-thread call and the list stays at four. The UI tests would
+     * not: the fixture's head does not move twice, so both spellings pass. It would look like a simplification
+     * in review and read green everywhere.
+     *
+     * <h2>The first version of this test passed against its own injection</h2>
+     * It asserted that {@code MergeActions} is the only {@code com/vellum/} class that calls
+     * {@code SyncGateway#conflicts} — and then the injection that swapped {@code describe} for
+     * {@code readConflicts} in {@code SyncHandler} <b>passed</b>. Of course it did: the handler never calls
+     * {@code conflicts()} itself either way; {@code readConflicts} does, inside {@code MergeActions}, which is
+     * where the call site already was. The claim was about <em>which helper the handler calls</em> and the scan
+     * was looking one level too deep, so it measured something true and unrelated.
+     *
+     * <p>Reachability cannot separate them either, and that is worth stating so nobody tries it: {@code push}
+     * reaches {@code conflicts()} through {@code RebasingPush} to populate the exception, so the real
+     * {@code SyncHandler} reaches it too. <b>The only discriminator is the direct call</b>, which is what the
+     * second assertion below pins. The first assertion is kept because it is a real invariant — the round trip
+     * has one call site in the workbench — but it is no longer asked to carry this claim.
+     *
+     * <h2>What it does not cover</h2>
+     * The kit's own callers ({@code RebasingPush} reading the inbox to populate the exception, and
+     * {@code CommitViewModel} binding it) are the mechanism that makes the inbox travel, and they are supposed
+     * to call it. Restricting to {@code com/vellum/} is what separates the two, and it means a second kit-side
+     * reader would pass here — correctly, because the kit is not on a display thread.
+     */
+    @Test
+    void theWorkbenchReadsTheConflictInboxInExactlyOnePlaceAndSyncIsNotIt() throws IOException {
+        CallGraph graph = graph(true);
+        String mergeActions = "com/vellum/workbench/ui/actions/MergeActions";
+
+        Set<String> ourReaders = new TreeSet<>();
+        for (CallGraph.Site site : graph.callsMatching(
+                call -> "com/humanfactor/emf/repository/clientkit/sync/SyncGateway".equals(call.owner())
+                        && "conflicts".equals(call.name()))) {
+            if (site.in().owner().startsWith("com/vellum/")) {
+                ourReaders.add(site.in().owner());
+            }
+        }
+        assertEquals(Set.of(mergeActions), ourReaders,
+                "SyncGateway#conflicts() is a SERVER ROUND TRIP wearing an accessor's name, and the workbench "
+                        + "reads it in one place — MergeActions.readConflicts, which forks it. A reader "
+                        + "elsewhere on the display thread is a freeze, and " + INVENTORY + " will say so. The "
+                        + "owner is compared without the method so a lambda's synthetic name cannot make this "
+                        + "pass or fail by accident.");
+
+        // The assertion that actually discriminates: WHICH helper each caller asks for. See the note above --
+        // the first version of this test checked the line above only, and the injection sailed through it.
+        Set<String> paying = ourCallersOf(graph, mergeActions, "readConflicts");
+        Set<String> free = ourCallersOf(graph, mergeActions, "describe");
+
+        assertEquals(Set.of("com/vellum/workbench/ui/handlers/UpdateHandler",
+                        "com/vellum/workbench/ui/services/WorkbenchAutoUpdateReactions"), paying,
+                "readConflicts makes a server round trip to build the inbox, and only a caller that has no "
+                        + "inbox should ask for one. SyncHandler appearing here is the mistake this exists for: "
+                        + "PushConflictException already carries the inbox the push aborted on, so a second read "
+                        + "is worse than wasteful — the head can move again between the refusal and the wizard, "
+                        + "and the user would be shown conflicts their push was not refused for, chosen sides "
+                        + "and all. Call MergeActions.describe with the inbox you already hold.");
+        assertTrue(free.contains("com/vellum/workbench/ui/handlers/SyncHandler"),
+                "SyncHandler must reach the wizard through MergeActions.describe — the no-round-trip path over "
+                        + "the inbox PushConflictException carried. It does not, which means either the conflict "
+                        + "branch stopped opening the wizard (TheSyncConflictOpensTheMergeWizardTest is the test "
+                        + "that says so in behaviour) or it is reading the inbox again by some other route. "
+                        + "Callers found: " + free);
+    }
+
+    /** Our direct callers of one {@code owner#name}, by class, so a lambda's synthetic name cannot matter. */
+    private static Set<String> ourCallersOf(CallGraph graph, String owner, String name) throws IOException {
+        Set<String> callers = new TreeSet<>();
+        for (CallGraph.Site site : graph.callsMatching(
+                call -> owner.equals(call.owner()) && name.equals(call.name()))) {
+            if (site.in().owner().startsWith("com/vellum/") && !site.in().owner().equals(owner)) {
+                callers.add(site.in().owner());
+            }
+        }
+        return callers;
+    }
+
     private static Path resource(String name) {
         return repoRoot().resolve("repository-integration-tests").resolve("src").resolve("test")
                 .resolve("resources").resolve(name);
