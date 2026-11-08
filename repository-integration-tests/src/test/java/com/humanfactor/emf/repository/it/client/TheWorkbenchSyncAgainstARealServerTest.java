@@ -6,9 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.PushConflictException;
+import com.humanfactor.emf.repository.client.workspace.SyncNotConvergedException;
 import com.humanfactor.emf.repository.client.workspace.SyncRetry;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
@@ -72,12 +74,24 @@ class TheWorkbenchSyncAgainstARealServerTest {
 
     private RepositoryHttpServer server;
     private URI baseUri;
+    // The UNSECURED service, kept so a test can take the project lock under an owner of its choosing. Over the
+    // wire it cannot, and this is BY DESIGN rather than an oversight: RepositoryEndpoint's own javadoc says
+    // "over an authenticated transport the owner argument to commit / acquireLock is superseded by the caller's
+    // authenticated identity", so RepositoryHttpClient#acquireLock sends an empty body and
+    // SecuredRepositoryService derives the holder from session.username(). A client asking for a lock "owned by
+    // someone else" therefore gets one owned by itself.
+    //
+    // Written down here because the first version of the lock case below was built on that signature, staged no
+    // contention at all, and passed its commit while failing its assertion. The answer was in the interface
+    // javadoc the whole time -- which is the cheaper place to look than the three implementation layers I read
+    // first.
+    private RepositoryService service;
 
     @BeforeEach
     void start() {
         InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("alice", "pw");
         SessionManager sessions = new SessionManager(users);
-        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
+        service = new RepositoryService(new InMemoryPersistenceProvider());
         SecuredRepositoryService secured =
                 new SecuredRepositoryService(service, sessions, new AclAuthorizationStrategy());
         server = new RepositoryHttpServer(secured, sessions, 0).start();
@@ -162,6 +176,80 @@ class TheWorkbenchSyncAgainstARealServerTest {
         } finally {
             mine.close();
             peer.close();
+        }
+    }
+
+    /**
+     * A lock held by somebody else <b>exhausts the budget</b>, and the give-up report names the lock.
+     *
+     * <h2>Why this case exists: it was an argument, and arguments rot</h2>
+     * The ledger recorded that "a held lock is the only arm that can exhaust the budget through a default
+     * gateway" was an <em>argument from the code</em> rather than an observation — the only coverage was a unit
+     * case scripting a gateway that always answers {@code LOCKED}. This is that argument checked against a real
+     * server, and the chain it depends on is three links long, each of which a reader would otherwise have to
+     * take on trust: {@code RepositoryService.commit} tests {@code locks.heldByOther} and throws
+     * {@code CommitRejectedException.locked}; {@code RebasingPush} answers that by waiting <em>without</em>
+     * updating, so the loop can actually go round; and the budget therefore runs out instead of leaving as a
+     * {@link PushConflictException}.
+     *
+     * <p>That last link is the one worth having a server for. Every <em>other</em> refusal this loop can get
+     * from a default gateway converts to a conflict — see
+     * {@link #a_moved_head_reports_a_conflict_rather_than_rebasing} and §9a — so if a held lock did not produce
+     * a wait-and-retry, {@link SyncNotConvergedException} would be unreachable from the workbench entirely and
+     * the handler's "still busy" branch would be dead code. It is not, and this says so by running it.
+     *
+     * <h2>What it pins about the message</h2>
+     * That the cause <b>travels</b>. {@code RebasingPush} used to throw the last {@code SyncWait.Cause} away, so
+     * the workbench's dialog had to guess — and guessed the one cause that cannot produce this exception. The
+     * negative assertion is the useful half: a report naming a moved head here would mean the detail is wired to
+     * the wrong branch, which is exactly the defect that shipped once already.
+     */
+    @Test
+    void a_lock_held_by_someone_else_exhausts_the_budget_and_the_report_names_the_lock() throws Exception {
+        RepositoryHttpClient alice = login();
+        alice.share("P", seeded(), LOG);
+        ProjectSpace space = checkout(alice);
+        try {
+            space.record(new AttributeOperation(Y, "name", null, "mine"));
+            ControllerSyncGateway gateway = new ControllerSyncGateway(alice, space);
+            CommitViewModel sync = new CommitViewModel("P", gateway);
+
+            // Taken on the UNSECURED service on purpose, because that is the only layer that accepts an owner.
+            // The commit arrives with owner = session.username() ("alice"), and heldByOther compares the two, so
+            // a holder of "a-different-owner" is what makes the refusal LOCKED rather than a no-op. Going
+            // through the client instead would take the lock as alice, and alice's own commits are then
+            // correctly not blocked -- see the field note above, which is a mistake this test made first.
+            LockToken held = service.acquireLock("P", "a-different-owner");
+            try {
+                SyncNotConvergedException gaveUp = assertThrows(SyncNotConvergedException.class,
+                        () -> sync.push("alice", "my work", space.baseVersion(), gateway::update,
+                                SyncRetry.immediateAttempts(3), WHEN));
+
+                assertEquals(3, gaveUp.attempts(), "the budget bounds the attempts against a real server too");
+                assertTrue(gaveUp.getMessage().contains("the lock was held by"),
+                        "the give-up report must name the cause it gave up on; the workbench prints this "
+                                + "verbatim: " + gaveUp.getMessage());
+                assertTrue(!gaveUp.getMessage().contains("head kept moving"),
+                        "and it must not name the other cause — a moved head leaves this loop as a conflict and "
+                                + "cannot spend a budget: " + gaveUp.getMessage());
+                assertTrue(!gateway.pendingCanonized().isEmpty(),
+                        "a refused push must leave the work pending — this is the exception's own promise that "
+                                + "nothing was committed and nothing was lost");
+            } finally {
+                service.releaseLock("P", held);
+            }
+
+            // AND THE WORK IS NOT LOST, which is the exception's own promise: "the work is still pending
+            // locally and the next push will carry it". Asserted by landing it once the lock is gone, rather
+            // than by reading a flag -- a pending list that is non-empty but no longer committable would
+            // satisfy the flag and not the promise.
+            VersionId landed = sync.push("alice", "my work", space.baseVersion(), gateway::update,
+                    SyncRetry.immediateAttempts(3), WHEN);
+            assertEquals("mine", freshFromServer(alice).element(Y).getAttribute("name"),
+                    "the refused work landed on the very next attempt once the lock was released");
+            assertEquals(landed, space.baseVersion(), "and the workspace is on the version it landed");
+        } finally {
+            space.close();
         }
     }
 
