@@ -108,8 +108,10 @@ class TheDecodeSaysHowFarItHasGotTest {
             byte[] blob = snapshotBlobOf(ELEMENTS);
 
             try (CurrentWork.Scope scope = CurrentWork.enter(counter)) {
-                // deliberately empty: the scope is opened and closed without a decode inside it
-                assertTrue(true);
+                // Deliberately empty: the scope is opened and closed without a decode inside it. An
+                // assertTrue(true) stood here as filler and is gone -- an empty block is legal Java, and a line
+                // that reads as a check while asserting nothing is worse than the blank space it fills. The
+                // claim this test makes is the assertEquals below, after the scope has closed.
             }
             codec.decode("p", blob);
 
