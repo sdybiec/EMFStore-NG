@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.repo.WorkspaceActions;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
+import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.session.RepositorySession;
 
 import org.eclipse.swt.widgets.Shell;

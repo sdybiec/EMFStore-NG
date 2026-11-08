@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.clientkit.net.ProjectSyncStatus;
 import com.humanfactor.emf.repository.clientkit.sync.OutboxPusher;
 import com.humanfactor.emf.repository.clientkit.sync.SyncEngine;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.vellum.rcp.ui.DisplayUiExecutor;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchContext;
 import com.vellum.workbench.ui.session.SessionListener;

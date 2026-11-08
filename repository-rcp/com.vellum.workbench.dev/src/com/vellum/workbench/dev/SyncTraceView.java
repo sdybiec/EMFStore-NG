@@ -2,7 +2,7 @@ package com.vellum.workbench.dev;
 
 import com.humanfactor.emf.repository.clientkit.diag.DiagnosticsRecorder;
 import com.humanfactor.emf.repository.clientkit.diag.TraceEntry;
-import com.vellum.workbench.ui.actions.BackgroundWork;
+import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.nio.file.Files;
 import java.nio.file.Path;

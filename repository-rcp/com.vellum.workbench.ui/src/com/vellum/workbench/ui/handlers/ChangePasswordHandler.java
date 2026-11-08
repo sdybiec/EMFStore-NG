@@ -2,7 +2,7 @@ package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.client.workspace.UserSession;
 import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
-import com.vellum.workbench.ui.actions.BackgroundWork;
+import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.dialogs.ChangePasswordDialog;
 import com.vellum.workbench.ui.session.OperatorEndpoints;
 import com.vellum.workbench.ui.session.RepositorySession;

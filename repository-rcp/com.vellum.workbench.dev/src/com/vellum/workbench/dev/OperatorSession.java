@@ -1,7 +1,7 @@
 package com.vellum.workbench.dev;
 
 import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
-import com.vellum.workbench.ui.actions.BackgroundWork;
+import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.session.OperatorEndpoints;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;

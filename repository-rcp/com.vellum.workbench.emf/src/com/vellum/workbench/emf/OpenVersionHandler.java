@@ -4,7 +4,7 @@ import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.HistoryBrowserView;
-import com.vellum.workbench.ui.actions.BackgroundWork;
+import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.Set;

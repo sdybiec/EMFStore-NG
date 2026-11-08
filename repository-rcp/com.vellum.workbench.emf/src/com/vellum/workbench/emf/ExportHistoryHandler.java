@@ -1,6 +1,6 @@
 package com.vellum.workbench.emf;
 
-import com.vellum.workbench.ui.actions.BackgroundWork;
+import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.actions.Checkouts;
 import com.vellum.workbench.ui.session.RepositorySession;
 import java.io.IOException;

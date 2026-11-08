@@ -2,7 +2,7 @@ package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
 import com.humanfactor.emf.repository.clientkit.history.VersionDiff;
-import com.vellum.workbench.ui.actions.BackgroundWork;
+import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.HistoryBrowserView;
 import com.vellum.workbench.ui.dialogs.CompareDialog;
 import java.util.ArrayList;

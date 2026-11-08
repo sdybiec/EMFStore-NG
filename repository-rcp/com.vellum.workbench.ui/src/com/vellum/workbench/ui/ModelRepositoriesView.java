@@ -6,7 +6,7 @@ import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.repo.ModelRepositoriesModel;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
 import com.vellum.workbench.ui.actions.RemoteRoles;
-import com.vellum.workbench.ui.actions.ViewRefresh;
+import com.vellum.rcp.ui.ViewRefresh;
 import com.vellum.workbench.ui.logging.PlatformLog;
 import com.vellum.workbench.ui.session.RepositoryServerNode;
 import com.vellum.workbench.ui.session.RepositorySession;

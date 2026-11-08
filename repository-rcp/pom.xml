@@ -68,6 +68,9 @@
 
       <modules>
         <module>com.vellum.workbench.target</module>
+        <!-- Before every workbench bundle, because four of them consume it: the reusable SWT/JFace thread
+             discipline (ADR 0020 tier 1). It requires no workbench bundle and no org.eclipse.ui. -->
+        <module>com.vellum.rcp.ui</module>
         <!-- Before the workbench bundles and before the sample editor, because both consume it: the reusable
              EMF.Edit UI tier, which requires neither the workbench nor org.eclipse.ui. -->
         <module>com.vellum.emf.ui</module>

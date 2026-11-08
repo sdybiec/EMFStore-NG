@@ -7,7 +7,7 @@ import com.humanfactor.emf.repository.client.health.FileIncidentSink;
 import com.humanfactor.emf.repository.client.health.IncidentRecord;
 import com.humanfactor.emf.repository.client.health.IncidentRecorder;
 import com.humanfactor.emf.repository.client.health.IncidentSink;
-import com.vellum.workbench.ui.actions.BackgroundWork;
+import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.SessionListener;
 import com.vellum.workbench.ui.session.WorkbenchSession;

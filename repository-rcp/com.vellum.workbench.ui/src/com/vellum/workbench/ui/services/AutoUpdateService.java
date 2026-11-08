@@ -10,6 +10,7 @@ import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateReactions;
 import com.humanfactor.emf.repository.clientkit.realtime.ConflictStatus;
 import com.humanfactor.emf.repository.clientkit.realtime.DeferWhileDirtyGuard;
 import com.humanfactor.emf.repository.clientkit.realtime.UpdateAdmission;
+import com.vellum.rcp.ui.DisplayUiExecutor;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchContext;

@@ -7,7 +7,7 @@ import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.clientkit.mapping.ContentType;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.vellum.workbench.ui.providers.StructuredEntry;
-import com.vellum.workbench.ui.actions.BackgroundWork;
+import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.lang.reflect.InvocationTargetException;

@@ -10,7 +10,7 @@ import com.humanfactor.emf.repository.clientkit.sync.UpdatePreview;
 import com.humanfactor.emf.repository.clientkit.sync.UpdateViewModel;
 import com.humanfactor.emf.repository.client.PendingUpdate;
 import com.humanfactor.emf.repository.client.progress.ProgressSink;
-import com.vellum.workbench.ui.actions.BackgroundWork;
+import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.actions.BlobActions;
 import com.vellum.workbench.ui.actions.MergeActions;
 import com.vellum.workbench.ui.actions.OpenedProject;

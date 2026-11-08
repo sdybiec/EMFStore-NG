@@ -5,6 +5,7 @@ import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
 import com.humanfactor.emf.repository.clientkit.merge.MergeDescriptions;
 import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
+import com.vellum.rcp.ui.BackgroundWork;
 import org.eclipse.swt.widgets.Shell;
 
 /**

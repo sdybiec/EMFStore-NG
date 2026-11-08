@@ -78,8 +78,8 @@ class DisplayThreadTransportCallsTest {
      * public statics they declare, so an overload added to either is covered by existing.
      */
     private static final List<String> UTILITIES = List.of(
-            "com/vellum/workbench/ui/actions/BackgroundWork",
-            "com/vellum/workbench/ui/actions/ViewRefresh");
+            "com/vellum/rcp/ui/BackgroundWork",
+            "com/vellum/rcp/ui/ViewRefresh");
 
     /** The code this project compiles, as the constant pool spells it. */
     private static final List<String> OURS = List.of("com/humanfactor/emf/", "com/vellum/");

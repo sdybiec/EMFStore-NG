@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui.actions;
+package com.vellum.rcp.ui;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;

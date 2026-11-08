@@ -64,6 +64,7 @@ class SdkP2RepositoryTest {
     /** Bundle ids in the feature that this project does not build as a Maven module. */
     private static final Set<String> FROM_ELSEWHERE = Set.of(
             "com.vellum.emf.ui",   // an eclipse-plugin module, which is the whole reason this repository exists
+            "com.vellum.rcp.ui",   // likewise: ADR 0020 tier 1, an eclipse-plugin and so not an sdkBundleIds() jar
             "slf4j.api");          // third-party, and not supplied by the Eclipse platform
 
     @Test

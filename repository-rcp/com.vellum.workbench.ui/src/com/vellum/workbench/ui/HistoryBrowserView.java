@@ -13,7 +13,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.actions.Hashes;
-import com.vellum.workbench.ui.actions.ViewRefresh;
+import com.vellum.rcp.ui.ViewRefresh;
 import com.vellum.workbench.ui.changetree.ChangeTreeLabelProvider;
 import com.vellum.workbench.ui.handlers.CompareVersionsHandler;
 import com.vellum.workbench.ui.providers.StructuredEntry;

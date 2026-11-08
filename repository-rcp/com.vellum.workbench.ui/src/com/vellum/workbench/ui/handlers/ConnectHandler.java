@@ -1,6 +1,6 @@
 package com.vellum.workbench.ui.handlers;
 
-import com.vellum.workbench.ui.actions.BackgroundWork;
+import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.dialogs.ConnectDialog;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
 import com.vellum.workbench.ui.session.EquinoxSecureCredentialStore;

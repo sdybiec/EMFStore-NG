@@ -11,7 +11,7 @@ import com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore;
 import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
-import com.vellum.workbench.ui.actions.BackgroundWork;
+import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.actions.BlobActions;
 import com.vellum.workbench.ui.actions.OpenedProject;
 import com.vellum.workbench.ui.dialogs.CommitDialog;

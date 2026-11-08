@@ -2,8 +2,8 @@ package com.vellum.workbench.dev;
 
 import com.humanfactor.emf.repository.api.admin.UserAccount;
 import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
-import com.vellum.workbench.ui.actions.ViewRefresh;
-import com.vellum.workbench.ui.actions.BackgroundWork;
+import com.vellum.rcp.ui.ViewRefresh;
+import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.SessionListener;
 import com.vellum.workbench.ui.session.WorkbenchSession;

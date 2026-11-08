@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui.services;
+package com.vellum.rcp.ui;
 
 import com.humanfactor.emf.repository.clientkit.host.UiExecutor;
 import java.util.function.Supplier;

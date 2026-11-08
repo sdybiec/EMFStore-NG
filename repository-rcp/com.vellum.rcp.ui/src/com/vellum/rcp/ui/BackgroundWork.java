@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui.actions;
+package com.vellum.rcp.ui;
 
 import java.lang.reflect.InvocationTargetException;
 import com.humanfactor.emf.repository.client.progress.Cancellation;

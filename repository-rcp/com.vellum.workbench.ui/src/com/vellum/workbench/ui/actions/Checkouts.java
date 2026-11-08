@@ -5,6 +5,7 @@ import com.humanfactor.emf.repository.client.workspace.ServerRef;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
 import com.humanfactor.emf.repository.clientkit.repo.WorkspaceActions;
+import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.ModelRepositoriesView;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;

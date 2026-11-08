@@ -4,7 +4,7 @@ import com.humanfactor.emf.repository.api.admin.AuditEvent;
 import com.humanfactor.emf.repository.clientkit.diag.TraceCorrelation;
 import com.humanfactor.emf.repository.clientkit.diag.TraceEntry;
 import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
-import com.vellum.workbench.ui.actions.ViewRefresh;
+import com.vellum.rcp.ui.ViewRefresh;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.SessionListener;
 import com.vellum.workbench.ui.session.WorkbenchSession;

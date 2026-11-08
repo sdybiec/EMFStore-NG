@@ -7,7 +7,7 @@ import static org.junit.Assert.assertTrue;
 import com.humanfactor.emf.repository.client.progress.Cancellation;
 import com.humanfactor.emf.repository.client.progress.OperationAbandoned;
 import com.humanfactor.emf.repository.client.progress.SafePoint;
-import com.vellum.workbench.ui.actions.BackgroundWork;
+import com.vellum.rcp.ui.BackgroundWork;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;

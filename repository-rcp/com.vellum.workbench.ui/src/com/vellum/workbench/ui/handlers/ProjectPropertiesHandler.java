@@ -3,7 +3,7 @@ package com.vellum.workbench.ui.handlers;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectDetails;
 import com.humanfactor.emf.repository.security.SessionId;
-import com.vellum.workbench.ui.actions.BackgroundWork;
+import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.actions.Checkouts;
 import com.vellum.workbench.ui.dialogs.ProjectPropertiesDialog;
 import com.vellum.workbench.ui.session.RepositorySession;

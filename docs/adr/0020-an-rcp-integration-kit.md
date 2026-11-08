@@ -1,6 +1,9 @@
 # ADR 0020 — An RCP integration kit: ship the display-thread discipline, not just the headless spine
 
-- **Status:** Proposed
+- **Status:** **Accepted — tier 1 built.** `com.vellum.rcp.ui` ships `BackgroundWork`, `ViewRefresh` and
+  `DisplayUiExecutor` in both the SDK and application features, with `com.vellum.workbench.ui` (and three other
+  bundles) as consumers. The guard was **deliberately left behind** — see the correction in *Plan* below, where
+  this record contradicted itself — and tiers 2–4 are unstarted.
 - **Date:** 2026-11-08
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0011](0011-headless-vellum-sdk.md) (the headless SDK this amends — it decides that the
@@ -160,15 +163,43 @@ generality nobody asked for and lose the invariant.
 
 Staged so that each step is independently useful and the first is the one with the highest return.
 
-1. **The thread layer and its guard** — `BackgroundWork`, `ViewRefresh`, `DisplayUiExecutor`, the inventory
-   guard and its support classes, the acknowledgement file as a template. The workbench becomes the first
-   consumer. Done when the rcp tier is green and the inventory still reads four.
+1. **The thread layer** — `BackgroundWork`, `ViewRefresh`, `DisplayUiExecutor`. The workbench becomes the first
+   consumer. Done when the rcp tier is green and the inventory still reads four. **Built.**
+
+   *This step originally read "the thread layer **and its guard**", listing the inventory guard, its support
+   classes and the acknowledgement file. That contradicted this record's own "What this record does not decide",
+   which says the guard's home is open between a test fragment, a separate `com.vellum.rcp.ui.guards` bundle and
+   a documented recipe. A plan step cannot build a thing the same record says is undecided, so the guard stayed
+   where it is and the step is corrected rather than the open question quietly closed.*
 2. **The sync-interaction UI** — `MergeActions`, the wizard, `CommitDialog`, the change tree, `OpenedProject`,
    the badge decorator.
 3. **Session, connection and trust** — including the three security-relevant stores, coordinated with ADR 0011
    phase 2 so the non-UI halves are not lifted twice in different directions.
 4. **The preamble helper and the test harness** — and a starter host, for which `com.vellum.workbench.minimal`
    (five classes) is already the precedent.
+
+## What building tier 1 found
+
+Two guards derived something from the old layout, and both broke in ways worth recording because neither was a
+defect in the move.
+
+**A scan derived "where the workbench code is" from "where `BackgroundWork` is declared."**
+`TransportCallsLeaveTheDisplayThreadTest` walked `repository-rcp` for `BackgroundWork.java` and took its `src`
+directory as the scope to search for unwrapped transport calls. Those were the same directory for as long as the
+utility lived with its callers — so the derivation looked like a rule and was a coincidence. After the move it
+walked a bundle of three classes with no transport calls at all, and its own `FEWEST_PLAUSIBLE_CALL_SITES` floor
+caught it: *"a scan that matches nothing reports every call site as fine."* The scope is now derived from
+`SESSION`, which already names the bundle whose record hands the client out — the callers are the subject, and
+the wrapper is allowed to move.
+
+**And the SDK feature test needed the new bundle named.** `SdkP2RepositoryTest.theFeatureNamesNothingThatDoesNotExist`
+compares the feature's plugin list against the Maven *jar* modules, so an `eclipse-plugin` must be named in
+`FROM_ELSEWHERE` with a reason — which is exactly what its failure message says, and what `com.vellum.emf.ui` has
+been doing since it was extracted for the same reasons one layer down.
+
+By contrast, two guards needed **nothing**: `check-split-packages.py` picked the bundle up by itself and now
+reports 12 bundles where it reported 11, because its coverage is derived from the manifests rather than listed;
+and the display-thread inventory stayed at four, which is the assertion that the move introduced no freeze.
 
 ## What this record does not decide
 

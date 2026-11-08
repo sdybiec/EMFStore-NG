@@ -282,19 +282,30 @@ class TransportCallsLeaveTheDisplayThreadTest {
         return "";
     }
 
-    /** The {@code src} directory of the plugin that declares {@link #UTILITY}. */
-    private static Path workbenchPluginSources() throws IOException {
-        Path rcp = repoRoot().resolve("repository-rcp");
-        try (Stream<Path> tree = Files.walk(rcp)) {
-            for (Path file : tree.filter(p -> p.getFileName().toString().equals(UTILITY + ".java")).toList()) {
-                for (Path dir = file.getParent(); dir != null && !dir.equals(rcp); dir = dir.getParent()) {
-                    if (dir.getFileName().toString().equals("src")) {
-                        return dir;
-                    }
-                }
+    /**
+     * The {@code src} directory of the plugin that hands out the transport client — which is where its callers
+     * are, and therefore what this scan must walk.
+     *
+     * <h2>This used to be derived from where {@link #UTILITY} lives, and that was a coincidence</h2>
+     * The old version walked {@code repository-rcp} for {@code BackgroundWork.java} and took its {@code src}
+     * directory. That worked for as long as the utility and the callers were in the same bundle, which they were
+     * until ADR 0020 tier 1 moved {@code BackgroundWork} into {@code com.vellum.rcp.ui} so a third-party RCP host
+     * could adopt it. The scan then walked a bundle holding three classes and no transport calls at all, and
+     * {@link #FEWEST_PLAUSIBLE_CALL_SITES} caught it — a scan that matches nothing reports every call site as
+     * fine, which is the one failure this file is built to avoid.
+     *
+     * <p>So the scope is now derived from {@link #SESSION}, which already names the bundle whose record hands the
+     * client out. {@code UTILITY} is still what the scan looks for around each call, and it no longer matters
+     * which bundle declares it — that is the right coupling, because the wrapper is allowed to move and the
+     * callers are the subject.
+     */
+    private static Path workbenchPluginSources() {
+        for (Path dir = repoRoot().resolve(SESSION).getParent(); dir != null; dir = dir.getParent()) {
+            if (dir.getFileName().toString().equals("src")) {
+                return dir;
             }
         }
-        return rcp.resolve("no-such-plugin");
+        return repoRoot().resolve("repository-rcp").resolve("no-such-plugin");
     }
 
     // ---------------------------------------------------------------------------------------------------------

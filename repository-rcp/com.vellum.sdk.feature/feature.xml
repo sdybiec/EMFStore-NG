@@ -41,6 +41,7 @@
       SdkP2RepositoryTest holds this list against the set of modules that build OSGi bundles, so a new SDK module
       is either published here or named as an exclusion, and never simply forgotten.
    -->
+   <plugin id="com.vellum.rcp.ui"                            download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.emf.ui"                            download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.humanfactor.emf.repository-core"          download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.humanfactor.emf.repository-client"        download-size="0" install-size="0" version="0.0.0" unpack="false"/>

@@ -1,7 +1,7 @@
 package com.vellum.workbench.ui.handlers;
 
 import com.vellum.workbench.ui.ModelRepositoriesView;
-import com.vellum.workbench.ui.actions.BackgroundWork;
+import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.actions.Checkouts;
 import com.vellum.workbench.ui.session.RepositorySession;
 import org.eclipse.core.commands.AbstractHandler;

@@ -6,7 +6,7 @@ import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
-import com.vellum.workbench.ui.actions.ViewRefresh;
+import com.vellum.rcp.ui.ViewRefresh;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;

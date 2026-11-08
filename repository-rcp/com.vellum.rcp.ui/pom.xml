@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-rcp</artifactId>
+    <version>0.2.3</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>com.vellum.rcp.ui</artifactId>
+  <packaging>eclipse-plugin</packaging>
+
+  <name>Vellum SDK (RCP integration kit)</name>
+  <description>The SWT/JFace thread discipline an Eclipse RCP host needs to talk to Vellum without freezing,
+    published for third parties rather than kept inside the Vellum Workbench. Tier 1 of ADR 0020: BackgroundWork
+    (a modal round, a progress-reporting round, an abandonable round), ViewRefresh (a forked read whose stale
+    answer is dropped rather than painted), and DisplayUiExecutor (the SWT binding of the client kit's
+    framework-neutral UiExecutor seam).
+
+    This exists as its own bundle for the reason com.vellum.emf.ui does, one layer up. Every one of these classes
+    was already SWT-bound and already reusable, and all three lived in com.vellum.workbench.ui — a bundle that
+    also contributes 41 handlers, a perspective, preferences pages and a reflective editor through its
+    plugin.xml. A third-party RCP application could not adopt the thread discipline without adopting the Vellum
+    Workbench's user interface along with it, so in practice it would rewrite the discipline instead. The
+    display-thread transport-call inventory ran to a dozen entries in this project alone; rewriting it is not a
+    small thing to ask of somebody who has not read docs/design/the-workbench-sync-lock.md.
+
+    What this bundle must NOT drag in is the point of it: it requires no org.eclipse.ui, no workbench bundle and
+    no metamodel binding. Its whole Import-Package is six packages — two from the client kit and four from the
+    platform — which is what makes it adoptable by a host that shares nothing else with this project.</description>
+
+  <build>
+    <plugins>
+      <!--
+        A source bundle (com.vellum.rcp.ui.source), so an adopter who installs the SDK feature can read and step
+        into this code. Not optional in practice: the reason to ship this bundle rather than let people rewrite
+        it is the arguments in the javadoc, and SdkJarsAreBundlesTest asserts every SDK module publishes its
+        sources precisely so that a shipped asset cannot become a black box.
+      -->
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>tycho-source-plugin</artifactId>
+        <version>${tycho.version}</version>
+        <executions>
+          <execution>
+            <id>plugin-source</id>
+            <goals>
+              <goal>plugin-source</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+</project>

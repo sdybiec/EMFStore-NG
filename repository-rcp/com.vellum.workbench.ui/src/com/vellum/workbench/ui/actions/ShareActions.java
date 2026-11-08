@@ -5,6 +5,7 @@ import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.repo.WorkspaceActions;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.client.progress.ProgressSink;
+import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.ModelRepositoriesView;
 import com.vellum.workbench.ui.handlers.ShareHandler;
 import com.vellum.workbench.ui.session.RepositorySession;
