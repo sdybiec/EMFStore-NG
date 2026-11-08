@@ -300,11 +300,43 @@ branch runs, and what it leaves behind — and it means this test says nothing a
 genuine collision.
 
 *That sentence first ended "which is `MergeWizard`'s own business and has its own tests", and the claim was
-checked afterwards rather than before. It is true of the machinery and not of the page: `MergeSessionTest`
+checked afterwards rather than before. It was true of the machinery and not of the page: `MergeSessionTest`
 covers per-conflict choices, keep-all-local, keep-all-incoming and an unresolved row aborting, and
 `MergeWizardAppliesOffTheDisplayThreadTest` builds a non-empty `Decision` and drives the choice through the
-prompt — but **no test drives the wizard page's own widgets**, on this path or any other. Narrowed rather than
-deleted, because the original wording would have left a reader believing a gap was covered.*
+prompt — but no test drove the wizard page's own widgets, on this path or any other. Narrowed rather than
+deleted, because the original wording would have left a reader believing a gap was covered.* **That gap is now
+closed, by §10.5 — which is what a correction is supposed to lead to rather than the end of the matter.**
+
+### 10.5 The collision cases, and what writing them found
+
+Two further cases drive the page itself — the table and its four buttons — through a Sync whose peer edited the
+**same element and the same attribute**. The row starts unresolved with Finish disabled, "Keep Mine" resolves it
+and the landed version carries the local value; "Keep Theirs" discards the local edit instead.
+
+**The `ConflictSurface` and the coarse boolean are different things**, and this is where that becomes legible.
+`AlwaysConflictDetection` only answers yes/no — §9a's whole point — while the wizard's *rows* come from the
+gateway's `ConflictSurface`, which pairs by element and feature and is independent of it. So the moved-head
+fixture opens a wizard with **no rows** and the colliding one opens with exactly one. Both are refusals; only one
+is something to resolve. A reader who had only §9a would reasonably expect the wizard to be decorative under the
+Phase-3 default, and it is not.
+
+**A composition that could have failed, and does not.** The inbox is computed when the push is refused;
+`resolveWith` recomputes the incoming span, so the `Decision` the prompt is asked about is a *different object*
+from the one the row was built from. `MergeSession.prompt` matches by `equals` and returns `null` — abort — on an
+unknown decision. It works only because `Decision` is a record over operations with real value equality. Had
+either been identity-based, the merge would abort with the wizard left open and nothing would say why, which is
+why that case asserts the **landed value** rather than the dialog closing.
+
+**And "Keep Theirs" reaches `RebasingPush`'s `NOTHING_TO_COMMIT` arm through a UI for the first time.** Accepting
+the incoming side drops the pending operation, so the re-attempt has nothing to commit and the loop answers with
+the base it was given rather than a new version.
+
+**One wording question is open rather than settled**, and it belongs here because the honest place for an
+unresolved UI question is the design note. On that path Sync reports *"Synced ⟨project⟩ at ⟨version⟩"* for a
+version the user did not create, with nothing of theirs in it — the edit they just chose to discard. It is not
+false; the project *is* synced. But it reads like their change landed, and a user who clicked "Keep Theirs"
+without reading the row could walk away believing their work is on the server. The test deliberately asserts the
+**workspace and the server** rather than the sentence, so improving the wording does not break it.
 
 ### 10.4 The badge, and one branch that is reasoned rather than observed
 

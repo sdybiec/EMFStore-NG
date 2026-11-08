@@ -33516,3 +33516,81 @@ widgets**, in this path or any other. That was checked rather than assumed, afte
 "has its own tests": the claim is true of the machinery and not of the page.
 
 **Windows is unchanged** — last green `cb712df`, 23 ledger entries ago.
+
+## 2026-11-08 — the gap the last correction named, closed; and a correction that became false by being acted on
+
+The previous entry narrowed a claim in §10.3: choosing sides "has its own tests" was true of the machinery and
+false of the page, and **no test drove the wizard page's own widgets** — the table and its four buttons — on any
+path. Two cases now do, through a Sync whose peer edited the same element and the same attribute.
+
+**Which made the correction itself false.** The narrowed sentence asserted a gap, the gap was then closed, and a
+reader arriving at the correction would have believed something untrue about the tree — the exact failure the
+correction was written to prevent, one turn later and in the opposite direction. Fixed by pointing it forward to
+the new section rather than by editing the admission away: *"That gap is now closed, by §10.5 — which is what a
+correction is supposed to lead to rather than the end of the matter."* **A note that records a gap acquires an
+obligation to record its closure**, and this is the first time on this branch that obligation has come due.
+
+### What writing the cases found
+
+**The `ConflictSurface` and the coarse boolean are different things**, which §9a does not say and a reader of
+§9a alone would get wrong. `AlwaysConflictDetection` answers yes/no and nothing else; the wizard's *rows* come
+from the gateway's `ConflictSurface`, which pairs by element and feature and is independent of that boolean. So
+the moved-head fixture opens a wizard with **no rows** and the colliding one opens with exactly one. Both are
+refusals; only one is something to resolve. Taking §9a at face value, one would conclude the Merge Wizard is
+decorative under the Phase-3 default — it is not, and that inference was available until these cases were
+written.
+
+**A composition that could have failed, and does not.** The inbox is computed when the push is refused;
+`resolveWith` recomputes the incoming span, so the `Decision` handed to the prompt is a *different object* from
+the one the row was built from. `MergeSession.prompt` matches by `equals` and returns `null` — abort — on an
+unknown decision. It works only because `Decision` is a record over operations with real value equality. Had
+either been identity-based, the merge would abort with the wizard left open and nothing saying why. That is a
+latent coupling between a core value type and a UI session, now load-bearing and now covered, and it is why the
+Keep-Mine case asserts the **landed value** rather than the dialog closing.
+
+**`NOTHING_TO_COMMIT` reached through a UI for the first time.** "Keep Theirs" drops the pending operation, so
+the re-attempt has nothing to commit and `RebasingPush` answers with the base it was given. Nothing else in this
+tree takes that arm through a user interface.
+
+### A vacuous assertion, caught before it was trusted
+
+The Keep-Theirs case first asserted only that *their* value is on the head afterwards. Their value was already
+on the head before any of it — the peer landed first, which is the fixture — so **a merge that did nothing at
+all would have satisfied it.** The discriminating read is of *my workspace*, which held my value until the merge
+overwrote it, and that is now a second assertion with the reason written beside it.
+
+Worth noting what did and did not catch this. No tool did; the case was green. It was caught by asking of each
+assertion *what state would fail this*, which is the same question that retired the `pendingCanonized().isEmpty()
+|| !isEmpty()` tautology an entry ago. Two vacuous assertions in two entries suggests the habit worth keeping is
+the question, not a checklist.
+
+### The one thing deliberately left open
+
+On the Keep-Theirs path Sync reports *"Synced ⟨project⟩ at ⟨version⟩"* for a version the user did not create,
+with nothing of theirs in it — the edit they just chose to discard. Not false: the project *is* synced, and the
+base-returning arm is the loop behaving correctly. But it reads like their change landed, and a user who clicked
+"Keep Theirs" without reading the row could leave believing their work is on the server.
+
+**Raised rather than reworded**, because it is copy a user reads and the choice between "leave it", "say what
+happened" and "have `push` report which arm it took" is a product judgement, not an infrastructure defect found
+in passing. The test asserts the workspace and the server rather than the sentence, so whichever way it goes,
+improving the wording does not break it. §10.5 carries the same question, because the honest place for an
+unresolved UI question is the design note rather than only a commit message.
+
+| | result |
+|---|---|
+| rcp tier, all four bundles | 134 tests, 0 failures (124 UI + 6 sample + 3 minimal + 1 app fragment) |
+| `repository-integration-tests` | 1499, 0 failures, 59 skipped |
+| repeats | 3 × 5 green, 9.715 / 10.17 / 9.823 s |
+
+### What this cannot say
+
+**Nothing here tests a multi-row collision.** Both cases produce exactly one row, so "Keep All Mine" and "Keep
+All Theirs" are still undriven, and so is the page's own `unresolvedCount()` message with more than one row
+outstanding. The per-row path is covered and the bulk buttons are not, which is a smaller gap than the one just
+closed and is recorded so it does not become invisible.
+
+**And the repeat spread says nothing about the machine.** 4.7% across three runs of five dialog-bound cases is
+a figure about dialog round trips, not about container speed, and it is not a sample in any per-class series.
+
+**Windows is unchanged** — last green `cb712df`, 24 ledger entries ago.
