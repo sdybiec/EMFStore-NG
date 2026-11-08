@@ -33774,3 +33774,79 @@ named the wrong cause, and all 54 pass after. User-facing prose that is confiden
 gate — which is why the unit case asserts the message text rather than only the exception type.
 
 **Windows is unchanged** — last green `cb712df`, 26 ledger entries ago.
+
+## 2026-11-08 — an argument turned into an observation, and a defect I nearly reported that the contract already states
+
+The previous entry's "what this cannot say" named one thing: *"a held lock is the only arm that can exhaust the
+budget through a default gateway" is an argument from the code rather than an observation.* This entry is that
+sentence discharged, and the discharging cost two mistakes worth more than the test.
+
+### Why the argument needed a server at all
+
+The chain is three links, and a reader takes each on trust without one: `RepositoryService.commit` tests
+`locks.heldByOther` and throws `CommitRejectedException.locked`; `RebasingPush` answers that by waiting
+**without** updating, so the loop can go round; and the budget therefore runs out rather than leaving as a
+`PushConflictException`.
+
+The third link is the one that matters. Every *other* refusal a default gateway can produce converts to a
+conflict — §9a — so **if a held lock did not produce wait-and-retry, `SyncNotConvergedException` would be
+unreachable from the workbench entirely** and the "still busy" branch corrected one entry ago would be dead
+code I had just finished polishing. It is reachable, and now something says so by running it rather than by
+reasoning about it.
+
+The case also pins that the cause *travels* (the report names the lock and not a moved head — the negative half
+being the useful one, since a moved head there would mean the detail is wired to the wrong branch), and it
+asserts the work is not lost by **landing it** after the lock is released rather than by reading a flag. A
+pending list that is non-empty but no longer committable would satisfy a flag and not the exception's promise.
+
+### The mistake: I read three implementations before the interface
+
+The first fixture took the lock through the client as alice, then committed as alice. `heldByOther` was
+correctly false, the commit landed, and the case failed with *"nothing was thrown"*. Chasing it I read the
+controller (`doCommit(log, null)`), `LockManager.heldByOther`, and `SecuredRepositoryService.acquireLock` — and
+concluded I had found a misleading public API, because `RepositoryHttpClient.acquireLock(projectId, owner)`
+posts an empty body and the server derives the holder from `session.username()`, which makes the parameter look
+dead.
+
+**It is not dead, it is documented.** `RepositoryEndpoint`'s class javadoc says *"over an authenticated
+transport the `owner` argument to `commit` / `acquireLock` is superseded by the caller's authenticated
+identity"*. Intended behaviour, stated in the interface, in the file I should have opened first.
+
+That is the durable part of this entry. **The contract is cheaper to read than its implementations, and I read
+them in the wrong order** — three files and a wrong conclusion, where one javadoc had the answer. It is also the
+second time in two entries that the thing which saved me was mechanical rather than remembered: there the
+`assert count == 1` on an anchor, here the test failing loudly enough that I could not proceed on the
+assumption. Neither was my memory.
+
+I was one step from filing a documented contract as an API wart. Worth recording precisely because nothing
+would have caught it: an "infrastructure defect found in passing" that is actually a design decision reads
+exactly like a real one, right up until somebody reads the interface.
+
+### The tautology, again
+
+I wrote `assertTrue(x.isEmpty() || !x.isEmpty())` as a placeholder — **the exact shape deleted from this same
+file earlier on this branch** — and caught it on re-reading before it ran. Twice in one session that construct
+has appeared under my hands. The reading is not "remember not to write it": it is that *"what state would fail
+this?"* has to be asked while writing an assertion, not only while reviewing one, because as a placeholder it
+is a perfectly natural thing to type and a completely empty thing to keep.
+
+| | result |
+|---|---|
+| `repository-integration-tests` | 1500, 0 failures, 59 skipped |
+| the new case | held lock → 3 attempts → report names the lock → work lands once released |
+
+### What this cannot say
+
+**The workbench's "still busy" dialog is still untested end to end.** This case proves the exception is
+reachable through `CommitViewModel#push` against a real server; it does not drive `SyncHandler`, so nothing
+observes the dialog appearing with that text. Doing so would mean holding a real lock for the whole of
+`SyncRetry.defaults()`, which the handler hard-codes — so the test would cost whatever that deadline is, and
+the retry budget is not injectable from the UI. Named rather than attempted.
+
+**And lock contention is staged below the transport.** The lock is taken on the unsecured `RepositoryService`,
+because that is the only layer accepting an owner. A second authenticated user holding it through HTTP would
+exercise the ACL and session path as well, which this does not — a narrower fixture for a claim about the retry
+loop, and the right trade, but it means "LOCKED arrives over the wire" is covered only by the refusal the loop
+observes and not by a second client producing it.
+
+**Windows is unchanged** — last green `cb712df`, 27 ledger entries ago.
