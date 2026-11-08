@@ -33971,3 +33971,135 @@ the flag bought the 18 methods and nothing about that bug. A run that finds noth
 tier whose job is to be unable to find anything.
 
 **Windows is unchanged** — last green `cb712df`, 29 ledger entries ago.
+
+## 2026-11-08 — ADR 0020 end to end, and a guard I broke in tier 1 without noticing
+
+A question — *what could an RCP integrator reuse?* — became a record and then four tiers of extraction in one
+sitting. The code moved is unremarkable. What the moving **found** is the entry.
+
+### The headline: tier 1 silently removed the kit from the freeze guard
+
+`DisplayThreadTransportCallsTest` scoped itself to one prefix, `com/vellum/workbench/`, used for the inventory's
+entry-point set and two reachable-from sets. That was synonymous with *display-side code* right up until tier 1
+moved `BackgroundWork` out of it.
+
+**For one commit, the class this entire campaign was about was unwatched.** A freeze introduced in
+`BackgroundWork` would not have appeared in the inventory, and the inventory would have kept reading four with
+exactly its usual confidence. I did not notice. I ran the rcp tier, the integration module, the lint and the
+inventory count after tier 1, and all of them were green, because none of them asks *is the guard still looking
+where the code is*.
+
+**What caught it was an unrelated declaration going stale.** In tier 2 the entry for `IWizardContainer#run` in
+`detached-callbacks.txt` became *"about code that has gone"* — because its only caller,
+`MergeWizard#performFinish`, had also left the prefix. A file written about wizards reported a coverage hole
+about `BackgroundWork`, one layer removed from its own subject.
+
+Three things follow, and the third is the one worth carrying:
+
+1. The scope is now a **list** of prefixes. Widening it added **no** inventory entries, which is the separate
+   good news that neither extraction introduced a freeze.
+2. The list, not a literal, is what made tier 3 free: `com.vellum.rcp.platform` was inside the guard the moment
+   it existed. Had tier 2 added `com/vellum/rcp/ui/` instead, tier 3 would have re-opened the hole **silently**,
+   because the stale declaration that caught it the first time was by then satisfied.
+3. **A guard's scope is a claim, and nothing was guarding it.** The acknowledgement files assert their
+   *contents* in both directions and nothing asserts that the scope still contains the subject. That is the
+   shape of every lesson in this ledger — the derived part was derived, and the one hand-written constant beside
+   it drifted.
+
+### My tier boundaries were guesses; the imports were the discriminator
+
+Tier 2 listed `OpenedProject` and `SyncEngineService`. Neither could move: the first imports
+`RepositorySession`, the second that plus `WorkbenchContext`, `SessionListener` and `WorkbenchSession`. Tier 3
+listed seven classes in one bucket holding **three** destinations — four import no SWT and no OSGi, two import
+OSGi and no UI, one imports JFace.
+
+Both measurements are one `grep` per file. Both were available when I drafted the record and I drafted it from
+what the classes were *about* instead. **The grouping that survives contact is the one made from what each file
+imports, not from what it is for** — and that is a cheaper question than the paragraph arguing it.
+
+It also **settled the overlap the record itself flagged as open.** ADR 0011 phase 2 claims
+`RepositoryConnector` and `RepositorySession` for the headless SDK; tier 3 wanted them for an RCP kit. The
+tie-break was not a preference: all four are SWT-free, which is 0011's stated criterion, so they are 0011's and
+a headless integrator will not reach an SWT bundle to get a session. Decided by reading the files rather than by
+whichever record was being edited at the time.
+
+### Three reusability obstacles were *inside* the code, not around it
+
+Each was invisible while the code lived in one application, and each is the real reason extraction is not a
+`git mv`:
+
+- The change tree read **six** preferences across two classes. A widget that reads a named preference store
+  brings that store's identifiers and defaults with it. Now `ChangeTreeSettings`, bound by the workbench.
+- Its label provider loaded icons via `AbstractUIPlugin.imageDescriptorFromPlugin("com.vellum.workbench.ui", …)`
+  — a reusable widget fetching images from the *application* bundle by hard-coded id, dragging `org.eclipse.ui`
+  along to do it. The eight icons moved with the widget; the loader resolves against whichever bundle it was
+  loaded from.
+- `PlaintextConnectionGuard`'s refusal dialog told the user to change a setting in **"Vellum ▸ Preferences"**,
+  which is accurate in exactly one application.
+
+And one mechanical trap: **all five workbench construction sites had to be bound explicitly.** Leaving any on a
+`defaults()` overload would have *silently* stopped honouring a preference. No test would have caught it — the
+suite asserts the tree renders, not which policy it rendered under.
+
+### Tier 4 was mostly worth declining
+
+The preamble helper is real repetition (12 connect guards, 11 selection guards) and not duplicated *logic*: four
+lines each, own title, own message, already minimal. A helper trades ~36 lines for a public API meaning "show a
+dialog when this is null", moves each message away from its condition, and cannot have the shared half anyway
+because that half is `WorkbenchSession`. The test harness is the guard's open question wearing different
+clothes. The starter host already existed and is test-driven, so a second one would have been a copy whose only
+distinction was being new.
+
+**Declining three of four parts of my own plan is the right outcome of having written the plan before measuring
+anything**, and it is cheaper to say so than to ship a thin helper nobody asked for.
+
+### The guards that caught me, as a list, because the pattern is the point
+
+- `detached-callbacks.txt` → the scope hole (above).
+- `TransportCallsLeaveTheDisplayThreadTest` → its scope was derived from *where `BackgroundWork` lives*, a
+  coincidence that read like a rule; its own `FEWEST_PLAUSIBLE_CALL_SITES` floor refused when the walk found
+  three classes and no calls.
+- `SdkP2RepositoryTest` → twice, naming each new `eclipse-plugin` in `FROM_ELSEWHERE` with a reason.
+- `AdrIndexTest` → the index row said the guard's home is "still open" while the record's status did not; a row
+  promising work a record has retired is precisely its subject, and it reads the summary a person reads.
+- The compiler → `com.vellum.workbench.app` was never wired to the kit; tier 1 wired four bundles and `app` was
+  not one. **"The consumers" is a set discovered by compiling, not by reasoning about which bundles look like
+  consumers.**
+- And the record caught itself: plan step 1 said "the thread layer **and its guard**" while the same record's
+  open questions owned the guard's home. A plan step cannot build what its own record says is undecided.
+
+### The fifth hand-maintained count, and the first fixed by deletion
+
+`repository-rcp/README.md` opened *"All nineteen are `tycho`-profile modules"* against a reactor of
+**twenty-two** — it had already missed `com.vellum.workbench.app.tests`, which predates this ADR. *"The six
+`com.vellum.*` manifests"* had stopped being six some bundles ago.
+
+After the 51 checks, the `it/torture/` file count, the typed Windows line and the inventory header's own, this
+is the fifth. It is the **first where the fix was to delete the number** rather than correct it: the README now
+gives the command that answers each and says why it carries none.
+
+| | result |
+|---|---|
+| rcp tier, four bundles | 136 tests, 0 failures, through all four tiers |
+| `repository-integration-tests` | 1503, 0 failures |
+| split-package lint | OK, 11 bundles → 13, coverage derived and never edited |
+| display-thread inventory | **four** at every tier |
+| docs-tagged | 114, 0 failures |
+
+### What this cannot say
+
+**No third party has adopted any of it.** Every claim about adoptability is *structural* — what the manifests
+require, what the imports reach — and not observed. "A host that shares nothing else with this project can adopt
+this" is an argument from a six-line `Import-Package`, which is a good argument and is not a user.
+
+**The seams' default paths are dead code in this repository.** `ChangeTreeSettings.defaults()` and
+`PlaintextPolicy.from` of unrecognised text exist for a host that supplies nothing — and every call site here
+binds explicitly, precisely so behaviour would not change. So the defaults compile and nothing exercises them.
+That is a real gap rather than a quibble: the first adopter is the first execution, and `from`'s choice to
+default to `WARN` rather than `ALLOW` is a security-relevant decision with no test under it.
+
+**And the kit is not API-stable, with nothing enforcing that.** An SDK bundle invites dependents; nothing
+commits to keeping `BackgroundWork`'s four shapes or `MergeActions`' two methods, and no check would notice a
+breaking change. ADR 0020 names this as undecided, which is honest and is not a mechanism.
+
+**Windows is unchanged** — last green `cb712df`, 30 ledger entries ago.
