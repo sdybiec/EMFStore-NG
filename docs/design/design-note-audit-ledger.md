@@ -33928,3 +33928,46 @@ and both were caught by asking *what state would fail this?* — which remains a
 mechanises the narrow end of that question, and the wide end is still human.
 
 **Windows is unchanged** — last green `cb712df`, 28 ledger entries ago.
+
+## 2026-11-08 — the gated pair, owed by a production change to the loop the torture classes drive
+
+The 54/54 sweep two entries ago does not cover the gated tiers, and this interval earned them: `SyncWait.Cause`
+and `RebasingPush` are `repository-client` production source. That is not incidental coverage — **`RebasingPush`
+is the contention path**, and the torture classes plus `ContendedPushConvergenceTest` are the only things in the
+tree that drive it with more than two actors. Everything else run this session exercises that loop with one
+client and one peer.
+
+| | tests | failures | skipped |
+|---|---|---|---|
+| ungated | 1503 | 0 | 59 |
+| `-Dvellum.torture=true` | 1503 | 0 | 41 |
+
+**59 − 41 = 18**, the invariant exactly, as one adjacent pair at one commit rather than inferred across two. The
+annotation was counted first — 18 gated methods across 7 classes — because that is the rule and the absolutes
+are a dated observation: this file has already watched `1247/33`, `1300/38` and `1491/41` go stale in turn.
+Equal skip counts would have meant the gate never opened, whatever the totals said, and a green build with the
+flag silently ignored is precisely the failure that invariant exists to catch.
+
+**`ContendedPushConvergenceTest` passed with the gate open**, which is worth naming rather than leaving in the
+total: it is the subject of the manifest row re-anchored earlier today, after an edit of mine moved the
+pause-and-break it injects into. So the row's address was repaired and its subject has now been run green
+through the gate it belongs to, in the same session.
+
+The wait-bound pair came in **flat to the tolerance the model claims** — `TortureContentionTest` and
+`HttpTortureTest` both within ~1–2% of where they have sat across every container that has run them. Quoted as
+tolerance rather than endpoints, and **not** added to the per-class series, which was declared finished as an
+instrument; a number from a run like this is not its next point.
+
+### What this cannot say
+
+**It is not evidence about the change.** The torture classes reached this loop before today and reach it the
+same way now; a green pair says the loop still converges under contention, not that carrying a
+`SyncWait.Cause` into the give-up report made anything better or worse. The change it covers is one field and a
+throw-site argument, and no torture class asserts on that message.
+
+**And the gated run found nothing, which is the common case and still worth the thirty minutes.** The last time
+this pair was run, the defect it surfaced was caught by `EveryGiveUpIsCountedTest` in the ordinary module pass —
+the flag bought the 18 methods and nothing about that bug. A run that finds nothing is the expected outcome of a
+tier whose job is to be unable to find anything.
+
+**Windows is unchanged** — last green `cb712df`, 29 ledger entries ago.
