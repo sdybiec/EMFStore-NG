@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.sync;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -144,6 +145,50 @@ class CommitViewModelPushTest {
         assertEquals("sync", gateway.exhaustedOperation, "named by the verb the user invoked");
         assertEquals(3, gateway.exhaustedAttempts,
                 "failed immediately and failed after three attempts are different defects, so the count travels");
+    }
+
+    /**
+     * The exhaustion arm that is actually reachable through a default gateway, and the one nothing covered.
+     *
+     * <h2>Why this case and not just the moved-head one above</h2>
+     * The case above exhausts the budget on a head that keeps moving, which needs {@code update()} to answer
+     * something other than {@code CONFLICT}. Through a real {@code ControllerSyncGateway} it cannot: the
+     * detection is {@code AlwaysConflictDetection} and the pending is non-empty by construction inside the loop,
+     * so a moved head <em>leaves</em> the loop as a {@link PushConflictException} rather than spending an
+     * attempt. See §9a of {@code docs/design/the-workbench-sync-lock.md}.
+     *
+     * <p>So the arm that really spends a budget is this one: a lock held by another client, which waits
+     * <b>without</b> updating and therefore loops. That makes this the reachable cause of every
+     * {@link SyncNotConvergedException} a workbench user can actually see, and it was the one with no test.
+     *
+     * <h2>What it pins beyond the type</h2>
+     * That the <b>cause travels</b>. {@code SyncNotConvergedException} has a {@code detail} parameter whose
+     * javadoc argues for exactly this — it "separates the two ways this exception happens, which look identical
+     * without it" — and {@code RebasingPush} was building a {@code SyncWait.Cause} per pause and discarding it.
+     * The workbench's "still busy" dialog consequently explained the moved-head cause, which is the one that
+     * cannot produce the exception. Asserting the text here is what stops that drifting back.
+     */
+    @Test
+    void a_lock_held_for_the_whole_budget_exhausts_it_and_says_which_cause_it_was() {
+        ScriptedGateway gateway = new ScriptedGateway();
+        gateway.commitResult = lockedByOther(); // never lands, never updates
+        CommitViewModel vm = new CommitViewModel("p", gateway, new MessageHistory());
+
+        SyncNotConvergedException thrown = assertThrows(SyncNotConvergedException.class,
+                () -> vm.push("alice", "never lands", BASE, gateway::update, retries(3), WHEN));
+
+        assertEquals(3, gateway.commits, "the budget bounds the attempts");
+        assertEquals(0, gateway.updates,
+                "a held lock is not a stale base — updating cannot release someone else's lock, so this arm must "
+                        + "never spend a round trip on one");
+        assertTrue(thrown.getMessage().contains("the lock was held by"),
+                "the give-up report must name the cause it actually gave up on, because the two causes read "
+                        + "identically without it and the workbench prints this message verbatim: "
+                        + thrown.getMessage());
+        assertFalse(thrown.getMessage().contains("head kept moving"),
+                "and it must not name the other one: a moved head converts to a conflict under the default "
+                        + "detection and cannot be what spent this budget — " + thrown.getMessage());
+        assertEquals(1, gateway.exhaustedReports, "giving up is still counted exactly once");
     }
 
     private static SyncRetry retries(int attempts) {

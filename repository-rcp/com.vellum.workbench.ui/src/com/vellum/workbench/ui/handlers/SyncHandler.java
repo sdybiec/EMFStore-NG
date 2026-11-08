@@ -148,10 +148,20 @@ public final class SyncHandler extends AbstractHandler {
         } catch (SyncNotConvergedException busy) {
             // New, and only reachable now: the locked sync could not run out of attempts because it did not
             // retry. Other clients kept landing versions faster than this one could rebase onto them.
+            // THIS MESSAGE USED TO NAME THE WRONG CAUSE, and §9a's reasoning applied to this branch is what
+            // found it. It said the project "is being changed faster than this workspace could rebase onto it"
+            // -- the head-moved story. But a head that moved makes update() answer CONFLICT under
+            // AlwaysConflictDetection, which LEAVES the loop as a PushConflictException; it does not spend the
+            // budget. The arm that actually loops is the one that waits without updating, which is a lock held
+            // by another client. So the sentence explained the one cause that cannot produce it.
+            //
+            // It is not reworded to assert the other cause either: the loop now carries the last wait's cause
+            // into the exception's detail (SyncWait.Cause#giveUpDetail), so busy.getMessage() says which it was
+            // and this dialog does not have to guess.
             MessageDialog.openInformation(shell, "Sync — still busy",
-                    project.projectId() + " is being changed faster than this workspace could rebase onto it: "
-                            + busy.getMessage() + "\n\nYour local changes are unchanged and still pending. Try "
-                            + "again, or Update and Commit when the project is quieter.");
+                    "Sync kept being refused on " + project.projectId() + ":\n\n" + busy.getMessage()
+                            + "\n\nYour local changes are unchanged and still pending. Try again when the "
+                            + "project is quieter.");
         } catch (OperationAbandoned stopped) {
             // Ahead of the catch-all: a stop is not a failure, and "Could not sync" over a deliberate one is a
             // misreport of exactly the kind §4 says makes a stop button worse than no stop button.

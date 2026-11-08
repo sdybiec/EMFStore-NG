@@ -70,6 +70,26 @@ public record SyncWait(String operation, String localName, Reason reason, String
         SyncWait at(int attempt, Duration elapsed, Duration retryingIn) {
             return new SyncWait(operation, localName, reason, holder, holderLease, attempt, elapsed, retryingIn);
         }
+
+        /**
+         * How to name this cause in a <b>give-up</b> report — {@link SyncNotConvergedException}'s {@code detail}.
+         *
+         * <h2>Why this is not {@link SyncWait#describe()}</h2>
+         * That one is for somebody who is still waiting and says what is happening now ("rebasing", "retrying in
+         * 2s"). This one is for somebody reading why a budget ran out, where the tense is past and the retry
+         * advice has already failed. Same two reasons, two audiences.
+         *
+         * <p>It lives here rather than at the throw site for the reason {@link SyncWait#describeHolder} already
+         * records: two sentences describing the same refusal, in two files, are two sentences that will disagree
+         * — and the one a user reads most is the one updated least, because it only appears once something has
+         * gone wrong. {@code WorkspaceSdk}'s locked path reached that conclusion first; the optimistic loop was
+         * building these causes and throwing them away.
+         */
+        public String giveUpDetail() {
+            return reason == Reason.LOCK_HELD
+                    ? "the lock was held by " + describeHolder(holder, holderLease)
+                    : "the head kept moving";
+        }
     }
 
     /**

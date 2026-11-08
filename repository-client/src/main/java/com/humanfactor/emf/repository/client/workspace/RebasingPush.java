@@ -97,6 +97,12 @@ public final class RebasingPush {
      */
     public static VersionId run(String operation, String subject, Steps steps, SyncRetry retry) {
         SyncRetry.Budget budget = retry.begin();
+        // The cause of the LAST wait, carried to the give-up report. SyncNotConvergedException has a detail
+        // parameter whose own javadoc is the argument for filling it in -- it "separates the two ways this
+        // exception happens, which look identical without it" -- and this loop was building a Cause for every
+        // pause and discarding it. WorkspaceSdk's locked path has always passed one; the optimistic path threw
+        // the information away, so "did not converge" arrived with no way to tell contention from a moved head.
+        SyncWait.Cause lastWait = null;
         while (budget.mayAttempt()) {
             budget.attempted();
             CommitResult result = steps.commit();
@@ -112,7 +118,8 @@ public final class RebasingPush {
                 case REJECTED -> {
                     if (result.isLockedByOther()) {
                         // The head has not moved: only the wait helps. See the class note.
-                        if (!budget.pause(SyncWait.Cause.lockHeld(operation, subject, null, null))) {
+                        lastWait = SyncWait.Cause.lockHeld(operation, subject, null, null);
+                        if (!budget.pause(lastWait)) {
                             break;
                         }
                         continue;
@@ -122,7 +129,8 @@ public final class RebasingPush {
                         throw new PushConflictException(subject, steps.conflicts());
                     }
                     // UPDATED / MERGED / UP_TO_DATE → the head advanced and the pending is rebased onto it.
-                    if (!budget.pause(SyncWait.Cause.headMoved(operation, subject))) {
+                    lastWait = SyncWait.Cause.headMoved(operation, subject);
+                    if (!budget.pause(lastWait)) {
                         break; // interrupted — let the interrupt stand rather than spinning through it
                     }
                 }
@@ -131,6 +139,7 @@ public final class RebasingPush {
             }
         }
         steps.recordRetriesExhausted(operation, budget.attempts());
-        throw new SyncNotConvergedException(operation, subject, budget.attempts(), budget.elapsed());
+        throw new SyncNotConvergedException(operation, subject, budget.attempts(), budget.elapsed(),
+                lastWait == null ? null : lastWait.giveUpDetail());
     }
 }
