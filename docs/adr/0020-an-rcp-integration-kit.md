@@ -1,14 +1,16 @@
 # ADR 0020 — An RCP integration kit: ship the display-thread discipline, not just the headless spine
 
-- **Status:** **Accepted — tiers 1, 2 and 3 built.** `com.vellum.rcp.ui` ships the thread discipline
+- **Status:** **Accepted — tiers 1–3 built; tier 4 closed, mostly by declining it.** `com.vellum.rcp.ui` ships the thread discipline
   (`BackgroundWork`, `ViewRefresh`, `DisplayUiExecutor`) and the sync-interaction UI (`MergeActions`, the merge
   wizard and its page, `CommitDialog`, the change tree behind a new `ChangeTreeSettings` seam) in both the SDK
   and application features, with four bundles as consumers. **Tier 2 was narrower than this record first
   described it**: `OpenedProject` and `SyncEngineService` depend on `RepositorySession` and three more session
   types, so they move with tier 3 — see *Plan*. **Tier 3 split into two destinations and handed a third to ADR
   0011**: `com.vellum.rcp.platform` takes the OSGi-but-not-UI bindings, the UI kit takes the plaintext guard, and
-  the SWT-free session plumbing is 0011 phase 2's, which settles the overlap this record flagged as open. The
-  guard was **deliberately left behind**, and tier 4 is unstarted.
+  the SWT-free session plumbing is 0011 phase 2's, which settles the overlap this record flagged as open.
+  **Tier 4 delivered the kit README and declined the rest on evidence** — see *Plan*. The guard was
+  **deliberately left behind, and where it lives is still open** — the one decision this record carries
+  unresolved, which the test harness is waiting on too.
 - **Date:** 2026-11-08
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0011](0011-headless-vellum-sdk.md) (the headless SDK this amends — it decides that the
@@ -200,8 +202,28 @@ Staged so that each step is independently useful and the first is the one with t
      reading what each class imports rather than which list it appeared on.
    - `OpenedProject` and `SyncEngineService`, inherited from tier 2, are **still waiting**: they import
      `RepositorySession`, so they can only move once 0011 phase 2 has given it a home.
-4. **The preamble helper and the test harness** — and a starter host, for which `com.vellum.workbench.minimal`
-   (five classes) is already the precedent.
+4. **The preamble helper and the test harness** — and a starter host. **Closed: one part built, two declined
+   and one found to need nothing.**
+
+   - **The kit README — built**, and it was already a commitment of this record rather than an extra: the
+     *Consequences* section requires the acknowledgement file's template-not-content distinction to be stated
+     "in the bundle's README". It also carries the one rule (never call a Vellum operation from the display
+     thread), which of the three `BackgroundWork` shapes to pick and why `abandonable` is the one to think about,
+     the `readConflicts`-vs-`describe` trap, and the guard's prefix-list lesson.
+   - **The preamble helper — declined, with the measurement.** The repetition is real (12 handlers repeat the
+     connect guard, 11 the selection guard) and it is not duplicated *logic*: each is a four-line guard with its
+     own title and its own message, which is already as short as it can be. A helper would trade ~36 lines for a
+     public API in a shipped bundle whose contract is "show a dialog when this is null", and would move each
+     message further from its condition. Worse, the shared half is unavailable: the connect guard is built on
+     `WorkbenchSession`/`RepositorySession`, so a helper in the kit would import them from the application and
+     invert the dependency.
+   - **The test harness — deferred to the guard's open question**, because it is the same question. Shipping
+     `WorkbenchBotTest` and `StubSyncGateway` in the SDK feature would put SWTBot in the install of every
+     adopter who wanted none of it. Whatever answer the guard gets — a test fragment, a separate bundle, or a
+     recipe — the harness takes it too.
+   - **A starter host — needed nothing built.** `com.vellum.workbench.minimal` already is one, at five classes,
+     and it is driven by `com.vellum.workbench.minimal.tests`, so it is known to work rather than illustrative.
+     The README points at it. A second example would have been a copy whose only distinction was being new.
 
 ## What building tier 1 found
 
@@ -280,6 +302,19 @@ that caught it the first time is now satisfied.
 was not one of them, which only surfaced here because this is the first tier whose code `app` actually calls. A
 reminder that "the consumers" is a set discovered by compiling, not by reasoning about which bundles look like
 consumers.
+
+## What building tier 4 found
+
+**`repository-rcp/README.md` was stale before this ADR started, and the three tiers made it worse.** It opened
+*"All nineteen are `tycho`-profile modules"* against a reactor of twenty-two — it had already missed
+`com.vellum.workbench.app.tests`, which predates this record. Its layout block listed neither new bundle, its
+SDK-feature line named the old contents, and *"the six `com.vellum.*` manifests"* had stopped being six some
+bundles ago.
+
+Both counts are now **derived rather than restated**: the README gives the command that answers each and says why
+it carries no number. This is the fifth hand-maintained count to drift on this branch, after the 51 checks, the
+`it/torture/` file count, the typed Windows line and the inventory header's own — and the first where the fix was
+to delete the number instead of correcting it.
 
 ## What this record does not decide
 

@@ -16,13 +16,25 @@ now, and everything here is Tycho/OSGi.
 
 ## Layout
 
-All nineteen are `tycho`-profile modules, listed in reactor order. The packaging in the right-hand column is what
-decides how each is built, so it is the honest grouping:
+Every entry below is a `tycho`-profile module, listed in reactor order; the packaging in the right-hand column is
+what decides how each is built, so it is the honest grouping. **The count is deliberately not written here** —
+`sed -n '/<id>tycho<\/id>/,/<\/modules>/p' pom.xml | grep -c '<module>'` answers it, and this sentence said
+"nineteen" against a reactor of twenty-two: it had already missed `com.vellum.workbench.app.tests` before ADR
+0020 added two more. That is the fifth hand-maintained count to drift on this branch, after the 51 checks, the
+`it/torture/` file count, the typed Windows line and the inventory header's own. The same applies to the
+manifest tally further down.
 
 ```
 repository-rcp/
   com.vellum.workbench.target/                    pinned Eclipse + EMF + SWTBot + the SDK jars  target-definition
 
+  com.vellum.rcp.platform/                        OSGi bindings with no UI: a CredentialStore
+                                                  over Equinox secure storage, a TrustStoreManager
+                                                  in the bundle state location (ADR 0020 t3)    plugin
+  com.vellum.rcp.ui/                              the RCP integration kit a third party adopts:
+                                                  BackgroundWork / ViewRefresh / DisplayUiExecutor,
+                                                  the merge wizard, CommitDialog, the change
+                                                  tree (ADR 0020 tiers 1–3; see its README)     plugin
   com.vellum.emf.ui/                              VellumUndoAction — the EMF.Edit UI tier a
                                                   third-party editor can adopt (no workbench)   plugin
   com.vellum.workbench.emf/                       reflective editor (M2) + registry glue        plugin
@@ -38,7 +50,8 @@ repository-rcp/
   org.eclipse.emf.examples.library.editor/        generated EMF sample — editor                 plugin
 
   com.vellum.sdk.feature/                         what a THIRD PARTY installs: the four client
-                                                  SDK bundles, com.vellum.emf.ui and slf4j      feature
+                                                  SDK bundles, com.vellum.emf.ui, the two
+                                                  com.vellum.rcp.* bundles, and slf4j           feature
   com.vellum.sdk.repository/                      category.xml → the SDK p2 site + its zip,
                                                   carrying no Eclipse platform of its own       repository
 
@@ -47,6 +60,9 @@ repository-rcp/
   com.vellum.workbench.minimal.product/           .product → the minimal model-editor shell     repository
 
   com.vellum.workbench.tests/                     SWTBot against the workbench product          test-plugin
+  com.vellum.workbench.app.tests/                 an OSGi FRAGMENT of com.vellum.workbench.app,
+                                                  so a test can reach its package-private
+                                                  members on the host's classloader             test-plugin
   com.vellum.workbench.minimal.tests/             SWTBot against the minimal product            test-plugin
   com.vellum.workbench.samples.extlibrary.tests/  headless EMF mapper tests, no UI harness      test-plugin
 
@@ -60,9 +76,10 @@ repository-rcp/
 Every bundle is **manifest-first**: it carries a checked-in `META-INF/MANIFEST.MF` rather than having one
 generated, and imports the Vellum SDK bundles (`com.humanfactor.emf.repository-*`) from the target platform.
 Those are no longer wrapped here — each SDK jar now carries a manifest bnd generates in the module that owns its
-packages, and `com.vellum.workbench.target.target` reads it with `missingManifest="error"`. The six `com.vellum.*` manifests are hand-authored; the three
-`org.eclipse.emf.examples.library*` ones come from the upstream EMF example and are maintained with the generated
-sources.
+packages, and `com.vellum.workbench.target.target` reads it with `missingManifest="error"`. Every `com.vellum.*`
+manifest here is hand-authored (`ls -d com.vellum.*/META-INF/MANIFEST.MF | wc -l` counts them; this sentence used
+to say "the six", which stopped being true some bundles ago); the three `org.eclipse.emf.examples.library*` ones
+come from the upstream EMF example and are maintained with the generated sources.
 
 ## Default build (works here)
 
