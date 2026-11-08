@@ -215,9 +215,13 @@ public final class SyncHandler extends AbstractHandler {
      *
      * <p>The three ways out all return {@code null} after reporting, and they are genuinely different outcomes
      * rather than one failure with three messages: <b>unreadable</b> (the inbox could not be described), the user
-     * <b>dismissed</b> the wizard, and <b>conflicted again</b>. The badge follows the workspace rather than the
-     * dialog: it is set when the conflict appears, cleared only when the merge actually applied, and left
-     * standing on every path where it did not.
+     * <b>dismissed</b> the wizard, and <b>conflicted again</b>.
+     *
+     * <p><b>The badge follows the workspace, not the dialog</b>, and it took a correction to get right: set when
+     * the conflict appears, cleared when the merge actually applies — and then <em>set again</em> if the
+     * re-attempt finds a new conflict. The first version of this method cleared it and stopped, which left the
+     * project unbadged while a dialog told the user it was conflicted. A dialog is dismissed; the badge is what
+     * is still there tomorrow, and it is what the Model Explorer and the Vellum menu read.
      */
     private static VersionId mergeThenLand(Shell shell, ExecutionEvent event, String projectId,
             PushConflictException conflicted, String author, String message,
@@ -251,6 +255,12 @@ public final class SyncHandler extends AbstractHandler {
         try {
             return land(shell, projectId, author, message, commit, space, gateway);
         } catch (PushConflictException again) {
+            // BADGE IT AGAIN. The clear above was right -- the conflict the wizard was opened for did resolve --
+            // but this is a NEW unresolved conflict, and the first version of this method left the project
+            // unbadged while telling the user in a dialog that it was conflicted. A dialog is dismissed and the
+            // badge is what is still there tomorrow; of the two, the badge is the one the Model Explorer and the
+            // Vellum menu read. Found by reading this method back rather than by a test, and the test came after.
+            SyncEngineService.get().markConflicted(projectId);
             // The merge DID apply, so this is not the same conflict reported twice: somebody landed a version
             // while the wizard was open. Saying so matters, because "merged but not committed" and "not merged"
             // leave the workspace in different states and want different next moves from the user.

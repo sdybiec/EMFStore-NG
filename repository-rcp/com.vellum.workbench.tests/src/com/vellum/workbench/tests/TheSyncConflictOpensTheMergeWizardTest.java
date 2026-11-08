@@ -1,5 +1,6 @@
 package com.vellum.workbench.tests;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -9,6 +10,7 @@ import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
+import com.humanfactor.emf.repository.clientkit.net.ProjectSyncStatus;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
@@ -25,6 +27,7 @@ import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.actions.ShareActions;
 import com.vellum.workbench.ui.services.AutoUpdateService;
+import com.vellum.workbench.ui.services.SyncEngineService;
 import com.vellum.workbench.ui.session.RepositoryConnector;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -95,11 +98,20 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
 
     private RepositoryHttpServer server;
     private boolean realtimeWasEnabled;
+    private String badgedProjectId;
 
     @After
     public void tearDown() {
         if (realtimeWasEnabled) {
             AutoUpdateService.get().setEnabled(true);
+        }
+        // The conflicted badge is global per project id and outlives this test. One of the cases below ends with
+        // the project legitimately badged, which is the assertion -- but leaving it set would decorate a row in
+        // every later test's Model Explorer. Cleared here rather than at the end of that case, so a case that
+        // fails mid-way does not leak it either.
+        if (badgedProjectId != null) {
+            SyncEngineService.get().clearConflicted(badgedProjectId);
+            badgedProjectId = null;
         }
         onUiThread((VoidResult) () -> {
             WorkbenchSession.setRepositorySession(null);
@@ -166,9 +178,75 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
                         + "that stops this being a relocated papercut"));
     }
 
+    /**
+     * A head that moves again <b>while the wizard is open</b> is absorbed by the merge, not turned into a second
+     * conflict — so the Sync still lands and the project ends unbadged.
+     *
+     * <h2>This test was written to assert the opposite, and was wrong</h2>
+     * It was written expecting the re-attempt to be refused a second time, and it failed looking for a
+     * {@code "Sync — conflict"} dialog that never appeared. The reason is one line of
+     * {@code ControllerSyncGateway}: {@code resolveWith} is {@code controller.update(new
+     * InteractiveMergePolicy(prompt))} — a <b>fresh</b> update against whatever the head is when Finish is
+     * clicked, not a replay of the inbox the refusal carried. So a version that lands between the wizard opening
+     * and Finish is merged in along with the first one, and the re-commit goes onto a head that already includes
+     * it.
+     *
+     * <p>That is a better property than the one expected and it is worth pinning precisely because nobody
+     * designed it: the interactive merge is against the head at <em>apply</em> time. A reader who assumes the
+     * wizard works from a frozen snapshot would conclude this window is a lost update, and it is not.
+     *
+     * <p>The window where the re-attempt really is refused is narrower than this harness can reach — a peer has
+     * to land <em>after</em> the apply and <em>before</em> the re-commit. That branch is still live code and
+     * {@code land} is declared to throw into it; what it does not have is a test, which the class note and the
+     * design note both say rather than implying otherwise.
+     *
+     * <h2>What it does assert about the badge</h2>
+     * That the badge is <b>cleared</b> on this path. The handler marks conflicted when the wizard opens, and a
+     * Sync that goes on to land must not leave an error decoration on a project that is fully synced.
+     */
+    @Test
+    public void aHeadThatMovesWhileTheMergeIsOpenIsAbsorbedByItRatherThanRefusingAgain() {
+        Fixture fixture = sharedProjectWithAPendingChangeAndAMovedHead("sync-conflict-twice");
+
+        openTheSyncDialogAndAccept(fixture, "overtaken while merging");
+
+        SWTBotShell wizard = bot.shell("Merge — " + fixture.projectId);
+        wizard.activate();
+
+        // The wizard is modal on the DISPLAY thread; this is the JUnit thread, so the window is as wide as we
+        // like. A third version lands before the merge is applied and before the re-attempt commits.
+        landAnotherPeerVersion(fixture);
+
+        wizard.bot().button("Finish").click();
+
+        SWTBotShell done = bot.shell("Sync");
+        done.activate();
+        done.bot().button("OK").click();
+
+        bot.waitUntil(until(() -> !fixture.workspace.project(fixture.projectId).orElseThrow().open()
+                        .hasPendingOperations(),
+                "the sync did not land, so the merge did not absorb the version that arrived while it was open"));
+        assertEquals("a project that synced cleanly must not keep an error badge from the conflict it passed "
+                        + "through on the way",
+                ProjectSyncStatus.SYNCED, SyncEngineService.get().status(fixture.projectId, false));
+    }
+
     // -------------------------------------------------------------------------------------------------------------
 
     private record Fixture(WorkspaceView workspace, String projectId, RepositorySession session) {
+    }
+
+    /** One more peer version, on a third element, landed from a fresh checkout of the current head. */
+    private void landAnotherPeerVersion(Fixture fixture) {
+        RepositoryHttpClient client = fixture.session.client();
+        CheckoutResult checkout = client.checkout(fixture.projectId, Branch.DEFAULT);
+        ProjectSpace peer = new ProjectSpace(fixture.projectId, checkout.project(), checkout.version());
+        List<Target> targets = twoStringAttributes(peer.project());
+        // The SECOND of the two, which is the element the first peer already touched — a fresh checkout, so this
+        // is not a stale-base edit, and its oldValue is whatever that first peer left.
+        peer.record(targets.get(1).toOperation("theirs, again"));
+        new ControllerSyncGateway(client, peer)
+                .commit(new LogMessage("alice", Instant.now(), "the peer landed again"));
     }
 
     /**
@@ -194,6 +272,7 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
         assertNotNull("connected to the in-process server", WorkbenchSession.repositorySession());
 
         String projectId = GeneratedEditorOpenTest.uniqueProjectId(workspace, baseName);
+        badgedProjectId = projectId; // every case here can end badged; tearDown clears it either way
         GeneratedEditorOpenTest.provisionLocalModel(workspace, projectId);
         ProjectSpaceView node = workspace.project(projectId).orElseThrow();
         onUiThread((VoidResult) () -> ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
