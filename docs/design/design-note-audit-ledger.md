@@ -33676,3 +33676,101 @@ any count if it were simply `rows().size() - resolved`. That is a smaller gap th
 recorded so it stays visible.
 
 **Windows is unchanged** — last green `cb712df`, 25 ledger entries ago.
+
+## 2026-11-08 — §9a's reasoning applied to the next catch block, and the sweep it earned
+
+The entry two above closed a UI gap. This one came from reading §9a's *argument* rather than its subject, and
+pointing it at the catch block beside the one it was about. The result was the same class of error, so the
+reasoning generalises further than the finding did.
+
+### A dialog that explained the one cause that cannot produce it
+
+Sync's `SyncNotConvergedException` branch said the project *"is being changed faster than this workspace could
+rebase onto it"*. That is the head-moved story — and a moved head makes `update()` answer `CONFLICT` under
+`AlwaysConflictDetection`, which **leaves** the loop as a `PushConflictException` rather than spending an
+attempt. The arm that actually loops is the one that waits *without* updating: a lock held by another client.
+So the sentence named the single cause that cannot reach it, exactly as the commit message §9a corrected
+claimed rebase rounds the code could not reach.
+
+**Two errors from one root.** §9a's finding was *"the rebase rounds are unreachable"*; both this dialog and that
+commit message are instances of assuming them. The lesson worth carrying is not about rebasing: **when a coarse
+default makes one branch unreachable, every piece of prose that describes the loop is suspect**, not just the
+one that was being written at the time. Nothing searched for the second instance — it was found by asking what
+else the §9a argument touched.
+
+### The loop was throwing the answer away
+
+`SyncNotConvergedException` has a `detail` parameter whose javadoc is itself the argument for filling it in — it
+*"separates the two ways this exception happens, which look identical without it"* — and `WorkspaceSdk`'s locked
+path has always passed one. `RebasingPush` was building a `SyncWait.Cause` for every pause and discarding it at
+the throw, so the optimistic path's give-up report could not say which cause it gave up on. It now carries the
+last one.
+
+**Checked rather than assumed:** this is not a regression from extracting the loop. The pre-extraction
+`WorkspaceProject#push` used the same 4-arg constructor (`git show 7ba40ac1^`), so the gap predates the
+extraction and the extraction preserved it faithfully. Worth checking, because "did my refactor drop that?" is
+cheaper to answer than to argue about later.
+
+The phrasing went on `SyncWait.Cause#giveUpDetail` rather than at the throw site, for the reason
+`describeHolder` already records in that file: two sentences about the same refusal, in two files, are two that
+will disagree, and the one a user reads most is updated least because it only appears once something has gone
+wrong. It is separate from `describe()` because that addresses somebody *still waiting* — present tense, with
+retry advice that has by definition already failed by the time a give-up report is read.
+
+### Anchor rot, paid in the same commit, and a hazard the edit created
+
+The manifest row `push-waits-between-attempts` injects into the pause-and-break this change rewrote, so
+`FalsificationManifestTest` refused. Re-anchored and replayed red, which is the rule working rather than an
+inconvenience.
+
+**And the refactor made the bare line ambiguous.** `if (!budget.pause(lastWait)) {` now appears **twice**, once
+per arm, where the old spelling named its cause inline and was unique. The row survives only because its anchor
+includes the interrupted-comment line. That is the anchor-matched-twice hazard this ledger already records,
+newly created by an edit whose author knew about it — so the habit that saved it was the mechanical one
+(`assert count == 1`), not the memory.
+
+Also caught in passing: eleven integration failures from stale workbench bytecode, because `SyncHandler` changed
+and `repository-rcp` had not been rebuilt. `CompiledOutput.requireFresh` named the modules and the command; no
+diagnosis was needed, which is the whole point of that guard existing instead of a line in `CLAUDE.md`.
+
+### The sweep this earned
+
+A production change in `repository-client` is the first interval in a while that a full sweep covers things the
+targeted runs cannot: that module is inside the transpiled engine bundle's scan roots, so the eight parity/soak
+tiers and sixteen browser tiers test an engine containing it. The intervening workbench-only commits would not
+have justified one — `check-split-packages.py` and the two Tycho tiers are the only gate members they can
+reach, and those were run directly each time.
+
+**All 54 pass, first attempt, no freshness refusals** — because the bundle and the jars were rebuilt *before*
+measuring rather than after being refused. The contrast with the sweep four entries ago, where 24 tiers refused
+on a stale bundle, is the whole argument for doing it in that order.
+
+| | result |
+|---|---|
+| gate | 54 of 54 pass, 0 skipped |
+| `mvn -B -e verify` | 508 s |
+| Tycho UI tier | 140.8 s |
+| engine soak | 80.7 s, 79/79 scenarios |
+| parity | 32/32 fixtures × 4, 18/18 conformance |
+| module suites | 252 client, 484 clientkit, 1499 integration, 136 rcp |
+
+### Postgres confirmed the file's own prediction again
+
+It was **down with a stale pid file**, having been started by me earlier in this same session. `CLAUDE.md` says
+the cluster is reaped mid-session and that a pre-flight at the top of a session is worth nothing to a tier
+running forty minutes later; this is that, observed rather than quoted. `--list` then reported *0 skipped*, so
+the denominator really was 54 — swept before provisioning it would have printed *"all 53 check(s) pass"* with
+the Postgres tier never running, and "all pass" is what a reader takes away.
+
+### What this cannot say
+
+**The reachable-exhaustion claim is not tested end to end.** The new unit case drives a scripted gateway that
+always answers `LOCKED`; no test makes a *real* server hold a lock for a whole budget, so "a held lock is the
+only arm that can exhaust the budget through a default gateway" is still an argument from the code rather than
+an observation. The argument is short and the code is in front of it, but it is an argument.
+
+**And the sweep says nothing about the dialog.** Every one of the 54 passed before this change, when the message
+named the wrong cause, and all 54 pass after. User-facing prose that is confidently wrong is invisible to this
+gate — which is why the unit case asserts the message text rather than only the exception type.
+
+**Windows is unchanged** — last green `cb712df`, 26 ledger entries ago.
