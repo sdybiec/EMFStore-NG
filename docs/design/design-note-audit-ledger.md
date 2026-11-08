@@ -33850,3 +33850,81 @@ loop, and the right trade, but it means "LOCKED arrives over the wire" is covere
 observes and not by a second client producing it.
 
 **Windows is unchanged** — last green `cb712df`, 27 ledger entries ago.
+
+## 2026-11-08 — the mechanical form of a rule this file had only ever stated
+
+Two entries ago the conclusion was that *what saves you is mechanical, not remembered*. The evidence for it was
+my own: `assertTrue(x.isEmpty() || !x.isEmpty())`, written **twice in one session, in the same file**, caught
+both times by re-reading. The second time was *after* writing that conclusion down. So the rule was known,
+written, and still broken within the hour — which is as clean a demonstration as this ledger is going to get
+that a rule in prose is not a mechanism.
+
+`NoTestAssertsATautologyTest` is that rule as a check. It refuses three shapes, each true under every input:
+`assertTrue(true)` / `assertFalse(false)`, `assertTrue(A || !A)`, and `assertFalse(A && !A)`. **An assertion
+that cannot fail is worse than no assertion** — it occupies the place where a reader expects a check and reports
+success for every run, including the runs that should have been red.
+
+### What it found, and what it deliberately does not look for
+
+**One pre-existing instance, so it did not arrive vacuous:** an `assertTrue(true)` filling a deliberately-empty
+try-with-resources block in `TheDecodeSaysHowFarItHasGotTest`. Harmless — the real claim is the `assertEquals`
+after the scope closes — and still a line that reads as a check and is not one. Deleted rather than reworded: an
+empty block is legal Java, and deleting a no-op removes no coverage, so a fix to apply rather than a decision to
+raise.
+
+**`assertEquals(e, e)` is not covered, by choice.** Textually identical arguments are usually vacuous, but
+asserting reflexivity is a real thing a test of `equals` does, and a guard that cannot tell them apart would
+need an acknowledgement list — which this project avoids — or would train people to route around it.
+Over-matching is the worse direction for a guard like this: one that fires on honest assertions becomes
+something people work around, and then it protects nothing.
+
+### Why the recogniser is a separate method, and why that is not ceremony
+
+A clean tree makes the scan assert over an empty set — the very failure this class is about. So
+`tautologiesIn` is fed synthetic source by a positive control carrying all six spellings (including the
+multi-line one, which is how mine was actually written), plus an "innocent" fixture of six assertions that must
+**not** match. A third case puts a floor under the walk: a scan that found no files reports a clean tree with
+exactly the confidence of one that found everything.
+
+**It also scans itself**, which is worth knowing before somebody reads it as a bug. This file contains six
+tautologies on purpose; they are invisible only because they sit inside a text block and the scan blanks
+literals — the same reason an assertion *message* may contain `||`. Move the fixture into real code and the
+class fails on itself, correctly.
+
+### No manifest row, and that is the decision rather than a skipped step
+
+`CLAUDE.md` says a guard whose falsification is not in the manifest is unproven. The manifest's own header
+qualifies it, and the qualification applies here: *"a row earns its seconds when the test could stop catching
+its defect SILENTLY… a test whose assertion names the defect directly, over a subject nothing is moving, decays
+slowly and a row on it mostly buys reassurance."*
+
+This guard carries something **stronger** than a row: an in-test positive control that plants every shape and
+runs on every build, where a row runs only on a full replay. A row would spend ~15 seconds of every replay,
+forever, re-proving what is already proven for free — and the header is explicit that this file went from 107 to
+191 rows because adding one is easy and nothing asked whether it was worth it.
+
+**Falsified by hand instead, and watched fail:** the exact shape I wrote twice, injected into a real test
+(`CommitViewModelPushTest`), reported by file, line and text; reverted from `HEAD`; module green again at 1503.
+The standing protection is the positive control.
+
+| | result |
+|---|---|
+| `repository-server` | 1132, 0 failures (the fixed `assertTrue(true)`) |
+| `repository-integration-tests` | 1503, 0 failures |
+| the guard | 3 cases green; 6 planted shapes found, 6 innocent assertions not matched |
+| falsification | injected into a real test, red naming file:line, reverted |
+
+### What this cannot say
+
+**It is a text scan, not a semantic one.** `assertTrue(flag || !flag)` where `flag` is a method call with side
+effects is still flagged (correctly, it cannot fail), but a *semantic* tautology spelled differently on each
+side — `assertTrue(a.isEmpty() || a.size() > 0)` — is invisible to it and always will be. The three shapes it
+covers are the ones with no legitimate use, not the ones that exhaust vacuity.
+
+**And it says nothing about assertions that are merely weak.** The two vacuous assertions this session actually
+*cost* something were not tautologies: one asserted a server value that was already true before the test acted,
+and one compared a version against itself after a commit had advanced it. Both passed this guard's shape test
+and both were caught by asking *what state would fail this?* — which remains a question, not a check. This
+mechanises the narrow end of that question, and the wide end is still human.
+
+**Windows is unchanged** — last green `cb712df`, 28 ledger entries ago.
