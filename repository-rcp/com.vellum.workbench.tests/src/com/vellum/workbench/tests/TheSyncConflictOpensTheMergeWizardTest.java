@@ -1,6 +1,7 @@
 package com.vellum.workbench.tests;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -46,6 +47,7 @@ import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.utils.SWTUtils;
 import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotShell;
+import org.eclipse.swtbot.swt.finder.widgets.SWTBotTable;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotTree;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotTreeItem;
 import org.eclipse.ui.PlatformUI;
@@ -95,6 +97,10 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
 
     private static final String MODEL_EXPLORER_ID = "com.vellum.workbench.ui.modelExplorer";
     private static final String SYNC_COMMAND = "com.vellum.workbench.ui.sync";
+    private static final String MY_VALUE = "mine";
+    private static final String THEIR_VALUE = "theirs";
+    /** The page's own column headings, so a rename breaks the test rather than the reading of it. */
+    private static final int RESOLUTION_COLUMN = 1;
 
     private RepositoryHttpServer server;
     private boolean realtimeWasEnabled;
@@ -231,9 +237,117 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
                 ProjectSyncStatus.SYNCED, SyncEngineService.get().status(fixture.projectId, false));
     }
 
+    /**
+     * A <b>genuine collision</b> through Sync, resolved by <b>clicking the page's own widgets</b>: the row starts
+     * unresolved with Finish disabled, "Keep Mine" resolves it, and the landed version carries my value.
+     *
+     * <h2>Why this case is here at all</h2>
+     * §10.3 of the design note originally said choosing sides "is {@code MergeWizard}'s own business and has its
+     * own tests". Checked afterwards, that was true of the machinery and false of the page:
+     * {@code MergeSessionTest} covers the four choice outcomes and
+     * {@code MergeWizardAppliesOffTheDisplayThreadTest} drives a non-empty {@code Decision} through the prompt by
+     * calling {@code keepAllLocal()} directly — <b>nothing drove the table and the buttons</b>, on this path or
+     * any other. This does, and it does it through Sync, which is where a user now meets them.
+     *
+     * <p>It also exercises a composition that could have failed and does not: the inbox is computed when the push
+     * is refused, and {@code resolveWith} recomputes the incoming span, so the {@code Decision} the prompt is
+     * asked about is a <em>different object</em> from the one the row was built from. {@code MergeSession.prompt}
+     * matches by {@code equals} and aborts on an unknown decision, so this works only because {@code Decision} is
+     * a record over operations with real value equality. Had either been identity-based the merge would abort
+     * with the wizard left open — which is why the assertion below is about the landed value and not merely about
+     * the dialog closing.
+     */
+    @Test
+    public void aCollisionIsResolvedByClickingTheRowAndKeepMineLandsMyValue() {
+        Fixture fixture = sharedProjectWithACollidingPeerEdit("sync-collision-keep-mine");
+        assertEquals("the peer's value is on the head before the merge", THEIR_VALUE, onTheServer(fixture));
+
+        openTheSyncDialogAndAccept(fixture, "resolved by hand, keeping mine");
+
+        SWTBotShell wizard = bot.shell("Merge — " + fixture.projectId);
+        wizard.activate();
+        SWTBotTable rows = wizard.bot().table();
+
+        assertEquals("a same-element, same-attribute collision must surface as exactly one row to resolve; the "
+                        + "rows come from the gateway's ConflictSurface, not from AlwaysConflictDetection's "
+                        + "boolean", 1, rows.rowCount());
+        assertEquals("a fresh row is unresolved", "unresolved", rows.cell(0, RESOLUTION_COLUMN));
+        assertFalse("Finish must be disabled while a conflict is unresolved — the page is complete exactly when "
+                        + "MergeSession.isComplete(), and an unresolved session aborts the merge",
+                wizard.bot().button("Finish").isEnabled());
+
+        rows.select(0);
+        wizard.bot().button("Keep Mine").click();
+
+        assertEquals("the page must re-read the row after resolving it", "keep mine",
+                rows.cell(0, RESOLUTION_COLUMN));
+        assertTrue("every row is resolved, so Finish must be enabled",
+                wizard.bot().button("Finish").isEnabled());
+
+        wizard.bot().button("Finish").click();
+
+        SWTBotShell done = bot.shell("Sync");
+        done.activate();
+        done.bot().button("OK").click();
+
+        bot.waitUntil(until(() -> MY_VALUE.equals(onTheServer(fixture)),
+                "the merge was resolved to MINE and the sync reported success, but the server does not hold my "
+                        + "value — the choice made in the page did not survive the round trip"));
+        assertFalse("my change landed, so nothing is pending",
+                fixture.workspace.project(fixture.projectId).orElseThrow().open().hasPendingOperations());
+    }
+
+    /**
+     * The same collision resolved the other way: <b>"Keep Theirs" discards my change</b>, so Sync reports a
+     * success in which nothing of mine landed.
+     *
+     * <h2>What this is really testing</h2>
+     * The {@code NOTHING_TO_COMMIT} arm of {@code RebasingPush}, reached through the workbench for the first
+     * time. Accepting the incoming side drops my pending operation, so the re-attempt has nothing to commit and
+     * the loop answers with the base it was given rather than a new version. Nothing else in this tree takes that
+     * arm through a UI.
+     *
+     * <p>The assertions are deliberately about the <em>workspace and the server</em> rather than the dialog's
+     * wording: their value is on the head, and nothing is left pending. What the dialog <em>says</em> in this
+     * case is a wording question recorded in the ledger instead — pinning a sentence here would make this test
+     * fail for an improvement to it.
+     */
+    @Test
+    public void keepTheirsDiscardsMyChangeAndLeavesNothingPending() {
+        Fixture fixture = sharedProjectWithACollidingPeerEdit("sync-collision-keep-theirs");
+
+        openTheSyncDialogAndAccept(fixture, "resolved by hand, keeping theirs");
+
+        SWTBotShell wizard = bot.shell("Merge — " + fixture.projectId);
+        wizard.activate();
+        SWTBotTable rows = wizard.bot().table();
+        rows.select(0);
+        wizard.bot().button("Keep Theirs").click();
+        assertEquals("keep theirs", rows.cell(0, RESOLUTION_COLUMN));
+        wizard.bot().button("Finish").click();
+
+        SWTBotShell done = bot.shell("Sync");
+        done.activate();
+        done.bot().button("OK").click();
+
+        bot.waitUntil(until(() -> !fixture.workspace.project(fixture.projectId).orElseThrow().open()
+                        .hasPendingOperations(),
+                "accepting the incoming side must leave nothing pending — my operation was dropped by the merge, "
+                        + "so the re-attempt has nothing to commit"));
+        assertEquals("their value stays on the head: accepting incoming must not quietly re-land mine",
+                THEIR_VALUE, onTheServer(fixture));
+        // NOT redundant with the line above, which could pass vacuously -- their value was already on the head
+        // before any of this, so a merge that did nothing at all would satisfy it. This reads MY WORKSPACE, which
+        // held my value until the merge overwrote it, so it is the assertion that distinguishes "accepted
+        // incoming" from "did nothing".
+        assertEquals("the merge must have applied their value into my workspace, not merely left the head alone",
+                THEIR_VALUE, String.valueOf(fixture.workspace.project(fixture.projectId).orElseThrow().open()
+                        .project().element(fixture.target.id()).getAttribute(fixture.target.attribute())));
+    }
+
     // -------------------------------------------------------------------------------------------------------------
 
-    private record Fixture(WorkspaceView workspace, String projectId, RepositorySession session) {
+    private record Fixture(WorkspaceView workspace, String projectId, RepositorySession session, Target target) {
     }
 
     /** One more peer version, on a third element, landed from a fresh checkout of the current head. */
@@ -249,11 +363,27 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
                 .commit(new LogMessage("alice", Instant.now(), "the peer landed again"));
     }
 
-    /**
-     * A project shared to a fresh in-process server, with one local pending change and a peer version landed on a
-     * <em>different</em> element — so the push below is refused for a moved head and nothing else.
-     */
+    /** A moved head and nothing else: the peer edits a different element, so there is no semantic collision. */
     private Fixture sharedProjectWithAPendingChangeAndAMovedHead(String baseName) {
+        return sharedProject(baseName, false);
+    }
+
+    /** A genuine collision: the peer edits the <em>same</em> element and the <em>same</em> attribute. */
+    private Fixture sharedProjectWithACollidingPeerEdit(String baseName) {
+        return sharedProject(baseName, true);
+    }
+
+    /**
+     * A project shared to a fresh in-process server, with one local pending change and a peer version already
+     * landed — on the same target when {@code collide}, on a different element otherwise.
+     *
+     * <p>Both are refused by the push, because {@code AlwaysConflictDetection} makes any incoming change against
+     * any local pending one a conflict. What differs is the <b>inbox</b>: the conflict rows come from the
+     * gateway's {@code ConflictSurface}, which pairs by element and feature and is independent of that coarse
+     * boolean. So the moved-head fixture opens a wizard with <em>no</em> rows and the colliding one opens it with
+     * a row to resolve — which is the whole reason both fixtures exist rather than one.
+     */
+    private Fixture sharedProject(String baseName, boolean collide) {
         WorkspaceView workspace = WorkbenchSession.workspaceView();
         Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
 
@@ -281,21 +411,29 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
 
         ProjectSpace mine = workspace.project(projectId).orElseThrow().open();
         List<Target> targets = twoStringAttributes(mine.project());
-        mine.record(targets.get(0).toOperation("mine"));
+        Target local = targets.get(0);
+        Target theirs = collide ? local : targets.get(1);
+        mine.record(local.toOperation(MY_VALUE));
         assertTrue("there is something to sync", mine.hasPendingOperations());
 
-        // The peer: a second checkout over the same authenticated client, editing the OTHER element and landing
-        // first. Same shape as the integration test's peer, which is where this was first measured.
+        // The peer: a second checkout over the same authenticated client, landing first. Same shape as the
+        // integration test's peer, which is where this was first measured.
         RepositoryHttpClient client = session.client();
         CheckoutResult peerCheckout = client.checkout(projectId, Branch.DEFAULT);
         ProjectSpace peer = new ProjectSpace(projectId, peerCheckout.project(), peerCheckout.version());
-        peer.record(targets.get(1).toOperation("theirs"));
+        peer.record(theirs.toOperation(THEIR_VALUE));
         VersionId peerVersion = new ControllerSyncGateway(client, peer)
                 .commit(new LogMessage("alice", Instant.now(), "the peer landed first")).newVersion();
-        assertNotEquals("the head really did move, which is the only thing wrong in this fixture",
+        assertNotEquals("the head really did move, which is the only thing wrong in a non-colliding fixture",
                 mine.baseVersion(), peerVersion);
 
-        return new Fixture(workspace, projectId, session);
+        return new Fixture(workspace, projectId, session, local);
+    }
+
+    /** The value {@code target} currently holds on the server's head. */
+    private static String onTheServer(Fixture fixture) {
+        return String.valueOf(fixture.session.client().checkout(fixture.projectId, Branch.DEFAULT).project()
+                .element(fixture.target.id()).getAttribute(fixture.target.attribute()));
     }
 
     /** Select the project, fire Sync async (it is modal), and accept the Sync dialog with {@code message}. */
