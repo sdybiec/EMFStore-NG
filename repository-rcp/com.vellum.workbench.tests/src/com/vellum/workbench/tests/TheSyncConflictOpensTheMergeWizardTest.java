@@ -37,12 +37,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.custom.CLabel;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
 import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
+import org.eclipse.swtbot.swt.finder.results.Result;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.utils.SWTUtils;
 import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
@@ -341,13 +344,127 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
         // held my value until the merge overwrote it, so it is the assertion that distinguishes "accepted
         // incoming" from "did nothing".
         assertEquals("the merge must have applied their value into my workspace, not merely left the head alone",
-                THEIR_VALUE, String.valueOf(fixture.workspace.project(fixture.projectId).orElseThrow().open()
-                        .project().element(fixture.target.id()).getAttribute(fixture.target.attribute())));
+                THEIR_VALUE, inMyWorkspace(fixture, fixture.targets.get(0)));
+    }
+
+    /**
+     * <b>Two</b> collisions: the page counts what is outstanding, keeps Finish disabled through a partial
+     * resolution, and "Keep All Theirs" <b>overrides</b> a per-row choice already made.
+     *
+     * <h2>What only a multi-row fixture can say</h2>
+     * Every earlier case produces exactly one row, and a one-row session cannot distinguish "Finish is enabled
+     * when every row is resolved" from "Finish is enabled when any row is resolved" — resolving the only row
+     * satisfies both. The partial-resolution step below is the first thing in this tree that tells them apart,
+     * and it is the assertion a careless {@code setPageComplete(true)} in {@code resolveSelection} would break.
+     *
+     * <p>It also pins something the page does that nothing documented: {@code keepAllIncoming()} walks
+     * <em>every</em> row, so clicking "Keep All Theirs" after setting a row to "keep mine" silently replaces that
+     * choice. That is defensible as a bulk override and it is not obvious from the button's label, so a user who
+     * resolves carefully and then reaches for a bulk button loses the careful part. Asserted rather than
+     * complained about, because changing it is a UI decision and this test's job is to make the current
+     * behaviour visible.
+     */
+    @Test
+    public void twoCollisionsCountDownAndABulkChoiceOverridesAPerRowOne() {
+        Fixture fixture = sharedProjectWithTwoCollidingPeerEdits("sync-collision-two-rows");
+        Target first = fixture.targets.get(0);
+        Target second = fixture.targets.get(1);
+
+        openTheSyncDialogAndAccept(fixture, "two rows, resolved in bulk");
+
+        SWTBotShell wizard = bot.shell("Merge — " + fixture.projectId);
+        wizard.activate();
+        SWTBotTable rows = wizard.bot().table();
+
+        assertEquals("two colliding targets must surface as two rows", 2, rows.rowCount());
+        assertEquals("unresolved", rows.cell(0, RESOLUTION_COLUMN));
+        assertEquals("unresolved", rows.cell(1, RESOLUTION_COLUMN));
+        assertTrue("the page must say how many conflicts are outstanding, and it is two: " + pageMessage(wizard),
+                pageMessage(wizard).contains("2 conflict(s) still unresolved"));
+
+        // PARTIAL resolution -- the step a one-row fixture cannot express.
+        rows.select(0);
+        wizard.bot().button("Keep Mine").click();
+        assertEquals("keep mine", rows.cell(0, RESOLUTION_COLUMN));
+        assertEquals("the other row is untouched by a selection-scoped choice", "unresolved",
+                rows.cell(1, RESOLUTION_COLUMN));
+        assertTrue("the count must come down to one: " + pageMessage(wizard),
+                pageMessage(wizard).contains("1 conflict(s) still unresolved"));
+        assertFalse("Finish must stay DISABLED while one row is unresolved. This is the assertion no single-row "
+                        + "case can make: resolving the only row satisfies both 'every row' and 'any row', so "
+                        + "until now nothing distinguished MergeSession.isComplete() from 'something was chosen'",
+                wizard.bot().button("Finish").isEnabled());
+
+        // And now the bulk button, over a row that already has a different choice.
+        wizard.bot().button("Keep All Theirs").click();
+        assertEquals("Keep All Theirs walks every row, so it REPLACES the per-row 'keep mine' above", "keep theirs",
+                rows.cell(0, RESOLUTION_COLUMN));
+        assertEquals("keep theirs", rows.cell(1, RESOLUTION_COLUMN));
+        assertTrue("every row is resolved, so the page is complete",
+                pageMessage(wizard).contains("All conflicts resolved"));
+        assertTrue(wizard.bot().button("Finish").isEnabled());
+
+        wizard.bot().button("Finish").click();
+
+        SWTBotShell done = bot.shell("Sync");
+        done.activate();
+        done.bot().button("OK").click();
+
+        bot.waitUntil(until(() -> !fixture.workspace.project(fixture.projectId).orElseThrow().open()
+                        .hasPendingOperations(),
+                "accepting the incoming side for both rows must leave nothing pending"));
+        assertEquals("their value on the first target, in my workspace", THEIR_VALUE, inMyWorkspace(fixture, first));
+        assertEquals("their value on the second target, in my workspace", THEIR_VALUE,
+                inMyWorkspace(fixture, second));
+    }
+
+    /**
+     * The other bulk button, and the only case here whose resolution <b>lands two operations</b>: "Keep All Mine"
+     * over two rows, then one commit carrying both.
+     *
+     * <h2>Why this is not the previous case with a different button</h2>
+     * Keeping both of my sides is the only variant where the re-attempt after the merge has more than one
+     * operation to land, so it is the only one that would catch a merge that applied my choice row-by-row and
+     * dropped all but the last. The assertions are therefore on <b>both</b> targets on the server, not on the
+     * dialog and not on a count.
+     */
+    @Test
+    public void keepAllMineLandsBothOfMyValuesInOneCommit() {
+        Fixture fixture = sharedProjectWithTwoCollidingPeerEdits("sync-collision-keep-all-mine");
+        Target first = fixture.targets.get(0);
+        Target second = fixture.targets.get(1);
+        assertEquals("the peer's value is on the head beforehand", THEIR_VALUE, onTheServer(fixture, first));
+        assertEquals(THEIR_VALUE, onTheServer(fixture, second));
+
+        openTheSyncDialogAndAccept(fixture, "two rows, all mine");
+
+        SWTBotShell wizard = bot.shell("Merge — " + fixture.projectId);
+        wizard.activate();
+        SWTBotTable rows = wizard.bot().table();
+        assertEquals(2, rows.rowCount());
+
+        wizard.bot().button("Keep All Mine").click();
+        assertEquals("keep mine", rows.cell(0, RESOLUTION_COLUMN));
+        assertEquals("keep mine", rows.cell(1, RESOLUTION_COLUMN));
+
+        wizard.bot().button("Finish").click();
+
+        SWTBotShell done = bot.shell("Sync");
+        done.activate();
+        done.bot().button("OK").click();
+
+        bot.waitUntil(until(() -> MY_VALUE.equals(onTheServer(fixture, first))
+                        && MY_VALUE.equals(onTheServer(fixture, second)),
+                "both of my values must reach the server in the commit after the merge; one of them arriving "
+                        + "would mean the resolution landed row-by-row and dropped the rest"));
+        assertFalse("both landed, so nothing is pending",
+                fixture.workspace.project(fixture.projectId).orElseThrow().open().hasPendingOperations());
     }
 
     // -------------------------------------------------------------------------------------------------------------
 
-    private record Fixture(WorkspaceView workspace, String projectId, RepositorySession session, Target target) {
+    private record Fixture(WorkspaceView workspace, String projectId, RepositorySession session,
+            List<Target> targets) {
     }
 
     /** One more peer version, on a third element, landed from a fresh checkout of the current head. */
@@ -355,7 +472,7 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
         RepositoryHttpClient client = fixture.session.client();
         CheckoutResult checkout = client.checkout(fixture.projectId, Branch.DEFAULT);
         ProjectSpace peer = new ProjectSpace(fixture.projectId, checkout.project(), checkout.version());
-        List<Target> targets = twoStringAttributes(peer.project());
+        List<Target> targets = stringAttributes(peer.project(), 2);
         // The SECOND of the two, which is the element the first peer already touched — a fresh checkout, so this
         // is not a stale-base edit, and its oldValue is whatever that first peer left.
         peer.record(targets.get(1).toOperation("theirs, again"));
@@ -365,25 +482,33 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
 
     /** A moved head and nothing else: the peer edits a different element, so there is no semantic collision. */
     private Fixture sharedProjectWithAPendingChangeAndAMovedHead(String baseName) {
-        return sharedProject(baseName, false);
+        return sharedProject(baseName, 0);
     }
 
-    /** A genuine collision: the peer edits the <em>same</em> element and the <em>same</em> attribute. */
+    /** One genuine collision: the peer edits the <em>same</em> element and the <em>same</em> attribute. */
     private Fixture sharedProjectWithACollidingPeerEdit(String baseName) {
-        return sharedProject(baseName, true);
+        return sharedProject(baseName, 1);
+    }
+
+    /** Two genuine collisions on two different elements — the fixture the bulk buttons need. */
+    private Fixture sharedProjectWithTwoCollidingPeerEdits(String baseName) {
+        return sharedProject(baseName, 2);
     }
 
     /**
      * A project shared to a fresh in-process server, with one local pending change and a peer version already
      * landed — on the same target when {@code collide}, on a different element otherwise.
      *
-     * <p>Both are refused by the push, because {@code AlwaysConflictDetection} makes any incoming change against
-     * any local pending one a conflict. What differs is the <b>inbox</b>: the conflict rows come from the
+     * <p>Every variant is refused by the push, because {@code AlwaysConflictDetection} makes any incoming change
+     * against any local pending one a conflict. What differs is the <b>inbox</b>: the conflict rows come from the
      * gateway's {@code ConflictSurface}, which pairs by element and feature and is independent of that coarse
-     * boolean. So the moved-head fixture opens a wizard with <em>no</em> rows and the colliding one opens it with
-     * a row to resolve — which is the whole reason both fixtures exist rather than one.
+     * boolean. So {@code collisions == 0} opens a wizard with <em>no</em> rows, and {@code n} collisions open it
+     * with {@code n} rows — which is the whole reason these are separate fixtures rather than one.
+     *
+     * @param collisions how many targets both sides edit; {@code 0} means the peer edits a different element, so
+     *                   the head moves with nothing to resolve
      */
-    private Fixture sharedProject(String baseName, boolean collide) {
+    private Fixture sharedProject(String baseName, int collisions) {
         WorkspaceView workspace = WorkbenchSession.workspaceView();
         Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
 
@@ -410,10 +535,12 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
                 workspace.project(projectId).orElseThrow().state().isOnServer());
 
         ProjectSpace mine = workspace.project(projectId).orElseThrow().open();
-        List<Target> targets = twoStringAttributes(mine.project());
-        Target local = targets.get(0);
-        Target theirs = collide ? local : targets.get(1);
-        mine.record(local.toOperation(MY_VALUE));
+        List<Target> available = stringAttributes(mine.project(), Math.max(2, collisions));
+        List<Target> local = collisions == 0 ? available.subList(0, 1) : available.subList(0, collisions);
+        List<Target> theirs = collisions == 0 ? available.subList(1, 2) : local;
+        for (Target target : local) {
+            mine.record(target.toOperation(MY_VALUE));
+        }
         assertTrue("there is something to sync", mine.hasPendingOperations());
 
         // The peer: a second checkout over the same authenticated client, landing first. Same shape as the
@@ -421,19 +548,32 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
         RepositoryHttpClient client = session.client();
         CheckoutResult peerCheckout = client.checkout(projectId, Branch.DEFAULT);
         ProjectSpace peer = new ProjectSpace(projectId, peerCheckout.project(), peerCheckout.version());
-        peer.record(theirs.toOperation(THEIR_VALUE));
+        for (Target target : theirs) {
+            peer.record(target.toOperation(THEIR_VALUE));
+        }
         VersionId peerVersion = new ControllerSyncGateway(client, peer)
                 .commit(new LogMessage("alice", Instant.now(), "the peer landed first")).newVersion();
         assertNotEquals("the head really did move, which is the only thing wrong in a non-colliding fixture",
                 mine.baseVersion(), peerVersion);
 
-        return new Fixture(workspace, projectId, session, local);
+        return new Fixture(workspace, projectId, session, List.copyOf(local));
+    }
+
+    /** The value the fixture's first target currently holds on the server's head. */
+    private static String onTheServer(Fixture fixture) {
+        return onTheServer(fixture, fixture.targets.get(0));
     }
 
     /** The value {@code target} currently holds on the server's head. */
-    private static String onTheServer(Fixture fixture) {
+    private static String onTheServer(Fixture fixture, Target target) {
         return String.valueOf(fixture.session.client().checkout(fixture.projectId, Branch.DEFAULT).project()
-                .element(fixture.target.id()).getAttribute(fixture.target.attribute()));
+                .element(target.id()).getAttribute(target.attribute()));
+    }
+
+    /** The value {@code target} holds in the workbench's own open copy. */
+    private static String inMyWorkspace(Fixture fixture, Target target) {
+        return String.valueOf(fixture.workspace.project(fixture.projectId).orElseThrow().open().project()
+                .element(target.id()).getAttribute(target.attribute()));
     }
 
     /** Select the project, fire Sync async (it is modal), and accept the Sync dialog with {@code message}. */
@@ -460,13 +600,16 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
     }
 
     /**
-     * Two targets on two <b>different</b> elements, read from the project rather than hard-coded.
+     * {@code wanted} targets on {@code wanted} <b>different</b> elements, read from the project rather than
+     * hard-coded.
      *
      * <p>The provisioned model's XMI ids ({@code lib}, {@code w1}, {@code bk1}) and its feature names are the
      * mapper's business, not this test's: naming them here would make this test fail for a change in
-     * {@code EmfModelMapper} while reporting a Sync defect.
+     * {@code EmfModelMapper} while reporting a Sync defect. One target per element, never two attributes of the
+     * same one, because the {@code ConflictSurface} pairs by element <em>and</em> feature and two features of one
+     * element would be two rows for reasons this test is not trying to assert.
      */
-    private static List<Target> twoStringAttributes(Project project) {
+    private static List<Target> stringAttributes(Project project, int wanted) {
         List<Target> found = new ArrayList<>();
         for (ModelElementId id : project.elementIds()) {
             for (Map.Entry<String, Object> attribute : project.element(id).attributes().entrySet()) {
@@ -475,12 +618,43 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
                     break;
                 }
             }
-            if (found.size() == 2) {
+            if (found.size() == wanted) {
                 return found;
             }
         }
-        throw new AssertionError("the provisioned model needs two elements with a string attribute; found "
-                + found.size());
+        throw new AssertionError("the provisioned model needs " + wanted + " elements with a string attribute; "
+                + "found " + found.size());
+    }
+
+    /**
+     * The wizard page's own message line, read off the shell rather than through a finder.
+     *
+     * <p>{@code WizardPage.setMessage} lands in the dialog's title area, whose widget type has changed between
+     * JFace versions ({@code CLabel} then {@code Text}), so a finder keyed to one of them would break on a
+     * platform bump and look like a page defect. Walking the shell and collecting every text-bearing widget is
+     * version-proof and costs a few microseconds on a dialog this small.
+     */
+    private static String pageMessage(SWTBotShell wizard) {
+        return onUiThread((Result<String>) () -> {
+            StringBuilder all = new StringBuilder();
+            collectText(wizard.widget, all);
+            return all.toString();
+        });
+    }
+
+    private static void collectText(Control control, StringBuilder into) {
+        if (control instanceof Label label) {
+            into.append(label.getText()).append('\n');
+        } else if (control instanceof CLabel cLabel) {
+            into.append(cLabel.getText() == null ? "" : cLabel.getText()).append('\n');
+        } else if (control instanceof Text text) {
+            into.append(text.getText()).append('\n');
+        }
+        if (control instanceof Composite composite) {
+            for (Control child : composite.getChildren()) {
+                collectText(child, into);
+            }
+        }
     }
 
     private static void executeCommand(String commandId) {
