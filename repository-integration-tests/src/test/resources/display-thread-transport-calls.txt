@@ -9,10 +9,21 @@
 #   a line that GOES    is a fix — delete the line in the commit that earned it
 #
 # THIS FILE USED TO OPEN BY EXPLAINING ITS OWN LENGTH — "the list is long because the property is
-# workbench-wide, not because anyone let it rot" — and the length is gone. Five entries remain of a list that
-# ran to a dozen, and none of the four is a leftover: two are a stated contract (the scripted history paths),
+# workbench-wide, not because anyone let it rot" — and the length is gone. FOUR entries remain of a list that
+# ran to a dozen, and none of them is a leftover: two are a stated contract (the scripted history paths),
 # one is deliberate (shareLocal), and one is FIXED and unretirable — see WorkbenchConflictResolution#resolve
 # below, and do not read its presence as a freeze.
+#
+# THAT SENTENCE SAID "FIVE ENTRIES REMAIN ... NONE OF THE FOUR" for as long as Sync had been gone, and the
+# enumeration after the colon has always summed to four. It is the fourth hand-maintained count on this branch
+# to drift — after the 51 checks, the it/torture file count and the typed Windows line — and it drifted inside a
+# file that warns, two paragraphs down, that a note explaining why an entry survives "is a hand-maintained claim
+# like any other". Corrected rather than left, because unlike the ledger this file is not append-only; recorded
+# rather than silently fixed, because the pattern is now four for four and the lesson is about the habit.
+#
+# THE DATA LINES ARE THE AUTHORITY, which is the durable answer: `grep -vE '^\s*#|^\s*$'` on this file counts
+# the entries, and the guard asserts that list in both directions on every build. Any number written in this
+# header is prose about data that sits twenty lines below it.
 #
 # NOTHING HERE IS WAITING FOR A FIX ANY MORE. That is new, and it is the end of this campaign rather than a
 # pause in it: every line left is a decision somebody took, and removing one means changing what the workbench
