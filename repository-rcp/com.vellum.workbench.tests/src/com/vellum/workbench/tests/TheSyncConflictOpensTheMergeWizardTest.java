@@ -42,6 +42,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
 import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
@@ -125,6 +126,19 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
         onUiThread((VoidResult) () -> {
             WorkbenchSession.setRepositorySession(null);
             org.eclipse.ui.IWorkbenchWindow window = PlatformUI.getWorkbench().getActiveWorkbenchWindow();
+            Shell workbench = window == null ? null : window.getShell();
+            // CLOSE ANY SHELL THIS CASE STRANDED, and this is not tidiness -- it is the difference between a
+            // red tier and a hung one. A case that fails while its modal wizard is open leaves that wizard up;
+            // surefire writes the report correctly and then the Equinox test JVM never exits, because
+            // osgi.noShutdown=false cannot close a workbench with a modal child. Measured while falsifying the
+            // multi-row assertion: the report said "7 run, 1 failure, 2 errors" in 21.5 s and the process then
+            // sat alive for ten minutes. In CI that turns a clean failure into a timeout, where the diagnosis
+            // reads "the tier hung" and nobody opens the surefire .txt that had the answer in it all along.
+            for (Shell stranded : PlatformUI.getWorkbench().getDisplay().getShells()) {
+                if (stranded != workbench && !stranded.isDisposed()) {
+                    stranded.close();
+                }
+            }
             if (window != null) {
                 if (window.getActivePage() != null) {
                     window.getActivePage().closeAllEditors(false);
