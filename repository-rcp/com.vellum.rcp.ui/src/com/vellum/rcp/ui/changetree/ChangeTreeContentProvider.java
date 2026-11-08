@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui.changetree;
+package com.vellum.rcp.ui.changetree;
 
 import java.util.List;
 import org.eclipse.jface.viewers.ILazyTreeContentProvider;

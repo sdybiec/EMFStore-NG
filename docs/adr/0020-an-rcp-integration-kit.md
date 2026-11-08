@@ -1,9 +1,12 @@
 # ADR 0020 — An RCP integration kit: ship the display-thread discipline, not just the headless spine
 
-- **Status:** **Accepted — tier 1 built.** `com.vellum.rcp.ui` ships `BackgroundWork`, `ViewRefresh` and
-  `DisplayUiExecutor` in both the SDK and application features, with `com.vellum.workbench.ui` (and three other
-  bundles) as consumers. The guard was **deliberately left behind** — see the correction in *Plan* below, where
-  this record contradicted itself — and tiers 2–4 are unstarted.
+- **Status:** **Accepted — tiers 1 and 2 built.** `com.vellum.rcp.ui` ships the thread discipline
+  (`BackgroundWork`, `ViewRefresh`, `DisplayUiExecutor`) and the sync-interaction UI (`MergeActions`, the merge
+  wizard and its page, `CommitDialog`, the change tree behind a new `ChangeTreeSettings` seam) in both the SDK
+  and application features, with four bundles as consumers. **Tier 2 was narrower than this record first
+  described it**: `OpenedProject` and `SyncEngineService` depend on `RepositorySession` and three more session
+  types, so they move with tier 3 — see *Plan*. The guard was **deliberately left behind**, and tiers 3–4 are
+  unstarted.
 - **Date:** 2026-11-08
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0011](0011-headless-vellum-sdk.md) (the headless SDK this amends — it decides that the
@@ -171,8 +174,14 @@ Staged so that each step is independently useful and the first is the one with t
    which says the guard's home is open between a test fragment, a separate `com.vellum.rcp.ui.guards` bundle and
    a documented recipe. A plan step cannot build a thing the same record says is undecided, so the guard stayed
    where it is and the step is corrected rather than the open question quietly closed.*
-2. **The sync-interaction UI** — `MergeActions`, the wizard, `CommitDialog`, the change tree, `OpenedProject`,
-   the badge decorator.
+2. **The sync-interaction UI** — `MergeActions`, the wizard and its page, `CommitDialog`, the change tree.
+   **Built.**
+
+   *This step also listed `OpenedProject` and the badge decorator (`SyncEngineService`), and they could not go:
+   `OpenedProject` imports `RepositorySession`, and `SyncEngineService` imports `RepositorySession`,
+   `WorkbenchContext`, `SessionListener` and `WorkbenchSession` — all tier 3. Grouping them here was a guess made
+   before anyone measured the coupling, and the measurement is one `grep` of each file's imports. They move with
+   tier 3; the step is corrected rather than the overlap papered over.*
 3. **Session, connection and trust** — including the three security-relevant stores, coordinated with ADR 0011
    phase 2 so the non-UI halves are not lifted twice in different directions.
 4. **The preamble helper and the test harness** — and a starter host, for which `com.vellum.workbench.minimal`
@@ -200,6 +209,42 @@ been doing since it was extracted for the same reasons one layer down.
 By contrast, two guards needed **nothing**: `check-split-packages.py` picked the bundle up by itself and now
 reports 12 bundles where it reported 11, because its coverage is derived from the manifests rather than listed;
 and the display-thread inventory stayed at four, which is the assertion that the move introduced no freeze.
+
+## What building tier 2 found
+
+**Moving code out of `com/vellum/workbench/` silently removed it from the freeze guard, and the acknowledgement
+file caught it rather than a person.** `DisplayThreadTransportCallsTest` defined its scope as the single prefix
+`com/vellum/workbench/`, used for the inventory's entry-point set and two reachable-from sets. That was the same
+thing as "display-side code" right up until tier 1 moved `BackgroundWork` out of it — after which the class the
+whole campaign was about was no longer watched, and a freeze introduced in it would not have appeared in the
+inventory. Nobody noticed in tier 1. In tier 2 the declaration for `IWizardContainer#run` in
+`detached-callbacks.txt` became *"about code that has gone"*, because its only caller
+(`MergeWizard#performFinish`) had left the prefix — a file written about wizards reporting a coverage hole about
+`BackgroundWork`, one layer removed. The scope is now two prefixes, and **widening it added no inventory
+entries**, which is the separate good news that neither extraction introduced a freeze.
+
+*Consequence for tiers 3 and 4: the guard's prefix list is not bookkeeping. Any further extraction either
+appears in it or leaves the guard's coverage, and the thing most likely to notice is an unrelated declaration
+going stale.*
+
+**The change tree read six preferences, so it needed a seam.** `VellumPreferences` for name display, type icons,
+the remembered filter and the auto-expand limit — fine for a widget living in one application, and the one thing
+that stopped it being reusable. It now asks `ChangeTreeSettings`, the workbench binds that to its preferences
+(`PreferredChangeTreeSettings`), and behaviour in the workbench is unchanged. All five workbench construction
+sites had to be bound explicitly; leaving any of them on the defaults overload would have *silently* stopped
+honouring a preference, which no test would have caught.
+
+**And the label provider loaded its icons out of a hard-coded foreign bundle id.**
+`AbstractUIPlugin.imageDescriptorFromPlugin("com.vellum.workbench.ui", path)` — so the reusable widget fetched
+images from the application bundle by name, and dragged `org.eclipse.ui` in to do it. The eight `change_*.svg`
+files moved with the widget (nothing else referenced them) and the loader now resolves against whichever bundle
+the class was loaded from, which keeps this bundle free of `org.eclipse.ui`. That property is worth protecting:
+an RCP host has that bundle anyway, but a kit requiring it cannot be used from an SWT/JFace application that is
+not an Eclipse workbench.
+
+Two smaller things: both moved dialogs imported a `handlers` class for a javadoc `{@link}` alone, and
+`MergeWizard`'s own sentence said it was opened by `UpdateHandler` when `SyncHandler` has opened it since the
+conflict path became interactive.
 
 ## What this record does not decide
 

@@ -1,7 +1,7 @@
 package com.vellum.workbench.emf;
 
 import com.humanfactor.emf.repository.clientkit.emf.MetamodelRegistry;
-import com.vellum.workbench.ui.changetree.ElementIcons;
+import com.vellum.rcp.ui.changetree.ElementIcons;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;

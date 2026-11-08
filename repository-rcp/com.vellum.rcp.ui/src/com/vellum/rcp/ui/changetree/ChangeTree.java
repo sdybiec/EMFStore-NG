@@ -1,9 +1,8 @@
-package com.vellum.workbench.ui.changetree;
+package com.vellum.rcp.ui.changetree;
 
 import com.humanfactor.emf.repository.clientkit.sync.ChangeFilter;
 import com.humanfactor.emf.repository.clientkit.sync.NameResolver;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
-import com.vellum.workbench.ui.preferences.VellumPreferences;
 import java.util.List;
 import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
@@ -23,8 +22,21 @@ final public class ChangeTree {
     private ChangeTree() {
     }
 
-    /** A filterable virtual change tree over {@code roots}; labels and filtering both resolve names through {@code names}. */
+    /** With {@link ChangeTreeSettings#defaults()}; see the four-argument form. */
     public static Composite create(Composite parent, List<AbstractOperation> roots, NameResolver names) {
+        return create(parent, roots, names, ChangeTreeSettings.defaults());
+    }
+
+    /**
+     * A filterable virtual change tree over {@code roots}; labels and filtering both resolve names through
+     * {@code names}, and {@code settings} carries the host's display choices.
+     *
+     * <p>{@code settings} is threaded as a parameter rather than held in a field because this class is a static
+     * factory with no instance to hold it — which is also why the remembered filter is read and written through
+     * the seam instead of kept here.
+     */
+    public static Composite create(Composite parent, List<AbstractOperation> roots, NameResolver names,
+            ChangeTreeSettings settings) {
         Composite container = new Composite(parent, SWT.NONE);
         GridLayout layout = new GridLayout(1, false);
         layout.marginWidth = 0;
@@ -41,15 +53,15 @@ final public class ChangeTree {
         TreeViewer viewer = new TreeViewer(container, SWT.VIRTUAL | SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
         viewer.getControl().setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
         viewer.setContentProvider(new ChangeTreeContentProvider());
-        viewer.setLabelProvider(new ChangeTreeLabelProvider(names));
+        viewer.setLabelProvider(new ChangeTreeLabelProvider(names, settings));
 
         // A lazy/virtual tree filters by re-feeding the matching roots, not by a JFace ViewerFilter (which an
         // ILazyTreeContentProvider does not support). The match text is exactly what the tree renders.
         List<AbstractOperation> all = List.copyOf(roots);
         filter.addModifyListener(event -> {
             String text = filter.getText();
-            VellumPreferences.setChangeLastFilter(text); // no-op unless "remember filter" is on
-            show(viewer, ChangeFilter.apply(all, text, names));
+            settings.rememberFilter(text); // no-op unless "remember filter" is on
+            show(viewer, ChangeFilter.apply(all, text, names), settings);
         });
         filter.addListener(SWT.Selection, event -> {
             if (event.detail == SWT.ICON_CANCEL) {
@@ -57,18 +69,18 @@ final public class ChangeTree {
             }
         });
         // Seed the last remembered filter (empty unless the user opted in), which also runs the modify listener above.
-        String remembered = VellumPreferences.getChangeLastFilter();
+        String remembered = settings.lastFilter();
         if (remembered.isEmpty()) {
-            show(viewer, all);
+            show(viewer, all, settings);
         } else {
             filter.setText(remembered);
         }
         return container;
     }
 
-    private static void show(TreeViewer viewer, List<AbstractOperation> roots) {
+    private static void show(TreeViewer viewer, List<AbstractOperation> roots, ChangeTreeSettings settings) {
         viewer.setInput(roots);
-        if (roots.size() <= VellumPreferences.getChangeAutoExpandLimit()) {
+        if (roots.size() <= settings.autoExpandLimit()) {
             viewer.expandToLevel(2); // roots + each op's affected element / first-level sub-operations
         }
     }

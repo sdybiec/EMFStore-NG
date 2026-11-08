@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui.changetree;
+package com.vellum.rcp.ui.changetree;
 
 import com.humanfactor.emf.repository.clientkit.sync.ElementAwareOperationRenderer;
 import com.humanfactor.emf.repository.clientkit.sync.NameResolver;
@@ -6,14 +6,17 @@ import com.humanfactor.emf.repository.clientkit.sync.OperationKind;
 import com.humanfactor.emf.repository.clientkit.sync.OperationKinds;
 import com.humanfactor.emf.repository.clientkit.sync.OperationRenderer;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
-import com.vellum.workbench.ui.preferences.VellumPreferences;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import org.eclipse.jface.resource.ImageDescriptor;
+import org.eclipse.core.runtime.FileLocator;
+import org.eclipse.core.runtime.Path;
 import org.eclipse.jface.viewers.LabelProvider;
 import org.eclipse.swt.graphics.Image;
-import org.eclipse.ui.plugin.AbstractUIPlugin;
+import org.osgi.framework.FrameworkUtil;
+import org.osgi.framework.Bundle;
+import java.net.URL;
 
 /**
  * Labels and icons for the change tree (drill-down {@code vellum-rcp-commit-update-dialogs.md} §2). An operation's text
@@ -31,9 +34,23 @@ public final class ChangeTreeLabelProvider extends LabelProvider {
     // Per metamodel-type icons from ElementTypeIcons; Optional.empty() caches "this type has no icon" so we do not
     // re-ask the provider on every row.
     private final Map<String, Optional<Image>> typeIcons = new HashMap<>();
+    private final ChangeTreeSettings settings;
 
-    /** @param names resolves element ids to display names; drives both the operation sentences and the element leaves */
+    /**
+     * With {@link ChangeTreeSettings#defaults()} — names, no type icons.
+     *
+     * @param names resolves element ids to display names; drives both the operation sentences and the element leaves
+     */
     public ChangeTreeLabelProvider(NameResolver names) {
+        this(names, ChangeTreeSettings.defaults());
+    }
+
+    /**
+     * @param names    resolves element ids to display names
+     * @param settings the host's display choices; see {@link ChangeTreeSettings} for why this is not a preference
+     */
+    public ChangeTreeLabelProvider(NameResolver names, ChangeTreeSettings settings) {
+        this.settings = settings;
         this.names = names;
         this.renderer = new ElementAwareOperationRenderer(names);
     }
@@ -52,9 +69,9 @@ public final class ChangeTreeLabelProvider extends LabelProvider {
     /** The affected element's label per the {@code Change Views ▸ Label elements by} preference (name / id / both). */
     private String elementLabel(AffectedElement element) {
         String id = element.id().value();
-        return switch (VellumPreferences.getChangeNameDisplay()) {
-            case VellumPreferences.NAME_DISPLAY_ID -> id;
-            case VellumPreferences.NAME_DISPLAY_BOTH -> names.nameOf(element.id()) + "  [" + id + "]";
+        return switch (settings.nameDisplay()) {
+            case ChangeTreeSettings.NAME_DISPLAY_ID -> id;
+            case ChangeTreeSettings.NAME_DISPLAY_BOTH -> names.nameOf(element.id()) + "  [" + id + "]";
             default -> names.nameOf(element.id());
         };
     }
@@ -72,7 +89,7 @@ public final class ChangeTreeLabelProvider extends LabelProvider {
 
     /** The element's metamodel-type icon when one is available (EMF.Edit) and enabled, else the generic element icon. */
     private Image elementIcon(AffectedElement element) {
-        String type = VellumPreferences.isChangeShowTypeIcons() ? names.typeOf(element.id()) : null;
+        String type = settings.showTypeIcons() ? names.typeOf(element.id()) : null;
         if (type != null) {
             Optional<Image> typeIcon = typeIcons.computeIfAbsent(type, t -> {
                 ImageDescriptor descriptor = ElementTypeIcons.iconFor(t);
@@ -98,14 +115,28 @@ public final class ChangeTreeLabelProvider extends LabelProvider {
         };
     }
 
-    /** Lazily create and cache an image for a bundle-relative icon path; {@code null} path ⇒ no icon. */
+    /**
+     * Lazily create and cache an image for an icon path relative to <b>this</b> bundle; {@code null} ⇒ no icon.
+     *
+     * <h2>Why not {@code AbstractUIPlugin.imageDescriptorFromPlugin}</h2>
+     * That is what this did, and it named {@code "com.vellum.workbench.ui"} as the bundle to load from — so a
+     * widget intended to be reusable fetched its images out of the Vellum Workbench's application bundle by id.
+     * The eight {@code change_*.svg} files moved here with the widget (nothing else referenced them), and this
+     * now resolves them against whichever bundle this class was loaded from, which is the only answer that stays
+     * true if the kit is ever repackaged.
+     *
+     * <p>It also keeps this bundle free of {@code org.eclipse.ui}, which is a property worth protecting rather
+     * than a coincidence: an RCP host has that bundle anyway, but a kit that requires it cannot be used from an
+     * SWT/JFace application that is not an Eclipse workbench, and nothing here needs it.
+     */
     private Image icon(String path) {
         if (path == null) {
             return null;
         }
         return images.computeIfAbsent(path, p -> {
-            ImageDescriptor descriptor = AbstractUIPlugin.imageDescriptorFromPlugin("com.vellum.workbench.ui", p);
-            return descriptor == null ? null : descriptor.createImage();
+            Bundle bundle = FrameworkUtil.getBundle(ChangeTreeLabelProvider.class);
+            URL url = bundle == null ? null : FileLocator.find(bundle, new Path(p), null);
+            return url == null ? null : ImageDescriptor.createFromURL(url).createImage();
         });
     }
 

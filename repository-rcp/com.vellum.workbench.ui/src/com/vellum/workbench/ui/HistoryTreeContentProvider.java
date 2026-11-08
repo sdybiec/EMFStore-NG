@@ -4,7 +4,7 @@ import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.rcp.ui.ViewRefresh;
-import com.vellum.workbench.ui.changetree.ChangeNodes;
+import com.vellum.rcp.ui.changetree.ChangeNodes;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;

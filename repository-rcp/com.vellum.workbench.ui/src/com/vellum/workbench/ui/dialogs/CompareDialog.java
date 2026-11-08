@@ -4,7 +4,8 @@ import com.humanfactor.emf.repository.clientkit.history.VersionDiff;
 import com.humanfactor.emf.repository.clientkit.sync.NameResolver;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.actions.Hashes;
-import com.vellum.workbench.ui.changetree.ChangeTree;
+import com.vellum.rcp.ui.changetree.ChangeTree;
+import com.vellum.workbench.ui.preferences.PreferredChangeTreeSettings;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.TitleAreaDialog;
 import org.eclipse.swt.SWT;
@@ -54,7 +55,7 @@ public final class CompareDialog extends TitleAreaDialog {
             none.setEnabled(false);
             none.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
         } else {
-            Composite changes = ChangeTree.create(form, diff.operations(), names);
+            Composite changes = ChangeTree.create(form, diff.operations(), names, new PreferredChangeTreeSettings());
             GridData opData = new GridData(SWT.FILL, SWT.FILL, true, true);
             opData.heightHint = 200;
             opData.widthHint = 460;

@@ -19,10 +19,11 @@ import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.actions.BlobActions;
-import com.vellum.workbench.ui.actions.MergeActions;
+import com.vellum.rcp.ui.MergeActions;
 import com.vellum.workbench.ui.actions.OpenedProject;
-import com.vellum.workbench.ui.dialogs.CommitDialog;
-import com.vellum.workbench.ui.dialogs.MergeWizard;
+import com.vellum.rcp.ui.dialogs.CommitDialog;
+import com.vellum.rcp.ui.dialogs.MergeWizard;
+import com.vellum.workbench.ui.preferences.PreferredChangeTreeSettings;
 import com.vellum.workbench.ui.services.SyncEngineService;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -91,7 +92,7 @@ public final class SyncHandler extends AbstractHandler {
                         + ". Use Update to pull incoming changes.");
                 return null;
             }
-            CommitDialog dialog = new CommitDialog(shell, commit, "Sync Changes");
+            CommitDialog dialog = new CommitDialog(shell, commit, "Sync Changes", new PreferredChangeTreeSettings());
             if (dialog.open() != Window.OK) {
                 return null;
             }

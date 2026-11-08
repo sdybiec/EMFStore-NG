@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui.actions;
+package com.vellum.rcp.ui;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.ConflictInbox;

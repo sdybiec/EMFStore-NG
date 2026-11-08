@@ -1,9 +1,9 @@
-package com.vellum.workbench.ui.dialogs;
+package com.vellum.rcp.ui.dialogs;
 
 import com.humanfactor.emf.repository.clientkit.sync.CommitPreview;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
-import com.vellum.workbench.ui.changetree.ChangeTree;
-import com.vellum.workbench.ui.handlers.CommitHandler;
+import com.vellum.rcp.ui.changetree.ChangeTree;
+import com.vellum.rcp.ui.changetree.ChangeTreeSettings;
 import org.eclipse.jface.dialogs.TitleAreaDialog;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
@@ -18,13 +18,14 @@ import org.eclipse.swt.widgets.Text;
 /**
  * The Commit dialog (M5; drill-down {@code vellum-rcp-commit-update-dialogs.md}): previews the pending change set of
  * a {@link CommitViewModel} — each operation labelled by the shared {@link OperationRenderer} — and collects the log
- * message (optionally seeded from a previous message). Input + preview only; {@link CommitHandler} uploads pending
+ * message (optionally seeded from a previous message). Input + preview only; {@code CommitHandler} uploads pending
  * blobs and calls {@link CommitViewModel#commit} once the dialog is confirmed.
  */
 public final class CommitDialog extends TitleAreaDialog {
 
     private final CommitViewModel viewModel;
     private final String title;
+    private final ChangeTreeSettings settings;
     private Text messageText;
     private String message = "";
 
@@ -34,9 +35,22 @@ public final class CommitDialog extends TitleAreaDialog {
 
     /** Same preview + message form under a caller-chosen title (Commit vs. the atomic Sync). */
     public CommitDialog(Shell parentShell, CommitViewModel viewModel, String title) {
+        this(parentShell, viewModel, title, ChangeTreeSettings.defaults());
+    }
+
+    /**
+     * With the host's {@link ChangeTreeSettings} for the embedded change tree.
+     *
+     * <p>Carried as a constructor argument rather than read from a store, for the reason
+     * {@link ChangeTreeSettings} gives: this dialog is in the reusable kit now and the preferences it used to
+     * honour belong to one application. A caller that omits it gets the defaults, which is right for a host with
+     * no such settings and wrong for the Vellum Workbench — so the workbench passes its own binding.
+     */
+    public CommitDialog(Shell parentShell, CommitViewModel viewModel, String title, ChangeTreeSettings settings) {
         super(parentShell);
         this.viewModel = viewModel;
         this.title = title;
+        this.settings = settings;
     }
 
     @Override
@@ -60,7 +74,7 @@ public final class CommitDialog extends TitleAreaDialog {
         new Label(form, SWT.NONE).setText("Changes:");
         // A filterable, lazy tree grouped by composite: each operation carries a kind icon, and expands to its affected
         // element and any nested sub-operations. Preview equals payload — the tree is exactly what commit will send.
-        Composite changes = ChangeTree.create(form, preview.operations(), viewModel.nameResolver());
+        Composite changes = ChangeTree.create(form, preview.operations(), viewModel.nameResolver(), settings);
         GridData opData = new GridData(SWT.FILL, SWT.FILL, true, true);
         opData.heightHint = 180;
         changes.setLayoutData(opData);

@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui.dialogs;
+package com.vellum.rcp.ui.dialogs;
 
 import com.humanfactor.emf.repository.clientkit.merge.MergeRow;
 import com.humanfactor.emf.repository.clientkit.merge.MergeSession;

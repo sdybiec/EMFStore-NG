@@ -12,7 +12,7 @@ import com.humanfactor.emf.repository.merge.Decision;
 import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeChoice;
 import com.humanfactor.emf.repository.version.VersionId;
-import com.vellum.workbench.ui.dialogs.MergeWizard;
+import com.vellum.rcp.ui.dialogs.MergeWizard;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import org.eclipse.jface.wizard.WizardDialog;

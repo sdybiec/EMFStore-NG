@@ -10,7 +10,6 @@ Bundle-ActivationPolicy: lazy
 Require-Bundle: org.eclipse.ui
 Export-Package: com.vellum.workbench.ui,
  com.vellum.workbench.ui.actions,
- com.vellum.workbench.ui.changetree,
  com.vellum.workbench.ui.dialogs;x-friends:="com.vellum.workbench.tests",
  com.vellum.workbench.ui.logging,
  com.vellum.workbench.ui.preferences,
@@ -19,6 +18,8 @@ Export-Package: com.vellum.workbench.ui,
  com.vellum.workbench.ui.session,
  com.vellum.workbench.ui.testers
 Import-Package: com.vellum.rcp.ui,
+ com.vellum.rcp.ui.changetree,
+ com.vellum.rcp.ui.dialogs,
  com.humanfactor.emf.repository.api,
  com.humanfactor.emf.repository.change,
  com.humanfactor.emf.repository.client,

@@ -14,7 +14,8 @@ import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.actions.BlobActions;
 import com.vellum.workbench.ui.actions.OpenedProject;
-import com.vellum.workbench.ui.dialogs.CommitDialog;
+import com.vellum.rcp.ui.dialogs.CommitDialog;
+import com.vellum.workbench.ui.preferences.PreferredChangeTreeSettings;
 import com.vellum.workbench.ui.services.SyncEngineService;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -71,7 +72,7 @@ public final class CommitHandler extends AbstractHandler {
                 MessageDialog.openInformation(shell, "Commit", "Nothing to commit on " + projectId + ".");
                 return null;
             }
-            CommitDialog dialog = new CommitDialog(shell, commit);
+            CommitDialog dialog = new CommitDialog(shell, commit, "Commit Changes", new PreferredChangeTreeSettings());
             if (dialog.open() != Window.OK) {
                 return null;
             }

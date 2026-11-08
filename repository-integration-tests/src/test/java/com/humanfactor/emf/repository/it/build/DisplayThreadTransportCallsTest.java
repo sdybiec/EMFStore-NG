@@ -104,7 +104,28 @@ class DisplayThreadTransportCallsTest {
     private static final String DETACHED = "detached-callbacks.txt";
 
     /** The workbench, which is the half that runs on the display thread. */
-    private static final String WORKBENCH = "com/vellum/workbench/";
+    /**
+     * The display-side code this guard watches: the workbench's own bundles <b>and the reusable RCP kit</b>.
+     *
+     * <h2>Why this is two prefixes and not one</h2>
+     * It was {@code "com/vellum/workbench/"} alone, which was the same thing until ADR 0020 moved
+     * {@code BackgroundWork}, {@code ViewRefresh}, {@code MergeActions}, the merge wizard and the change tree
+     * into {@code com.vellum.rcp.ui} so a third-party RCP host could adopt them. Every one of those runs on the
+     * display thread, and after the move not one of them was inside this prefix — so the entry-point set below,
+     * and the two reachable-from sets, had quietly stopped covering the code this whole file exists to watch. A
+     * freeze introduced in {@code BackgroundWork} would not have appeared in {@link #INVENTORY}.
+     *
+     * <p>Caught by {@code detached-callbacks.txt}, not by anybody noticing: the declaration for
+     * {@code IWizardContainer#run} became "about code that has gone", because its only caller
+     * ({@code MergeWizard#performFinish}) had left the prefix. That is the acknowledgement file doing the job it
+     * is for, one layer removed from the thing it was written about.
+     */
+    private static final List<String> DISPLAY_SIDE = List.of("com/vellum/workbench/", "com/vellum/rcp/");
+
+    /** True when {@code owner} is display-side code — see {@link #DISPLAY_SIDE}. */
+    private static boolean isDisplaySide(String owner) {
+        return DISPLAY_SIDE.stream().anyMatch(owner::startsWith);
+    }
 
     /** The acknowledged inventory, beside this test because it is this test's data and nobody else's. */
     private static final String INVENTORY = "display-thread-transport-calls.txt";
@@ -238,7 +259,7 @@ class DisplayThreadTransportCallsTest {
         // the inventory is SyncEngine's `drainExecutor.execute(this::drainOutbox)`, three modules away in the
         // kit — so scoping this to workbench-authored detachments would have declared the executors unused and
         // then demanded their removal, which is how a check ends up arguing with itself.
-        Set<CallGraph.Ref> downstream = graph.reachableFrom(m -> m.owner().startsWith(WORKBENCH));
+        Set<CallGraph.Ref> downstream = graph.reachableFrom(m -> isDisplaySide(m.owner()));
         Set<String> detaching = new TreeSet<>();
         for (CallGraph.Detachment detachment : graph.detachments()) {
             boolean mine = UTILITIES.contains(detachment.consumer().owner());
@@ -335,7 +356,7 @@ class DisplayThreadTransportCallsTest {
     private Set<CallGraph.Ref> displayThreadEntryPoints(CallGraph graph) {
         Set<CallGraph.Ref> reaching = graph.reaching(this::isBlockingPrimitive);
         Set<CallGraph.Ref> workbench = new TreeSet<>(reaching.stream()
-                .filter(m -> m.owner().startsWith(WORKBENCH)).toList());
+                .filter(m -> isDisplaySide(m.owner())).toList());
         Set<CallGraph.Ref> entryPoints = new TreeSet<>();
         for (CallGraph.Ref method : workbench) {
             if (!graph.isLambdaBody(method) && !graph.calledFromAny(method, workbench)) {
@@ -563,7 +584,7 @@ class DisplayThreadTransportCallsTest {
             }
         }
 
-        assertEquals(Set.of("com/vellum/workbench/ui/dialogs/MergeWizard#performFinish"), ourCallers,
+        assertEquals(Set.of("com/vellum/rcp/ui/dialogs/MergeWizard#performFinish"), ourCallers,
                 "detached-callbacks.txt declares IWizardContainer#run as running its callback elsewhere, and "
                         + "that is true only of run(fork=true, …) — run(false, …) runs it on the calling "
                         + "thread, which in a wizard is the display thread. The declaration is per-method and "
@@ -607,7 +628,7 @@ class DisplayThreadTransportCallsTest {
     @Test
     void nothingTheWorkbenchReachesCreatesASameThreadExecutor() throws IOException {
         CallGraph graph = graph(true);
-        Set<CallGraph.Ref> downstream = graph.reachableFrom(m -> m.owner().startsWith(WORKBENCH));
+        Set<CallGraph.Ref> downstream = graph.reachableFrom(m -> isDisplaySide(m.owner()));
         List<CallGraph.Site> everywhere = graph.callsMatching(
                 call -> "java/util/concurrent/Executor#execute".equals(call.sam())
                         && "java/lang/Runnable".equals(call.owner())
@@ -743,7 +764,7 @@ class DisplayThreadTransportCallsTest {
     @Test
     void theWorkbenchReadsTheConflictInboxInExactlyOnePlaceAndSyncIsNotIt() throws IOException {
         CallGraph graph = graph(true);
-        String mergeActions = "com/vellum/workbench/ui/actions/MergeActions";
+        String mergeActions = "com/vellum/rcp/ui/MergeActions";
 
         Set<String> ourReaders = new TreeSet<>();
         for (CallGraph.Site site : graph.callsMatching(

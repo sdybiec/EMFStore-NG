@@ -56,7 +56,7 @@ public final class MetamodelStartup implements IStartup {
 
         try {
             // Let the change tree (Commit/Update/Compare) show each element's metamodel icon via EMF.Edit.
-            com.vellum.workbench.ui.changetree.ElementTypeIcons.set(new EmfElementIcons());
+            com.vellum.rcp.ui.changetree.ElementTypeIcons.set(new EmfElementIcons());
         } catch (RuntimeException failed) {
             LOG.warn("Could not install element-type icons: " + failed.getMessage());
         }

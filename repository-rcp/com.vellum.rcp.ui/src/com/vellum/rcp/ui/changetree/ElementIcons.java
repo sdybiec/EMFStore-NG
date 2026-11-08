@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui.changetree;
+package com.vellum.rcp.ui.changetree;
 
 import org.eclipse.jface.resource.ImageDescriptor;
 

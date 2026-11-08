@@ -1,4 +1,11 @@
-# Workbench entry points from which a blocking transport call is reachable on the SWT display thread.
+# Display-side entry points from which a blocking transport call is reachable on the SWT display thread.
+#
+# SCOPE IS TWO BUNDLES, not one, since ADR 0020 moved BackgroundWork, ViewRefresh, MergeActions, the merge
+# wizard and the change tree into com.vellum.rcp.ui so a third-party RCP host could adopt them. The guard's
+# prefix was com/vellum/workbench/ alone and is now that plus com/vellum/rcp/ -- without which every one of
+# those classes would have left this file's coverage on the day it was extracted, and a freeze introduced in
+# BackgroundWork would not appear here. detached-callbacks.txt caught that, not a person: the declaration for
+# IWizardContainer#run became "about code that has gone" when its only caller left the prefix.
 #
 # DATA, not a verdict. Every line is a place the workbench freezes for the length of a server round trip,
 # derived by DisplayThreadTransportCallsTest from one primitive (java.net.http.HttpClient.send) and the

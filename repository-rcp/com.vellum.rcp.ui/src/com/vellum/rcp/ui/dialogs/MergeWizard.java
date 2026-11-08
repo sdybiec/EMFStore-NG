@@ -1,10 +1,9 @@
-package com.vellum.workbench.ui.dialogs;
+package com.vellum.rcp.ui.dialogs;
 
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
-import com.vellum.workbench.ui.handlers.UpdateHandler;
 import java.lang.reflect.InvocationTargetException;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jface.wizard.Wizard;
@@ -12,7 +11,7 @@ import org.eclipse.jface.wizard.Wizard;
 /**
  * The Merge Wizard (M6; drill-down {@code vellum-rcp-merge-wizard.md}): drives an interactive merge over a
  * {@link MergeSession} and, on finish, applies the resolved update through the {@link SyncGateway} —
- * {@code resolveWith(session.prompt())}. Opened by {@link UpdateHandler} when an update returns {@code CONFLICT}.
+ * {@code resolveWith(session.prompt())}. Opened by {@code UpdateHandler} when an update returns {@code CONFLICT}, and by {@code SyncHandler} when an optimistic push is refused — the second of those arrived later and this sentence named only the first for a commit.
  * Finish is enabled only once every conflict has a chosen side; if the apply does not land as {@code MERGED} the
  * wizard stays open with the reason.
  */

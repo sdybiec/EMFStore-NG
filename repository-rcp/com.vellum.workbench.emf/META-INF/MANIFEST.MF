@@ -12,6 +12,8 @@ Require-Bundle: org.eclipse.ui,
  org.eclipse.ui.views,
  com.vellum.workbench.ui
 Import-Package: com.vellum.rcp.ui,
+ com.vellum.rcp.ui.changetree,
+ com.vellum.rcp.ui.dialogs,
  com.humanfactor.emf.repository.api,
  com.humanfactor.emf.repository.client,
  com.humanfactor.emf.repository.client.workspace,

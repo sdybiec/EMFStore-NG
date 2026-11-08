@@ -3,8 +3,9 @@ package com.vellum.workbench.ui.dialogs;
 import com.humanfactor.emf.repository.clientkit.sync.NameResolver;
 import com.humanfactor.emf.repository.clientkit.sync.UpdatePreview;
 import com.vellum.workbench.ui.actions.Hashes;
-import com.vellum.workbench.ui.changetree.ChangeTree;
+import com.vellum.rcp.ui.changetree.ChangeTree;
 import com.vellum.workbench.ui.handlers.UpdateHandler;
+import com.vellum.workbench.ui.preferences.PreferredChangeTreeSettings;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.TitleAreaDialog;
 import org.eclipse.swt.SWT;
@@ -52,7 +53,7 @@ public final class UpdateDialog extends TitleAreaDialog {
         new Label(form, SWT.NONE).setText(
                 "From " + Hashes.shortHash(idOf(preview.base())) + " → " + Hashes.shortHash(idOf(preview.head())));
 
-        Composite changes = ChangeTree.create(form, preview.incoming(), names);
+        Composite changes = ChangeTree.create(form, preview.incoming(), names, new PreferredChangeTreeSettings());
         GridData opData = new GridData(SWT.FILL, SWT.FILL, true, true);
         opData.heightHint = 180;
         changes.setLayoutData(opData);

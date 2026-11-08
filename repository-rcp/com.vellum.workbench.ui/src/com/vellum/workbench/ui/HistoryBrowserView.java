@@ -14,8 +14,9 @@ import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.actions.Hashes;
 import com.vellum.rcp.ui.ViewRefresh;
-import com.vellum.workbench.ui.changetree.ChangeTreeLabelProvider;
+import com.vellum.rcp.ui.changetree.ChangeTreeLabelProvider;
 import com.vellum.workbench.ui.handlers.CompareVersionsHandler;
+import com.vellum.workbench.ui.preferences.PreferredChangeTreeSettings;
 import com.vellum.workbench.ui.providers.StructuredEntry;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -84,7 +85,7 @@ public final class HistoryBrowserView extends ViewPart {
     public void createPartControl(Composite parent) {
         // A lazy/virtual tree: version rows are the roots, an expanded version's children are its change package's
         // operations (fetched on demand). Names in the change rows resolve by id (Phase 1); Phase 3 can enrich them.
-        changeLabels = new ChangeTreeLabelProvider(NameResolver.byId());
+        changeLabels = new ChangeTreeLabelProvider(NameResolver.byId(), new PreferredChangeTreeSettings());
         versionIcon = icon("icons/commit.svg");
 
         viewer = new TreeViewer(parent, SWT.VIRTUAL | SWT.BORDER | SWT.FULL_SELECTION | SWT.MULTI | SWT.V_SCROLL
@@ -540,7 +541,7 @@ public final class HistoryBrowserView extends ViewPart {
                 ? NameResolver.forProject(boundProject.open().project())
                 : NameResolver.byId();
         ChangeTreeLabelProvider previous = changeLabels;
-        changeLabels = new ChangeTreeLabelProvider(base);
+        changeLabels = new ChangeTreeLabelProvider(base, new PreferredChangeTreeSettings());
         if (previous != null) {
             previous.dispose();
         }
