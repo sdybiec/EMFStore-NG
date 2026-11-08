@@ -33594,3 +33594,85 @@ closed and is recorded so it does not become invisible.
 a figure about dialog round trips, not about container speed, and it is not a sample in any per-class series.
 
 **Windows is unchanged** — last green `cb712df`, 24 ledger entries ago.
+
+## 2026-11-08 — the multi-row gap closed, a claim of mine overstated, and a red tier that was hanging instead
+
+The last entry recorded that both bulk buttons and the page's unresolved count were undriven, because every
+collision case produced exactly one row. Two cases now cover them. The falsification round then corrected me
+and turned up an infrastructure defect, and the correction is the more useful half.
+
+### What only a multi-row fixture can say
+
+A one-row session cannot distinguish *"Finish is enabled when **every** row is resolved"* from *"Finish is
+enabled when **any** row is resolved"* — resolving the only row satisfies both. Two rows with one resolved is
+that distinction, and `assertFalse(Finish.isEnabled())` there is the assertion a careless
+`setPageComplete(true)` in `resolveSelection` would break.
+
+The cases also pin something the page does that nothing documented: **a bulk button overrides per-row choices.**
+`keepAllIncoming()` walks every row, so "Keep All Theirs" after setting a row to "keep mine" silently replaces
+that choice. Defensible as a bulk override, not obvious from the label, and a user who resolves carefully and
+then reaches for a bulk button loses the careful part. Asserted rather than changed — it is a UI decision, and
+making the current behaviour visible is what a test can honestly do about it.
+
+### The claim I overstated, and the injection that caught me
+
+The commit said the partial-resolution assertion is *"the sole thing in the tree separating `isComplete()` from
+'something was chosen'"*. **The first injection reddened three cases, not one.** Replacing
+`setPageComplete(session.isComplete())` with `anyMatch(MergeRow::isResolved)` also broke both **zero-row** cases
+— and for a reason that has nothing to do with any-versus-every: on an empty row list `anyMatch` is `false`
+while `isComplete()` is an `allMatch` and therefore **vacuously true**. The wizard's Finish never enabled, and
+the two moved-head cases timed out on it.
+
+So the claim needed the injection narrowed to test it: `rows().isEmpty() || anyMatch(...)` preserves the empty
+case, and then **exactly one case fails and six pass.** The property is real; my sentence about it was not.
+Recorded here rather than restated cleanly in a later commit message, because the overstatement is already
+pushed and a ledger that quietly improves its own earlier claims is worth less than one that shows them being
+corrected.
+
+**An unplanned by-product, which is the part worth keeping.** Those zero-row cases turn out to pin *"an empty
+session is complete"* — the vacuous-truth corner of `isComplete()`, which is load-bearing for the moved-head
+path where the wizard legitimately opens with nothing to choose. Nobody wrote them for that. A falsification
+that over-reddens tells you what else your tests were holding, which is a different and better return than a
+clean single red.
+
+### A red tier that was a hung tier
+
+While that was running, the build sat still for ten minutes with the report already on disk. Not a flake and
+not the code under test: **a case that fails with its modal wizard open strands that wizard, and
+`osgi.noShutdown=false` cannot close a workbench that has a modal child.** Surefire had written *"7 run, 1
+failure, 2 errors"* in 21.5 s, with the failing assertion named, and the Equinox JVM then refused to exit.
+
+In CI that converts a clean failure into a timeout, and a timeout points at the harness, the container, or a
+deadlock in the code under test — **three wrong places** — while the surefire `.txt` holds the answer
+throughout. `tearDown` now closes any shell the case stranded.
+
+**Proved rather than assumed, by re-running the same injection with the fix in place:** same three failures,
+**81 s wall clock and exit 1**, against a report-then-hang before. Cleanup rather than an assertion, so a fix to
+apply rather than a decision to raise — it changes only what happens after a case has already passed or failed,
+and a passing run strands no shells for it to touch.
+
+One reading from that round is worth carrying: the failure's *timings* identify the failure mode without
+opening a stack trace. The three passing cases sat at 1.5–2.5 s; the two that failed on a never-enabling button
+took 6.4 s each, which is SWTBot's 5-second `waitForEnabled` plus the work. A 6.4 s case in this class is a
+timeout, not an assertion.
+
+| | result |
+|---|---|
+| rcp tier, all four bundles | 136 tests, 0 failures (126 UI + 6 sample + 3 minimal + 1 app fragment) |
+| `repository-integration-tests` | 1499, 0 failures, 59 skipped |
+| repeats | 3 × 7 green, 12.73 / 13.31 / 13.12 s |
+| falsifications | 3 injections: naive (3 red, over-broad), isolating (1 red, 6 green), hang-proof (same 3 red in 81 s) |
+
+### What this cannot say
+
+**The stranded-shell fix is proved against one failure shape.** It was demonstrated on a case that fails at an
+`assertFalse` with a wizard open. A case that dies inside `performFinish`'s nested `ModalContext` loop, or one
+that strands a `ProgressMonitorDialog` rather than a wizard, is a different shape and is not covered — `close()`
+unwinding a nested event loop is the part that could fail there, and no run here exercised it.
+
+**And nothing here tests three or more rows.** Two is enough to separate "any" from "every"; it is not enough to
+catch an off-by-one in `unresolvedCount()`, which reads correctly at 2 and 1 and would also read correctly at
+any count if it were simply `rows().size() - resolved`. That is a smaller gap than the one just closed and is
+recorded so it stays visible.
+
+**Windows is unchanged** — last green `cb712df`, 25 ledger entries ago.
