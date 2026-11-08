@@ -14,18 +14,23 @@ import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
 import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
 import com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore;
+import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.actions.BlobActions;
+import com.vellum.workbench.ui.actions.MergeActions;
 import com.vellum.workbench.ui.actions.OpenedProject;
 import com.vellum.workbench.ui.dialogs.CommitDialog;
+import com.vellum.workbench.ui.dialogs.MergeWizard;
+import com.vellum.workbench.ui.services.SyncEngineService;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.window.Window;
+import org.eclipse.jface.wizard.WizardDialog;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.handlers.HandlerUtil;
@@ -35,9 +40,21 @@ import org.eclipse.ui.handlers.HandlerUtil;
  * the client-side Commit — which rejects if the branch moved on and makes the user Update first — Sync asks the server
  * to hold a lock across the update and the commit, so the two cannot interleave with another client's sync. This
  * handler mirrors {@link CommitHandler}'s preamble (connect + selected project + pending-blob upload), then routes
- * through {@link CommitViewModel#sync} rather than {@code commit}. A {@code CONFLICT} means an incoming change could
- * not be integrated automatically under the lock; the workspace is left untouched and the user is directed to Update
- * (resolving via the Merge Wizard) and Sync again.
+ * through {@link CommitViewModel#push} — an optimistic commit-with-rebase, not the locked
+ * {@code sync} it was written against.
+ *
+ * <h2>The conflict path is an interactive merge, not a message</h2>
+ * A refused push arrives as {@link PushConflictException} carrying the inbox it aborted on, and this handler opens
+ * the {@link MergeWizard} over it and then lands the same message — so the common outcome of syncing a project
+ * someone else is working on is one dialog the user can act in, rather than a warning that names two menu items.
+ * {@code docs/design/the-workbench-sync-lock.md} §9a is the measurement that made that the common outcome: through
+ * a default gateway the rebase rounds are unreachable, so every moved head converts to a conflict.
+ *
+ * <p>This paragraph used to say the opposite — that a {@code CONFLICT} left the workspace untouched and the user
+ * was <i>"directed to Update (resolving via the Merge Wizard) and Sync again."</i> That was true of the locked
+ * {@code sync} and then true of the optimistic push for one commit; it is left named here rather than quietly
+ * replaced because the three behaviours are each correct for their own commit and a reader bisecting this file
+ * needs to know which one they are looking at.
  */
 public final class SyncHandler extends AbstractHandler {
 
@@ -82,11 +99,14 @@ public final class SyncHandler extends AbstractHandler {
                     new ProjectSpaceFileNodeStore(space), new HttpBlobTransport(session.client()));
             // This round already stood alone, and it is the one round of a Sync where stopping is free: the
             // uploads walk a set, and abandoning between two of them leaves the uploaded ones deduplicated on
-            // the server and the rest pending. So its dialog offers Stop waiting. The locked update-then-commit
-            // below does not, and could not honestly — the server is holding a fleet-wide lock across it.
+            // the server and the rest pending. So its dialog offers Stop waiting. The commit-with-rebase below
+            // does not: stopping mid-loop would leave the user unable to say whether their commit landed, which
+            // is the one thing push's exactly-once recovery exists to answer. (While this was the LOCKED sync the
+            // reason was different and simpler -- the server was holding a fleet-wide lock across it -- and that
+            // is worth not conflating, because a reader who takes the old reason forward concludes the stop could
+            // be offered now that the lock is gone.)
             int uploaded = BackgroundWork.abandonable(shell,
                     "Uploading attachments for " + project.projectId() + "…", blobs::uploadPending);
-            String base = space.baseVersion().value(); // the version this sync applies onto (M10 §5 range)
             // OFF THE DISPLAY THREAD, which it was not, and by a different route than the rest of this campaign.
             //
             // This used to call CommitViewModel.sync -- a locked update-then-commit, the server holding the
@@ -101,37 +121,30 @@ public final class SyncHandler extends AbstractHandler {
             // browser tier defaults to, and not for latency: committing first is what makes recovery after an
             // uncertain commit exactly-once. docs/design/the-workbench-sync-lock.md is the decision.
             //
-            // The update inside the loop still mutates the model, so it still belongs on this thread: the
-            // lambda below fetches on the worker and hops ONLY the apply back with syncExec, inside the modal
-            // dialog BackgroundWork opened -- the division UpdateHandler already makes, now reused rather than
-            // repeated.
-            final Display display = shell.getDisplay();
+            // The attempt itself is land() below -- which is where the thread division lives, because the
+            // conflict path invokes the same attempt a second time after the merge.
             final String message = dialog.message();
-            VersionId landed = BackgroundWork.reporting(shell, "Syncing " + project.projectId() + "…", progress ->
-                    WorkbenchSession.tracedVersioned("sync", project.projectId(), base,
-                            () -> commit.push(author, message, space.baseVersion(), () -> {
-                                progress.begin("Rebasing onto incoming changes", ProgressSink.UNKNOWN);
-                                PendingUpdate fetched = gateway.fetchUpdate();
-                                progress.done();
-                                UpdateResult[] applied = new UpdateResult[1];
-                                display.syncExec(() -> applied[0] = gateway.applyUpdate(fetched, progress));
-                                return applied[0];
-                            }, SyncRetry.defaults()),
-                            version -> "SYNCED", VersionId::value));
+            VersionId landed;
+            try {
+                landed = land(shell, project.projectId(), author, message, commit, space, gateway);
+            } catch (PushConflictException conflicted) {
+                // THE WIZARD OPENS HERE, which it did not: this branch used to print the conflict and send the
+                // user to Update → Merge Wizard → Sync by hand. What changed the arithmetic is not the code but
+                // a measurement -- see §9a of docs/design/the-workbench-sync-lock.md. Through a default gateway
+                // the conflict detection is AlwaysConflictDetection (spec §8.3's coarse Phase-3 default: ANY
+                // incoming change against ANY local pending change), and inside a push loop both are non-empty
+                // by construction. So *any* moved head lands here, which makes this the ORDINARY outcome of
+                // syncing a project anyone else is working on, not the rare one it was deferred as.
+                landed = mergeThenLand(shell, event, project.projectId(), conflicted, author, message,
+                        commit, space, gateway);
+                if (landed == null) {
+                    return null; // dismissed, unreadable or conflicted again — each already reported
+                }
+            }
             BlobActions.refreshNavigator(event);
             String blobNote = uploaded > 0 ? " (" + uploaded + " blob(s) uploaded)" : "";
             MessageDialog.openInformation(shell, "Sync",
                     "Synced " + project.projectId() + " at " + landed.value() + blobNote + ".");
-        } catch (PushConflictException conflicted) {
-            // The same outcome the locked sync reported as SyncResult.isConflict(), arriving as an exception
-            // because the loop cannot answer with a version it never landed. The inbox is on the exception, so
-            // opening the Merge Wizard straight from here is available and deliberately not done in this commit:
-            // it changes what Sync does, where everything above only changes which thread it does it on.
-            MessageDialog.openWarning(shell, "Sync — conflict",
-                    "Incoming changes conflict with your local changes on " + project.projectId()
-                            + ". Your workspace is unchanged.\n\n"
-                            + "Update " + project.projectId() + " to merge the incoming changes (resolving in the "
-                            + "Merge Wizard), then Sync again.");
         } catch (SyncNotConvergedException busy) {
             // New, and only reachable now: the locked sync could not run out of attempts because it did not
             // retry. Other clients kept landing versions faster than this one could rebase onto them.
@@ -148,5 +161,106 @@ public final class SyncHandler extends AbstractHandler {
                     "Could not sync " + project.projectId() + ".\n\n" + failed.getMessage());
         }
         return null;
+    }
+
+    /**
+     * One optimistic commit-with-rebase, on a worker, reported in a modal progress dialog.
+     *
+     * <h2>Why this is a method and not the body it used to be</h2>
+     * Because it is invoked <b>twice</b> now: once optimistically, and once more after an interactive merge has
+     * resolved what the headless policy declined. Extracting it is what makes the second attempt the <em>same</em>
+     * attempt rather than a second spelling of it — and the base version is re-read here rather than captured by
+     * the caller precisely so the second attempt reports the post-merge base in the trace instead of the stale
+     * one the first attempt was refused for.
+     *
+     * <p>The update inside the loop still mutates the model, so it still belongs on the display thread: the
+     * lambda fetches on the worker and hops <em>only</em> the apply back with {@code syncExec}, inside the modal
+     * dialog {@link BackgroundWork} opened. That is {@code UpdateHandler}'s division, reused rather than
+     * repeated.
+     */
+    private static VersionId land(Shell shell, String projectId, String author, String message,
+            CommitViewModel commit, ProjectSpace space, SyncGateway gateway) {
+        final Display display = shell.getDisplay();
+        String base = space.baseVersion().value(); // the version this attempt applies onto (M10 §5 range)
+        return BackgroundWork.reporting(shell, "Syncing " + projectId + "…", progress ->
+                WorkbenchSession.tracedVersioned("sync", projectId, base,
+                        () -> commit.push(author, message, space.baseVersion(), () -> {
+                            progress.begin("Rebasing onto incoming changes", ProgressSink.UNKNOWN);
+                            PendingUpdate fetched = gateway.fetchUpdate();
+                            progress.done();
+                            UpdateResult[] applied = new UpdateResult[1];
+                            display.syncExec(() -> applied[0] = gateway.applyUpdate(fetched, progress));
+                            return applied[0];
+                        }, SyncRetry.defaults()),
+                        version -> "SYNCED", VersionId::value));
+    }
+
+    /**
+     * Resolve the refused push in the Merge Wizard, then land the same message — or {@code null}, having already
+     * told the user why not.
+     *
+     * <h2>Why the re-attempt is part of this and not a second Sync the user invokes</h2>
+     * It is not new behaviour bolted onto a resolution; it is <b>the loop's own stale-base branch, finished</b>.
+     * {@code RebasingPush} answers a moved head by updating and re-committing, and it threw only because the
+     * gateway's policy <em>declined</em> to resolve. The wizard is that policy answering — later, and by asking a
+     * person. Stopping at the resolution would leave the user's typed message uncommitted and send them back to
+     * Sync for the attempt the loop was already making, which is the papercut this change exists to remove
+     * rather than relocate.
+     *
+     * <p><b>One wizard per invocation, deliberately.</b> If the head moves again while the merge is open, the
+     * re-attempt refuses too and that is reported — it does not re-open the wizard. An interactive loop with no
+     * bound is a worse failure than a second click: {@code SyncRetry}'s budget bounds the <em>automatic</em>
+     * attempts precisely because nothing bounds a human, and re-entering here would hand a busy project a
+     * sequence of wizards the user cannot get out of except by cancelling.
+     *
+     * <p>The three ways out all return {@code null} after reporting, and they are genuinely different outcomes
+     * rather than one failure with three messages: <b>unreadable</b> (the inbox could not be described), the user
+     * <b>dismissed</b> the wizard, and <b>conflicted again</b>. The badge follows the workspace rather than the
+     * dialog: it is set when the conflict appears, cleared only when the merge actually applied, and left
+     * standing on every path where it did not.
+     */
+    private static VersionId mergeThenLand(Shell shell, ExecutionEvent event, String projectId,
+            PushConflictException conflicted, String author, String message,
+            CommitViewModel commit, ProjectSpace space, SyncGateway gateway) {
+        SyncEngineService.get().markConflicted(projectId); // badged until the merge applies, not until it opens
+        MergeSession merge;
+        try {
+            // MergeActions.describe, NOT readConflicts: the exception carried the inbox the push aborted on, so
+            // there is no round trip to make and nothing to fork. Re-reading would also be wrong rather than
+            // merely wasteful -- the head can move again in between, and the user would be shown conflicts that
+            // are not the ones their push was refused for.
+            merge = MergeActions.describe(conflicted.inbox(), space);
+        } catch (RuntimeException unreadable) {
+            MessageDialog.openError(shell, "Sync — conflict",
+                    "Incoming changes conflict with your local changes on " + projectId + ", and the conflicts "
+                            + "could not be described.\n\n" + unreadable.getMessage()
+                            + "\n\nYour workspace is unchanged and your changes are still pending.");
+            BlobActions.refreshNavigator(event);
+            return null;
+        }
+        if (new WizardDialog(shell, new MergeWizard(projectId, merge, gateway)).open() != Window.OK) {
+            // Cancelled, or the apply did not land as MERGED -- the wizard reports that reason in its own page
+            // and stays open, so by the time it closes not-OK the user has seen it. The badge stays.
+            MessageDialog.openInformation(shell, "Sync — not merged",
+                    projectId + " was not merged, so nothing was committed. Your changes are still pending, and "
+                            + projectId + " stays flagged as conflicted until a merge applies.");
+            BlobActions.refreshNavigator(event);
+            return null;
+        }
+        SyncEngineService.get().clearConflicted(projectId);
+        try {
+            return land(shell, projectId, author, message, commit, space, gateway);
+        } catch (PushConflictException again) {
+            // The merge DID apply, so this is not the same conflict reported twice: somebody landed a version
+            // while the wizard was open. Saying so matters, because "merged but not committed" and "not merged"
+            // leave the workspace in different states and want different next moves from the user.
+            MessageDialog.openWarning(shell, "Sync — conflict",
+                    "The merge applied, but " + projectId + " changed again while it was open, and the new "
+                            + "incoming changes conflict with yours.\n\n"
+                            + "Your merge is kept and your changes are still pending. Sync again to resolve the "
+                            + "new conflict.");
+            BlobActions.refreshNavigator(event);
+            return null;
+        }
     }
 }

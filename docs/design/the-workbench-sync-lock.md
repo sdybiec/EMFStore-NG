@@ -236,3 +236,65 @@ design note that edits its own optimism away is one nobody can audit.*
 the Merge Wizard directly instead of telling the user to Update first. It still tells them, because that
 changes what Sync *does*, where everything else here changed only which thread it does it on. The inbox is on
 the exception whenever somebody wants that.
+
+*That deferral was then reversed on §9a's own evidence — see §10. It is left as written because the deferral was
+correct given what §9 believed, and the thing that changed was not the code but what a measurement said about
+how often this path is taken.*
+
+## 10. The conflict path became the common path, so it became interactive
+
+§9a deferred opening the Merge Wizard from `SyncHandler`'s conflict branch on a cost/benefit judgement, and the
+same paragraph destroyed the premise that judgement rested on. The deferral assumed a conflict is the rare
+outcome of a Sync. §9a establishes that through a default gateway **every moved head is a conflict** — so for
+any project a second person is also working on, the conflict branch is the *ordinary* outcome, and every one of
+them cost the user a dismissed warning plus a trip to Update → Merge Wizard → Sync to reach the step that was
+always next.
+
+**What changed.** The branch now opens the wizard over the inbox the exception carried, and on a resolved merge
+lands the message the user already typed.
+
+**Three things made it cheap**, and they are the reason this is a short section rather than a design: the live
+`ConflictInbox` is already on the exception, so there is no new round trip; `MergeActions` already existed,
+shared between `UpdateHandler` and the auto-update reaction; and the branch is the only call site.
+
+### 10.1 The re-attempt is the loop finishing, not a new behaviour
+
+Landing the commit after the merge is the part worth arguing, because it looks like scope that crept in. It is
+not: `RebasingPush`'s stale-base branch *already* answers a moved head by updating and re-committing, and it
+threw only because the gateway's policy **declined** to resolve. The wizard is that policy answering — later,
+and by asking a person. Stopping at the resolution would leave the typed message uncommitted and send the user
+back to Sync for the attempt the loop was in the middle of making, which relocates the papercut instead of
+removing it.
+
+**One wizard per invocation, though.** If the head moves again while the merge is open, the re-attempt is
+refused too and that is reported rather than re-entered. `SyncRetry` bounds the *automatic* attempts precisely
+because nothing bounds a human, and re-entering would hand a busy project a sequence of wizards whose only exit
+is Cancel.
+
+### 10.2 Two round trips became one, and re-reading would have been a bug
+
+`MergeActions.readConflicts` forks its read because `SyncGateway.conflicts()` is a server round trip wearing an
+accessor's name — the finding that put two call sites on the display-thread inventory. The Sync path needs none
+of that: **the exception already paid for the trip.** So there is a second method, `MergeActions.describe`, with
+no shell, no task name and no fork, and re-using `readConflicts` here would have been wrong rather than merely
+wasteful — the head can move again between the refusal and the wizard, and the user would then be shown
+conflicts their push was not refused for.
+
+### 10.3 What the tests say, and what they cannot
+
+`TheSyncConflictOpensTheMergeWizardTest` drives the real handler against a real in-process server with a real
+peer commit: the wizard opens, dismissing it commits nothing and leaves the change pending, and finishing it
+lands the typed message with no second Sync and no second prompt. The peer edits a **different element**, so
+the only thing wrong in the fixture is that the head moved — the §9a condition exactly, rather than a
+hand-built collision.
+
+That test has to **turn realtime off**, and the reason is worth recording: auto-update defaults to
+`applyImmediately`, so the peer's version would be pushed to the workbench and applied before Sync was ever
+invoked, and that apply would itself conflict and open this same wizard through
+`WorkbenchAutoUpdateReactions`. The test would then pass while proving nothing about `SyncHandler` — a wizard it
+did not cause, asserted as its own.
+
+**What it does not cover**: the decision rows. The fixture's conflict has no semantic collision, so the wizard
+opens with nothing to choose and Finish already enabled. That is the right fixture for *this* claim — which
+branch runs, and what it leaves behind — and it means this test says nothing about choosing sides under a
+genuine collision, which is `MergeWizard`'s own business and has its own tests.

@@ -32,6 +32,11 @@ import org.eclipse.swt.widgets.Shell;
  * <p>Failures are <b>not</b> handled here, because the two callers want different things from one: the
  * auto-update reaction returns {@code false} and leaves the project badged, while the Update action reports to
  * the user who asked for it. A helper that picked one would have to be bypassed by the other.
+ *
+ * <h2>The third caller makes no round trip at all</h2>
+ * {@code SyncHandler} opens the same wizard over the inbox a {@code PushConflictException} carried, so it calls
+ * {@link #describe} rather than {@link #readConflicts} — see that method for why re-reading there would be a
+ * correctness bug and not merely a wasted trip.
  */
 public final class MergeActions {
 
@@ -46,9 +51,28 @@ public final class MergeActions {
      *                          whether that is a dialog or a badge
      */
     public static MergeSession readConflicts(Shell shell, String taskName, SyncGateway sync, ProjectSpace space) {
-        return BackgroundWork.run(shell, taskName, () -> {
-            ConflictInbox inbox = sync.conflicts();
-            return new MergeSession(inbox, MergeDescriptions.forInbox(space.project(), inbox));
-        });
+        return BackgroundWork.run(shell, taskName, () -> describe(sync.conflicts(), space));
+    }
+
+    /**
+     * Builds the same {@link MergeSession} over an inbox the caller <b>already holds</b> — no shell, no task name
+     * and no fork, because there is no round trip left to make.
+     *
+     * <h2>Why this is not {@link #readConflicts} with the read skipped</h2>
+     * Everything above is about {@code conflicts()} being a server round trip wearing an accessor's name. A
+     * {@link com.humanfactor.emf.repository.client.workspace.PushConflictException} carries the inbox the push
+     * aborted on, so the Sync path has <em>already paid for that trip</em> and re-reading would be a second one —
+     * worse than wasteful, because the head can have moved again in between and the user would then be shown
+     * conflicts that are not the ones their push was refused for.
+     *
+     * <p>So this method needs no {@link BackgroundWork} wrap, and giving it one would be the mistake rather than
+     * the caution: {@link MergeDescriptions#forInbox} resolves names against the in-memory project and touches no
+     * transport, and a modal progress dialog that flashes for a millisecond is a worse answer than no dialog. The
+     * check that this stays true is not a reviewer's memory — {@code DisplayThreadTransportCallsTest} walks the
+     * bytecode and would put {@code SyncHandler} back on the inventory the moment anything reachable from here
+     * makes a call.
+     */
+    public static MergeSession describe(ConflictInbox inbox, ProjectSpace space) {
+        return new MergeSession(inbox, MergeDescriptions.forInbox(space.project(), inbox));
     }
 }

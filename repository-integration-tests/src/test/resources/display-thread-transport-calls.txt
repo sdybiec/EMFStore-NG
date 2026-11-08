@@ -196,6 +196,19 @@
 #       reused. If that ever stops being true, this entry comes back and it will be right to.
 #       One new failure mode arrived with the retry: SyncNotConvergedException, which the locked sync could not
 #       produce because it did not retry. The handler reports it as "still busy" and leaves the pending intact.
+#
+#       AND THE CONFLICT BRANCH IS NOW INTERACTIVE, which is this entry's own finding turned round on it. Because
+#       every moved head is a conflict (above), that branch is the ORDINARY outcome of syncing a shared project
+#       rather than the rare one it was first deferred as, so it opens the Merge Wizard over the inbox the
+#       exception carries and then lands the message the user already typed. Two things about it matter to THIS
+#       file. The wizard read costs NO round trip -- MergeActions.describe, not readConflicts, because the
+#       exception already paid for the trip and re-reading could show conflicts the push was not refused for --
+#       so nothing new is reachable from this thread and this entry does not come back. And the re-attempt is
+#       RebasingPush's own stale-base branch finishing rather than new behaviour: it threw only because the
+#       gateway's policy declined, and the wizard is that policy answering by asking a person. One wizard per
+#       invocation; a head that moves again while the merge is open is reported, not re-entered.
+#       Driven end to end by TheSyncConflictOpensTheMergeWizardTest, which has to turn realtime OFF or the
+#       auto-update path opens the same wizard first and the test would assert a wizard it did not cause.
 #       THE DESIGN IS NOW WRITTEN, and the decision is what is open: docs/design/the-workbench-sync-lock.md.
 #       Three things in it are worth knowing before touching this entry. Hopping the apply back is ruled out by
 #       an invariant the kit ALREADY enforces -- sync(log, policy) throws on an InteractiveMergePolicy because
