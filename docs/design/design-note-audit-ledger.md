@@ -33290,3 +33290,64 @@ tests still pass — but no test drives the workbench's Sync into a contended re
 contention did it below the UI.
 
 **Windows is unchanged** — last green `cb712df`, 20 ledger entries ago.
+
+## 2026-11-08 — 54/54, after a guard refused 24 tiers for the right reason
+
+The previous sweep was eleven commits back, and this interval is the heaviest production interval on the branch
+in a while: a new loop class in `repository-client` (`RebasingPush`), a new seam member on `SyncGateway`, the
+workbench's Sync action rewired onto the optimistic path, a new contract case, and a real-server integration
+test. So the sweep was owed rather than optional, and the first run of it **failed 24 of 54**.
+
+**All 24 were one cause and none was a defect:** `STALE: the transpiled engine bundle is older than its
+sources`, naming `repository-client/src/main/java/.../WorkspaceProject.java`. That file changed in this interval
+— its `push` body is what became `RebasingPush` — and the bundle guard scans the whole `repository-core` /
+`repository-client` source roots, so one edited Java file aged the bundle for the eight parity/soak tiers and
+the sixteen browser tiers that read it. `CLAUDE.md` predicts this shape in as many words: *a screen of red
+tiers over one edited Java file reads exactly like a defect.* It read like one for about four seconds, which is
+how long it takes to read the second line of the message.
+
+**What makes this the guard working rather than a nuisance:** 24 tiers that could have reported green against an
+engine built before `RebasingPush` existed instead reported nothing at all. The refusal even offers
+`VELLUM_SKIP_FRESHNESS=1` in its own last line; taking it would have produced the exact artifact the guard
+exists to prevent — a pass about code that is not in the tree. One 13-second rebuild
+(`mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package -DskipTests`) and `staleArtifacts([])`
+printed `[]`, the empty array its javadoc promises.
+
+| | first run | after the rebuild |
+|---|---|---|
+| `transpiled-engine` (8) | 8 refused | **8 pass** |
+| `browser-e2e` (17) | 16 refused, 1 pass | **17 pass** |
+| the other 29 | 29 pass | — |
+
+Re-running the two affected workflows rather than the whole gate is deliberate: nothing in the other 29 reads
+the bundle, so a second full pass would have re-measured 29 green tiers to learn nothing. **54 distinct checks,
+all green** — 29 + 25, with `run-adapters-online` the one tier that appears on both sides of the table because
+it passed before the rebuild too (it does not read the bundle).
+
+The tiers that actually cover this interval, named rather than implied: `mvn -B -e verify` at **405 s** carries
+`repository-client`, `repository-clientkit` and `repository-integration-tests`, so the new loop, the new seam
+member and its contract case, the real-server Sync test and every docs guard ran inside it. The two Tycho tiers
+(**41.4 s** `rcp-resolve`, **114.4 s** xvfb UI) are the only place the rewired `SyncHandler` and the new
+`MergeActions` compile and run at all. `check-split-packages.py` at **4.1 s** is the widened, `Fragment-Host`-aware
+lint over 11 bundles. The Postgres tier **ran** rather than skipping — `--list` said *0 skipped* beforehand,
+which is the probe-not-inference rule confirming itself.
+
+### What this cannot say
+
+**No absolute from this sweep is comparable to any earlier one.** Four timing claims on this branch have been
+withdrawn on exactly that point and I am not minting a fifth; the numbers above are recorded as what this run
+measured, not as a comparison. The one structural reading worth keeping is that the 405 s reactor tier
+dominates the gate and did so before this interval too.
+
+**A refusal is an absence, not a weak pass.** Between the first run and the rebuild there was no evidence
+whatsoever about the transpiled engine or any browser path against this tree — not thin evidence, none. Had the
+rebuild been skipped, the honest report of that sweep would have been *30 of 54*, and the temptation is to call
+it *54 with 24 environmental* and move on. The re-run exists so that sentence never had to be written.
+
+**And the sweep says nothing about the §9a finding.** Every one of the 54 was green before the real-server test
+revealed that the workbench's rebase rounds are unreachable through a default gateway, and all 54 are green
+after. The gate cannot see the difference between a loop that rebases and a loop whose rebase branch always
+converts to a conflict, because both are correct behaviour — only a test written to ask could, and that is the
+instrument this interval added rather than anything in this table.
+
+**Windows is unchanged** — last green `cb712df`, 21 ledger entries ago.
