@@ -33351,3 +33351,92 @@ converts to a conflict, because both are correct behaviour — only a test writt
 instrument this interval added rather than anything in this table.
 
 **Windows is unchanged** — last green `cb712df`, 21 ledger entries ago.
+
+## 2026-11-08 — the deferral reversed on its own evidence, and a guard that passed its own injection
+
+One entry ago §9a of `the-workbench-sync-lock.md` recorded two things in the same paragraph: that every moved
+head converts to a conflict through a default gateway, and that opening the Merge Wizard from Sync's conflict
+branch was **deliberately not done** because it changes what Sync does. Those two sentences cannot both stand
+as written. The deferral's premise was that a conflict is the rare outcome; the finding immediately above it
+establishes that for any project a second person is also working on, it is the **ordinary** outcome. So the
+decision was raised, taken, and the branch is now interactive — §10 of the note, which reverses §9a's last
+paragraph without editing it, for the same reason §9 was left standing.
+
+**What it cost to build was almost nothing, which is itself the argument.** The inbox is already on the
+exception; `MergeActions` already existed, shared between `UpdateHandler` and the auto-update reaction; and the
+branch is the only call site. The entire change is one helper method, one restructured handler, and a test.
+
+### The re-attempt, and why it is not scope that crept in
+
+Landing the commit after the merge looks like more than "open the wizard", and the distinction worth holding is
+that it is **`RebasingPush`'s own stale-base branch finishing**. That branch answers a moved head by updating
+and re-committing; it threw only because the gateway's policy *declined* to resolve. The wizard is that policy
+answering, later and by asking a person. Stopping at the resolution would leave the typed message uncommitted
+and send the user back to Sync for the attempt the loop was in the middle of making — which relocates the
+papercut rather than removing it, and would have made the whole change cosmetic.
+
+One wizard per invocation, though, and the reason is in `SyncRetry`: it bounds the *automatic* attempts
+precisely because nothing bounds a human. A head that moves again while the merge is open is reported, not
+re-entered.
+
+### The test turned realtime off, and that is the finding rather than the tidying
+
+`TheSyncConflictOpensTheMergeWizardTest` drives the real handler against a real in-process server with a real
+peer commit on a **different element**, so the only thing wrong in the fixture is that the head moved — §9a's
+condition exactly, rather than a hand-built collision. Dismissing the wizard commits nothing and leaves the
+change pending; finishing it lands the typed message with no second Sync and no second prompt.
+
+It has to call `AutoUpdateService.setEnabled(false)`. Auto-update defaults to `applyImmediately`, so the peer's
+version would reach this workbench over the realtime subscription and be applied **before Sync was ever
+invoked** — and with local pending present, that apply conflicts and opens *this very wizard* through
+`WorkbenchAutoUpdateReactions`. The test would have passed while proving nothing about `SyncHandler`: a wizard
+it did not cause, asserted as its own. That is a harder failure to notice than a red test, because the
+assertion is true and the attribution is wrong.
+
+### A guard that passed against its own injection
+
+The §10.2 claim — Sync reaches the wizard through `describe`, never through `readConflicts` — had nothing
+checking it, and nothing *could* have. The inventory guard cannot see it: `readConflicts` forks, so the swap
+adds no display-thread call and the list stays at four. The UI tests cannot: their head does not move twice, so
+both spellings pass. It would look like a simplification in review and read green everywhere.
+
+So a ninth test went into `DisplayThreadTransportCallsTest`, and **the first version of it passed the injection
+it was written for.** It asserted that `MergeActions` is the only `com/vellum/` class calling
+`SyncGateway#conflicts`; the injection swapped `describe` for `readConflicts` in `SyncHandler`, and the test was
+green. Of course it was — the handler calls `conflicts()` neither way. `readConflicts` does, inside
+`MergeActions`, which is where the call site already was. **The claim was about which helper the handler calls
+and the scan was looking one level too deep**, measuring something true and unrelated to it.
+
+Two things follow and both are now in the test's javadoc. Reachability cannot separate the two spellings
+either, so nobody should try it: `push` reaches `conflicts()` through `RebasingPush` to populate the exception,
+so the real `SyncHandler` reaches it too. The only discriminator is the **direct call** — the callers of
+`readConflicts` are exactly `UpdateHandler` and `WorkbenchAutoUpdateReactions`, and `SyncHandler` is among
+`describe`'s. And the original assertion is kept rather than replaced: it is a real invariant (the round trip
+has one call site in the workbench) that was simply being asked to carry a claim it cannot see.
+
+Re-falsified: the guard now fails naming `SyncHandler` and printing the three-element set beside the
+two-element one. No manifest row — reading compiled workbench bytecode means a Tycho build per injection, which
+is what the manifest's wall-clock budget exists to keep out, so it is recorded here as `CLAUDE.md` directs.
+
+### What this cannot say
+
+**The decision rows are untested by any of this.** The fixture's conflict has no semantic collision, so the
+wizard opens with nothing to choose and Finish already enabled. That is the right fixture for *which branch
+runs and what it leaves behind*, and it means neither new test says anything about choosing sides under a real
+collision — `MergeWizard`'s own business, with its own tests.
+
+**And the reversal rests on a Phase-3 default, not on a measurement of users.** §10 is correct *given*
+`AlwaysConflictDetection`. If the fine-grained strategy lands in Phase 4, the conflict rate drops sharply and
+the interactive branch stops being the common path — at which point the change is still right (a wizard beats a
+warning naming two menu items) but the argument in §10 for *why it was worth doing now* expires with the
+default it was derived from. Nothing here measured how often real users hit this; what was measured is that the
+code cannot reach any other outcome.
+
+| | result |
+|---|---|
+| rcp tier, all four bundles | 131 tests, 0 failures (121 UI + 6 sample + 3 minimal + 1 app fragment) — counted from the surefire reports, because the console summary omits one module's line and summing what it prints gives 125 |
+| `repository-integration-tests` | 1499, 0 failures, 59 skipped |
+| inventory guard | green, nine tests, list still at four |
+| falsifications | 3 injections, 3 red — two behavioural, one structural that first came back green |
+
+**Windows is unchanged** — last green `cb712df`, 22 ledger entries ago.
