@@ -297,4 +297,32 @@ did not cause, asserted as its own.
 **What it does not cover**: the decision rows. The fixture's conflict has no semantic collision, so the wizard
 opens with nothing to choose and Finish already enabled. That is the right fixture for *this* claim — which
 branch runs, and what it leaves behind — and it means this test says nothing about choosing sides under a
-genuine collision, which is `MergeWizard`'s own business and has its own tests.
+genuine collision.
+
+*That sentence first ended "which is `MergeWizard`'s own business and has its own tests", and the claim was
+checked afterwards rather than before. It is true of the machinery and not of the page: `MergeSessionTest`
+covers per-conflict choices, keep-all-local, keep-all-incoming and an unresolved row aborting, and
+`MergeWizardAppliesOffTheDisplayThreadTest` builds a non-empty `Decision` and drives the choice through the
+prompt — but **no test drives the wizard page's own widgets**, on this path or any other. Narrowed rather than
+deleted, because the original wording would have left a reader believing a gap was covered.*
+
+### 10.4 The badge, and one branch that is reasoned rather than observed
+
+The first version of the conflict branch cleared the conflicted badge when the merge applied and stopped. The
+clear is right — the conflict the wizard was opened for did resolve — but a refused re-attempt is a **new**
+unresolved conflict, and the handler was reporting it in a dialog while leaving the project unbadged. A dialog
+is dismissed; the badge is what the Model Explorer decorates and the Vellum menu reads. So the badge is set when
+the conflict appears, cleared when the merge applies, and **set again** if the re-attempt is refused.
+
+**A peer landing while the wizard is open does not reach that branch**, which is worth knowing because it is
+the obvious way to try to provoke it and it was tried. `ControllerSyncGateway.resolveWith` is
+`controller.update(new InteractiveMergePolicy(prompt))` — a *fresh* update against whatever the head is when
+Finish is clicked, not a replay of the inbox the refusal carried. So that version is absorbed by the merge, the
+re-commit lands on a head that already includes it, and the Sync succeeds. The third case in
+`TheSyncConflictOpensTheMergeWizardTest` pins exactly that, having been written to assert the opposite.
+
+**So the re-badge is reasoned, not observed.** Reaching it needs a peer to land *after* the apply and *before*
+the re-commit, and nothing in this harness can get inside `land()`. The branch provably exists — `land` is
+declared to throw `PushConflictException` and the first case proves it throws — which is what separates this
+from the `StartLocalServerHandler` `finally` the ledger declined on falsifiability grounds, where no reachable
+throw could be found at all. An untestable branch and a nonexistent one are different things.

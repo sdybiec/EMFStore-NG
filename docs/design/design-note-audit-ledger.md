@@ -33440,3 +33440,79 @@ code cannot reach any other outcome.
 | falsifications | 3 injections, 3 red — two behavioural, one structural that first came back green |
 
 **Windows is unchanged** — last green `cb712df`, 22 ledger entries ago.
+
+## 2026-11-08 — a defect found by reading the change back, and a prediction the harness refused
+
+The wizard change was committed, falsified and swept. Then I read `mergeThenLand` back, which is the cheapest
+review available and the one most easily skipped once a tier is green, and it produced one defect and one wrong
+belief.
+
+### The defect: a conflict reported in a dialog and nowhere else
+
+The method cleared the conflicted badge the moment the merge applied and stopped. The clear is correct — the
+conflict the wizard was opened *for* did resolve. But if the re-attempt is then refused, that is a **new**
+unresolved conflict, and the handler was telling the user so in a `MessageDialog` while leaving the project
+unbadged.
+
+Those two are not interchangeable. **A dialog is dismissed; the badge is what is still there tomorrow**, and
+the badge is what the Model Explorer decorates and the Vellum menu reads. One line fixed it. What is worth
+recording is that the method's own javadoc asserted the right rule — *"the badge follows the workspace rather
+than the dialog"* — immediately above code that broke it on one path. A correct principle written beside its
+violation is the easiest kind of wrong comment to read past, because the principle reads as evidence that it
+was applied.
+
+### The prediction the harness refused, which was the better outcome
+
+A third case was written expecting a peer version landing *while the wizard is open* to refuse the re-attempt,
+so the badge fix would have a test. It failed, looking for a `"Sync — conflict"` dialog that never appeared.
+
+One line of `ControllerSyncGateway` explains it: `resolveWith` is
+`controller.update(new InteractiveMergePolicy(prompt))` — **a fresh update against whatever the head is when
+Finish is clicked**, not a replay of the inbox the refusal carried. So a version arriving during the merge is
+absorbed by it, the re-commit lands on a head that already includes it, and the Sync succeeds.
+
+That is better than what was expected, and the case now asserts it instead of being deleted. It is worth
+pinning precisely because **nobody designed it**: a reader who assumes the interactive wizard works from a
+frozen snapshot would read that window as a lost update, and it is not one. The case also pins that the badge
+is *cleared* on this path — a project that synced cleanly must not keep an error decoration from a conflict it
+passed through on the way.
+
+### What has no test, and why the fix stays anyway
+
+The window where the re-attempt really is refused needs a peer to land **after** the apply and **before** the
+re-commit. SWTBot can make the wizard-open window arbitrarily wide — the wizard is modal on the display thread
+while the test runs on the JUnit thread — but it cannot get inside `land()`. So the badge fix is **reasoned,
+not observed**, and the class note, the handler's javadoc and §10.4 of the design note all say so rather than
+leaving a reader to assume the green suite covers it.
+
+**That is a different case from the deferral this ledger already records**, and the difference is the whole
+reason one was declined and this one was not. `StartLocalServerHandler`'s `finally` was declined because no
+reachable throw could be found at all — the fix was for a path that might not exist. Here the path provably
+exists: `land` is declared to throw `PushConflictException` and the first case in the same test class proves it
+throws. An untestable branch and a nonexistent one are not the same thing, and conflating them would make this
+ledger's own precedent unusable.
+
+### The repeats, which found nothing and were still worth running
+
+Three cases driving modal dialogs, so three repeats before believing them, per the rule
+`MergeWizardAppliesOffTheDisplayThreadTest` earned by failing on the second of three after shipping green.
+3/3 each time, at 5.824 / 5.752 / 5.795 s — a 1.3% spread, which says nothing about the machine and everything
+about these three cases being bounded by dialog round trips rather than by work.
+
+| | result |
+|---|---|
+| rcp tier, all four bundles | 132 tests, 0 failures (122 UI + 6 sample + 3 minimal + 1 app fragment) |
+| `repository-integration-tests` | 1499, 0 failures, 59 skipped |
+| inventory guard | green — `markConflicted` on the display thread reaches no transport, as `UpdateHandler` already implied |
+| repeats | 3 × 3 green |
+
+### What this cannot say
+
+**Nothing here exercised a semantic collision through Sync.** All three cases are moved-head-only, which is the
+§9a condition and the common case, and it means the wizard opens with no rows to choose. Choosing sides is
+covered at the model level (`MergeSessionTest`) and through the prompt (`MergeWizardAppliesOffTheDisplayThreadTest`,
+which builds a non-empty `Decision` and calls `keepAllLocal`) — but **no test drives the wizard page's own
+widgets**, in this path or any other. That was checked rather than assumed, after §10.3 claimed choosing sides
+"has its own tests": the claim is true of the machinery and not of the page.
+
+**Windows is unchanged** — last green `cb712df`, 23 ledger entries ago.
