@@ -34103,3 +34103,103 @@ commits to keeping `BackgroundWork`'s four shapes or `MergeActions`' two methods
 breaking change. ADR 0020 names this as undecided, which is honest and is not a mechanism.
 
 **Windows is unchanged** — last green `cb712df`, 30 ledger entries ago.
+
+## 2026-11-09 — the gap was real, the defect was next to it, and I had just edited around it
+
+One entry ago I named a gap: ADR 0020's seams have `defaults()` paths that are dead code here, because every
+call site binds explicitly so behaviour would not change, so an adopter's first run would be their first
+execution. Writing those tests found a **security defect in the same file** — not in the untested fall-back, in
+the production logic beside it.
+
+### The defect
+
+`PlaintextConnectionGuard.isLoopback` ended:
+
+```java
+return h.startsWith("127."); // 127.0.0.0/8 is entirely loopback
+```
+
+True of the address block. Not of the string prefix. **`127.0.0.1.evil.com` starts `"127."`** and is a
+registrable name that resolves wherever its owner points it — so the guard read it as the local machine,
+`exposesPassword` answered `false`, and the password went to a remote server in cleartext **silently, under
+every policy including `REFUSE`**.
+
+The comment is the part worth sitting with. It states the fact that makes the line look right, and the line does
+not implement it. And the method's own javadoc promises exactly the protection it failed to give: *"Purely
+lexical (no DNS) so a hostile resolver can't turn a remote name into a 'safe' verdict."* A hostile **resolver**
+was handled. A hostile **name** was not, and nothing in the file suggested anybody had considered the
+difference.
+
+**Inherited, not introduced.** The line first appeared on **2026-08-15**, in the commit that added the guard —
+"Guard against sending the password over an unencrypted connection". It survived about twelve weeks.
+
+### What I actually want recorded: I edited around it, twice
+
+In ADR 0020 tier 3 I moved this file into the kit, replaced its preference reads with a `PlaintextPolicy`
+parameter, rewrote its class javadoc, and rewrote its refusal dialog because the old text named a preference
+page. I read it closely enough to change its signature and I did not see the line. Then I wrote a ledger entry
+naming the seam fall-backs as the gap, because those were the part I had just authored — not the part that had
+been unprotected for three months.
+
+**"Untested" was the category I reached for, and it was the wrong one.** The real property was *nothing in this
+file has ever been executed by a test*, which was true of a security rule long before it was true of my
+defaults. Writing the defaults tests only found it because the file was then open and the natural next question
+was "what else here has no cases".
+
+And the mechanism that found it was not reading. It was **enumerating inputs** — sitting down to list what a
+loopback check must say yes and no to. `127.0.0.1.evil.com` is obvious the moment somebody asks for the list and
+invisible to any number of readings of the method.
+
+### My first fix was wrong, and the test caught that too
+
+I validated a full dotted quad: four numeric parts, each ≤ 255, first exactly 127. That closes the hole, and it
+also rejects **`127.1`**, which reaches the loopback through every resolver — so it would have warned users who
+were never at risk. A regression dressed as caution, and the assertion I had written to match it (*"shorthand
+forms are not recognised, and that is the safe direction"*) was the half that was wrong.
+
+The rule that costs nothing is **every part is numeric**: a registrable hostname cannot have an all-digits final
+label, so a fully numeric dotted string is an address literal and not a name anybody can own. One to four parts,
+each ≤ 255, first exactly 127. `127.1` and `127.0.1` stay loopback; the lookalikes do not; the 32-bit
+`2130706433` is unrecognised, which over-warns, which is the direction to err in.
+
+Two wrong turns in two entries where **the test was the thing that was wrong rather than the code** — here, and
+the "head moves while the wizard is open" case that expected a second conflict. Both times the honest move was
+to assert what is true and say in the test why the expectation changed.
+
+### Why no guard caught it, and whether one could
+
+Nothing in this tree looks for *a pure, security-relevant function with no cases*. It is tempting to want one,
+and I do not think it is buildable in a form that would have helped: "security-relevant" is not a property of
+bytecode, and a guard demanding a test per public static method would be noise with an opt-out list, which this
+project avoids for good reasons. `NoTestAssertsATautologyTest` can refuse an assertion that cannot fail; nothing
+can demand an assertion that nobody wrote.
+
+What is transferable is cheaper and is a habit, not a check: **when a method's javadoc states a threat model,
+that is a list of cases somebody has already written down.** This one named hostile resolvers and remote names.
+Turning those two nouns into two assertions would have caught it on day one.
+
+| | result |
+|---|---|
+| rcp tier, four bundles | 138 tests, 0 failures (was 136) |
+| the defect, before the fix | 3 failures, watched |
+| `repository-integration-tests` | 1503, 0 failures |
+| split-package lint | OK, 13 bundles |
+| display-thread inventory | four |
+
+### What this cannot say
+
+**The fix is lexical and that is a deliberate ceiling.** It still resolves nothing, so a DNS name that *points*
+at 127.0.0.1 is treated as remote and warned about, and a user who has legitimately pointed a name at their own
+machine will be told their password is exposed when it is not. That is the trade the method was written to make
+and the fix does not change it — over-warning is the safe side, and a resolving check would reintroduce the
+hostile-resolver problem the lexical one exists to avoid.
+
+**Nothing tests the dialogs.** `permitInteractive` opens a `MessageDialog` and the two cases that matter —
+refuse blocks, warn asks — are covered only by reading. The pure half is now covered and the interactive half
+is not, which is the usual shape and worth naming rather than implying the class is done.
+
+**And the seam defaults are still executed by no production path in this repository.** The tests are their only
+caller, by construction: every workbench site binds explicitly so that behaviour would not change. The tests
+make the first adopter's run the *second* execution rather than the first, which is the whole of what they buy.
+
+**Windows is unchanged** — last green `cb712df`, 31 ledger entries ago.
