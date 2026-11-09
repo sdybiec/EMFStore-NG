@@ -35140,3 +35140,94 @@ written, so the next platform added to this project gets the same silence. Namin
 "fixed".
 
 **Windows is green** — last green `7867342`, 6 ledger entries ago.
+
+## 2026-11-09 — the five-row table became a test, and the manifest was the right place not to put it
+
+The previous entry closed by naming what it could not say: *"nothing asserts that `swt.fragment` resolves to
+something fetchable on a given OS, and the profiles are now exercised only by the table above, which is a
+one-off in this entry rather than a test."* `TheSwtFragmentIsChosenPerPlatformTest` is that table, as six
+assertions.
+
+### What it asserts, and why it is not a copy of the POM
+
+A test listing *"windows → win32.win32.x86_64"* beside a POM saying the same thing asserts nothing, so **both
+halves are derived**:
+
+- **Which platforms must be covered** comes from `repository-rcp/pom.xml`'s Tycho `<environments>` — this
+  project's own statement of what it builds, in a different file, for a different build system. That is the
+  defect's shape exactly: the Tycho side named three platforms and the Maven side served one.
+- **What each fragment is called** comes from SWT's naming rule, `org.eclipse.swt.<ws>.<os>.<arch>`, applied to
+  the environment triple. `linux/gtk/x86_64` derives `org.eclipse.swt.gtk.linux.x86_64` and so on.
+
+One-directional, like `AdrIndexTest`'s index check: every Tycho environment needs a fragment, an extra fragment
+is fine. `macosx/cocoa/aarch64` is exactly that — Tycho omits it deliberately (the pinned platform ships no
+aarch64 macOS launcher) while the SWT jar exists, so an Apple Silicon developer can still build the kit.
+
+**One thing is written by hand and it is not the POM's content**: `JDK_ARCH`, because Tycho says `x86_64`
+everywhere and the JDK says `amd64` on Windows and Linux. A platform added to the Tycho list with no entry there
+throws rather than guessing.
+
+### The replica problem, and the assertion that exists because of it
+
+`activationMatches` is a **partial model of Maven's own profile activator** — `family`, `name`, `arch` and
+nothing else. That is a second implementation of somebody else's logic, which is the thing this ledger has
+criticised twice. The defence is not that the model is small; it is
+`everyActivationIsOneThisTestCanModel`, which **refuses** any `<os>` condition the file does not implement (a
+`<version>`, a negated value) instead of answering about a POM it has mis-read. The failure mode it prevents is
+the worst available: four assertions passing confidently about a POM nobody parsed correctly.
+
+That is the transferable shape. **A replica is acceptable when it can detect the inputs it does not understand
+and refuse them.** Without that clause it is a liability.
+
+### Watched failing, five ways
+
+Committed first, so every revert was `git checkout HEAD -- pom.xml`, proven exact with `cmp`:
+
+| injection | target assertion | reddened |
+|---|---|---|
+| delete the windows profile (**the original defect**) | every platform has its fragment | 1 — that one |
+| windows profile names the linux fragment | fragment agrees with its activation | 2 |
+| drop `<arch>` from the mac aarch64 profile | no two profiles claim a platform | 2 |
+| add `<version>10</version>` to an activation | every activation is one this test can model | 2 |
+| break the default fragment to `…linux.x86` | the fragment is a real artifact | 2 |
+
+Four of the five also redden the headline assertion, which is accurate rather than sloppy: it checks end-to-end
+selection for the three Tycho platforms, so anything that breaks selection shows there too. Injection 4 is the
+interesting one — adding an unmodelled condition makes the windows profile stop matching, so Windows falls
+through to the Linux default *and* the model-guard fires. The two assertions are complementary rather than
+redundant.
+
+### Why no manifest row, which is a decision and not an omission
+
+`docs/design/falsification-manifest.tsv` says it plainly: *"Every row is ~15 seconds of every full replay,
+forever… A row earns its seconds when the test could stop catching its defect SILENTLY. That is rarer than it
+feels."* Five rows would be ~75 s on every audit, permanently.
+
+The silent-decay risk here is **already covered in-test**, which is the whole reason not to pay. `theScanFound
+SomethingToGradeAtAll` refuses a parse that finds fewer than two fragment sources or no default; the
+environments floor refuses fewer than three; `everyActivationIsOneThisTestCanModel` refuses inputs it cannot
+read. A test that cannot quietly find nothing is the case that file describes as "mostly buys reassurance".
+
+So the injections are recorded here, in the narrative, exactly as the budget guidance prescribes for a
+falsification not worth permanent seconds — the same route the expensive Tycho-dependent guards take, for the
+opposite reason.
+
+| | result |
+|---|---|
+| the new test | 6 assertions, 0 failures, 0.22 s |
+| falsifications | 5, each reddening its target, each reverted exactly |
+| manifest rows added | **0**, by the file's own criterion |
+
+### What this cannot say
+
+**It still proves only one fragment is real.** `theFragmentForThisMachineIsAnArtifactThatReallyExists` checks
+the local platform's jar in `~/.m2` and nothing else can be checked offline — so the naming rule is verified
+against reality once and derived four times. A typo in a *platform this machine is not* would be caught only by
+the convention check, which is a string rule, not a resolution. The honest ceiling: this test makes a missing
+platform impossible and a wrong platform unlikely.
+
+**And it does not make the first build offline-safe.** A machine that has never fetched its fragment still
+needs network access once; no assertion here changes that, and the test would pass on a machine that cannot
+build.
+
+**Windows is green** — last green `7867342`, 7 ledger entries ago.
