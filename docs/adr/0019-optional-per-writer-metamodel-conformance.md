@@ -1,6 +1,6 @@
 # ADR 0019 — Optional metamodel conformance, decided per writer, accepting and flagging by default
 
-- **Status:** **Accepted — slices 1, 2, 3 and 4 built.** Slice 1 is the decision layer: the postures, the per-writer
+- **Status:** **Accepted — all six slices built.** Slice 1 is the decision layer: the postures, the per-writer
   policy seam, the accept-and-flag path, its report and its counters. **Slice 2 makes it reachable** — an
   `EcoreConformance` factory reconstructs a validator from a project's stored `.ecore`, so a governed Ecore
   project is now enforced end to end (§7). Building it exposed a defect in the artifact path that had been
@@ -16,6 +16,13 @@
   "would this be accepted?" before it pushes. Building it moved the rules out of the EMF module, which is what
   makes one implementation serve both runtimes, and its mutation run found an encoding that reshuffled itself on
   every JVM (§7). **All six slices are built.**
+
+  *This headline read "slices 1, 2, 3 and 4 built" while the sentence immediately above said all six, and while
+  slices 5 and 6 were described as built two lines apart from it and their findings written up in §7. It is the
+  "change both halves or neither" failure CLAUDE.md records against hand-maintained counts, in the one place a
+  status line is read first and read alone — and `docs/adr/README.md`'s row for this record had it right the
+  whole time, which is the direction nobody thinks to check. Nothing guards it: `AdrIndexTest` reconciles the
+  index against the record's phases, not a record's summary against its own body, and no cheap check does.*
 - **Date:** 2026-10-16
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0013](0013-enforcing-the-rubric-grammar.md) (the reusable validator, the five enforcement seams,

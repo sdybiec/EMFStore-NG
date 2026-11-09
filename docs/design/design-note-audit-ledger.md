@@ -36096,3 +36096,41 @@ What changed is that the message now makes reading the removals the cheap option
 Whether that is enough is a claim about people, and no run here tests it.
 
 **Windows is green** — last green `f6e9b9f`, 6 ledger entries ago.
+
+## 2026-11-09 — ADR 0019's status line disagreed with itself, and the index had it right
+
+Asked what was left to implement, the answer needed the ADR statuses read as an inventory, and reading them
+found one that contradicts itself inside a single paragraph. ADR 0019 opened
+*"**Accepted — slices 1, 2, 3 and 4 built**"* and the same block ended *"**All six slices are built.**"*, with
+slices 5 and 6 described as built in the sentences between them and their findings written up in §7. The
+headline was stale; everything after it was current.
+
+**It is the failure CLAUDE.md records against hand-maintained counts — change both halves or neither — in the
+one place that is read first and read alone.** A status line is the summary somebody takes away without reading
+the record, which is why this project puts so much into them, and it is the half that drifts when a later slice
+appends its sentence and nobody re-reads the opening clause. The same shape as this branch's "treat the 51"
+standing two lines under a headline that said 52.
+
+**Two things about it are worth more than the fix.**
+
+*The index was right and the record was wrong*, which is the direction nobody checks.
+`docs/adr/README.md`'s row for 0019 has said *"Accepted — all six slices built"* throughout. Every drift this
+branch has caught before ran the other way — a record moving and an index left behind — so the habit of
+reconciling *index against record* would never have found this. The authority was the derived-looking file and
+the stale one was the hand-written source.
+
+*And nothing guards it.* `AdrIndexTest` reconciles the index against the phases the record names, and the
+record here names all six in its prose, so the guard was satisfied by the very sentences that contradict the
+headline. The missing check is "a record's summary agrees with its own body", and that is natural-language
+agreement — no cheap mechanical form of it exists, and inventing a fragile one would be worse than the gap.
+Left unguarded and written down, which is the honest option of the two.
+
+### What this cannot say
+
+**The fix is one headline and the audit was one record.** The statuses of the other nineteen ADRs were read
+for *what they claim*, not cross-checked clause by clause against their own bodies — so this entry is evidence
+that the failure mode exists here, not that 0019 was its only instance. A sweep for it would be a slow read of
+twenty documents by a person, which is the kind of cost this project normally declines; it is declined here
+too, and named rather than implied.
+
+**Windows is green** — last green `f6e9b9f`, 7 ledger entries ago.
