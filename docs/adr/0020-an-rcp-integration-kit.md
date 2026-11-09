@@ -1,6 +1,6 @@
 # ADR 0020 — An RCP integration kit: ship the display-thread discipline, not just the headless spine
 
-- **Status:** **Accepted — tiers 1–3 built; tier 4 closed, mostly by declining it.** `com.vellum.rcp.ui` ships the thread discipline
+- **Status:** **Accepted — tiers 1–3 built; tier 4 closed, mostly by declining it; the kit is published as a Maven jar as well as a p2 bundle.** `com.vellum.rcp.ui` ships the thread discipline
   (`BackgroundWork`, `ViewRefresh`, `DisplayUiExecutor`) and the sync-interaction UI (`MergeActions`, the merge
   wizard and its page, `CommitDialog`, the change tree behind a new `ChangeTreeSettings` seam) in both the SDK
   and application features, with four bundles as consumers. **Tier 2 was narrower than this record first
@@ -315,6 +315,47 @@ Both counts are now **derived rather than restated**: the README gives the comma
 it carries no number. This is the fifth hand-maintained count to drift on this branch, after the 51 checks, the
 `it/torture/` file count, the typed Windows line and the inventory header's own — and the first where the fix was
 to delete the number instead of correcting it.
+
+## The delivery half: a p2 bundle was only half an answer
+
+This record's Context names the audience as *"somebody building their own Eclipse RCP application on top of
+it"*, and tiers 1–3 put the assets in `com.vellum.sdk.feature`. That serves the half of that audience whose
+build is Tycho. **`release.yml`'s deploy step is `mvn -B -ntp -DskipTests deploy` with no profile**, and the
+Tycho world is behind one, so the kit reached the SDK's p2 repository and no Maven repository at all. An
+integrator whose UI tier is a plain-Maven module — the ordinary shape, since SWT and JFace are on Maven
+Central — could not depend on it, which is the reimplementation this record exists to stop, arriving by a
+different road.
+
+So `com.vellum.rcp.ui` is a plain-Maven `jar` module in the default reactor, with bnd giving it its OSGi
+identity. **No new mechanism**: the four client tiers listed beside it in that feature —
+`repository-core`, `-client`, `-clientkit`, `-clientkit-emf` — are already Maven jars with bnd-generated
+manifests, wrapped into the target platform by a location whose `missingManifest="error"` asserts that they
+*are* bundles rather than that bundles can be made of them. One more module uses it.
+
+Nothing about what the kit ships changed. bnd's manifest keeps `Bundle-SymbolicName:
+com.vellum.rcp.ui;singleton:=true`, `Bundle-ActivationPolicy: lazy` and a `Bundle-Version` derived from the
+POM, so `feature.xml` and all five consumers are untouched — every one of them imports by package, not by
+bundle. The platform dependencies are `provided`, because a library must not choose its consumer's SWT
+fragment.
+
+**What only the build could say**, recorded because each was invisible from reading:
+
+- **`org.eclipse.core.runtime` has to be consumed by `Require-Bundle`.** bnd derived an Import-Package for it
+  and target resolution then refused every consumer. That package is structurally split across platform
+  bundles — the same condition `com.vellum.workbench.target.target` records for `org.eclipse.ui`, where it says
+  a split *"cannot be curated away"*. The hand-written manifest did the right thing and never said why, so the
+  obvious move was a trap with no sign on it. Only that one package needs it.
+- **The freshness guard was not watching the kit.** It joined the wrapped-jar set without joining
+  `require-fresh-vellum-jars`, so an edit would have left the Tycho tier testing the installed copy and
+  reporting a pass — the fourth freshness guard, and the one this change could most easily have broken
+  silently.
+- **The execution environment was quietly weakened.** Compiled at the reactor's 17, the jar advertised
+  `osgi.ee` 17: a weaker claim than the bundle has ever made, and one the pinned Eclipse 2025-09 platform does
+  not support. The module pins 21, where the claim is actually made.
+
+Three guards encoded assumptions this module is the first to break — `SdkJarsAreBundlesTest`'s parse of the
+freshness list, `SdkP2RepositoryTest`'s two derivations, and the supertypes `SerialVersionUidPinnedTest` can
+resolve. Each was taught the new shape without changing what it asserts; the ledger entry has the detail.
 
 ## What this record does not decide
 

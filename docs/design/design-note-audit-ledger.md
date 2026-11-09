@@ -34258,6 +34258,96 @@ tests fail for every wording improvement, which is the trade the sync-conflict c
 not.** This is three cases over one method, not a policy of covering kit dialogs; the rest of the kit's UI
 remains covered by behaviour (does the right branch run) rather than by appearance.
 
+## 2026-11-09 — a p2-only bundle is unpublished for half its audience, and three guards said so
+
+ADR 0020 shipped `com.vellum.rcp.ui` so that an RCP integrator would stop reimplementing the display-thread
+discipline. It reached the SDK's p2 repository and no Maven repository at all, because `release.yml`'s deploy
+is `mvn -B -ntp -DskipTests deploy` with **no profile** and the Tycho world is behind one. An integrator whose
+UI tier is a plain-Maven module could not depend on it — the ordinary shape, since SWT and JFace are on Maven
+Central. The record said the audience was served; the delivery said half of it was.
+
+It is now a plain-Maven `jar` in the default reactor with bnd giving it its OSGi identity, which is the
+mechanism the four client tiers in the same feature already use. `feature.xml` and all five consumers are
+untouched: bnd keeps `Bundle-SymbolicName: com.vellum.rcp.ui;singleton:=true`, and every consumer imports by
+package rather than by bundle.
+
+### The trap with no sign on it
+
+The Tycho tier refused every consumer:
+
+```
+Missing requirement: com.vellum.rcp.ui 0.2.3 requires
+  'java.package; org.eclipse.core.runtime [3.8.0,4.0.0)' but it could not be found
+```
+
+bnd derived that Import-Package from the bytecode — `IProgressMonitor`, `FileLocator`, `Path` — and
+`org.eclipse.core.runtime` is **structurally split** across platform bundles. `com.vellum.workbench.target.target`
+already records the condition for `org.eclipse.ui`, `org.eclipse.ui.part` and `org.eclipse.ui.dialogs`: the
+split *"cannot be curated away"*, so bundles consume those by `Require-Bundle`. The hand-written manifest did
+exactly that for `core.runtime` **and the reason was written down nowhere**, so letting bnd derive everything
+— the obvious, better-in-general move — was a trap. Only that one package needs the header; `swt`, `jface` and
+`core.runtime.jobs` are not split and stay derived from the bytecode, which is the thing a hand-written list
+cannot keep honest.
+
+### Two more the build found and reading did not
+
+**The freshness guard was not watching it.** The kit joined the target platform's wrapped-jar location without
+joining `require-fresh-vellum-jars`, so an edit to it would have left the Tycho tier resolving the installed
+copy from `~/.m2` and reporting a pass. That is the fourth freshness guard, and the failure mode this change
+could most easily have introduced in silence. The macro assumed a module beside the aggregator with
+`src/main`; this one lives inside it with a PDE `src` layout.
+
+**The execution environment was quietly weakened.** Compiled at the reactor's 17, the jar advertised
+`Require-Capability: osgi.ee ... (version=17)` — weaker than the bundle has ever claimed, and a runtime the
+pinned Eclipse 2025-09 platform does not support. bnd derives that from the class files, so the compiler level
+is where the claim is made. (The first attempt to fix it appeared not to work; the cause was rebuilding without
+`clean`, so javac never re-ran and bnd read the old classes. Worth remembering: a manifest header derived from
+bytecode cannot be re-read without recompiling.)
+
+### Three guards encoded an assumption this module is the first to break
+
+None of their assertions changed; each was taught a shape that did not exist when it was written.
+
+- **`SdkJarsAreBundlesTest`** parsed `<requireFresh module="([^"]+)"/>`, anchored on the self-close. The new
+  entry carries a second attribute, so it was invisible to the scan while reading perfectly in the POM — the
+  test reporting its own *"the bad direction and it is silent"* against a guard that was in fact watching. A
+  guard coupled to how many attributes an entry happens to carry agrees with less than it claims.
+- **`SdkP2RepositoryTest`** derived bundle ids as `groupId.artifactId`, giving
+  `com.humanfactor.emf.com.vellum.rcp.ui`, which is not a bundle anybody builds; it reads the declared
+  `Bundle-SymbolicName` where a module states one. It also required `tycho-source-plugin` of anything in the
+  feature under `repository-rcp/`, where `maven-source-plugin` ships sources just as well. A comment in that
+  file reading *"an eclipse-plugin and so not an sdkBundleIds() jar"* had become false and now says why.
+- **`SerialVersionUidPinnedTest`** met six JFace supertypes it had never seen, because the kit's classes
+  existed only under the `tycho` profile before — nothing about them changed, the scan's reach did. Its own
+  first suggestion was declined: putting JFace on a headless module's test classpath would pull the
+  `org.eclipse.swt` aggregator, whose POM declares a dependency on an unresolved `${osgi.platform}` property,
+  in order to decide six view classes that are never serialized.
+
+### What this cannot say
+
+**The SDK feature and its p2 repository did not build.** That reactor fails earlier at
+`org.eclipse.emf.examples.library.editor` wanting `repository-client:jar:1.0.0-SNAPSHOT`, and `-am` cannot
+select a Tycho module to resume past it (`fa0ffbe2`). **That failure is pre-existing** — the same change
+stashed, the same build run on pristine `1e04db50`, the identical two missing artifacts. So the claim that the
+feature still resolves the kit rests on its `Bundle-SymbolicName` being unchanged, read out of the built jar,
+rather than on a feature that was assembled.
+
+The default reactor's remaining two failures are also pre-existing and were confirmed the same way:
+`DisplayThreadTransportCallsTest`, whose own message says it needs the workbench compiled
+(*"these modules declare Java and have not been compiled"*), and `SessionListenerCallbacksMarshalTest`. With
+this change applied the failing set is exactly those two — the control's set, unchanged.
+
+Nothing here has been seen by a third-party consumer. The jar installs with its sources and carries the right
+headers; whether an adopter's plain-Maven build is pleasant to use with it is unmeasured.
+
+### And a number that moved
+
+`-Pbump`'s comment said *"62 files — every pom, 13 MANIFEST.MF, 6 feature.xml/.product"*. bnd derives
+`Bundle-Version` from `${project.version}`, so the hand-written `MANIFEST.MF` is deleted rather than left
+beside a generated one, and `build.properties` with it: 12 manifests, and the reason is recorded beside the
+number. This file's own record of three hand-maintained counts that drifted is why that was worth doing in the
+same change rather than later.
+
 **Windows is unchanged** — last green `cb712df`, 32 ledger entries ago.
 
 ## 2026-11-09 — the Windows gap stopped being bookkeeping: two of my defects were live in it at once
