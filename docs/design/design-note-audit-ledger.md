@@ -34203,3 +34203,59 @@ caller, by construction: every workbench site binds explicitly so that behaviour
 make the first adopter's run the *second* execution rather than the first, which is the whole of what they buy.
 
 **Windows is unchanged** — last green `cb712df`, 31 ledger entries ago.
+
+## 2026-11-09 — the dialogs, and a case that cannot detect the defect it sits beside
+
+The entry above left one branch of `PlaintextConnectionGuard` uncovered and said so: *"nothing tests the
+dialogs… refuse blocks, warn asks — are covered only by reading."* On this class that is a description with a
+track record, since reading is exactly what failed to find the twelve-week-old hole in its lexical rule. Four
+cases now cover it.
+
+**Two asymmetries are the test rather than style.** The blocking cases post the call with `asyncExec` so the
+JUnit thread stays free to answer the dialog — `syncExec` would park the only thread that can click it. The
+silent cases run **synchronously** on the display thread precisely so that a dialog appearing would *hang*
+them: a hang is the signal, and the stranded-shell `@After` is what stops that hang becoming a tier timeout.
+That teardown is the one earned earlier in this campaign, where a report sat on disk for ten minutes while the
+test JVM refused to exit.
+
+**Cancel is the case that matters.** Warn returning `true` on OK is the pleasant half; warn returning `false` on
+Cancel is the half that makes it a control rather than a notice. A warning whose refusal is ignored is worse
+than no warning — it teaches the user the prompt is decoration — and nothing else in the tree would notice if
+the dialog's answer stopped being returned.
+
+**One assertion is about text not being there.** The refuse message must not contain "Vellum": it used to tell
+the user to change the setting in "Vellum ▸ Preferences", which is accurate in exactly one application, and the
+kit does not know whether its host has a preference page. The assertion is what keeps that from drifting back
+the next time somebody makes the message more helpful.
+
+### The falsification, and the case that is structurally unable to catch it
+
+Injected `if (true) { return true; }` at the top of `permitInteractive` — the guard permitting everything,
+which is the failure mode that matters. **Three of the four cases went red**, each naming the shell that never
+appeared, and the run took 15.5 s instead of hanging.
+
+The fourth — `allowAndASafeHostPromptNobody` — **passed**, and that is correct rather than a weakness worth
+fixing. It asserts that allow, TLS and loopback open nothing and return `true`; a guard that permits everything
+satisfies it exactly. **A case written to prove silence cannot detect over-permissiveness**, because silence is
+what both look like from outside. Worth writing down because the obvious reading of "3 of 4 red" is that the
+fourth is weak, and the honest reading is that it is testing a different property and the two cannot be
+combined.
+
+| | result |
+|---|---|
+| rcp tier, four bundles | 142 tests, 0 failures (138 → 142) |
+| falsification | permit-everything: 3 of 4 red, naming each missing shell, 15.5 s and no hang |
+| `repository-integration-tests` | 1503, 0 failures |
+
+### What this cannot say
+
+**The dialog *text* is asserted in one direction only.** The refuse case checks the host appears and "Vellum"
+does not; nothing checks the warn message, and no case would notice if the two messages were swapped — both
+open, both carry a host, and the return values would be unchanged. Pinning the full strings would make these
+tests fail for every wording improvement, which is the trade the sync-conflict cases also took deliberately.
+
+**And `permitInteractive`'s dialogs are now covered where `MergeWizard`'s and `CommitDialog`'s messages are
+not.** This is three cases over one method, not a policy of covering kit dialogs; the rest of the kit's UI
+remains covered by behaviour (does the right branch run) rather than by appearance.
+
+**Windows is unchanged** — last green `cb712df`, 32 ledger entries ago.
