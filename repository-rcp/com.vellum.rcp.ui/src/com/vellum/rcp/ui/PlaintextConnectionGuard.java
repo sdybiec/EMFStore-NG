@@ -49,7 +49,50 @@ public final class PlaintextConnectionGuard {
         if (h.equals("::1") || h.equals("0:0:0:0:0:0:0:1")) {
             return true;
         }
-        return h.startsWith("127."); // 127.0.0.0/8 is entirely loopback
+        return isIpv4LoopbackLiteral(h);
+    }
+
+    /**
+     * Whether {@code h} is a numeric IPv4 literal in {@code 127.0.0.0/8}.
+     *
+     * <h2>This replaced {@code h.startsWith("127.")}, which was a security defect</h2>
+     * That line carried the comment <i>"127.0.0.0/8 is entirely loopback"</i>, which is true of the address
+     * block and not of the string prefix. {@code 127.0.0.1.evil.com} starts "127." and is a registrable name
+     * that resolves wherever its owner points it — so the guard read it as the local machine and permitted a
+     * password in cleartext to a remote server, silently, whatever the policy. Exactly what {@link #isLoopback}'s
+     * own javadoc promises not to do: it is lexical so a hostile <em>resolver</em> cannot produce a safe verdict,
+     * and a hostile <em>name</em> could.
+     *
+     * <h2>The discriminator is that every part is numeric</h2>
+     * A registrable hostname cannot have an all-digits final label, so a dotted string whose parts are all
+     * numeric is an address literal and not a name somebody can own. That is what separates the lookalike from
+     * the real thing without resolving anything — and it keeps the legitimate shorthands:
+     * {@code 127.1} is loopback through every resolver, and rejecting it would have warned a user who was never
+     * at risk.
+     *
+     * <p>One to four parts, each a number no greater than 255, the first exactly 127. A single part
+     * ({@code 2130706433}, the 32-bit form) is therefore <b>not</b> recognised, which over-warns rather than
+     * under-warns and is the direction to err in.
+     */
+    private static boolean isIpv4LoopbackLiteral(String h) {
+        String[] parts = h.split("\\.", -1);
+        if (parts.length < 1 || parts.length > 4) {
+            return false;
+        }
+        for (String part : parts) {
+            if (part.isEmpty() || part.length() > 3) {
+                return false;
+            }
+            for (int i = 0; i < part.length(); i++) {
+                if (!Character.isDigit(part.charAt(i))) {
+                    return false; // a label with a letter in it is a name, not an address
+                }
+            }
+            if (Integer.parseInt(part) > 255) {
+                return false;
+            }
+        }
+        return Integer.parseInt(parts[0]) == 127;
     }
 
     /**
