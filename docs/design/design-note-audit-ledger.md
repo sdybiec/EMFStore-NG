@@ -34373,3 +34373,87 @@ first error in a module, so a third defect behind either of these would not have
 window, not a queue, and emptying the two reports does not empty the window.
 
 **Windows is no longer unchanged, and the anchor does not move, because the build that ran was red** — twice, on the two defects above, one fixed in `e0fb7164` and one here, neither re-run there yet; last green `cb712df`, 33 ledger entries ago.
+
+## 2026-11-09 — Windows green at `7867342`, and two fixes that this green verifies very unequally
+
+Reported green by the project owner at `7867342` — the commit that fixed the second of the two Windows-only
+defects the same machine had reported hours earlier. The anchor moves after **33 entries**, the second longest
+gap this derived count has measured, after `cb712df`'s 56. So the anchor move and the defect reports are one
+episode here rather than unrelated events, which has not been true before.
+
+### The asymmetry, which is the part worth keeping
+
+Two fixes went in today and this green verifies them to completely different degrees.
+
+**The path-absolutisation fix is measured.** `a_location_url_is_parsed_the_same_way_as_its_spec` is
+*drive-sensitive by construction*: its expectation is now `workspace.getAbsoluteFile().toPath()`, a call that is
+identity on this container and the current drive on Windows. A green means the two sides agreed on a JVM where
+that call does something. That is the first assertion in that class ever to be **exercised** on the platform it
+was written about, rather than reasoned about from a POSIX JVM.
+
+**The javadoc-link fix is not measured, and cannot be.** That error needed a stale `target/classes` still
+holding the pre-move class in a bundle that no longer exports its package. The fix deletes the offending
+`{@link}` text, so it defeats the error **whether or not that condition is present** — which means a green run
+is exactly as likely if the stale output had already been cleaned. A fix that removes a cause unconditionally is
+verified by construction, not by observation; only a recurrence could have refuted it, and pulling the fix
+destroyed the condition that would have produced one. Writing "both fixes confirmed on Windows" would have been
+the natural sentence and it would have been half wrong.
+
+### What the gap's closure says about defect density, and the one word that matters
+
+Thirty-three entries of work got its first Windows signal in a single build: ADR 0020's two new SDK bundles
+(`com.vellum.rcp.ui`, `com.vellum.rcp.platform`), the Merge Wizard conflict path through `SyncHandler`, the
+`PlaintextConnectionGuard` loopback fix, the tautology guard, the seam defaults. **Two** defects surfaced from
+it.
+
+Two is a **floor, not a count.** A Maven build stops at the first error in a module, so the first report
+concealed whatever stood behind it and the second concealed whatever stood behind that. The only reason the
+number is two rather than one is that the owner ran the build a second time. A green on the third run says the
+queue is now empty; it says nothing about how long the queue was.
+
+### A guard that exists for exactly this and did not catch it
+
+`CompiledOutput.requireFresh` was added precisely because stale compiled output had produced a wrong result
+before, and it did not catch the javadoc defect. The reason is the narrowness CLAUDE.md already records: it
+compares a module's `target/classes` against **its own** `src`, and the stale thing here was a *deleted* class
+sitting in a **dependency's** output. Neither module was stale against its own sources; the ghost was.
+
+So that is the documented limitation found in the wild rather than predicted, which is worth more than the
+prediction was. It does not argue for widening the guard — a module-against-dependency-sources check is a
+different and much larger computation, and the file already says so — but it does mean the one stale-output
+guard this tree has would not have helped, and nobody should assume otherwise from its name.
+
+### The two conditions this container structurally cannot produce
+
+Both of today's defects were mine, both passed a 54-check green gate, and both needed a machine I do not have.
+Naming the conditions is the only transferable part, because neither is reachable from here:
+
+1. **Drive letters.** Any expectation compared against a value that has been through an absolutising API agrees
+   with itself on a POSIX JVM regardless of whether it is right.
+2. **Stale compiled output from a previous shape of the tree.** `clean verify` is what I run, and it is exactly
+   what removes the evidence — the defect needed a build over output from before a move.
+
+A Linux gate at 54/54 does not cover either, and there is no runner here that would. That is a statement about
+the gate's reach, not a complaint about it.
+
+| | result |
+|---|---|
+| Windows, at `7867342` | green, reported by the owner |
+| the gap it closes | 33 ledger entries |
+| defects that gap held | 2 **found**, floor not count |
+| anchor moves | `cb712df` → `7867342` |
+
+### What this entry cannot say
+
+**It does not know which command produced the green.** Clean or incremental, the full `-Ptycho verify` or the
+compile alone, the SWTBot tier under a display or skipped — none of that was reported, and the two possibilities
+matter differently for the two fixes above. Every prior anchor in this document has the same limitation: a green
+here is a report, not a reproduction, and it is worth exactly what the owner's run was worth. Do not read more
+into this one because it happens to follow two defects.
+
+**And it does not reset anything but the count.** The gap reopens the moment this entry is written; the next
+Windows-only defect will be introduced into a tree whose Linux gate is green, by the same means as these two,
+and will sit until somebody runs a build. The anchor measures that, which is its whole value — it is not a
+verification step, it is a thermometer.
+
+**Windows is green** — last green `7867342`, 0 ledger entries ago.

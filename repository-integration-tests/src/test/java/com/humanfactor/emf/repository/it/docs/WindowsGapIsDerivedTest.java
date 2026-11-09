@@ -89,8 +89,22 @@ class WindowsGapIsDerivedTest {
      * per the paragraph above. Note what the green does <em>not</em> establish: a passing run is a run in which
      * the new freshness refusal never fired, so it says the reactor is clean there and says nothing about that
      * guard's behaviour on Windows.
+     *
+     * <p>And now {@code 7867342}, closing a gap of <b>33 entries</b> — the second longest this constant has
+     * measured, after {@code cb712df}'s 56. It is the commit that fixed the second of two Windows-only defects
+     * the same machine reported hours earlier, so for once the anchor move and the defect reports are one
+     * episode rather than unrelated events. Checked resolvable on {@code origin} first, per the paragraph above.
+     *
+     * <p>What this green establishes is <b>unequal between the two fixes, and the asymmetry is the point.</b>
+     * The path-absolutisation fix is genuinely <em>measured</em> by it: that assertion is drive-sensitive by
+     * construction, so a green means the two sides agreed on a JVM where {@code getAbsoluteFile()} is not
+     * identity. The javadoc-link fix is <b>not</b> measured by it and cannot be — it deletes the offending
+     * {@code {@link}} text, so it defeats the error whether or not the stale output that exposed it was still
+     * present, and a green run is consistent with the condition having been absent. A fix that removes a cause
+     * unconditionally is verified by construction; only a recurrence could have refuted it, and pulling the fix
+     * destroyed the condition that would have produced one.
      */
-    static final String LAST_GREEN = "`cb712df`";
+    static final String LAST_GREEN = "`7867342`";
 
     /** The heading of the entry that recorded the last green Windows run — the anchor the gap is measured from. */
     static final String ANCHOR = "Windows green at " + LAST_GREEN;
