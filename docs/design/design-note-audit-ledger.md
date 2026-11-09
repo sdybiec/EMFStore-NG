@@ -34653,3 +34653,78 @@ I am not building that guard — the annotation count is one grep and the rule i
 with the counts this project *has* automated is worth naming rather than leaving implied.
 
 **Windows is green** — last green `7867342`, 1 ledger entries ago.
+
+## 2026-11-09 — a bounded read, and the module it belongs in was the second answer
+
+`ViewRefresh` supersedes, which is right for a view that is *asked* and wrong for one something *drives*. A
+caller on a clock asks ten times a second and superseding answers that with ten round trips, nine of whose
+answers are discarded after costing what they cost. `OneReadAtATime` bounds it instead: one read at a time per
+key, one read in the air with everything behind it coalesced into a single follow-up, nothing rendered once the
+view has gone.
+
+### The first draft put it in the wrong module, and the test is what said so
+
+It took an SWT `Control` and lived in `com.vellum.rcp.ui`. Then: how is a three-rule state machine tested? With
+a `Display` — which would make `mvn verify` at this root need one, breaking the invariant that the default
+reactor resolves no target platform and opens no window.
+
+**ADR 0004 had already decided it.** The SWT-free view-models were promoted out of the RCP aggregator into
+`repository-clientkit` *"so non-RCP offline clients can reuse them"*, and every rule above is about sequencing
+with no mention of a widget. So the state machine is there, over `UiExecutor` and a `BooleanSupplier`, and
+`ViewRefresh.drivenInto` is the three lines that bind it to a `Control` and a `Display`.
+
+Worth recording as a method rather than an outcome: **the question "how would this be tested?" located the
+module.** The relocation was not a tidying judgement arrived at by taste; it fell out of the first attempt to
+write a test, which is cheaper than an argument about layering and harder to disagree with. The dividend is
+that the CLI and the web client can drive it, which is what ADR 0004 said the split would pay.
+
+### What it bought: a rule that can be held open
+
+`DirectUiExecutor` plus a worker that queues each read until a test lets it land gives seven deterministic
+rules in 0.065 s, no thread and no sleep. **A rule about what happens *during* a read needs a read it can hold
+open**, and that is only possible because both hops are seams.
+
+The rule that earns its keep asserts that four keys arriving during one in-flight read produce exactly **one**
+follow-up, and that `b`, `c` and `d` were never read at all. Superseding would have started four reads and
+thrown three answers away.
+
+### The accessor reintroduced the defect
+
+`showing()` first answered by calling `read` again. It is called from the loop, so that runs a worker's
+question on the thread that paints — the thing this class exists to prevent, arriving through its own
+accessor. The landed value is cached. Nothing caught this but reading the code back; no test asked what
+`showing()` costs, and one does now.
+
+### Falsified by hand, and deliberately not added to the manifest
+
+The bound was removed — `reading != null` dropped from the start condition, so it supersedes instead of
+coalescing — and the suite failed by name:
+
+```
+holdsOneReadInTheAirAndCoalescesEverythingBehindIt:92
+  still one, because the rest were remembered rather than started ==> expected: <1> but was: <5>
+```
+
+Five reads in the air instead of one. Committed first and reverted with `git checkout HEAD --`, per this
+repository's rule about backups.
+
+**No row in `falsification-manifest.tsv`, on that file's own criterion.** It says a row earns its seconds when
+a test could stop catching its defect *silently*, that this is rarer than it feels, and that *"a test whose
+assertion names the defect directly, over a subject nothing is moving, decays slowly and a row on it mostly
+buys reassurance."* This assertion names the defect in its failure message, over a class with one caller and
+no other route in. Fifteen seconds of every replay, forever, to re-prove what the message already says, is the
+purchase that file warns against — so the falsification is recorded here instead, which is what it asks for.
+
+### What this cannot say
+
+**Nothing drives it yet.** `drivenInto` has no caller in this repository: the workbench's views are asked, not
+driven, which is why `ViewRefresh` was enough here and why the embedder built this and we did not. So the three
+rules are proven against a test's clock and not against a real one, and the class is a mechanism with no
+production caller in this tree — the shape `PortsHaveAProductionCallerTest` exists to catch, named here
+deliberately rather than left for it to find. It has a caller downstream; that is the point of shipping it, and
+it is not the same as having one here.
+
+**And the SWT binding is unproven.** `ViewRefresh.drivenInto` compiles and its three lines are visible, but no
+test opens a `Display` and drives it, for the reason the relocation was about.
+
+**Windows is unchanged** — last green `7867342`, 2 ledger entries ago.
