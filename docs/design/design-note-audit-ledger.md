@@ -36249,3 +36249,60 @@ driven, assume it will be* — comes from one embedder's defect and this project
 needed only superseding. That is a reasonable prior and it is not evidence about anybody else's application.
 
 **Windows is green** — last green `f6e9b9f`, 9 ledger entries ago.
+
+## 2026-11-09 — the edge the diagram found, closed; and a branch that cannot be reached
+
+One entry ago, drawing ADR 0020's state machine found `Superseded --> Empty` — a `wants(null)` arriving while a
+read is in the air — asserted by nothing, and that entry said closing it was a test somebody should write
+deliberately rather than patch in during a documentation change. It is written.
+`aNullKeyArrivingMidReadDropsTheAnswerAndStartsNothing` is `OneReadAtATimeTest`'s tenth test.
+
+**It is not the ninth with a line moved, and that took a second falsification to establish.** The obvious
+injection — render a landed answer without checking whether its key is still wanted — reds the new test
+*and* the coalescing test, which proves the line is guarded and proves nothing about whether the new test was
+needed. The injection that settles it weakens only the null half of the settle guard
+(`wanted != null && Objects.equals(wanted, showing)`): both null-key tests go red and the coalescing test
+stays green. **A new test earns its place by failing where the existing ones pass, and the way to find out is
+an injection aimed at the difference rather than at the behaviour.** The first injection was the obvious one
+and it could not have answered the question.
+
+### What that second injection also proved
+
+**`startIfNeeded`'s `wanted == null` branch cannot be reached.** The only way into it was to weaken the guard
+above it. In the code as it stands, `wants(null)` clears `showing` through rule 4 before that branch could see
+it, and the `equals(wanted, showing)` guard then returns on two nulls — so the clear-and-render inside it
+never runs. Under the injection it fires, which is exactly what produced the extra `nothing` render in both
+failing tests.
+
+It is **left in place**. The class came from a pull-based original where clearing the field was invisible until
+the caller next looked, so the branch may well have been live there; and deleting another author's
+belt-and-braces on the strength of one afternoon's reachability argument is a worse trade than carrying four
+lines that cannot run. What is cheap is writing the finding down, so the next reader does not re-derive it and
+the next person who *does* want it gone starts from an argument rather than a suspicion.
+
+### A third headline that disagreed with its own body
+
+`OneReadAtATimeTest`'s class javadoc opened *"The three rules of `OneReadAtATime`"* while the class has four
+and the test that drives rule 4 sits inside it. Fixed, with the drift noted. That is **ADR 0019's failure in a
+javadoc** — a summary line that nobody re-reads when the thing below it grows — and the third instance this
+week after 0019's status line and ADR 0020's step 5. Three in one family is a pattern rather than three
+accidents: *the summary is the half that rots, because adding to the body feels complete without touching it.*
+
+### Verified
+
+10 tests in the module, green; two falsifications, each reverted and proved with `cmp`; the ADR note that said
+the edge was uncovered now says it is covered, which is the correction this session has been making all day
+and would have been embarrassing to leave.
+
+### What this cannot say
+
+**The test covers the edge, not the family.** `wants(null)` mid-read is now asserted; `wants(null)` arriving
+mid-read *twice*, or interleaved with a non-null key that then arrives again, is the combinatorial tail and no
+test walks it. The state machine has five boxes and the tests drive the edges, not the paths — a property-based
+walk over the diagram would be the instrument for that, and it is not built.
+
+**And the reachability claim is an argument, not a proof.** It is a reading of four branches plus one
+injection that behaved as the reading predicted. Nothing here is coverage instrumentation, and a JaCoCo run
+would settle it in seconds for anybody who wants it settled.
+
+**Windows is green** — last green `f6e9b9f`, 10 ledger entries ago.

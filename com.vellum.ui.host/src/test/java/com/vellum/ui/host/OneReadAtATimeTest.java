@@ -12,7 +12,11 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * The three rules of {@link OneReadAtATime}, driven rather than described.
+ * The four rules of {@link OneReadAtATime}, driven rather than described.
+ *
+ * <p>This said <i>three</i> for as long as the class has had four — rule 4, the stale answer coming off at
+ * once, arrived with the test below that drives it and the headline above it was not re-read. The same
+ * half-updated claim ADR 0019's status line carried, in a javadoc rather than a record.
  *
  * <p>Deterministic because both hops are seams: {@link Held} queues the worker's body so a test decides when
  * a read lands, and {@link DirectUiExecutor} runs the render inline. No thread, no sleep, no display — which
@@ -182,6 +186,43 @@ class OneReadAtATimeTest {
         assertEquals(List.of("a"), asked);
         assertNull(reads.showingKey());
         assertEquals("nothing", reads.showing());
+    }
+
+    /**
+     * The same null key, asked <em>while a read is in the air</em> — and this is the edge that drawing the
+     * state machine for ADR&nbsp;0020 found nobody had asserted.
+     *
+     * <h2>Why it is not the test above with one line moved</h2>
+     * The sibling asks for null from the showing state, after the worker has landed, so rule 4 fires and the
+     * empty answer is rendered on the spot. Here there is nothing on screen to clear, and the read already
+     * running is for a key the caller has since withdrawn. Two different things have to happen: the answer is
+     * <b>dropped rather than painted under a key nobody asked for</b>, and <b>no further read starts</b>,
+     * because what is wanted now is nothing at all.
+     *
+     * <p>The first is the one worth a test. Rendering it anyway would put a stale answer on screen under a
+     * withdrawn label, which is rule 4's failure arriving by the other door — and a caller that withdraws a
+     * key is usually a view being torn down or a selection being cleared, so it is the door a real
+     * application goes through.
+     */
+    @Test
+    void aNullKeyArrivingMidReadDropsTheAnswerAndStartsNothing() {
+        OneReadAtATime<String, String> reads = reads();
+        reads.wants("a", rendered::add);
+        assertEquals(1, worker.inTheAir(), "a's read is running");
+
+        reads.wants(null, rendered::add);
+
+        assertEquals(List.of(), rendered, "nothing is on screen to clear, so nothing is rendered yet");
+        assertEquals(1, worker.inTheAir(), "and nothing was started behind it — null is not a key to read");
+
+        assertTrue(worker.land(), "a's answer arrives, for a key nobody wants any more");
+
+        assertEquals(List.of(), rendered, "and it is dropped, not painted under the withdrawn key");
+        assertEquals(List.of("a"), asked, "the read already running still cost its round trip — unavoidable");
+        assertNull(reads.showingKey());
+        assertEquals("nothing", reads.showing());
+        assertFalse(reads.reading(), "the machine settles: nothing showing, nothing in the air");
+        assertEquals(0, worker.inTheAir());
     }
 
     @Test

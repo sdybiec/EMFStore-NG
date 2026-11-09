@@ -304,14 +304,26 @@ Staged so that each step is independently useful and the first is the one with t
    started, so several arrivals cost one read and not one each. Superseding would have drawn
    `Reading --> Reading` there instead, and that difference is the whole of this class.
 
-   **And one edge no test covers, which drawing the thing is how we found.** `Superseded --> Empty`: a
+   **And one edge the diagram found uncovered, which is now covered.** `Superseded --> Empty`: a
    `wants(null)` arriving *while a read is in the air*, so the answer lands for a key nobody wants and the
-   machine settles empty without rendering. The nine tests in `OneReadAtATimeTest` reach `wants(null)` only
-   from `Showing`, after the worker has landed — the mid-read null is derived from the code and asserted
-   nowhere. It is narrow, and `Empty` is a state three other edges already reach, which is presumably why
-   nobody wrote it; it is recorded here rather than quietly fixed because the gap is the interesting part. A
-   picture of a machine is a different instrument from a list of its rules, and this is what the difference
-   bought.
+   machine settles empty without rendering. The nine tests in `OneReadAtATimeTest` reached `wants(null)` only
+   from `Showing`, after the worker had landed; the mid-read null was derived from the code and asserted
+   nowhere. `aNullKeyArrivingMidReadDropsTheAnswerAndStartsNothing` is the tenth, and it is not the ninth with
+   a line moved — an injection that weakens only the null half of the settle guard reds both null-key tests
+   and leaves the coalescing test green, which is how we know the path is distinct rather than a restatement.
+
+   *A picture of a machine is a different instrument from a list of its rules, and this is what the difference
+   bought: each of the four rules was true and tested, and the question only the diagram asks — **which pairs
+   of states are joined** — had an answer nobody had checked.*
+
+   **The same injection also showed that `startIfNeeded`'s `wanted == null` branch cannot be reached.** The
+   only way to get into it was to weaken the guard above it; in the code as it stands, `wants(null)` clears
+   `showing` through rule 4 before that branch could see it, and the `equals(wanted, showing)` guard then
+   returns on two nulls. It is harmless defensive code and it is **left alone** — the class came from a
+   pull-based original where clearing the field was invisible until the caller next looked, so the branch may
+   well have been live there, and deleting somebody's belt-and-braces on the strength of one afternoon's
+   reachability argument is not a trade this record wants to make. Recorded so the next reader does not have
+   to re-derive it.
 
    *Nothing in this tree drives it. The workbench's views are asked, not driven — which is why `ViewRefresh`
    was enough here, and why the embedder built this and we did not. It has a caller downstream; that is the
