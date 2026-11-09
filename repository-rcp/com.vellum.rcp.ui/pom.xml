@@ -42,6 +42,15 @@
       a WEAKER constraint than the bundle has ever made, advertising that it resolves on a 17 runtime that the
       platform it binds to does not support. bnd derives that header from the class files, so the compiler
       level is where the claim is made.
+
+      THIS MODULE IS IN THE DEFAULT REACTOR, so that 21 is a demand on every plain `mvn` build and not only on
+      `-Ptycho`. On a JDK 17 Maven it failed outright:
+
+        Failed to execute goal maven-compiler-plugin:compile (default-compile) on project com.vellum.rcp.ui:
+        Fatal error compiling: error: release version 21 not supported
+
+      reported from a build whose other 25 modules all succeeded at the reactor's 17. The toolchain below is
+      what makes the demand satisfiable instead of fatal — see it for why lowering to 17 is not the fix.
     -->
     <maven.compiler.release>21</maven.compiler.release>
   </properties>
@@ -226,5 +235,68 @@ Import-Package:           !org.eclipse.core.runtime,*
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <!--
+      COMPILE WITH A REAL JDK 21 WHEN THE JVM RUNNING MAVEN CANNOT, and otherwise change nothing.
+
+      `maven.compiler.release` above is 21 because the bundle's execution environment is, and this module is in
+      the DEFAULT reactor — so that 21 is a demand on every plain `mvn` build. On a JDK 17 Maven it was fatal:
+
+        Failed to execute goal maven-compiler-plugin:compile (default-compile) on project com.vellum.rcp.ui:
+        Fatal error compiling: error: release version 21 not supported
+
+      reported from a build whose other 25 modules all succeeded at the reactor's 17. The toolchain makes
+      maven-compiler-plugin use a JDK 21 javac instead of the running JVM's — the same mechanism
+      com.vellum.workbench.tests uses for its test fork; read that module's block for the detail.
+
+      WHY NOT JUST COMPILE AT 17. The claim this bundle publishes would become false: bnd derives
+      Require-Capability (osgi.ee=JavaSE)(version=…) from the class files, so a 17 build advertises that it
+      resolves on a runtime the pinned platform does not support. The compiler level IS the claim — see the
+      property above — so the fix supplies a 21 compiler rather than weakening what is asserted. Verified
+      rather than assumed: with this profile active on a JDK 17 Maven, the emitted classes are major version
+      65, which is Java 21.
+
+      WHY IT IS A PROFILE AND NOT A PLAIN PLUGIN, which is the part worth not getting wrong. maven-toolchains
+      refuses the build when no toolchain is configured, by design. Declared unconditionally, this module would
+      then stop building for anyone on a JDK 21 Maven with no ~/.m2/toolchains.xml — people for whom nothing
+      was broken — trading one population's failure for another's. `(,21)` activates only below 21, so a JDK 21
+      build is byte-for-byte the build it was and needs no toolchains.xml at all.
+
+      Below 21 a JDK 21 toolchain entry is required, which is the same one the Tycho tiers already need
+      (actions/setup-java writes it in CI; a hand-built container needs it by hand). Without it the failure is
+      "No toolchain found for type jdk" / "Cannot find matching toolchain definitions", which names the cause —
+      unlike the compiler error it replaces.
+    -->
+    <profile>
+      <id>swt-kit-jdk21-toolchain</id>
+      <activation>
+        <jdk>(,21)</jdk>
+      </activation>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-toolchains-plugin</artifactId>
+            <version>3.2.0</version>
+            <executions>
+              <execution>
+                <goals>
+                  <goal>toolchain</goal>
+                </goals>
+              </execution>
+            </executions>
+            <configuration>
+              <toolchains>
+                <jdk>
+                  <version>21</version>
+                </jdk>
+              </toolchains>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 
 </project>

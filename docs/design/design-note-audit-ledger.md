@@ -35387,3 +35387,96 @@ untested. Two of fifteen are in that state today and have been for months, which
 and also the reason not to call this closed.
 
 **Windows is green** — last green `7867342`, 9 ledger entries ago.
+
+## 2026-11-09 — the kit's JDK 21 became everyone's problem, and the fix nearly traded one broken population for another
+
+Fourth report in the family that began when `com.vellum.rcp.ui` joined the default reactor. A Windows build:
+
+```
+Failed to execute goal maven-compiler-plugin:compile (default-compile) on project com.vellum.rcp.ui:
+Fatal error compiling: error: release version 21 not supported
+```
+
+with the other 25 modules green at the reactor's 17.
+
+### Why it was inevitable and nobody saw it
+
+The kit sets `maven.compiler.release` to **21**, for a reason its POM argues well: the bundle declares
+`Bundle-RequiredExecutionEnvironment: JavaSE-21`, bnd derives `Require-Capability (osgi.ee=JavaSE)(version=…)`
+from the class files, and a 17 build would advertise that it resolves on a runtime the pinned platform does not
+support. **The compiler level is the claim.**
+
+That was safe while the module was Tycho-only: the RCP tree has always said "build with a JDK 21", and Tycho's
+ECJ compiles against an execution-environment profile regardless of the Maven JVM. Becoming a plain-Maven module
+in the default reactor turned it into a demand on `mvn install` for everyone — and `maven-compiler-plugin` has
+no profile to compile against, only the running JDK's javac.
+
+So: third consequence of one packaging change, after reactor order and the SWT fragment. Each was invisible on
+the machine that made the change, for the same reason — that machine had what the module needed.
+
+### The fix I wrote first was wrong, and testing the *other* population is what showed it
+
+The obvious fix is `maven-toolchains-plugin` requiring JDK 21, which is what `com.vellum.workbench.tests`
+already does for its test fork. I wrote it, verified it on a JDK 17 — and then checked what it does to somebody
+on a JDK 21 **with no `~/.m2/toolchains.xml`**: it breaks them. maven-toolchains refuses a build with no
+toolchain by design, so declaring it unconditionally would have **traded one population's failure for
+another's**, and the second population had nothing wrong with it.
+
+A `(,21)` profile activation fixes that: below 21 the toolchain is required, at 21 and above the build is
+byte-for-byte what it was and needs no `toolchains.xml` at all.
+
+The habit worth keeping: **when a fix adds a requirement, test the people who did not have the problem.** I
+would have shipped the unconditional version having "verified the fix", because the case I checked was the case
+that was broken.
+
+### Four cases, measured, which needed a JDK the container did not have
+
+`apt-get install openjdk-17-jdk-headless` (after `apt-get update` — the first attempt failed on stale lists),
+so the reporter's JVM could be reproduced rather than reasoned about:
+
+| | `toolchains.xml` present | absent |
+|---|---|---|
+| **JDK 21** | SUCCESS, toolchain unused | **SUCCESS** — the regression avoided |
+| **JDK 17** | **SUCCESS** via the JDK 21 toolchain | `No toolchain found for type jdk` — names the cause |
+
+The reproduction also nearly fooled me: the first JDK 17 run reported SUCCESS, because `compile` with
+up-to-date output compiles nothing. Only `clean compile` reproduces it. A green build proving nothing, from the
+same family as the stale-bytecode entry three ago.
+
+**And the thing that proves the fix did not cheat**: `javap` on the output says `major version: 65`, i.e. Java
+21 bytecode, from a JDK 17 Maven. Had the toolchain silently not applied, the build would have failed; had
+somebody "fixed" this by lowering `release` to 17, it would have passed with major version 61 and a bundle
+quietly claiming the wrong execution environment. The bytecode level is the only check that tells those apart.
+
+### I then broke this file's own rule and got exactly the failure it predicts
+
+Verifying the fix, I started the docs tier while the Tycho `clean verify` was still running — and
+`FalsificationManifestTest` failed with
+
+```
+UncheckedIO java.nio.file.NoSuchFileException:
+  …/com.vellum.workbench.minimal.product/target/products/…/plugins/com.sun.jna_5.17.0…/StructureReadContext.class
+```
+
+a file inside the product output that the Tycho build was deleting and recreating as the scan walked it. CLAUDE
+.md's *Don't disturb a running build* says it in one line: **both read the tree as they go and will report on
+something that was never a commit.** Re-run serially with nothing else in flight, the docs tier is green.
+
+Worth noting because the failure was *convincing* — a `NoSuchFileException` from a guard, naming a real path,
+with no obvious link to concurrency. The tell is the path: nothing under `target/products` is anybody's source,
+so a scan complaining about one is a scan racing a build. The rule exists because this is cheap to cause and
+expensive to read.
+
+### What this cannot say
+
+**It does not help a JDK 17 machine with no toolchain**, by construction — it converts an obscure compiler error
+into an actionable one and nothing more. The remedy is the `toolchains.xml` the Tycho tiers already require, and
+anyone building the RCP tree already needed it; anyone building only the default reactor on a JDK below 21 now
+needs it too, which is a real new requirement for that one population and the narrowest I could find.
+
+**And no check covers the shape of this.** Nothing asserts that every default-reactor module compiles on the
+reactor's own `maven.compiler.release`, which is the invariant that silently broke. A guard is conceivable —
+compare each module's effective release against the root's and demand a toolchain for any that exceeds it —
+and it is not written, so the next module to raise its compiler level finds this out the same way.
+
+**Windows is green** — last green `7867342`, 10 ledger entries ago.
