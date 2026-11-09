@@ -1,9 +1,11 @@
 package com.vellum.rcp.ui;
 
+import com.humanfactor.emf.repository.clientkit.host.OneReadAtATime;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.swt.widgets.Control;
@@ -85,6 +87,68 @@ public final class ViewRefresh {
     private ViewRefresh() {
     }
 
+    /**
+     * Where the read runs, so that something other than an Eclipse {@code Job} can run it.
+     *
+     * <p><b>A seam, for the reason {@code UiExecutor} is one</b> — and it arrived from the other side. An
+     * embedder's widget tests could not drive this method at all: {@code Job.create(..).schedule()} hands the
+     * read to the platform's job manager, which a plain {@code Shell} in a unit test has no deterministic
+     * handle on, so their part tests pass their own executor instead and that is what makes them repeatable.
+     * The same seam one layer out is {@code UiExecutor}, which this kit already binds; this is its twin for
+     * the hop in the other direction.
+     *
+     * <p>{@link #onAJob} is the default and is what every workbench caller gets. A test passes
+     * {@code Runnable::run}, which makes the read inline — the render still arrives through
+     * {@code Display.asyncExec}, so one event-loop drain is the whole of "and then the answer came back".
+     */
+    public interface Elsewhere {
+
+        /** Runs {@code read} off the display thread, however the host prefers to. */
+        void run(String taskName, Runnable read);
+    }
+
+    /**
+     * The platform's job manager, which reports in the status line and the Progress view.
+     *
+     * <p>The default precisely because nothing is taken away from the user: a view refresh is not asked for,
+     * so it must not open a dialog, and a {@code Job} is how Eclipse shows unasked-for work.
+     */
+    public static Elsewhere onAJob() {
+        // A block lambda, not an expression one: Job.create is overloaded on ICoreRunnable and
+        // IJobFunction, and `monitor -> read.run()` is ambiguous between them.
+        return (taskName, read) -> Job.create(taskName, monitor -> {
+            read.run();
+        }).schedule();
+    }
+
+    /**
+     * The bounded read, bound to a control: {@link OneReadAtATime} over this display and this widget.
+     *
+     * <p><b>For a view something DRIVES</b>, where {@link #into} is for a view that is asked. A caller on a
+     * clock — a player bar following the track, a pane following a selection that moves with the arrow keys —
+     * would make {@code into} start a job per tick and discard all but the last answer, having already paid
+     * for them. {@code OneReadAtATime} keeps one read in the air and coalesces the rest. Its javadoc argues
+     * the difference; this method is the three lines that make it an SWT one.
+     *
+     * <p>The state machine is SWT-free and lives in the client kit for ADR 0004's reason, so a CLI or the web
+     * client can drive it too. What is here is what only an RCP host can supply: the loop, through
+     * {@link DisplayUiExecutor}, and the liveness of a {@code Control}.
+     *
+     * @param nothing what an absent key renders — an empty view rather than a read of nothing
+     */
+    public static <K, T> OneReadAtATime<K, T> drivenInto(
+            Control guard, String taskName, Function<K, T> read, T nothing) {
+        org.eclipse.swt.widgets.Display display = guard.getDisplay();
+        return new OneReadAtATime<>(
+                read,
+                nothing,
+                work -> Job.create(taskName, monitor -> {
+                    work.run();
+                }).schedule(),
+                new DisplayUiExecutor(),
+                () -> !display.isDisposed() && !guard.isDisposed());
+    }
+
     /** Reads with supersession scoped to the guard itself — one read at a time for that control. */
     public static <T> void into(Control guard, String taskName, Supplier<T> read, Consumer<T> render,
                                 Consumer<RuntimeException> failed) {
@@ -109,6 +173,17 @@ public final class ViewRefresh {
      */
     public static <T> void into(Control guard, Object stream, String taskName, Supplier<T> read,
                                 Consumer<T> render, Consumer<RuntimeException> failed) {
+        into(guard, stream, taskName, read, render, failed, onAJob());
+    }
+
+    /**
+     * {@link #into(Control, Object, String, Supplier, Consumer, Consumer)} with the worker hop supplied.
+     *
+     * <p>Every word of that method's contract holds. What changes is only where {@code read} runs, which is
+     * what lets a widget test drive this deterministically — see {@link Elsewhere}.
+     */
+    public static <T> void into(Control guard, Object stream, String taskName, Supplier<T> read,
+                                Consumer<T> render, Consumer<RuntimeException> failed, Elsewhere elsewhere) {
         if (guard == null || guard.isDisposed()) {
             return;
         }
@@ -122,7 +197,7 @@ public final class ViewRefresh {
         // disposed widget, so reading it inside the job would be the SWTException this method exists to avoid —
         // and the Display outlives every control on it, so holding it is safe.
         org.eclipse.swt.widgets.Display display = guard.getDisplay();
-        Job.create(taskName, monitor -> {
+        elsewhere.run(taskName, () -> {
             T value = null;
             RuntimeException thrown = null;
             try {
@@ -142,6 +217,6 @@ public final class ViewRefresh {
                     render.accept(readValue);
                 }
             });
-        }).schedule();
+        });
     }
 }
