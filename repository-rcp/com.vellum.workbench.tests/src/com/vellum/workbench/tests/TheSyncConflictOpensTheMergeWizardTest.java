@@ -61,7 +61,7 @@ import org.junit.Test;
 
 /**
  * The workbench's <b>Sync</b> action, driven against a real server with a moved head: it opens the
- * {@link com.vellum.workbench.ui.dialogs.MergeWizard} over the conflict the push was refused for, rather than
+ * {@link com.vellum.rcp.ui.dialogs.MergeWizard} over the conflict the push was refused for, rather than
  * printing a warning that names two other menu items.
  *
  * <h2>Why this test exists, and what it is the second attempt at</h2>

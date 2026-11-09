@@ -19,7 +19,7 @@ import org.eclipse.jface.resource.ImageDescriptor;
  *
  * <p>So a metamodel that ships generated {@code .edit} code shows its real per-type icons; a dynamic/reflective
  * metamodel (loaded from a bare {@code .ecore}) has no generated provider, so this returns {@code null} and the change
- * tree keeps its generic element icon. Installed into {@link com.vellum.workbench.ui.changetree.ElementTypeIcons} by
+ * tree keeps its generic element icon. Installed into {@link com.vellum.rcp.ui.changetree.ElementTypeIcons} by
  * {@link MetamodelStartup}.
  */
 public final class EmfElementIcons implements ElementIcons {

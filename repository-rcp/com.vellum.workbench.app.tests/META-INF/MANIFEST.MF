@@ -5,5 +5,5 @@ Bundle-SymbolicName: com.vellum.workbench.app.tests
 Bundle-Version: 0.2.3
 Bundle-Vendor: Human Factor
 Bundle-RequiredExecutionEnvironment: JavaSE-21
-Fragment-Host: com.vellum.workbench.app;bundle-version="0.2.3"
+Fragment-Host: com.vellum.workbench.app
 Require-Bundle: org.junit
