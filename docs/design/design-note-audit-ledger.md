@@ -36189,3 +36189,63 @@ is matched against the project's twelve existing `stateDiagram-v2` blocks by eye
 person to open the file on GitHub finds out, not a check.
 
 **Windows is green** — last green `f6e9b9f`, 8 ledger entries ago.
+
+## 2026-11-09 — a developer and architect reference for the RCP kit, and the count it could not resolve
+
+ADR 0020's API is built, pinned, and partly promised, and until now it was documented as a *decision* — the
+record of why it exists — plus two module READMEs. An application developer picking it up had no document that
+said which pieces apply to them, what each one costs, or which of two read shapes their view wants.
+`docs/vellum-rcp-sdk-reference.md` is that document.
+
+**Where it goes was decided by precedent rather than argued.** `docs/vellum-web-sdk-reference.md` already is
+exactly this for the browser tier — *"API reference for the browser tier"* in the index — so the Eclipse tier's
+reference sits beside it under the same heading, with the same shape: mental model, surface by layer, then the
+usage material. `docs/design/` was the other candidate and is wrong: design notes are architect-facing
+narrative, and this document's second half is a developer choosing between two methods.
+
+**A guard required the index row, which is the sort of thing worth knowing before writing 300 lines.**
+`DocLinksTest` carries an `IndexClaim` for `docs/`: every `.md` there but the README must be named in
+`docs/README.md`. So the document is unpublishable without its row, by construction rather than by review.
+
+### The thing it documents that nobody had written down
+
+The **superseding-versus-bounded read decision**. `ViewRefresh.into` and `ViewRefresh.drivenInto` are both
+correct and the choice between them is not about what you read but about **who calls you** — an *asked* view
+(selection changed, part opened, event landed) wants superseding, a *driven* view (something on a clock) wants
+bounding, and getting it wrong the expensive way costs ten round trips for one answer while getting it wrong
+the cheap way paints the previous key's data under the current key's label. Both halves existed in javadoc, on
+two classes, with nothing putting them side by side. A reference is where that comparison belongs.
+
+### One inconsistency it could not resolve, and did not pretend to
+
+ADR 0020's own open-question text says *"`BackgroundWork`'s four shapes"*. `com.vellum.rcp.ui`'s POM
+description lists **three** — a modal round, a progress-reporting round, an abandonable round. Both are
+counting something real: four published signatures, three behaviours, because `run` has a `Supplier` and a
+`Runnable` overload.
+
+There was no need to pick a side and no licence to, so the reference states the number it uses, states the
+other, and says what each is counting. **A reference that silently chooses between two of the project's own
+numbers teaches the reader to distrust whichever one they meet next.** This is the fourth count on this branch
+to turn out ambiguous rather than wrong, and the first where both answers were defensible.
+
+### Verified
+
+Every type and member the document names in a code span was checked against the published-API baseline and
+the platform bundle's sources: 38 distinct spans, all resolving, the single exception being Eclipse's own
+`IProgressMonitor`, which the kit binds and does not own. Two claims that could have been taken from prose were
+read out of the code instead — `DisplayUiExecutor` drops `async` when the display is gone and runs `sync`
+inline when already on the loop, and `MergeActions.readConflicts` wraps its round trip in `BackgroundWork`
+while `describe` deliberately does not. 114 docs tests.
+
+### What this cannot say
+
+**None of it is executed.** The [vellum-web-cookbook](../vellum-web-cookbook.md) earns its drift guard by having
+every block run; this document's code spans are *signatures*, checked to exist, and its guidance is prose that
+no test reads. A published signature changing will be caught by the API baseline and will not be caught here.
+
+**And the usage advice is argument, not measurement.** The `into`/`drivenInto` table's cost column is the
+behaviour of the two implementations, which is tested; the recommendation built on it — *if a view can be
+driven, assume it will be* — comes from one embedder's defect and this project's own experience of having
+needed only superseding. That is a reasonable prior and it is not evidence about anybody else's application.
+
+**Windows is green** — last green `f6e9b9f`, 9 ledger entries ago.
