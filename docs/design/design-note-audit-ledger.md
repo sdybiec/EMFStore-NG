@@ -36134,3 +36134,58 @@ twenty documents by a person, which is the kind of cost this project normally de
 too, and named rather than implied.
 
 **Windows is green** — last green `f6e9b9f`, 7 ledger entries ago.
+
+## 2026-11-09 — drawing ADR 0020's state machine, and the edge no test covers
+
+`OneReadAtATime` is the one state machine ADR 0020 specifies, and the record described it as four rules in
+prose. It now carries a `stateDiagram-v2` of it — five boxes over three fields — in the same form ADR 0006
+already uses for the client-session machine, which is the precedent that settled the format question without
+an argument. *No edge count here on purpose: the first draft of this paragraph said "thirteen edges" and a
+structural check of the block counted fourteen, because the entry arrow from `[*]` is a transition or is not
+one depending on who is counting. A number nobody needs is a number that can be wrong.*
+
+**Drawing it found something a rule list had not.** `Superseded --> Empty` — a `wants(null)` arriving *while a
+read is in the air*, so the answer lands for a key nobody wants and the machine settles empty without
+rendering — **is covered by no test.** Verified rather than assumed: the only `wants(null)` in
+`OneReadAtATimeTest`'s nine tests comes after `worker.land()`, which is the `Showing` state, never the
+in-flight one. The edge is derived from the code and asserted nowhere.
+
+It is recorded, not fixed. The case is narrow, `Empty` is a state three other edges already reach, and
+closing it is a test somebody should write deliberately rather than a defect to patch inside a documentation
+change. **What is worth keeping is the mechanism**: a picture of a machine is a different instrument from a
+list of its rules. The four rules are each true and each tested; the diagram asks a question the rules do not
+— *which pairs of states are joined* — and that question had an answer nobody had checked.
+
+### Three modelling notes that are in the record because a reader will look for them in the code
+
+**There is no state field.** The five boxes are combinations of `showing`, `wanted` and `reading`, and
+`Reading` and `Superseded` differ *only* in whether `reading == wanted`. Anybody who reads the diagram and
+then goes looking for an enum will not find one, so the record carries the table that maps box to fields.
+
+**`Gone` is not a state the object enters** — it is `alive` answering false, asked twice, before scheduling and
+again when the answer lands. A diagram draws it as a box because a diagram has no other vocabulary for it.
+
+**A failed read is not an error edge.** `read` throwing is caught and becomes the empty answer, so it takes the
+ordinary `Reading --> Showing` edge: the view ends up empty under the right key rather than full under the
+wrong one, which is the choice the class's javadoc argues for and not an incidental catch.
+
+### Fixed in passing
+
+Step 5 said the machine was built *"in `repository-clientkit` rather than in this kit"*, which step 6 made
+false by moving it to `com.vellum.ui.host` two steps later in the same record. Amended in place, with the note
+that the layering argument which put it outside the kit is unchanged — step 6 extended that argument rather
+than reversing it. Third item in this record to have drifted from its own later text.
+
+### What this cannot say
+
+**The diagram was checked against the code and the tests by reading, not by a tool.** Each of the nine tests
+was mapped onto an edge or onto one of the three notes above, and the one edge left over is the finding — but
+nothing mechanical holds the picture to the machine, so an edit to `OneReadAtATime` can falsify this diagram
+silently. That is the ordinary condition of every diagram in `docs/`, and no guard in this repository checks
+any of them; it is worth stating once here rather than implying the drawing is maintained.
+
+**And it renders nowhere this repository tests.** Mermaid is not installed in the build, so the block's syntax
+is matched against the project's twelve existing `stateDiagram-v2` blocks by eye. If it is malformed, the first
+person to open the file on GitHub finds out, not a check.
+
+**Windows is green** — last green `f6e9b9f`, 8 ledger entries ago.

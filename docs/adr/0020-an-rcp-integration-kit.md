@@ -244,13 +244,74 @@ Staged so that each step is independently useful and the first is the one with t
      The README points at it. A second example would have been a copy whose only distinction was being new.
 
 5. **A bounded read, for a view something drives** — `OneReadAtATime` and an injected executor, the two things
-   the section above names as present in the embedder's version and absent here. **Built, and in
-   `repository-clientkit` rather than in this kit**, which is where the question *"how would this be tested?"*
-   put it: every rule is about sequencing and none of them mentions a widget, so the state machine sits over
-   `UiExecutor` and a `BooleanSupplier`, and `ViewRefresh.drivenInto` is the three lines that bind it to a
-   `Control`. ADR 0004 had already decided that; the first attempt at a test located the decision, which is
-   cheaper than an argument about layering. The ledger entry carries the rules, the defect the accessor
-   reintroduced and the hand falsification.
+   the section above names as present in the embedder's version and absent here. **Built, and not in this
+   kit**, which is where the question *"how would this be tested?"* put it: every rule is about sequencing and
+   none of them mentions a widget, so the state machine sits over `UiExecutor` and a `BooleanSupplier`, and
+   `ViewRefresh.drivenInto` is the three lines that bind it to a `Control`. ADR 0004 had already decided that;
+   the first attempt at a test located the decision, which is cheaper than an argument about layering. The
+   ledger entry carries the rules, the defect the accessor reintroduced and the hand falsification. *It landed
+   in `repository-clientkit` and step 6 then moved it to `com.vellum.ui.host`, so this step's original "in
+   `repository-clientkit` rather than in this kit" is no longer where it is — the layering argument that put
+   it outside the kit is unchanged and is what step 6 extended.*
+
+   **The machine: four states over three fields, and a fifth box that is not a state at all.**
+
+   ```mermaid
+   stateDiagram-v2
+     [*] --> Empty
+
+     Empty --> Reading: wants(k)
+     Empty --> Empty: wants(null) — no render, there is nothing to clear
+
+     Reading --> Showing: answer lands, alive, k still wanted
+     Reading --> Superseded: wants(another key) — remembered, not started (rule 2)
+     Reading --> Reading: wants(the key being read) — no second read (rule 1)
+     Reading --> Gone: answer lands, alive false (rule 3)
+
+     Superseded --> Reading: answer lands — dropped, and the remembered key starts (rule 2)
+     Superseded --> Superseded: wants(another key) — newest wins, the rest coalesce (rule 2)
+     Superseded --> Empty: answer lands while the wanted key is null
+     Superseded --> Gone: answer lands, alive false (rule 3)
+
+     Showing --> Reading: wants(another key) — clear and render nothing first (rule 4)
+     Showing --> Showing: wants(the key already showing) — no read at all (rule 1)
+     Showing --> Empty: wants(null) — clear and render nothing (rule 4)
+   ```
+
+   The boxes are not fields. They are combinations of the three the object holds — `showing` (the key whose
+   answer is on screen), `wanted` (the key most recently asked for) and `reading` (the key in the air):
+
+   | box | the three fields |
+   |---|---|
+   | `Empty` | `showing == null`, `reading == null` — nothing on screen, nothing in the air |
+   | `Reading` | `reading != null` and `reading == wanted` — nothing on screen, the right read running |
+   | `Superseded` | `reading != null` and `reading != wanted` — the read running is for a key nobody wants now |
+   | `Showing` | `showing == wanted`, `reading == null` — the answer is up and nothing is pending |
+   | `Gone` | `alive` answered false |
+
+   **Three things the picture is not, and each is a reason not to read it as the code.** *There is no state
+   field*, which the table is really saying: `Reading` and `Superseded` differ only in whether `reading`
+   equals `wanted`, so a reader who goes looking for an enum will not find one. *`Gone` is not a state the
+   object enters*; it is `alive` answering false, asked twice — before scheduling and again when the answer
+   lands — because both are reachable and the second is the one that matters. *And a failed read is not an
+   error edge*: `read` throwing is caught and becomes the empty answer, so it takes the ordinary
+   `Reading --> Showing` edge and leaves the view empty under the right key rather than full under the wrong
+   one.
+
+   **What the diagram is for** is the pair of edges that are easy to get wrong and invisible in prose:
+   `Showing --> Reading` clears *before* the read starts, which is rule 4 and the rule the embedder's defect
+   taught; and `Superseded` exists at all, which is rule 2 — a key arriving mid-read is remembered rather than
+   started, so several arrivals cost one read and not one each. Superseding would have drawn
+   `Reading --> Reading` there instead, and that difference is the whole of this class.
+
+   **And one edge no test covers, which drawing the thing is how we found.** `Superseded --> Empty`: a
+   `wants(null)` arriving *while a read is in the air*, so the answer lands for a key nobody wants and the
+   machine settles empty without rendering. The nine tests in `OneReadAtATimeTest` reach `wants(null)` only
+   from `Showing`, after the worker has landed — the mid-read null is derived from the code and asserted
+   nowhere. It is narrow, and `Empty` is a state three other edges already reach, which is presumably why
+   nobody wrote it; it is recorded here rather than quietly fixed because the gap is the interesting part. A
+   picture of a machine is a different instrument from a list of its rules, and this is what the difference
+   bought.
 
    *Nothing in this tree drives it. The workbench's views are asked, not driven — which is why `ViewRefresh`
    was enough here, and why the embedder built this and we did not. It has a caller downstream; that is the
