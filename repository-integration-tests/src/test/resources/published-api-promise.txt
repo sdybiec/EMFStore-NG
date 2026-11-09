@@ -1,0 +1,47 @@
+# What com.vellum.ui.host PROMISES, as opposed to what it happens to publish today
+#
+# THIS FILE IS A COMMITMENT AND NOT A DUMP. published-api.txt beside it is regenerated from the
+# compiled output and answers "what is published"; this one is written by hand and answers "what an
+# adopter may rely on". Every type and member below must still be published, with the same signature,
+# by every future build. Adding to the surface is allowed and does not belong here until it is also
+# promised; taking anything away, renaming it, narrowing a parameter or un-publicising it is a
+# BREAKING CHANGE to a package this project has told adopters is stable.
+#
+# WHY THIS SURFACE AND NOT THE OTHER TWO. com.vellum.ui.host exists because an embedder could not adopt
+# these three types under their old package name (ADR 0020 step 6). It was carved out FOR an external
+# consumer, it is three types and seven members over nothing but java.util.function, and its shape has
+# not changed since UiExecutor was first written in August. A promise here is cheap to keep and is the
+# whole reason the module exists. com.vellum.rcp.ui and repository-buildscan are not promised: the kit
+# grew three tiers in a month and the build-scan library's consumers are opt-in and can pin a version.
+#
+# THE EXPORTED PACKAGE SAYS SO TOO, which is the half an adopter's resolver can see:
+# com.vellum.ui.host is exported at version 1.0.0, independently of the 0.2.x bundle it ships in, which
+# is what OSGi package versioning is for. A break would have to go to 2.0.0 and would therefore stop
+# resolving against an Import-Package range written today, rather than linking and failing later.
+#
+# HOW TO CHANGE IT. Adding a member: nothing here changes, and published-api.txt is re-baselined as
+# usual. Removing or changing one: that is the promise being withdrawn. Say so in the commit message,
+# move the exported package version to 2.0.0, and edit this file in the same commit -- all three,
+# because an adopter who upgrades reads none of them separately.
+#
+--- promised below this line ---
+=== com.vellum.ui.host ===
+public final class com.vellum.ui.host.DirectUiExecutor implements com.vellum.ui.host.UiExecutor {
+  public com.vellum.ui.host.DirectUiExecutor();
+  public void async(java.lang.Runnable);
+  public <T> T sync(java.util.function.Supplier<T>);
+}
+public final class com.vellum.ui.host.OneReadAtATime<K, T> {
+  public com.vellum.ui.host.OneReadAtATime(java.util.function.Function<K, T>, T, com.vellum.ui.host.OneReadAtATime$Worker, com.vellum.ui.host.UiExecutor, java.util.function.BooleanSupplier);
+  public T showing();
+  public K showingKey();
+  public boolean reading();
+  public void wants(K, java.util.function.Consumer<T>);
+}
+public interface com.vellum.ui.host.OneReadAtATime$Worker {
+  public abstract void run(java.lang.Runnable);
+}
+public interface com.vellum.ui.host.UiExecutor {
+  public abstract void async(java.lang.Runnable);
+  public abstract <T> T sync(java.util.function.Supplier<T>);
+}

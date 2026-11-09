@@ -35964,3 +35964,74 @@ class files and 20 times the pinned set; the decision above is ADR 0020's, for A
 `UNPINNED` says so per module rather than letting the silence read as coverage.
 
 **Windows is green** — last green `f6e9b9f`, 4 ledger entries ago.
+
+## 2026-11-09 — `com.vellum.ui.host` pinned as stable, and why a generated file could not carry the promise
+
+One entry ago this question was closed with *"nothing is promised stable"* and a dump that makes a break
+visible. That was the conservative half of a two-sided decision and the other half has now been taken:
+**`com.vellum.ui.host` is API-stable.** The reasoning for singling it out was already in that entry's own
+argument for the module existing — it was carved out of the client kit's package *for* an external consumer
+who could not adopt it otherwise, it is three types and seven members over nothing but `java.util.function`,
+and its shape has not moved since `UiExecutor` was written in August. A promise there is cheap to keep and is
+the whole reason the module exists.
+
+### The mechanism had to be a second file, and that is the finding
+
+The obvious implementation is a flag: mark the module stable and have the existing guard refuse removals.
+**It does not work, and the reason is about gestures rather than code.** `published-api.txt` is regenerated
+from the compiled output and the remedy for any diff is to copy the recomputed dump over — and
+*re-baselining is the same gesture whether you added a method or deleted one*. A promise enforced against a
+file whose repair is one `cp` is not enforced.
+
+So the promise lives in `published-api-promise.txt`, which no generator writes, and the guard requires it to
+be a **subset** of what is published. Additions arrive as nothing at all; a removal leaves a promised line
+with nothing to match it. Withdrawing the promise is then a hand edit — a visibly different act from copying
+a dump.
+
+**That property is the one worth falsifying and it was:** delete a promised method, **re-baseline over the
+deletion**, and the dump check goes green while the promise check stays red naming
+`public boolean reading();`. Two failures became one and the one that remained is the one that matters. A
+design argument and a demonstration of it are not the same thing, and this file has several entries that
+turned out to be only the first.
+
+### The half an adopter's resolver can see
+
+A sentence in a README is not a promise an upgrade can trip over. `com.vellum.ui.host` is now exported at
+**version 1.0.0** while the bundle stays 0.2.3 — which is legitimate and is precisely what OSGi versions
+packages separately for. Every other bundle here exports at `${Bundle-Version}`, so its packages inherit the
+artifact's 0.2.x and importers get `[0.2,1)`: a range that states the release train, not the API. Measured
+rather than assumed: after the change `com.vellum.rcp.ui` and `repository-clientkit` import
+`com.vellum.ui.host;version="[1.0,2)"`, derived by bnd from the version it saw. A future break must go to
+2.0.0, and then an adopter's bundle **stops resolving** instead of linking and failing at the call.
+
+### Falsified three ways beyond the first
+
+| injection | result |
+|---|---|
+| a promised method un-publicised, then the dump re-baselined over it | dump green, **promise red**, naming the promised signature — the whole point of two files |
+| the promise file truncated to its header | red: *"the promise file declares 0 type(s) and 0 member(s), under the floors of 4 and 10"* — an emptied commitment is satisfied by anything |
+| `repository-buildscan` added to `STABLE` and not to the promise file | red: a surface in the list only is a check with nothing to compare against |
+
+The floor on the promise is a different kind from the others in this guard: the rest protect a *scan* from
+going blind, this one protects a *declaration* from being hollowed out. A green test reporting that a promise
+nobody made is being kept is the worse failure of the two.
+
+### What this cannot say
+
+**It does not check behaviour, and a stability promise is mostly about behaviour.** A method whose signature
+is identical and whose contract has changed breaks an adopter worse than a removal does, and nothing here sees
+it. For these three types the risk is unusually low — `DirectUiExecutor` runs inline, `UiExecutor` declares
+two methods and no semantics of its own, and `OneReadAtATime`'s four rules are pinned by nine tests that moved
+with it — but "unusually low" is the honest claim and not "covered".
+
+**The 1.0.0 is a claim about a package, not about this project.** The bundle is 0.2.3, the project has not
+released 1.0, and nothing here promises anything about `repository-core` or the client kit. An adopter reading
+`1.0.0` as the SDK's version would be reading it wrong, which is why the pom's bnd block says so at length
+beside the line.
+
+**And a promise is only as good as the next person's willingness to keep it.** The guard makes withdrawal
+loud; it cannot make it costly. A commit that edits the promise file, moves the export to 2.0.0 and says so
+passes everything here — correctly, because that is the supported way to break a promise, and because no
+check can decide for a project whether a break is worth making.
+
+**Windows is green** — last green `f6e9b9f`, 5 ledger entries ago.

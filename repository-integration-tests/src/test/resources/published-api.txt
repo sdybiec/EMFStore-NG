@@ -1,12 +1,18 @@
 # The signatures this project publishes for third parties
 #
-# WHAT THIS FILE DECIDES, which ADR 0020 left open for five tiers: these surfaces are NOT promised
-# API-stable, and no break in them ships silently. Removing a method, renaming one, narrowing a
-# parameter, un-publicising a class or dropping a type changes the dump below, and that diff is in the
-# commit for a reviewer to agree with. ThePublishedApiMovesOnlyWhenSaidSoTest is the check.
+# WHAT THIS FILE DECIDES, which ADR 0020 left open for five tiers: no break in these surfaces ships
+# silently. Removing a method, renaming one, narrowing a parameter, un-publicising a class or dropping a
+# type changes the dump below, and that diff is in the commit for a reviewer to agree with.
+# ThePublishedApiMovesOnlyWhenSaidSoTest is the check.
 #
-# Promising stability is a different decision and a later one. It belongs to a release, and unlike this
-# one it cannot be taken back.
+# VISIBLE IS NOT THE SAME AS PROMISED, and one of the three is now both. com.vellum.ui.host IS promised
+# API-stable: published-api-promise.txt holds the signatures an adopter may rely on, the package is
+# exported at version 1.0.0 independently of the 0.2.x bundle, and a guard requires everything promised
+# to still be published. Re-baselining THIS file does not satisfy that one -- which is the point of there
+# being two files, and is checked by watching a removal survive a re-baseline.
+#
+# com.vellum.rcp.ui and repository-buildscan are visible and not promised. The kit grew three tiers in
+# the month this was written and the build-scan library's consumers are opt-in and can pin a version.
 #
 # WHAT IS IN HERE AND WHY ONLY THIS MUCH. Three modules, 39 class files, because that is what a reviewer
 # will actually read the diff of. The client tiers an adopter installs beside them -- repository-core,

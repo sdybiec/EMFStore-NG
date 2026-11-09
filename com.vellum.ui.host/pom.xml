@@ -29,7 +29,14 @@
     The old names remain as deprecated shims in repository-clientkit, so nothing published breaks. What they
     cannot do is re-export: Java has no type aliasing, so clientkit.host.UiExecutor is now a sub-interface of
     this one. That keeps an external implementor compiling and assignable; it does not help an external API whose
-    own parameter is typed to the old name.</description>
+    own parameter is typed to the old name.
+
+    THIS PACKAGE IS API-STABLE, which no other surface in this reactor claims. Its signatures are written down in
+    repository-integration-tests' published-api-promise.txt and a guard requires every one of them to still be
+    published; the exported package carries version 1.0.0 independently of this bundle's 0.2.x, so a future break
+    must go to 2.0.0 and an adopter's bundle stops resolving rather than failing at the call. Additions are
+    allowed. Removals, renames and narrowed parameters are not, and withdrawing the promise is three edits in one
+    commit — see the bnd block below and that file's header.</description>
 
   <dependencies>
     <!--
@@ -77,7 +84,23 @@ Bundle-SymbolicName:   com.vellum.ui.host
 Bundle-Name:           Vellum SDK UI Host Seams
 Bundle-Vendor:         Human Factor
 Automatic-Module-Name: com.vellum.ui.host
--exportcontents:       com.vellum.ui.host;version="${Bundle-Version}"
+#
+# THE EXPORTED PACKAGE IS 1.0.0 AND THE BUNDLE IS 0.2.3, which is not a mistake and is the one place an
+# adopter's resolver can read this project's promise about this package.
+#
+# Every other bundle here exports at ${Bundle-Version}, so its packages inherit the artifact's 0.2.x and an
+# importer gets [0.2,1) — a range that says "anything in this project's current major", which is a statement
+# about the release train and not about the API. That is the right answer where no promise has been made, and
+# it is the wrong one here: this package IS promised (ADR 0020, and published-api-promise.txt holds the
+# signatures). OSGi versions packages independently of bundles for exactly this reason, so the promise is
+# stated where it belongs.
+#
+# What it buys concretely: bnd derives a consumer's Import-Package range from the version it sees, so every
+# importer compiled against this gets [1.0,2). A future break must move this to 2.0.0, and then an adopter's
+# bundle STOPS RESOLVING instead of linking and failing at the call. That is the difference between a promise
+# and a sentence in a README.
+#
+-exportcontents:       com.vellum.ui.host;version="1.0.0"
 Import-Package:        *
 -noextraheaders:       true
 # The POM's <description> is this module's argument for existing, which is the right place for it and the wrong

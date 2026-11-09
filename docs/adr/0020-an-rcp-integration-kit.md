@@ -13,11 +13,13 @@
   parameterised `DisplayThreadRule`, with this project's nine assertions staying behind and now driving the
   shipped surface. Three of the four options this record listed were refuted by measurement rather than
   preference; see *What closing the guard's home found*. The test harness takes the same answer. **The
-  API-stability question is now decided and this record decides everything it raised**: the three surfaces are
-  **not** promised stable — a month old, and one of them carved out this week — but no break in them ships
-  silently, because `published-api.txt` holds `javap -public` for every exported package and a guard
-  recomputes it from the compiled output. The three did not need three answers: the kit-versus-test-infra
-  distinction is about what a break *costs*, not whether it is *visible*.
+  API-stability question is now decided and this record decides everything it raised**: no break in the three
+  surfaces ships silently, because `published-api.txt` holds `javap -public` for every exported package and a
+  guard recomputes it from the compiled output — and **`com.vellum.ui.host` is promised stable** on top of
+  that, with its signatures in a hand-written `published-api-promise.txt`, its package exported at **1.0.0**
+  independently of the 0.2.x bundle, and a subset check that a re-baseline does not satisfy.
+  `com.vellum.rcp.ui` and `repository-buildscan` are visible and unpromised — visibility and stability turned
+  out to be two questions, which is why one dump and one hand-written file do what three policies would not.
   **Plan step 6 is built**: the SWT-free display-thread helpers are `com.vellum.ui.host`, a module with no
   dependencies at all, with deprecated names left in `repository-clientkit` for the two of the three that were
   in `v0.2.2` — and the publication fact that decides which those are had to be re-verified, because the
@@ -525,27 +527,36 @@ have, so the remedy is a parameter.
 
 ## What this record does not decide
 
-~~**Whether the kit is API-stable.**~~ **Decided: it is not, and no break in it ships silently.** The question
+~~**Whether the kit is API-stable.**~~ **Decided: `com.vellum.ui.host` is, the other two are not, and no break
+in any of them ships silently.** The question
 was *"an SDK bundle invites dependents, and nothing here commits to keeping `BackgroundWork`'s four shapes or
 `MergeActions`' two methods unchanged"* — and the ledger put the sharper half of it as *"no check would notice
 a breaking change… which is honest and is not a mechanism."* Both halves are answered, and they are answered
 differently:
 
-- **No stability is promised.** These surfaces are a month old, the kit grew three tiers in that month, and
-  `com.vellum.ui.host` was carved out of the client kit's package the same week. A promise made now would be
-  one this project cannot keep, and a promise cannot be withdrawn.
+- **One surface is promised stable and two are not.** `com.vellum.ui.host` **is** API-stable: its signatures
+  are written down in `published-api-promise.txt`, the package is exported at **version 1.0.0** independently
+  of the 0.2.x bundle it ships in, and a guard requires everything promised to still be published. It earns
+  that where the others do not — it was carved out of the client kit's package *for* an external consumer who
+  could not adopt it otherwise, it is three types and seven members over nothing but `java.util.function`, and
+  its shape has not moved since `UiExecutor` was written in August. `com.vellum.rcp.ui` and
+  `repository-buildscan` are **not** promised: the kit grew three tiers in the month this was decided, and the
+  build-scan library's consumers are opt-in and can pin a version.
 - **A break is now an edit somebody made.** `published-api.txt` holds `javap -public` for every exported
   package of the three surfaces, and `ThePublishedApiMovesOnlyWhenSaidSoTest` recomputes it from
   `target/classes` and refuses any difference. A removed method, a renamed one, a narrowed parameter, a type
   that stopped being public: all of them are a diff a reviewer sees, with the guard's own message saying to
   put it in the commit message *"because an adopter reads that and not this file"*.
 
-**The three surfaces did not need three answers, and the measurement is what said so.** This record expected
-them to diverge — *"the kit is application code an adopter calls at runtime; the build-scan library is test
-infrastructure whose consumers are all opt-in and can pin a version"* — and that distinction is real but it
-bears on **what a break costs**, not on **whether a break should be visible**. Visibility is the same answer
-for all three and it is one mechanism, so the tiering lives in the baseline's prose and the test's
-`UNPINNED` reasons rather than in three policies.
+**Visibility and stability are two questions, and separating them is what let the three surfaces take one
+mechanism and two answers.** This record expected them to diverge — *"the kit is application code an adopter
+calls at runtime; the build-scan library is test infrastructure whose consumers are all opt-in and can pin a
+version"* — and that distinction turned out to bear on **whether a break is allowed**, not on **whether it is
+visible**. Visibility is the same answer for all three and it is one dump. Stability is a second file, and it
+has to be a second file rather than a flag on the first: *re-baselining is the same gesture whether you added
+a method or deleted one*, so a regenerated record cannot carry a promise. `published-api-promise.txt` is
+written by hand, the guard requires it to be a **subset** of what is published, and the property was checked by
+deleting a promised method, **re-baselining over the deletion**, and watching the promise still refuse.
 
 **What the scope deliberately leaves out, with the number that decided it.** The three pinned modules are
 **39 class files**; `repository-core`, `-client`, `-clientkit` and `-clientkit-emf` are **798**. A baseline

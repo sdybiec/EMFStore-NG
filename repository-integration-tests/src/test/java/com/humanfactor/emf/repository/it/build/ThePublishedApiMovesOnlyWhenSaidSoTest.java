@@ -10,6 +10,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -62,6 +64,26 @@ class ThePublishedApiMovesOnlyWhenSaidSoTest {
             "com.vellum.ui.host",
             "repository-buildscan",
             "repository-rcp/com.vellum.rcp.ui");
+
+    /**
+     * The surfaces this project has told adopters are <b>stable</b>, which is a strictly stronger claim than
+     * being pinned.
+     *
+     * <p>Pinned means <i>a change is visible</i>: {@code published-api.txt} is regenerated and its diff is in
+     * the commit. Stable means <i>a change in one direction is not allowed</i>, and a regenerated file cannot
+     * say that — re-baselining is the same gesture whether you added a method or deleted one. So the promise
+     * lives in a second file that no generator writes, {@code published-api-promise.txt}, and
+     * {@link #nothingThePromisedSurfaceStatesHasBeenTakenAway} requires everything in it to still be
+     * published. Withdrawing the promise then means editing that file by hand, which is a visibly different
+     * act from copying a dump over.
+     *
+     * <p>{@code com.vellum.ui.host} and not the other two: it was carved out of the client kit's package
+     * <em>for</em> an external consumer who could not adopt it otherwise (ADR&nbsp;0020 step 6), it is three
+     * types and seven members over nothing but {@code java.util.function}, and its shape has not moved since
+     * {@code UiExecutor} was written in August. The kit grew three tiers in the month this was decided and the
+     * build-scan library's consumers are opt-in and can pin a version; neither is promised.
+     */
+    private static final List<String> STABLE = List.of("com.vellum.ui.host");
 
     /** A module that ships its sources to adopters and whose signatures are deliberately not pinned. */
     private record Unpinned(String module, String why) { }
@@ -129,6 +151,25 @@ class ThePublishedApiMovesOnlyWhenSaidSoTest {
      */
     private static final String GENERATED_BELOW = "--- generated below this line ---";
 
+    private static final Path PROMISE =
+            Path.of("src", "test", "resources", "published-api-promise.txt");
+
+    /** The promise file's own marker, spelled differently on purpose: the two files are not interchangeable. */
+    private static final String PROMISED_BELOW = "--- promised below this line ---";
+
+    /**
+     * Floors under the promise, because an emptied commitment is satisfied by anything.
+     *
+     * <p>This is the one anti-vacuity floor in this file that guards a <em>declaration</em> rather than a scan,
+     * and it is the more important kind: a scan that goes blind is caught by the dump floors below, while a
+     * promise file that somebody truncates to its header would make
+     * {@link #nothingThePromisedSurfaceStatesHasBeenTakenAway} pass over nothing at all — a green test
+     * reporting that a promise nobody made is being kept. The real figures are 4 types and 10 members.
+     */
+    private static final int FEWEST_PROMISED_TYPES = 4;
+
+    private static final int FEWEST_PROMISED_MEMBERS = 10;
+
     @Test
     void thePublishedSignaturesAreExactlyTheOnesRecorded() throws IOException, InterruptedException {
         CompiledOutput.requireFresh(repoRoot(), PINNED.stream().map(repoRoot()::resolve).toList(),
@@ -160,6 +201,86 @@ class ThePublishedApiMovesOnlyWhenSaidSoTest {
                             .resolve(BASELINE) + "\n"
                             + "Copying without step 1 defeats the guard, which is the whole of it.");
         }
+    }
+
+    /**
+     * <b>Nothing {@code com.vellum.ui.host} promised has been taken away.</b> The promise is kept or the commit
+     * that withdraws it says so in the one file a generator never rewrites.
+     *
+     * <p>A <em>subset</em> rather than an equality, and that asymmetry is the promise: adding a type or a
+     * member is allowed and arrives here as nothing at all, while removing one, renaming it, narrowing a
+     * parameter or un-publicising it leaves a promised line with nothing published to match it. The exported
+     * package's {@code 1.0.0} is the same claim stated where an adopter's resolver reads it — see this
+     * module's bnd block for why the package version is not the bundle's.
+     *
+     * <p>Members are compared <b>per type and as whole lines</b>, so a changed parameter type is a removal of
+     * the line that was promised and not a near-match that anything tries to reconcile. {@code javap}'s
+     * rendering is the shared spelling on both sides: the promise file was seeded from the same dump, which is
+     * what keeps this from being a comparison between two formats.
+     */
+    @Test
+    void nothingThePromisedSurfaceStatesHasBeenTakenAway() throws IOException, InterruptedException {
+        CompiledOutput.requireFresh(repoRoot(), STABLE.stream().map(repoRoot()::resolve).toList(),
+                SerializableScan.REBUILD);
+
+        Map<String, TreeSet<String>> promised = signaturesByType(promisedText());
+        int members = promised.values().stream().mapToInt(TreeSet::size).sum();
+        assertTrue(promised.size() >= FEWEST_PROMISED_TYPES && members >= FEWEST_PROMISED_MEMBERS,
+                "the promise file declares " + promised.size() + " type(s) and " + members + " member(s), under "
+                        + "the floors of " + FEWEST_PROMISED_TYPES + " and " + FEWEST_PROMISED_MEMBERS + ". An "
+                        + "emptied commitment is satisfied by anything, so this check would pass while "
+                        + "reporting that a promise nobody made is being kept");
+
+        Map<String, TreeSet<String>> published = new TreeMap<>();
+        for (String module : STABLE) {
+            publicTypesOf(repoRoot().resolve(module).resolve("target").resolve("classes"))
+                    .forEach(block -> addBlock(published, block));
+        }
+
+        List<String> withdrawn = new ArrayList<>();
+        promised.forEach((type, signatures) -> {
+            TreeSet<String> now = published.get(type);
+            if (now == null) {
+                withdrawn.add(type + " — the whole type is gone from the published surface");
+                return;
+            }
+            signatures.stream().filter(signature -> !now.contains(signature))
+                    .forEach(signature -> withdrawn.add(type + "\n      promised: " + signature));
+        });
+
+        assertEquals(List.of(), withdrawn,
+                "this project has told adopters com.vellum.ui.host is API-stable, and the build no longer "
+                        + "publishes something that file promises. That is a breaking change to a package "
+                        + "whose exported version says it will not break.\n"
+                        + "  If the removal is wrong, put the member back.\n"
+                        + "  If it is deliberate, the promise is being withdrawn and three things move in the "
+                        + "same commit: say so in the commit message, move -exportcontents to version 2.0.0 in "
+                        + "com.vellum.ui.host/pom.xml so an adopter stops resolving rather than failing at the "
+                        + "call, and edit published-api-promise.txt.\n"
+                        + "  Editing the promise file alone is the one path that leaves an adopter worse off "
+                        + "than no promise at all.\nWithdrawn:\n    " + String.join("\n    ", withdrawn));
+    }
+
+    /**
+     * The promise file names only surfaces this test treats as stable, and names all of them.
+     *
+     * <p>An equality rather than a containment, in both directions, because each direction fails differently.
+     * A module promised here and absent from {@link #STABLE} is a commitment nothing enforces — the file would
+     * read as a guarantee and no assertion would reach it. A module in {@code STABLE} and absent here has
+     * nothing to keep, so the check above passes over an empty promise for it and says so to nobody.
+     */
+    @Test
+    void thePromiseFileAndTheStableListNameTheSameSurfaces() throws IOException {
+        TreeSet<String> declared = new TreeSet<>();
+        for (String line : promisedText().split("\n")) {
+            if (line.startsWith("=== ") && line.endsWith(" ===")) {
+                declared.add(line.substring(4, line.length() - 4).trim());
+            }
+        }
+        assertEquals(new TreeSet<>(STABLE), declared,
+                "published-api-promise.txt and this test's STABLE list disagree about which surfaces are "
+                        + "promised. A surface in the file only is a commitment nothing checks; one in the list "
+                        + "only is a check with nothing to compare against.");
     }
 
     /**
@@ -434,11 +555,57 @@ class ThePublishedApiMovesOnlyWhenSaidSoTest {
         return n;
     }
 
-    private static Path baselineFile() {
+    /** The promise file's declarations, with its prose header dropped at its own marker. */
+    private static String promisedText() throws IOException {
+        Path file = resource(PROMISE);
+        String text = Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n");
+        int marker = text.indexOf(PROMISED_BELOW);
+        if (marker < 0) {
+            throw new IllegalStateException(file + " has lost its marker line (" + PROMISED_BELOW + "), so the "
+                    + "promised signatures cannot be told from the paragraphs explaining them. Put it back; an "
+                    + "unparseable commitment is one nothing can check.");
+        }
+        return text.substring(marker + PROMISED_BELOW.length()).replaceFirst("^\n", "");
+    }
+
+    /**
+     * {@code javap} blocks indexed by declaring type, so a promise is compared per type rather than as one
+     * flat set — a member that moved from one type to another has been taken away from the first.
+     */
+    private static Map<String, TreeSet<String>> signaturesByType(String blocks) {
+        Map<String, TreeSet<String>> byType = new TreeMap<>();
+        StringBuilder current = null;
+        for (String line : blocks.split("\n")) {
+            if (line.startsWith("=== ") || line.isBlank() || line.startsWith("#")) {
+                continue;
+            }
+            if (!line.startsWith(" ") && line.endsWith("{")) {
+                current = new StringBuilder(line);
+                byType.computeIfAbsent(line, key -> new TreeSet<>());
+            } else if (current != null && line.startsWith("  ")) {
+                byType.get(current.toString()).add(line.trim());
+            } else if (line.equals("}")) {
+                current = null;
+            }
+        }
+        return byType;
+    }
+
+    /** Folds one {@code javap} block into the per-type index, so both sides are read by one parser. */
+    private static void addBlock(Map<String, TreeSet<String>> byType, String block) {
+        signaturesByType(block).forEach((type, members) ->
+                byType.computeIfAbsent(type, key -> new TreeSet<>()).addAll(members));
+    }
+
+    private static Path resource(Path relative) {
         Path here = Path.of("").toAbsolutePath();
         return here.getFileName().toString().equals("repository-integration-tests")
-                ? here.resolve(BASELINE)
-                : here.resolve("repository-integration-tests").resolve(BASELINE);
+                ? here.resolve(relative)
+                : here.resolve("repository-integration-tests").resolve(relative);
+    }
+
+    private static Path baselineFile() {
+        return resource(BASELINE);
     }
 
     private static Path repoRoot() {
