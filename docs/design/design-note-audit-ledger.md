@@ -35829,4 +35829,28 @@ situation is a separate build resolving the old type out of a published jar, and
 **And nothing proves the embedder can now adopt it.** Their rule is theirs. The package name no longer says
 `repository`, which is the obstacle they named; that is the whole claim.
 
+### The sweep and the gated tiers, after the fact
+
+The gate is **54 of 54 with 0 skipped** — the Postgres tier ran, both Tycho tiers ran including the 144 s
+`xvfb-run` UI tier, `mvn -B -e verify` at 492 s, the split-package lint, the falsification replay self-test and
+both release-gate tiers. A bump round trip to 0.2.4 and back left the tree **byte-identical**, which is the only
+check that sees a new release surface, and this change added two: the new module's pom and its entry in the
+target definition. The `@Deprecated(since = "0.2.3")` literals are deliberately *not* a surface — `since` names
+the version a deprecation appeared in, which is history and must not be rewritten, the same reason the bump
+excludes `**/*.md`.
+
+The gated torture tiers are green and **the delta is exactly 18**: `repository-integration-tests` at
+**1512 / 0 / 41** with the flag against **1512 / 0 / 59** without, over 16:05. The 18 was counted from the tree
+(`grep -rc '@EnabledIfSystemProperty(named = "vellum.torture"'`) before the run rather than taken from this
+file's dated absolutes, which have now moved again — 1491 → 1512 since 2026-11-05 — while the delta has not.
+
+One line in that run is noise and is recorded so the next reader does not chase it:
+*"Surefire is going to kill self fork JVM. The exit has elapsed 10 seconds after System.exit(0)"*, printed at
+`[ERROR]` level inside a BUILD SUCCESS with no failing test. It is surefire's fork teardown, not a verdict —
+and a torture run is exactly where a lingering non-daemon thread is expected.
+
+**None of that reaches the gap above.** The sweep and the torture tiers both run in this container, and what
+this change cannot say is about the two places it does not run: an Eclipse workspace, and an adopter's separate
+build.
+
 **Windows is green** — last green `f6e9b9f`, 3 ledger entries ago.
