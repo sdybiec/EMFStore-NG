@@ -8,15 +8,31 @@ target/
 
 # Keep the Eclipse PDE plugin projects for the Vellum Workbench Tycho bundles,
 # so they import into Eclipse as plug-in projects (the .project/.classpath ignores above are global).
+#
+# THIS LIST IS HAND-MAINTAINED AND HAS DRIFTED. A new Tycho bundle whose entries are not added here has its
+# .project and .classpath silently ignored, so it cannot be imported as a plug-in project — and the symptom
+# arrives in somebody else's workspace as "Neither an available bundle nor the associated JRE export package",
+# on the bundles that import it rather than on the bundle that is missing. That is how com.vellum.rcp.platform
+# was found: created days earlier, never importable, and invisible to every command-line check because Tycho
+# builds it from the reactor and does not care about Eclipse metadata.
+#
+# Most of the other bundles here are not in this list at all — their .project files were committed before these
+# ignore rules existed, and `.gitignore` does not untrack what is already tracked. So the list is not the set of
+# PDE projects and never was; `git ls-files '*/.project'` is.
+#
+# com.vellum.emf.ui has the same omission and is deliberately NOT fixed here: anyone whose workspace already
+# imported it has an untracked .project of their own, and committing ours would break their next `git pull`
+# with "untracked working tree file would be overwritten". Add it in a commit that says so, after checking.
 !repository-rcp/com.vellum.workbench.emf/.project
 !repository-rcp/com.vellum.workbench.ui/.project
 !repository-rcp/com.vellum.workbench.dev/.project
 !repository-rcp/com.vellum.workbench.app/.project
+!repository-rcp/com.vellum.rcp.platform/.project
 !repository-rcp/com.vellum.workbench.emf/.classpath
 !repository-rcp/com.vellum.workbench.ui/.classpath
 !repository-rcp/com.vellum.workbench.dev/.classpath
 !repository-rcp/com.vellum.workbench.app/.classpath
-!repository-rcp/com.vellum.workbench.core/.settings/
+!repository-rcp/com.vellum.rcp.platform/.classpath
 !repository-rcp/com.vellum.workbench.emf/.settings/
 !repository-rcp/com.vellum.workbench.ui/.settings/
 !repository-rcp/com.vellum.workbench.dev/.settings/
