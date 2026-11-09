@@ -34976,3 +34976,85 @@ That is a judgement the library takes as a parameter and cannot check, and it is
 guard" is weaker than it sounds.
 
 **Windows is green** — last green `7867342`, 4 ledger entries ago.
+
+## 2026-11-09 — making the kit a Maven module put it in the reactor's wrong half, and the guard said so
+
+A Windows build reported **15 failures** across the three build scans, every one of them
+`repository-rcp\com.vellum.rcp.ui — newer than its classes:  …\ViewRefresh.java`. The guard was right, the
+sources were genuinely newer than the bytecode, and there was still a defect — in the **reactor order**, not in
+anything the scans grade.
+
+### The mechanism
+
+`com.vellum.rcp.ui` became a plain-Maven module earlier the same day (ADR 0020's delivery half). Before that it
+was `eclipse-plugin`, built only under `-Ptycho`, genuinely outside the default reactor — so a refusal naming it
+was telling the truth about a build that had not happened, and the remedy in the message was the right one.
+
+Making it a Maven module put it **inside** the default reactor and, because it was appended to the end of
+`<modules>`, **after `repository-integration-tests`**. Nothing orders the two: the build scans read that
+module's `target/classes` by **path**, not by classpath, so there is no dependency for Maven to sort on and it
+falls back to declaration order. A plain `mvn test` therefore reached the scans with the previous build's
+bytecode and refused — naming a file the same run went on to recompile about thirty seconds later. The reporter's
+reactor summary says it outright:
+
+```
+Vellum (integration tests) ......... FAILURE [09:27 min]
+Vellum Workbench (RCP) ............. SKIPPED
+Vellum SDK (RCP integration kit) ... SKIPPED
+```
+
+The fix is one moved line: declare the kit before `repository-integration-tests`.
+
+### Measured, with the order as the only variable
+
+The reporter's run is a negative control on a real machine, but at a different commit, so it was worth removing
+that confound. Same tree, same commit, kit touched to make it stale, only `<modules>` order differing:
+
+| module order | result |
+|---|---|
+| kit **after** the integration tests | 15 failures — 9 + 4 + 2, all `ViewRefresh.java newer than its classes` |
+| kit **before** them | **15 passes**, inventory still four |
+
+Reverted with `git checkout HEAD -- pom.xml` and proven exact with `cmp`, per the manifest rule. That is the
+reporter's failure reproduced and removed by the one change, rather than inferred from it.
+
+### What this says about the guard, which is the part worth keeping
+
+**The guard was not wrong and should not be loosened.** It refused to grade stale bytecode, which is exactly
+its job, and the message's remedy worked. What it cannot know is *why* the bytecode is stale — whether the
+module is outside this build (true for the Tycho workbench bundles, still) or merely scheduled later in it. Those
+need different fixes and produce an identical message, and the one that is a build defect is the one that looks
+most like the documented condition.
+
+So the thing that distinguishes them is not in the failure at all: it is **the reactor summary**, where a module
+named in the refusal appears as `SKIPPED` *after* the failure. A module the build was going to compile anyway
+is an ordering bug; a module the build never reaches is the documented Tycho case. Nobody had reason to look
+there before, because until yesterday every stale-output refusal was the second kind.
+
+**CLAUDE.md's paragraph on this is now half stale and deliberately left**, because its sentence —
+*"`repository-rcp` is declared **after** `repository-integration-tests`, and the workbench is Tycho-only, so a
+default-reactor run reaches those scans with whatever the last `-Ptycho verify` left behind"* — is still true of
+the workbench bundles and no longer true of the kit. Rewriting it to enumerate which bundles are which is a
+hand-maintained list of exactly the kind this file keeps watching drift. The reactor order is now the thing that
+makes it true, which is better than a sentence asking the reader to remember it.
+
+| | result |
+|---|---|
+| the three build scans, kit stale, new order | 15 tests, 0 failures |
+| the same, old order | 15 failures — the reporter's result, reproduced |
+| display-thread inventory | four, unchanged |
+
+### What this cannot say
+
+**It does not fix the workbench bundles, and nothing here can.** `com.vellum.workbench.*` are Tycho-only and
+genuinely outside the default reactor, so editing one of them still produces this refusal and still needs
+`-Ptycho`. One of the two stale sources is removed; the documented one remains, which is why the guard's message
+keeps naming it.
+
+**And it was not caught by any check here.** The ordering defect existed from the moment the kit became a Maven
+module, through a 54-check green gate and a full integration run on this container — because both had freshly
+built everything, which is precisely the state in which the bug is invisible. It needed a machine that had
+pulled new sources and then run one plain `mvn` command. That is the same shape as the two Windows defects two
+entries ago: a condition `clean verify` destroys on its way past.
+
+**Windows is green** — last green `7867342`, 5 ledger entries ago.

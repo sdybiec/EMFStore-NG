@@ -60,8 +60,6 @@
       purpose — see its own POM — which is what keeps it out of the SDK feature and the p2 repository.
     -->
     <module>repository-buildscan</module>
-    <module>repository-integration-tests</module>
-    <module>repository-rcp</module>
     <!--
       THE ONE MODULE UNDER repository-rcp THAT IS NOT TYCHO (ADR 0020). It is listed here, from the root, rather
       than in that aggregator's `modules`, because that aggregator's whole statement is that the default reactor
@@ -71,8 +69,25 @@
 
       Here and not in a profile because `release.yml` deploys with no profile: a profile-gated module publishes
       nothing, which is the whole defect ADR 0020's delivery half is about.
+
+      AND BEFORE repository-integration-tests, which is load-bearing rather than tidy. That module's build scans
+      read this one's `target/classes`, and nothing expresses that as a dependency — the scans walk compiled
+      output by path, not by classpath — so Maven has no reason to order the two and falls back to declaration
+      order. Declared after, a plain `mvn test` reached the scans with the PREVIOUS build's bytecode and they
+      refused, correctly, naming a file the same run was about to recompile thirty seconds later.
+
+      Reported from a Windows build: 15 failures across the three scans, all of them
+      `ViewRefresh.java — newer than its classes`, with the reactor summary showing this module SKIPPED after
+      the failure. It was invisible while this bundle was Tycho-only, because then it genuinely was outside the
+      default reactor and the refusal was telling the truth about a build that had not happened. Making it a
+      plain-Maven module put it inside the reactor and in the wrong half of it.
+
+      The workbench bundles are still Tycho-only and still need `-Ptycho`, so the guard's message stays
+      accurate for them; this removes the one module whose staleness a default build could have prevented.
     -->
     <module>repository-rcp/com.vellum.rcp.ui</module>
+    <module>repository-integration-tests</module>
+    <module>repository-rcp</module>
   </modules>
 
   <properties>
