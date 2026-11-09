@@ -12,7 +12,39 @@
   </parent>
 
   <artifactId>com.vellum.rcp.ui</artifactId>
-  <packaging>eclipse-plugin</packaging>
+  <!--
+    A PLAIN-MAVEN JAR, and that is ADR 0020's delivery half rather than a build detail.
+
+    It was `eclipse-plugin`, built only under the `tycho` profile. That profile is invoked deliberately and
+    `release.yml`'s deploy step is `mvn -B -ntp -DskipTests deploy` with NO profile, so a Tycho module is
+    published to the SDK's p2 repository and to no Maven repository at all. ADR 0020 names the audience as
+    "somebody building their own Eclipse RCP application on top of it", and a p2-only delivery serves only the
+    half of that audience whose build is Tycho. An integrator whose UI tier is a plain-Maven module — which is
+    the ordinary shape, because SWT and JFace are on Maven Central — could not depend on this bundle at all.
+
+    bnd gives the jar its OSGi identity, which is how the four client tiers in `com.vellum.sdk.feature`
+    already work: `repository-core`, `-client`, `-clientkit` and `-clientkit-emf` are plain-Maven jars with
+    bnd-generated manifests, listed in that feature as plugins beside this one. So this module changes which
+    mechanism it uses and nothing about what it ships.
+
+    WHAT THIS COST, said here because it is not visible from the module: `tycho-versions-plugin` bumps 13
+    MANIFEST.MF files and this was one of them. A Maven module is outside its reach, so `Bundle-Version` is now
+    bnd's — derived from ${project.version} rather than written down — which is one fewer hand-maintained
+    number and one fewer file for `-Pbump` to touch. See the root POM's `bump` profile.
+  -->
+  <packaging>jar</packaging>
+
+  <properties>
+    <!--
+      21, not the reactor's 17, and the bundle is why. The hand-written manifest declared
+      Bundle-RequiredExecutionEnvironment: JavaSE-21 and the pinned Eclipse 2025-09 target platform's own
+      osgi.ee is 21, so a jar compiled at 17 would publish Require-Capability (osgi.ee=JavaSE)(version=17) —
+      a WEAKER constraint than the bundle has ever made, advertising that it resolves on a 17 runtime that the
+      platform it binds to does not support. bnd derives that header from the class files, so the compiler
+      level is where the claim is made.
+    -->
+    <maven.compiler.release>21</maven.compiler.release>
+  </properties>
 
   <name>Vellum SDK (RCP integration kit)</name>
   <description>The SWT/JFace thread discipline an Eclipse RCP host needs to talk to Vellum without freezing,
@@ -33,24 +65,162 @@
     no metamodel binding. Its whole Import-Package is six packages — two from the client kit and four from the
     platform — which is what makes it adoptable by a host that shares nothing else with this project.</description>
 
+  <dependencies>
+    <!-- The seams this binds: UiExecutor, the sync gateway and the merge session all live in the client kit. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-client</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+
+    <!--
+      THE PLATFORM, AND ALL OF IT `provided`. A library must not decide which SWT fragment its consumer runs on:
+      SWT ships per OS/arch, so a compile-scoped fragment here would put gtk.linux.x86_64 in the published POM
+      and break every macOS and Windows adopter. `provided` compiles against one and ships a POM that names
+      none, which is the same contract an OSGi Import-Package states — the host supplies the implementation.
+
+      The `org.eclipse.platform:org.eclipse.swt` AGGREGATOR is excluded wherever it appears: its POM declares a
+      dependency on `org.eclipse.swt.${osgi.platform}`, an unresolved property. The Maven CLI tolerates it with
+      a warning; m2e treats it as a hard failure and drops JFace off the Eclipse build path. The real fragment
+      below supplies the classes, so the aggregator is redundant — this is the same exclusion
+      `vellum-sdk-emf-swt-editor` documents, applied to one more module.
+    -->
+    <dependency>
+      <groupId>org.eclipse.platform</groupId>
+      <artifactId>${swt.fragment}</artifactId>
+      <version>${swt.version}</version>
+      <scope>provided</scope>
+      <exclusions>
+        <exclusion>
+          <groupId>org.eclipse.platform</groupId>
+          <artifactId>org.eclipse.swt</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.platform</groupId>
+      <artifactId>org.eclipse.jface</artifactId>
+      <version>${jface.version}</version>
+      <scope>provided</scope>
+      <exclusions>
+        <exclusion>
+          <groupId>org.eclipse.platform</groupId>
+          <artifactId>org.eclipse.swt</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <!-- Jobs for ViewRefresh's forked read, core.runtime for IStatus/IProgressMonitor. -->
+    <dependency>
+      <groupId>org.eclipse.platform</groupId>
+      <artifactId>org.eclipse.core.jobs</artifactId>
+      <version>${eclipse.jobs.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.platform</groupId>
+      <artifactId>org.eclipse.core.runtime</artifactId>
+      <version>${eclipse.runtime.version}</version>
+      <scope>provided</scope>
+    </dependency>
+  </dependencies>
+
   <build>
+    <!-- The PDE layout this module has always had, kept so the bundle still imports into an Eclipse workspace. -->
+    <sourceDirectory>src</sourceDirectory>
+    <resources>
+      <resource>
+        <directory>icons</directory>
+        <targetPath>icons</targetPath>
+      </resource>
+    </resources>
+
     <plugins>
       <!--
-        A source bundle (com.vellum.rcp.ui.source), so an adopter who installs the SDK feature can read and step
-        into this code. Not optional in practice: the reason to ship this bundle rather than let people rewrite
-        it is the arguments in the javadoc, and SdkJarsAreBundlesTest asserts every SDK module publishes its
-        sources precisely so that a shipped asset cannot become a black box.
+        A source jar, so an adopter can read and step into this code. Not optional in practice: the reason to
+        ship this rather than let people rewrite it is the arguments in the javadoc, and SdkJarsAreBundlesTest
+        asserts every SDK module publishes its sources precisely so a shipped asset cannot become a black box.
       -->
       <plugin>
-        <groupId>org.eclipse.tycho</groupId>
-        <artifactId>tycho-source-plugin</artifactId>
-        <version>${tycho.version}</version>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-source-plugin</artifactId>
+      </plugin>
+
+      <!--
+        OSGi identity, and the one module in this reactor that overrides every line of the shared instruction.
+        The parent's block is written for the client tiers and each line of it is wrong here:
+
+          Bundle-SymbolicName  ${project.groupId}.${project.artifactId} would make this
+                               `com.humanfactor.emf.com.vellum.rcp.ui`. The name is load-bearing — it is the
+                               plugin id in com.vellum.sdk.feature and the bundle five consumers resolve — so
+                               it is stated, and `singleton:=true` with it.
+          -exportcontents      the shared line exports com.humanfactor.emf.repository.*, which this bundle does
+                               not contain. Its three packages are named instead, so adding a fourth is a
+                               deliberate act rather than a side effect of where a file was put.
+          Bundle-ActivationPolicy  lazy, as the hand-written manifest declared. bnd does not infer it.
+
+        Import-Package stays the shared `*`: bnd deriving it from the bytecode is strictly better than the
+        twelve packages the hand-written manifest listed, because that list could go stale and this cannot.
+      -->
+      <plugin>
+        <groupId>biz.aQute.bnd</groupId>
+        <artifactId>bnd-maven-plugin</artifactId>
+        <configuration>
+          <bnd><![CDATA[
+Bundle-SymbolicName:      com.vellum.rcp.ui;singleton:=true
+Bundle-Name:              Vellum SDK RCP Integration Kit
+Bundle-Vendor:            Human Factor
+Bundle-ActivationPolicy:  lazy
+Automatic-Module-Name:    com.vellum.rcp.ui
+-exportcontents:          com.vellum.rcp.ui;version="${Bundle-Version}",\
+                          com.vellum.rcp.ui.changetree;version="${Bundle-Version}",\
+                          com.vellum.rcp.ui.dialogs;version="${Bundle-Version}"
+#
+# org.eclipse.core.runtime BY BUNDLE, not by package, and the Tycho tier is what proved it necessary.
+#
+# bnd derived `Import-Package: org.eclipse.core.runtime;version="[3.8,4)";common=split` from the bytecode —
+# IProgressMonitor, FileLocator and Path — and target resolution then refused every consumer:
+#
+#   Missing requirement: com.vellum.rcp.ui 0.2.3 requires
+#     'java.package; org.eclipse.core.runtime [3.8.0,4.0.0)' but it could not be found
+#
+# That package is STRUCTURALLY split across platform bundles, which is the same condition
+# com.vellum.workbench.target.target records for org.eclipse.ui, org.eclipse.ui.part and
+# org.eclipse.ui.dialogs: a split "cannot be curated away", so the workbench bundles consume those three by
+# Require-Bundle. The hand-written manifest this block replaces did exactly that for core.runtime, and the
+# reason was not written down anywhere — it is here now, because a generated Import-Package is the obvious
+# thing to reach for and it does not work.
+#
+# Only this one package needs it. swt, jface and core.runtime.jobs are not split, so bnd's Import-Package
+# resolves for them and stays derived from the bytecode, which is what the hand-written Require-Bundle list
+# could not keep honest.
+#
+Require-Bundle:           org.eclipse.core.runtime
+Import-Package:           !org.eclipse.core.runtime,*
+-noextraheaders:          true
+# The POM's <description> is the ADR's argument for this module's existence, which is the right place for it
+# and the wrong thing to carry in a manifest header. bnd copies it unless told not to.
+-removeheaders:           Bundle-Description
+]]></bnd>
+        </configuration>
+      </plugin>
+
+      <!-- Ship the manifest bnd generated, instead of the one maven-archiver would invent. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
         <executions>
           <execution>
-            <id>plugin-source</id>
-            <goals>
-              <goal>plugin-source</goal>
-            </goals>
+            <id>default-jar</id>
+            <configuration>
+              <archive>
+                <manifestFile>${project.build.outputDirectory}/META-INF/MANIFEST.MF</manifestFile>
+              </archive>
+            </configuration>
           </execution>
         </executions>
       </plugin>

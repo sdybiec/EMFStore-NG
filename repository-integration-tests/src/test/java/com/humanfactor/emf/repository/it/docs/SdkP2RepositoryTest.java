@@ -64,7 +64,10 @@ class SdkP2RepositoryTest {
     /** Bundle ids in the feature that this project does not build as a Maven module. */
     private static final Set<String> FROM_ELSEWHERE = Set.of(
             "com.vellum.emf.ui",   // an eclipse-plugin module, which is the whole reason this repository exists
-            "com.vellum.rcp.ui",   // likewise: ADR 0020 tier 1, an eclipse-plugin and so not an sdkBundleIds() jar
+            // com.vellum.rcp.ui is NOT here any more. It was, with the reason "an eclipse-plugin and so not an
+            // sdkBundleIds() jar", and ADR 0020's delivery half made that false: it is a plain-Maven module with
+            // a bnd block, so sdkBundleIds() finds it and must find it published — which it is, in the feature,
+            // under the name its own bnd block states.
             "com.vellum.rcp.platform", // and tier 3: OSGi bindings, no UI, same eclipse-plugin reason
             "slf4j.api");          // third-party, and not supplied by the Eclipse platform
 
@@ -116,6 +119,26 @@ class SdkP2RepositoryTest {
     }
 
     /** The OSGi bundle ids this reactor's Maven modules produce — {@code groupId.artifactId}, per the bnd wiring. */
+    /**
+     * The bundle id a module actually produces.
+     *
+     * <p>{@code groupId.artifactId} is what the reactor parent's shared bnd block makes it, and for every
+     * module here but one that is the answer. {@code com.vellum.rcp.ui} overrides
+     * {@code Bundle-SymbolicName} in its own bnd block — it has to, because the SDK feature names it and five
+     * workbench bundles resolve it, and those names predate it becoming a Maven module (ADR 0020). Deriving
+     * the id from the directory therefore reported it as an unpublished bundle called
+     * {@code com.humanfactor.emf.com.vellum.rcp.ui}, which is not a bundle anybody builds.
+     *
+     * <p>So the override is read where it is declared. A module that states its own name is believed; one that
+     * does not gets the shared rule, which is the same answer as before for all of them.
+     */
+    private static String symbolicNameOf(String pomText, Path pom) {
+        Matcher stated = Pattern.compile("Bundle-SymbolicName:\\s*([A-Za-z0-9_.-]+)").matcher(pomText);
+        return stated.find()
+                ? stated.group(1)
+                : "com.humanfactor.emf." + pom.getParent().getFileName();
+    }
+
     private static List<String> sdkBundleIds(Path root) throws IOException {
         List<String> ids = new ArrayList<>();
         try (Stream<Path> poms = Files.walk(root)) {
@@ -125,7 +148,7 @@ class SdkP2RepositoryTest {
                     .toList()) {
                 String text = Files.readString(pom, StandardCharsets.UTF_8);
                 if (declaresPlugin(text)) {
-                    ids.add("com.humanfactor.emf." + pom.getParent().getFileName());
+                    ids.add(symbolicNameOf(text, pom));
                 }
             }
         }
@@ -185,8 +208,15 @@ class SdkP2RepositoryTest {
                 continue; // a Maven jar or a third-party bundle; neither is an eclipse-plugin here
             }
             ours++;
-            if (!Files.readString(module.resolve("pom.xml"), StandardCharsets.UTF_8)
-                    .contains("<artifactId>tycho-source-plugin</artifactId>")) {
+            String modulePom = Files.readString(module.resolve("pom.xml"), StandardCharsets.UTF_8);
+            // EITHER source plugin counts, because there are now two kinds of module under repository-rcp.
+            // tycho-source-plugin is how an eclipse-plugin builds its source bundle; maven-source-plugin is how
+            // a plain-Maven module builds its -sources.jar, and com.vellum.rcp.ui is the first of those to sit
+            // in this directory (ADR 0020). Insisting on the Tycho one reported a module that does ship its
+            // sources as shipping none — the claim this makes is "a bundle in the feature ships its source",
+            // and that is unchanged.
+            if (!modulePom.contains("<artifactId>tycho-source-plugin</artifactId>")
+                    && !modulePom.contains("<artifactId>maven-source-plugin</artifactId>")) {
                 binaryOnly.add(id);
             }
         }

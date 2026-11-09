@@ -73,7 +73,10 @@
         <!-- OSGi bindings with no UI: a credential store and a truststore. Separate from the UI kit so a
              headless OSGi consumer need not pull SWT to get them (ADR 0020 tier 3). -->
         <module>com.vellum.rcp.platform</module>
-        <module>com.vellum.rcp.ui</module>
+        <!-- com.vellum.rcp.ui is NOT here: it became a plain-Maven jar in the default reactor so that
+             release.yml's profile-less deploy publishes it (ADR 0020). bnd gives it the same bundle identity it
+             had, and the SDK feature still names it, so the Tycho tier consumes it through the target
+             definition's Maven location the way it already consumes the four client tiers. -->
         <!-- Before the workbench bundles and before the sample editor, because both consume it: the reusable
              EMF.Edit UI tier, which requires neither the workbench nor org.eclipse.ui. -->
         <module>com.vellum.emf.ui</module>
@@ -148,14 +151,21 @@
                   <target>
                     <macrodef name="requireFresh">
                       <attribute name="module"/>
+                      <!-- Where that module's sources are. Defaulted to the shape every entry had when this
+                           macro was written - a top-level module beside this aggregator, Maven layout - and
+                           overridable because com.vellum.rcp.ui is neither: it sits INSIDE repository-rcp and
+                           keeps the PDE `src` layout it had as a bundle (ADR 0020). Hard-coding the path meant
+                           the one jar whose module lives here could not be watched, which is exactly the
+                           direction SdkJarsAreBundlesTest calls "the bad direction and silent". -->
+                      <attribute name="src" default="${project.basedir}/../@{module}/src/main"/>
                       <sequential>
-                        <available file="${project.basedir}/../@{module}/src/main" type="dir"
+                        <available file="@{src}" type="dir"
                                    property="src.present.@{module}"/>
                         <fail unless="src.present.@{module}"
-                              message="@{module}/src/main is missing, so its freshness cannot be judged - this check would pass on nothing. Update the module list in repository-rcp/pom.xml."/>
+                              message="@{module}'s sources are not at @{src}, so its freshness cannot be judged - this check would pass on nothing. Update the module list in repository-rcp/pom.xml."/>
                         <uptodate property="fresh.@{module}"
                                   targetfile="${settings.localRepository}/com/humanfactor/emf/@{module}/${project.version}/@{module}-${project.version}.jar">
-                          <srcfiles dir="${project.basedir}/../@{module}/src/main" includes="**/*"/>
+                          <srcfiles dir="@{src}" includes="**/*"/>
                         </uptodate>
                         <fail unless="fresh.@{module}"
                               message="@{module} is newer in the working tree than the jar installed in the local repository, or was never installed. The RCP bundles resolve it from there, not from the reactor, so this build would test the installed copy and pass. Run:  mvn -B install -DskipTests"/>
@@ -182,6 +192,12 @@
                     <requireFresh module="repository-clientkit"/>
                     <requireFresh module="repository-clientkit-emf"/>
                     <requireFresh module="repository-clientkit-samples"/>
+                    <!-- The RCP integration kit, which this aggregator contains and does not build: it is a
+                         plain-Maven module in the default reactor (ADR 0020), so the Tycho tier resolves it
+                         from ~/.m2 like the six above and is just as blind to an edit that was never
+                         installed. Its sources are at `src`, not `src/main`. -->
+                    <requireFresh module="com.vellum.rcp.ui"
+                                  src="${project.basedir}/com.vellum.rcp.ui/src"/>
                   </target>
                 </configuration>
               </execution>

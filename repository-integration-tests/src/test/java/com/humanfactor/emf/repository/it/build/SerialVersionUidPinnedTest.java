@@ -115,7 +115,29 @@ class SerialVersionUidPinnedTest {
             // Reached only by EXTLibraryEditPlugin$Implementation in the generated sample-edit module. EMF's core
             // is an ordinary Maven dependency and resolves; this one lives in org.eclipse.emf.common's Eclipse
             // integration, which the target platform supplies and no Maven classpath here carries.
-            "org.eclipse.emf.common.EMFPlugin$EclipsePlugin"));
+            "org.eclipse.emf.common.EMFPlugin$EclipsePlugin",
+
+            // JFACE, reached only by com.vellum.rcp.ui's dialogs and change tree — CommitDialog extends
+            // TitleAreaDialog, MergeWizard/MergeWizardPage extend Wizard/WizardPage, and the change tree's
+            // providers extend LabelProvider, ColumnLabelProvider and ILazyTreeContentProvider.
+            //
+            // They appeared when ADR 0020's delivery half made that module part of the DEFAULT reactor: it was
+            // an eclipse-plugin, built only under the tycho profile, so this scan never saw its classes. Nothing
+            // about them changed — the scan's reach did.
+            //
+            // Acknowledged rather than resolved, and the guard's own first suggestion is the one being declined:
+            // putting JFace on this module's test classpath would also pull the org.eclipse.swt AGGREGATOR,
+            // whose POM declares a dependency on an unresolved ${osgi.platform} property (see
+            // vellum-sdk-emf-swt-editor, which documents the same trap), and SWT itself ships one artifact per
+            // OS/arch. That is a platform-specific, known-broken dependency to add to a headless test module in
+            // order to decide six view classes that are never serialized: no stream, no stored history, nothing
+            // this guard protects. The classes below them are dialogs and viewers.
+            "org.eclipse.jface.dialogs.TitleAreaDialog",
+            "org.eclipse.jface.viewers.ColumnLabelProvider",
+            "org.eclipse.jface.viewers.ILazyTreeContentProvider",
+            "org.eclipse.jface.viewers.LabelProvider",
+            "org.eclipse.jface.wizard.Wizard",
+            "org.eclipse.jface.wizard.WizardPage"));
 
     @Test
     void everySerializableClassPinsItsIdentity() throws Exception {

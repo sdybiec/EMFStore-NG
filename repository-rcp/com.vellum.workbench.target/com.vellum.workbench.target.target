@@ -171,6 +171,24 @@
 				   <version>0.2.3</version>
 				   <type>jar</type>
 			   </dependency>
+			   <!--
+			        The RCP integration kit, which joined this set when it stopped being a Tycho bundle and
+			        became a plain-Maven one (ADR 0020's delivery half). It is the first entry here that the
+			        workbench bundles consume by Import-Package for its OWN packages rather than for
+			        com.humanfactor.emf.repository.*, and the only one whose Bundle-SymbolicName its bnd block
+			        states by hand — com.vellum.rcp.ui, because com.vellum.sdk.feature names it and five
+			        bundles resolve it.
+
+			        missingManifest="error" above is doing real work for this entry in particular: the kit's
+			        manifest used to be written by hand and is now bnd's, so if that wiring is ever dropped
+			        this resolves by name instead of quietly generating something that happens to work.
+			   -->
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>com.vellum.rcp.ui</artifactId>
+				   <version>0.2.3</version>
+				   <type>jar</type>
+			   </dependency>
 		   </dependencies>
 	   </location>
 

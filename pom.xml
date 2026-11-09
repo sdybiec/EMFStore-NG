@@ -55,6 +55,17 @@
     <module>vellum-sdk-emf-swt-editor</module>
     <module>repository-integration-tests</module>
     <module>repository-rcp</module>
+    <!--
+      THE ONE MODULE UNDER repository-rcp THAT IS NOT TYCHO (ADR 0020). It is listed here, from the root, rather
+      than in that aggregator's `modules`, because that aggregator's whole statement is that the default reactor
+      builds nothing in it: leaving its list empty keeps that sentence true and makes this module's exception
+      visible in one place instead of two. Its parent is still repository-rcp, for the Tycho version property
+      its siblings read.
+
+      Here and not in a profile because `release.yml` deploys with no profile: a profile-gated module publishes
+      nothing, which is the whole defect ADR 0020's delivery half is about.
+    -->
+    <module>repository-rcp/com.vellum.rcp.ui</module>
   </modules>
 
   <properties>
@@ -93,6 +104,25 @@
     -->
     <bnd.optional.imports/>
     <maven-source-plugin.version>3.3.1</maven-source-plugin.version>
+
+    <!--
+      THE ECLIPSE PLATFORM, for the one module that binds to it: com.vellum.rcp.ui (ADR 0020).
+
+      From Maven Central and not from a p2 target platform, which is what keeps the default reactor's own
+      invariant intact: `mvn verify` at this root still needs no Eclipse target platform and fetches no p2
+      repository. These are four ordinary jars.
+
+      `swt.fragment` because SWT ships one artifact per OS/arch and there is no portable one — the aggregator
+      that looks portable has a broken POM (see that module). The default is this project's CI and development
+      host; the profiles below name the rest. Every one of these is `provided` in the module, so the choice made
+      here never reaches a consumer's classpath: an adopter supplies their own fragment, exactly as an OSGi host
+      supplies an Import-Package.
+    -->
+    <swt.fragment>org.eclipse.swt.gtk.linux.x86_64</swt.fragment>
+    <swt.version>3.135.0</swt.version>
+    <jface.version>3.40.0</jface.version>
+    <eclipse.jobs.version>3.15.900</eclipse.jobs.version>
+    <eclipse.runtime.version>3.35.0</eclipse.runtime.version>
 
     <!--
       Jetty, in ONE place. It was five: the dependencyManagement block below stated 12.0.16 five times, and a
@@ -581,6 +611,9 @@ Import-Package:       ${bnd.optional.imports}*
           mvn -Pbump -Dnewversion=0.2.1 validate
 
       Everywhere the number lives, from one invocation on any machine — Windows included. The shape is
+      (the manifest count dropped from 13 to 12 when com.vellum.rcp.ui became a plain-Maven module under
+      ADR 0020: bnd derives its Bundle-Version from ${project.version}, so there is no file left to bump and
+      its hand-written MANIFEST.MF was deleted rather than left beside a generated one)
       Cambium's, deliberately, so that two projects one person releases are bumped the same way. What
       differs is how much of the work a plugin can take, and that follows from this project's layout.
 
@@ -590,7 +623,7 @@ Import-Package:       ${bnd.optional.imports}*
       Tycho will not accept a property-valued version for an `eclipse-plugin`. So the work is split by
       who understands the file:
 
-        tycho-versions-plugin  62 files — every pom, 13 MANIFEST.MF, 6 feature.xml/.product. It is the
+        tycho-versions-plugin  61 files — every pom, 12 MANIFEST.MF, 6 feature.xml/.product. It is the
                                only thing that knows those last three are versions at all, and
                                measured here: it moves the three upstream org.eclipse.emf.examples.*
                                bundles' <parent> pointer while leaving their own

@@ -270,7 +270,13 @@ class SdkJarsAreBundlesTest {
                 "no missingManifest=\"error\" location found, so this comparison has nothing on one side");
 
         String rcpPom = Files.readString(root.resolve(Path.of("repository-rcp", "pom.xml")), StandardCharsets.UTF_8);
-        Matcher guarded = Pattern.compile("<requireFresh module=\"([^\"]+)\"/>").matcher(rcpPom);
+        // Not anchored on "/>" any more. It was, and that quietly coupled this scan to the macro taking
+        // exactly ONE attribute: com.vellum.rcp.ui passes a second (its sources are at `src`, not
+        // `src/main`, because it lives inside repository-rcp -- ADR 0020), and the entry became invisible
+        // here while reading perfectly well in the POM. The failure was this test's own "the bad direction
+        // and it is silent", reported against a guard that was in fact watching. What this asserts is
+        // unchanged; it just no longer depends on how many attributes the entry happens to carry.
+        Matcher guarded = Pattern.compile("<requireFresh module=\"([^\"]+)\"").matcher(rcpPom);
         List<String> watched = new ArrayList<>();
         while (guarded.find()) {
             watched.add(guarded.group(1));
