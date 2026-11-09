@@ -35553,3 +35553,80 @@ four before it, through every one of these defects. The anchor moving is the onl
 news; the sweep is the thing that was never going to tell us.
 
 **Windows is green** — last green `f6e9b9f`, 0 ledger entries ago.
+
+## 2026-11-09 — ADR 0020 step 6, decided by measuring it, and the sentence in it that was wrong
+
+Step 6 asks whether to republish the SWT-free display-thread helpers under a coordinate whose packages do not
+say *persistence SDK*. It was written as an open question with three costs to weigh and the explicit note that
+*"doing nothing is also an answer"*. It is now **decided in shape and not scheduled** — and the thing that moved
+it was not an argument, it was reading the file the step is about.
+
+### The sentence that was wrong, and how it was wrong
+
+The step says:
+
+> *"`OneReadAtATime` imports nothing of this SDK: it is a state machine over a `Function`, a `Consumer` and a
+> `BooleanSupplier`."*
+
+Its imports are exactly `java.util.Objects` and three `java.util.function` types, so the sentence checks out
+against the import block. It is still wrong: `OneReadAtATime` takes a **`UiExecutor`** as a constructor
+parameter and holds it as a field. There is no `import` line because the two live in the same package.
+
+**The absence of an import was read as the absence of coupling.** That is the whole error, and it is a good one
+to have on record because the evidence looked complete: an import block is the natural place to check "does
+this depend on us", and for same-package coupling it is silent. The check that works is reading the
+constructor, which costs the same and cannot miss it.
+
+So the cheapest version of step 6 — hand over one self-contained state machine — **does not exist**, and the
+third cost the step left to be weighed ("whether `UiExecutor` goes with it or stays") is not a choice:
+`UiExecutor` goes, because nothing can be given away without it.
+
+### What the measurement settled
+
+| | measured |
+|---|---|
+| what would move | **three types**, not a package — `UiExecutor`, `DirectUiExecutor`, `OneReadAtATime` |
+| their imports | `java.util.function` and `java.util.Objects` only — the set is self-contained |
+| what stays | `KeyValueStore`, `InMemoryKeyValueStore`, `Logger` — host seams, not display-thread helpers, nobody has asked |
+| in-tree cost | **9 files across 7 modules**, in a bundle `com.vellum.sdk.feature` publishes |
+| external cost | a real breaking change, not a rename |
+
+Because only three of the six files in `clientkit.host` move, **the old package survives regardless** — which
+is what makes a compatibility shim natural rather than a leftover nobody wants to own.
+
+### "Unless the old names re-export" is not a thing Java does
+
+The step offers that as a mitigation. Java has no type aliasing, so it cannot be done as written. The nearest
+thing is a deprecated `interface UiExecutor extends <new>.UiExecutor {}`, and checking what it actually buys was
+worth the two minutes:
+
+- `UiExecutor` declares **two** abstract methods (`async`, `sync`), so it is **not** a functional interface and
+  there is no lambda-compatibility question to worry about. I had assumed there was one.
+- An external class that `implements clientkit.host.UiExecutor` keeps compiling **and** stays assignable to the
+  new type, so implementors survive.
+- A caller passing an old-typed value into a new API is fine.
+- The break is **one-directional and narrow**: an external API whose own *parameter* is typed to the old name
+  cannot be handed a new-typed instance.
+
+That is a better mitigation than the step implies and a worse one than "re-export" suggests, which is why it is
+written down as mechanics rather than as a word.
+
+### Why this is recorded as decided rather than built
+
+Asked, and the answer was to settle the shape without spending it. That is the right split here: the open part
+was never the design, it was whether a second published artifact earns its release and bump surface — and that
+is a scheduling call that wants an actual adopter, not a stronger argument. What the record now carries is the
+part that rots if left as prose: the file-level measurement, which was already wrong once.
+
+### What this cannot say
+
+**Nothing was built, so nothing is verified.** No module was created, no type moved, no shim compiled. The
+claim that the three types are self-contained is from their import blocks and the claim about shim semantics is
+from the language rules — neither has been run. If step 6 is ever taken, the first thing to check is the one
+this entry corrects: read the constructors, not the imports.
+
+**And the embedder's situation is unchanged.** They still cannot adopt `OneReadAtATime`, and the test-scoped
+conformance check they built instead still guards against drift without being reuse. Deciding the shape costs
+them nothing and gains them nothing; only the spend would.
+
+**Windows is green** — last green `f6e9b9f`, 1 ledger entries ago.

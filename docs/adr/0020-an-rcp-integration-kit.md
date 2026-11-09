@@ -14,7 +14,10 @@
   shipped surface. Three of the four options this record listed were refuted by measurement rather than
   preference; see *What closing the guard's home found*. The test harness takes the same answer. **Whether the
   kit is API-stable is still open** — the one question in this record that was never about the guard, and
-  `repository-buildscan` has just added a second public surface to it.
+  `repository-buildscan` has just added a second public surface to it. **Plan step 6 is decided in shape and
+  not scheduled**: the SWT-free helpers that would move are three pure-JDK types rather than a package, and
+  moving them is a published breaking change in `repository-clientkit` — measured, with the step's own claim
+  about `OneReadAtATime` corrected there.
 - **Date:** 2026-11-08
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0011](0011-headless-vellum-sdk.md) (the headless SDK this amends — it decides that the
@@ -256,11 +259,42 @@ Staged so that each step is independently useful and the first is the one with t
    is from.
 
    So: publish the SWT-free display-thread helpers under a coordinate whose packages say *UI plumbing* rather
-   than *persistence SDK*. The costs to weigh, none of them settled here — a second published artifact to
-   version and release; a package move that is a breaking change for `repository-clientkit` consumers unless
-   the old names re-export; and whether `UiExecutor`, which `DisplayUiExecutor` implements and the client kit
-   uses for its own reasons, goes with it or stays. Doing nothing is also an answer, and its price is that the
-   layer this record exists to share stays unreachable from the one tier that has asked for it.
+   than *persistence SDK*.
+
+   **The shape is now decided and the spend is not scheduled.** What was open when this step was written was
+   partly a measurement, and the measurement has been taken. One sentence of it was wrong:
+
+   > *"`OneReadAtATime` imports nothing of this SDK: it is a state machine over a `Function`, a `Consumer` and
+   > a `BooleanSupplier`."*
+
+   It is also a state machine over a **`UiExecutor`**, which it takes as a constructor parameter and holds as a
+   field. There is no `import` line for it only because the two share a package — so the absence of an import
+   was read as the absence of coupling. **`OneReadAtATime` therefore cannot move alone**, and the cheapest
+   version of this step, the one the sentence implies, does not exist. That also answers the third cost below
+   rather than leaving it to be weighed: `UiExecutor` goes, because nothing can be given away without it.
+
+   - **What would move is three types, not a package.** `UiExecutor`, `DirectUiExecutor` and `OneReadAtATime`
+     import nothing but `java.util.function` and `java.util.Objects`. The other three files in
+     `clientkit.host` — `KeyValueStore`, `InMemoryKeyValueStore`, `Logger` — are host seams rather than
+     display-thread helpers, nobody has asked for them, and they stay. So the old package survives the move
+     whatever happens, which is what makes the shim below natural rather than a leftover.
+   - **What it would cost in-tree is 9 files across 7 modules** — `repository-client`,
+     `repository-clientkit`, `repository-integration-tests`, `com.vellum.rcp.ui`,
+     `com.vellum.workbench.tests`, `com.vellum.workbench.ui`, `vellum-sdk-emf-swt-editor` — in a bundle
+     `com.vellum.sdk.feature` publishes, so the external half is a real breaking change and not a rename.
+   - **"Unless the old names re-export" is not available in Java**, which has no type aliasing. The nearest
+     thing is a deprecated `interface UiExecutor extends <new>.UiExecutor {}` in the old package, and it is
+     better than it sounds: `UiExecutor` declares **two** abstract methods (`async`, `sync`), so it is not a
+     functional interface and there is no lambda-compatibility question; an external class that
+     `implements clientkit.host.UiExecutor` keeps compiling *and* stays assignable to the new type; and a
+     caller passing the old type into a new API is fine. The break is one-directional and narrow: an external
+     API whose **own parameter** is typed to the old name cannot be handed a new-typed instance.
+
+   **Doing nothing remains an answer and its price is unchanged** — the layer this record exists to share stays
+   unreachable from the one tier that has asked for it, and the embedder keeps the test-scoped conformance
+   check they built instead, which guards against drift and is not reuse. What is no longer open is *what*
+   would move and *what it would cost*; what is still open is whether to spend it, and that is a scheduling
+   decision rather than a design one.
 
 ## What building tier 1 found
 
