@@ -41,6 +41,14 @@ import org.junit.Test;
  * {@code java.io.File}'s job on Windows and is <b>not</b> observable on a POSIX JVM, where {@code /C:/x} is
  * simply a valid path. So {@link #a_windows_style_spec_keeps_its_drive_and_space} asserts the space and the
  * drive letter survive and deliberately does not assert the separator.
+ *
+ * <p>There is a <b>second</b> thing a POSIX run cannot see, and this class shipped broken on it for four days:
+ * {@code File.toURL()} goes through {@code getAbsolutePath()}, which on Windows prepends the current drive. A
+ * relative-to-the-root literal like {@code /home/jane/ws} therefore comes back out of a round trip as
+ * {@code C:\home\jane\ws}, and an expectation written as the same literal differs from it by exactly
+ * {@code C:}. On Linux both sides are drive-less and the asymmetry is invisible — so any expectation compared
+ * against something that has been through an absolutising API has to be absolutised the same way, and
+ * {@link #a_location_url_is_parsed_the_same_way_as_its_spec} is the one case here that does.
  */
 public class AWorkspacePathWithASpaceStillResolvesTest {
 
@@ -93,13 +101,23 @@ public class AWorkspacePathWithASpaceStillResolvesTest {
         assertNull("a null URL", PlatformLocations.toPath((URL) null));
     }
 
+    /**
+     * The {@code URL} overload agrees with the {@code String} one, on a URL built the way Equinox builds one.
+     *
+     * <p>The expectation is <b>absolutised</b>, and that is the whole of what this test got wrong when it was
+     * written: {@code File.toURL()} calls {@code getAbsolutePath()}, so on Windows the URL carries the current
+     * drive and the resolved path reads {@code C:\home\jane\My Workspace\ws} while a bare literal reads
+     * {@code \home\jane\My Workspace\ws}. {@code getAbsoluteFile()} is identity on a POSIX JVM, which is why
+     * nothing here could notice; on Windows it is the drive the URL already picked up.
+     */
     @Test
     public void a_location_url_is_parsed_the_same_way_as_its_spec() throws Exception {
+        File workspace = new File("/home/jane/My Workspace/ws");
         @SuppressWarnings("deprecation") // the constructor Equinox uses, which is the point of the test
-        URL asEquinoxBuildsIt = new File("/home/jane/My Workspace/ws").toURL();
+        URL asEquinoxBuildsIt = workspace.toURL();
 
         assertEquals("a URL built the way Equinox builds one must resolve back to the same directory",
-                new File("/home/jane/My Workspace/ws").toPath(),
+                workspace.getAbsoluteFile().toPath(),
                 PlatformLocations.toPath(asEquinoxBuildsIt));
     }
 

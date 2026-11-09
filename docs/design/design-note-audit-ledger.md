@@ -34259,3 +34259,117 @@ not.** This is three cases over one method, not a policy of covering kit dialogs
 remains covered by behaviour (does the right branch run) rather than by appearance.
 
 **Windows is unchanged** — last green `cb712df`, 32 ledger entries ago.
+
+## 2026-11-09 — the Windows gap stopped being bookkeeping: two of my defects were live in it at once
+
+A human ran a Windows build of the workbench today and it failed twice in a row, on two unrelated defects I had
+introduced, four days apart, both of which had passed every check this repository has. That is the first Windows
+signal on this branch in a long time, and what it bought is not two fixes — it is a measurement of the gap.
+
+### The two defects, and the one property they share
+
+**One** was yesterday's, from ADR 0020 tier 2: two class javadocs still named pre-move packages in
+`{@link}`s, fixed in `e0fb7164`. On a clean build an unresolvable `{@link}` is a warning. On an **incremental**
+build over output from before the move, the old class is still sitting in a bundle that no longer exports its
+package, so the same link is an access-restriction **error**. It needed a stale `target/classes` to show itself.
+
+**Two** is this entry's, from `e82edd1f` on 2026-11-05 — the commit that consolidated the Eclipse location
+parse into `PlatformLocations`. `AWorkspacePathWithASpaceStillResolvesTest` round-trips a workspace through a
+URL built the way Equinox builds one:
+
+```java
+URL asEquinoxBuildsIt = new File("/home/jane/My Workspace/ws").toURL();
+
+assertEquals(new File("/home/jane/My Workspace/ws").toPath(),      // expected
+        PlatformLocations.toPath(asEquinoxBuildsIt));              // actual
+```
+
+`File.toURL()` goes through `getAbsolutePath()`, which on Windows prepends the current drive. So the actual side
+comes back `C:\home\jane\My Workspace\ws` and the expected side is a bare `\home\jane\My Workspace\ws`. They
+differ by exactly `C:`, which is what the reporter's output said. On a POSIX JVM both sides are drive-less and
+the asymmetry does not exist. **The production code is correct**; `PlatformLocations.toPath` absolutises nothing
+and the drive came from `File.toURL()`, which is the API under test.
+
+The shared property is the one worth recording: **both defects require a condition this container cannot
+produce.** There a stale `target/classes`; here a JVM with drive letters. `clean verify` on Linux is
+*structurally* unable to see either — and `clean verify` on Linux is the entirety of what I can run.
+
+### The fix is a change of form, not a patched constant
+
+```java
+File workspace = new File("/home/jane/My Workspace/ws");
+URL asEquinoxBuildsIt = workspace.toURL();
+
+assertEquals(workspace.getAbsoluteFile().toPath(), PlatformLocations.toPath(asEquinoxBuildsIt));
+```
+
+`getAbsoluteFile()` is identity on POSIX and is the drive on Windows — i.e. the expectation is now derived from
+*the same absolutisation the API under test performs* rather than from a literal that happens to agree on one
+platform. That distinction is the whole fix: a literal expectation is a second implementation of the thing being
+tested, and this one implemented it for one OS.
+
+### Where the miss actually happened, which is not where I would have guessed
+
+That test class already has a section headed **"What is asserted and what is only reasoned"**, whose entire job
+is to enumerate what a POSIX run cannot observe about Windows. It names one such thing — `java.io.File`'s
+leading-slash-before-drive normalisation (`/C:/x` → `C:\x`), and says the test deliberately does not assert the
+separator. It was right about that one. **There were two, and it listed one.**
+
+A section that exists to enumerate the platform's blind spots, with an incomplete enumeration, reads as
+complete — to a later reader and to its own author on the next edit. So the durable repair is in that section
+rather than in the assertion: the second blind spot is now written down beside the first.
+
+This is the **same shape as yesterday's miss**, one layer up. There, the sweep grep I used to find leftover
+fully-qualified references ended in `| grep -v "^.*: *\*"` to drop javadoc noise, and both stale references were
+on javadoc continuation lines — I filtered out precisely the lines containing the bug. Here, a prose enumeration
+of platform blind spots omitted precisely the blind spot that bit. **Both times the precaution covered the
+neighbourhood of the defect and not the defect**, and both times it produced a confident report.
+
+### What the gap costs, now that there is a number on it
+
+The status line at the foot of every entry has read "unchanged — last green `cb712df`" for about thirty entries.
+It is easy to read that as bookkeeping. It is not: it is a window in which Windows-only defects accumulate
+without any signal, and today's build found **two live at once**, introduced one and four days ago respectively.
+The surfacing event was a person running a build. No check in this repository was involved, and none could have
+been.
+
+That is the honest framing of this branch's verification posture, and it is not improved by either fix.
+
+### A guard I considered and am not writing
+
+The mechanical form would be: *refuse a test that compares a path literal against a value that has been through
+an absolutising API*. I am not writing it. It needs a hand-maintained list of absolutising APIs
+(`File.toURL`, `File.toURI`, `getAbsolutePath`, `Path.toUri`, `toAbsolutePath`, …), it cannot tell which side of
+an `assertEquals` is the expectation, and it would be a heuristic with an opt-out list — which is the shape this
+project declines, for the reasons the `NoTestAssertsATautologyTest` entry gives. A grep for the pattern across
+the tree found **exactly one instance**, the one fixed here; three other path literals in the same file compare
+unabsolutised against unabsolutised and are correct on both platforms.
+
+What is transferable is a habit and it is specific: **when a test's own javadoc enumerates what this platform
+cannot observe, that list is the one place the enumeration has to be complete** — because every reader after
+you, including you, will treat it as the answer to "what might differ over there".
+
+| | result |
+|---|---|
+| rcp tier, `clean verify` | 152 tests, 0 failures — 6 / **142** / 3 / 1 across the four test bundles |
+| the class in question | 8 cases, all green on POSIX |
+| tree-wide scan for the pattern | 1 instance, fixed |
+| the full gate, immediately before this change | all 54 checks pass |
+
+The per-bundle split is written out because the single total has been quoted loosely in recent entries: the
+"142" those entries carried is `com.vellum.workbench.tests` alone, not the tier. Both numbers are in the table
+so neither reading can be mistaken for the other.
+
+### What this entry cannot say
+
+**It cannot say the fix works on Windows.** Nothing here has been run on Windows; what is established is that
+`getAbsoluteFile()` is identity on this platform (the eight cases still pass) and that the expectation is now
+computed by the same API that produced the value it is compared against, rather than by a literal. The next
+Windows build is the test, and until one runs, both of today's fixes are reasoned rather than measured on the
+platform they are for.
+
+**And it cannot say these were the only two.** Two were found because a build stopped twice; a build stops at the
+first error in a module, so a third defect behind either of these would not have been reported. The gap is a
+window, not a queue, and emptying the two reports does not empty the window.
+
+**Windows is no longer unchanged, and the anchor does not move, because the build that ran was red** — twice, on the two defects above, one fixed in `e0fb7164` and one here, neither re-run there yet; last green `cb712df`, 33 ledger entries ago.
