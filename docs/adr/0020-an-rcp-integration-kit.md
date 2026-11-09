@@ -225,6 +225,39 @@ Staged so that each step is independently useful and the first is the one with t
      and it is driven by `com.vellum.workbench.minimal.tests`, so it is known to work rather than illustrative.
      The README points at it. A second example would have been a copy whose only distinction was being new.
 
+5. **A bounded read, for a view something drives** — `OneReadAtATime` and an injected executor, the two things
+   the section above names as present in the embedder's version and absent here. **Built, and in
+   `repository-clientkit` rather than in this kit**, which is where the question *"how would this be tested?"*
+   put it: every rule is about sequencing and none of them mentions a widget, so the state machine sits over
+   `UiExecutor` and a `BooleanSupplier`, and `ViewRefresh.drivenInto` is the three lines that bind it to a
+   `Control`. ADR 0004 had already decided that; the first attempt at a test located the decision, which is
+   cheaper than an argument about layering. The ledger entry carries the rules, the defect the accessor
+   reintroduced and the hand falsification.
+
+   *Nothing in this tree drives it. The workbench's views are asked, not driven — which is why `ViewRefresh`
+   was enough here, and why the embedder built this and we did not. It has a caller downstream; that is the
+   point of shipping it and it is not the same as having one here.*
+6. **An identity for the SWT-free half that is not the persistence SDK's.** **Not started.** A packaging
+   decision rather than a refactor, and listed as a step because the measurement that argues for it now
+   exists.
+
+   The embedder tried to adopt step 5 and could not. Their architecture rule — enforced in bytecode and again
+   by a sweep of every `src/main/java` file — permits the name `com.humanfactor.emf.repository..` in exactly
+   two of their packages, the ones that own persistence and migration. `OneReadAtATime` imports nothing of
+   this SDK: it is a state machine over a `Function`, a `Consumer` and a `BooleanSupplier`. **Its package name
+   is the whole obstacle**, and the rule it trips is one that every careful consumer of a persistence SDK has
+   some version of. What they built instead is a test-scoped conformance check driving both state machines
+   through one scenario table — which guards against drift and is not reuse, and which on its first run found
+   a rule they had and this kit did not: rule 4, now in `OneReadAtATime`, because their defect is the one it
+   is from.
+
+   So: publish the SWT-free display-thread helpers under a coordinate whose packages say *UI plumbing* rather
+   than *persistence SDK*. The costs to weigh, none of them settled here — a second published artifact to
+   version and release; a package move that is a breaking change for `repository-clientkit` consumers unless
+   the old names re-export; and whether `UiExecutor`, which `DisplayUiExecutor` implements and the client kit
+   uses for its own reasons, goes with it or stays. Doing nothing is also an answer, and its price is that the
+   layer this record exists to share stays unreachable from the one tier that has asked for it.
+
 ## What building tier 1 found
 
 Two guards derived something from the old layout, and both broke in ways worth recording because neither was a
@@ -380,6 +413,11 @@ their side and is the agenda for the next tier:
   second.
 - **An injected executor.** `ViewRefresh` schedules its own `Job`, which a plain widget test cannot drive.
   Theirs takes the executor, and that is what makes their part tests deterministic.
+
+**Both are now built — and adoption turned out not to be the deletion this paragraph assumed, for a reason
+neither bullet saw.** Their architecture rule forbids their UI tier from naming `com.humanfactor.emf.repository`
+at all, so what blocks reuse is the package the helper is published under and not anything it depends on. Plan
+step 6 is that finding; step 5 is the two bullets above.
 
 ## What this record does not decide
 

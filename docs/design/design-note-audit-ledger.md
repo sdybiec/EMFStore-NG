@@ -34728,3 +34728,105 @@ it is not the same as having one here.
 test opens a `Display` and drives it, for the reason the relocation was about.
 
 **Windows is unchanged** — last green `7867342`, 2 ledger entries ago.
+
+## 2026-11-09 — the fourth rule came from the consumer, and the check that found it reads a jar
+
+`OneReadAtATime` shipped with three rules and a fourth it should have had: it kept the previous key's answer on
+screen until the next read landed. The rule is now in the class, and neither its content nor the way it was
+found came from this repository.
+
+### The rule, and why it is the default rather than an option
+
+**The embedder's lyrics pane held the previous track's words while the next track's read was in the air.** They
+fixed it in their own copy some time ago. A view showing stale data under a current label is worse than an empty
+one: it is wrong rather than absent, and it reads as correct — a user has no way to tell "these are not the
+words to this song" from "these are the words to this song". Through a busy library the window is seconds, not
+frames.
+
+So the clear is unconditional and immediate, and a caller that would genuinely rather keep the old answer
+visible has to say so. **None has asked**, which is why there is no flag: the shape of the API is a claim about
+which mistake is cheaper, and inventing the option before anybody wants it would publish both answers and
+commit to neither.
+
+### `showing != null` is the whole difference between a push API and a pull one
+
+The condition reads `showing != null && !Objects.equals(wanted, showing)`, and the first half was learned by
+writing the tests rather than reasoned about. The original this rule comes from is **pull-based**: it cleared a
+field, and the clear was invisible until the caller next looked, so the bare comparison was correct there. Here
+the clear **is** a render. Without the guard the very first ask paints `nothing` before anything has landed, and
+four keys arriving during one in-flight read paint four more — five spurious blanks across the suite.
+
+Worth keeping as a general shape: **porting a condition between a pull API and a push API is not a translation
+of the condition.** The predicate was right in both places and only one of them had a side effect, which is not
+something reading the original tells you.
+
+### Falsified by hand, both halves, and again no manifest row
+
+Committed first, then broken, per this repository's rule about backups.
+
+Disabling the rule outright (`false &&`) fails by name:
+
+```
+takesAStaleAnswerOffAtOnceRatherThanWhenItsReplacementLands:122
+  cleared at once, not when b lands ==> expected: <[nothing]> but was: <[]>
+```
+
+Dropping only `showing != null` fails **five** of the nine, which is the more interesting result: the guard is
+not a tidying detail but load-bearing for rules 1, 2 and 3 as well —
+`readsOnceForAKeyAndNotAgainWhileItIsShowing` gains a leading blank,
+`holdsOneReadInTheAirAndCoalescesEverythingBehindIt` gains five, and `rendersNothingOnceTheViewHasGone` paints
+into a view it should not have touched. A condition whose removal breaks three neighbouring rules is one no
+reviewer would have flagged by eye.
+
+**No row in `falsification-manifest.tsv`**, on the same criterion as the entry above: both assertions name the
+defect in their own failure messages, over a class with one caller and no other route in. That file says such a
+test decays slowly and a row on it mostly buys reassurance.
+
+### A conformance check across two repositories compares against the installed jar
+
+This is the finding worth the most to the next person. The embedder built a test that drives **both** state
+machines — theirs and this one — through a single scenario table and compares what each shows after every step.
+On its first run it reported a divergence on rule 4 that did not exist at that moment: their source had the
+rule, this source had just gained it, and the check was reading the **installed** `repository-clientkit` jar,
+which `mvn test` never refreshes.
+
+So a cross-repository conformance check has a failure mode neither of a normal test's two: it can report a
+divergence that is an artefact of `~/.m2` rather than of either codebase, and the message looks exactly like a
+real divergence because the two machines genuinely answered differently. The remedy is `install` and not
+`test`, and the check's own documentation now says so — but the general lesson is that **a test comparing
+against a published artefact is dated, and nothing in its output says what date.** Freshness guards in this
+repository exist for precisely this, and they guard this tree's modules; nothing can guard the other tree's view
+of them.
+
+### And the plan grew two steps, one of which is a packaging decision
+
+ADR 0020 now carries steps 5 and 6. Step 5 is the bounded read and the injected executor — the two things the
+record's *"the reimplementation this record predicted, found"* section named as present in their version and
+absent here, now built.
+
+Step 6 is the thing that paragraph got wrong, and it is a product decision rather than a refactor. It assumed
+adoption on their side would be a deletion once the two gaps closed. **It will not be, for a reason that has
+nothing to do with the gaps: their architecture rule forbids their UI tier from naming
+`com.humanfactor.emf.repository` at all** — enforced in bytecode and again by a sweep of every `src/main/java`
+file. `OneReadAtATime` imports nothing of this SDK; it is a state machine over a `Function`, a `Consumer` and a
+`BooleanSupplier`. **The package name is the whole obstacle.** Publishing the SWT-free helpers under a
+coordinate whose packages say *UI plumbing* rather than *persistence SDK* is what would make adoption possible,
+and the costs — a second artefact to version, a package move that breaks `repository-clientkit` consumers unless
+the old names re-export, and where `UiExecutor` lives — are named in the step and settled by nobody yet.
+
+That rule is not exotic. Any consumer who draws a line around their persistence SDK has some version of it, so
+**this is a general objection to shipping reusable UI plumbing under a persistence coordinate**, discovered
+through one embedder rather than specific to them.
+
+### What this cannot say
+
+**Nothing in this tree drives the class**, unchanged from the entry above: `drivenInto` still has no caller
+here, and now rule 4 has none either. The rule is proven against a test's clock and against the embedder's
+report of the defect, not against a window in this repository.
+
+**And the conformance check lives in their tree.** If this class drifts from theirs, their suite says so and
+this one does not — which is the right side for it to be on, because the comparison is only meaningful where
+both implementations are reachable, but it means a green default reactor here is not evidence that the two
+machines still agree.
+
+**Windows is unchanged** — last green `7867342`, 3 ledger entries ago.
