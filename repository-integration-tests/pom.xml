@@ -23,6 +23,17 @@
 
   <dependencies>
     <dependency>
+      <!--
+        The build-scan library (ADR 0020), which used to be three classes in this module's it.build package.
+        It moved out so an adopter can run the freeze guard against their own application; this module is still
+        its first and heaviest consumer, and the nine display-thread assertions — two of which name this
+        repository's own classes — deliberately stayed here rather than going with it.
+      -->
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-buildscan</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-core</artifactId>
     </dependency>

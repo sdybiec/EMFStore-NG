@@ -34856,3 +34856,123 @@ correct or not by nobody's measurement. An audit over all of them is one loop an
 written; what stops it is the append-only rule, since most of what it would find must not be fixed.
 
 **Windows is unchanged** — last green `7867342`, 3 ledger entries ago.
+
+## 2026-11-09 — the freeze guard's home, decided by measuring the guard rather than by preferring a package
+
+ADR 0020 carried one unresolved decision through four tiers: where the display-thread freeze guard lives, so an
+adopter can run it against their own application. The record listed three options — a test fragment, a
+`com.vellum.rcp.ui.guards` bundle, a documented recipe — and picked none. It is now a **test-scoped Maven
+artifact**, `repository-buildscan`, and no bundle. Three of the four options were refuted by measurement.
+
+### Why it stayed open, and what it was actually waiting for
+
+It read as a packaging preference, and a packaging preference has no evidence that would settle it. It was
+really waiting on four facts, none of which anybody had looked up:
+
+1. **The engine's inputs were already parameters.** `CallGraph.over(roots, ourNames, cutting, elsewhere,
+   linkingStores)` is exactly the configuration an adopter needs — because tier 2's prefix widening had already
+   forced display-side scope to stop being a literal. So publishing was a **visibility change, not a design**.
+   The cost the record feared ("`CallGraph` and `ClassFile` acquire users outside this repository") is real and
+   bounded: what went public is the surface four in-repo callers already used.
+2. **No jar reading is needed, and this is the one that nearly killed it.** I spent real effort on the worry
+   that an adopter's Vellum dependency is a *jar*, so a graph from their handlers could not reach a blocking
+   call inside it — and concluded, for a while, that the recipe was the only honest answer. The refutation was
+   sitting in our own configuration: **this project's primitive is `java/net/http/HttpClient#send`, a JDK class
+   that is never among the scanned roots.** The graph already terminates on a *reference* in scanned bytecode.
+   An adopter names a Vellum API method and it works unchanged.
+3. **The engine is not RCP-specific**, which refutes the name the record proposed. Four callers here, and three
+   — `SerialVersionUidPinnedTest`, `SerializableScan`, `SessionListenerCallbacksMarshalTest` — have nothing to
+   do with the display thread. `com.vellum.rcp.ui.guards` would have misfiled a general build-scan library.
+4. **A test-scoped Maven dependency dissolves the objection the record raised**, and that option exists only
+   because the kit became a Maven jar hours earlier. It is opt-in, reaches no runtime, and is invisible to
+   `SdkJarsAreBundlesTest`, `SdkP2RepositoryTest` and the target platform **by construction**: all three key off
+   the bnd plugin and this module declares none. No exception list, which is what the two bundle-shaped options
+   would both have needed.
+
+Fact 2 is the transferable one. **A reachability question's hard case can be answered by looking at what the
+existing configuration already does, rather than by reasoning about what it would have to do.** I was one grep
+from the answer and spent a long time not running it.
+
+### What the move forced, which is the part that earned its keep
+
+Two things were wrong in a way that only publishing could expose.
+
+**`CompiledOutput` asserted through JUnit.** The new module's POM states that it has no dependencies — because
+it lands on an adopter's test classpath and we do not get to choose what is on it — and the very first compile
+failed on `org.junit.jupiter.api`. That is a contract catching its own violation at the first opportunity. It
+now returns the stale list as data and throws `IllegalStateException`; **nothing in the library asserts**, which
+is also what lets this project keep its nine assertions outside the shipped artifact.
+
+**And its failure message named `repository-rcp/pom.xml`.** A remedy telling adopters to build a module they do
+not have, inside a class we were about to hand them. The remedy is a parameter now, and the project-specific
+half lives in `SerializableScan.REBUILD` where it is true.
+
+Neither was a defect while the class was private. Both were latent, and the thing that found them was moving
+the file — not review, and not any test.
+
+### The nine assertions stayed, and are now the test of the shipped surface
+
+`DisplayThreadRule` is the reusable half: config in, inventory and a two-way verdict out. What stayed in
+`repository-integration-tests` is this project's configuration, its two acknowledgement files, and the nine
+assertions — two of which name our own classes (`MergeWizard#performFinish`,
+`UpdateHandler`/`WorkbenchAutoUpdateReactions`) and would fail for everybody else.
+
+They now **drive the published surface rather than a private copy of it**, which buys something specific: if a
+release left something an adopter needs package-private, our own build stops compiling, and if it changed an
+answer, the inventory moves. It reads **four**, unchanged.
+
+### Falsified, in both directions, through the new path
+
+The two in-test positive controls passing is not enough — they prove the cut and the store-link rule still
+fire, not that the rewritten `verdict()` still refuses anything. So, two hand injections against a committed
+tree, each reverted with `git checkout HEAD --` and proven exact with `cmp`:
+
+| injection | expected | result |
+|---|---|---|
+| delete a real inventory line | reported as **appeared** | 1 failure, names the entry and its chain |
+| add a fictional entry | reported as **gone** | 1 failure, names the entry |
+
+One failure each, not three, so both are discriminating rather than catching everything.
+
+### Two wrong turns worth recording
+
+**I made two dead methods public by accident.** The visibility change was scripted over every package-private
+member, which was right for the 40 that four callers use and wrong for `CallGraph.classNames()` and
+`declares()` — unused before the move and unused after. A blanket script on the exact dimension whose cost had
+just held a decision open for three tiers. They are back to package-private, with the reason beside them.
+
+**And I wrote a dead constant to anchor a comment.** When the cut moved to the library I left behind a
+`private static final String CUT_MOVED_TO_THE_LIBRARY` purely so a paragraph had something to hang on — and in
+doing so stole the javadoc of the method below it. Caught by re-reading my own diff rather than by any check,
+because nothing fails on it. The paragraph belongs in the `rule(...)` javadoc that already explains the move.
+
+**I also overclaimed the status line**, writing "nothing in this record is open" while the API-stability
+question was still in the same section I had just edited. Corrected, and made more precise than it was before:
+closing the guard's home **enlarged** that question rather than leaving it alone, because there are now two
+public surfaces awaiting it and they do not obviously deserve the same answer — the kit is runtime code an
+adopter calls, the build-scan library is test infrastructure whose consumers can pin a version.
+
+| | result |
+|---|---|
+| the three build scans | 15 tests, 0 failures, through the shipped surface |
+| display-thread inventory | **four**, unchanged |
+| falsification | 2 injections, 1 failure each, both reverted exactly |
+| new public API | `CallGraph`, `ClassFile`, `CompiledOutput`, `DisplayThreadRule`; 2 methods deliberately not |
+| new module's dependencies | none, enforced by its own first compile |
+
+### What this cannot say
+
+**No adopter has run it.** The configuration is exercised by exactly one caller, which is us, so the parameters
+are proven *sufficient for this project's shape* and for no other. The most likely thing to be wrong is an
+input nobody here needs — an application whose display-side code is one prefix, or whose backgrounding utility
+is an instance method rather than a public static, which `publicStaticsOf` would silently return empty for. The
+floor assertions would catch the empty cut here; an adopter has no floor until they write one, and the README
+does not currently tell them to.
+
+**And it cannot say the rule is right for an adopter's primitive.** Ours is a socket write at the bottom of our
+own transport. An adopter naming a Vellum API method is naming a call whose cost depends on what that method
+does — `commit` blocks, an accessor may not — so the inventory they get is only as meaningful as that choice.
+That is a judgement the library takes as a parameter and cannot check, and it is the one place where "run our
+guard" is weaker than it sounds.
+
+**Windows is green** — last green `7867342`, 4 ledger entries ago.

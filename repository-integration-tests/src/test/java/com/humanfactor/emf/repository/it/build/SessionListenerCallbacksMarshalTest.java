@@ -1,5 +1,9 @@
 package com.humanfactor.emf.repository.it.build;
 
+import com.humanfactor.emf.repository.buildscan.CallGraph;
+import com.humanfactor.emf.repository.buildscan.ClassFile;
+import com.humanfactor.emf.repository.buildscan.CompiledOutput;
+
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -99,7 +103,7 @@ class SessionListenerCallbacksMarshalTest {
         List<Path> modules = declaredWorkbenchModules();
         assumeTrue(!modules.isEmpty(), "the workbench bundles are not compiled, so there are no callbacks to "
                 + "ask this of. Run `mvn -DskipTests -Ptycho -f repository-rcp/pom.xml verify` first.");
-        CompiledOutput.requireFresh(repoRoot(), modules);
+        CompiledOutput.requireFresh(repoRoot(), modules, SerializableScan.REBUILD);
 
         CallGraph graph = graph(modules);
         Set<CallGraph.Ref> callbacks = callbacks(graph);
@@ -130,7 +134,7 @@ class SessionListenerCallbacksMarshalTest {
     void everyDeclaredMarshallingHelperIsStillCalledBySomething() throws IOException {
         List<Path> modules = declaredWorkbenchModules();
         assumeTrue(!modules.isEmpty(), "the workbench bundles are not compiled.");
-        CompiledOutput.requireFresh(repoRoot(), modules);
+        CompiledOutput.requireFresh(repoRoot(), modules, SerializableScan.REBUILD);
         CallGraph graph = graph(modules);
 
         List<String> unused = ours(marshals()).stream()

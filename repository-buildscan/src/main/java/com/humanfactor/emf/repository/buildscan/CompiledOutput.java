@@ -1,6 +1,4 @@
-package com.humanfactor.emf.repository.it.build;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
+package com.humanfactor.emf.repository.buildscan;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -39,7 +37,7 @@ import java.util.stream.Stream;
  * surface with no such guard, and the rule had been written into the design ledger three times as something a
  * reader must remember — then arrived on someone else's machine, where that helps nobody.
  */
-final class CompiledOutput {
+public final class CompiledOutput {
 
     private CompiledOutput() {
     }
@@ -56,7 +54,26 @@ final class CompiledOutput {
      * reach {@code target/classes} — which is both Maven's layout ({@code src/main/java}) and Tycho's
      * ({@code src}) without needing to know which.
      */
-    static void requireFresh(Path repoRoot, List<Path> modules) throws IOException {
+    public static void requireFresh(Path repoRoot, List<Path> modules, String remedy) throws IOException {
+        List<String> stale = stale(repoRoot, modules);
+        if (!stale.isEmpty()) {
+            throw new IllegalStateException(
+                    "these modules' compiled output is OLDER THAN THEIR SOURCES, so this scan would grade code "
+                            + "that is not in the tree and would do it confidently. Rebuild and run it again:\n"
+                            + remedy + "\nStale:\n  " + String.join("\n  ", stale));
+        }
+    }
+
+    /**
+     * The same question as {@link #requireFresh}, answered as <b>data</b>: one complaint per module whose
+     * {@code target/classes} is older than its own sources, empty when every module is fresh.
+     *
+     * <p>This is the form to call from anything that is not a test. Nothing in this library asserts or depends
+     * on an assertion library — see this module's POM for why that is a contract rather than a convenience —
+     * so a caller that wants a failure either uses {@code requireFresh} and catches nothing, or asserts on this
+     * list with whatever framework it already has.
+     */
+    public static List<String> stale(Path repoRoot, List<Path> modules) throws IOException {
         List<String> stale = new ArrayList<>();
         for (Path module : modules) {
             Path classes = module.resolve("target").resolve("classes");
@@ -76,14 +93,7 @@ final class CompiledOutput {
                         + repoRoot.relativize(newestSource));
             }
         }
-        assertEquals(List.of(), stale,
-                "these modules' compiled output is OLDER THAN THEIR SOURCES, so this scan would grade code that "
-                        + "is not in the tree and would do it confidently. Rebuild and run it again:\n"
-                        + "  mvn -B -ntp install -DskipTests\n"
-                        + "  mvn -DskipTests -Ptycho -f repository-rcp/pom.xml verify   (the workbench is "
-                        + "Tycho-only and does NOT build in the default reactor — it is declared after this "
-                        + "module, so a plain `mvn test` reaches here with the previous build's bytecode)\n"
-                        + "Stale:\n  " + String.join("\n  ", stale));
+        return stale;
     }
 
     /** The most recently modified file under {@code tree} with {@code suffix}, skipping {@code excluding}. */

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.2.3</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>repository-buildscan</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Vellum SDK (build-scan library)</name>
+  <description>Reads compiled output and answers questions about it: a constant-pool class reader, a call graph
+    that attributes lambdas to the method that forked them, and a freshness check that refuses to grade stale
+    bytecode. Published so that an adopter can run Vellum's own freeze guard against their application instead
+    of reimplementing it — ADR 0020's one open decision, settled here.
+
+    THE ONE RULE THIS SHIPS is in the rcp subpackage: no code reachable from a display-thread entry point may
+    reach a blocking transport call, except where the project has acknowledged it in a checked-in file. That is
+    the rule the Vellum Workbench runs against itself, with the project-specific inputs as parameters rather
+    than as literals, which is what makes it runnable by somebody else.
+
+    WHY THIS IS NOT AN OSGi BUNDLE, deliberately and checked by its absence from every SDK guard: it is
+    test-scoped infrastructure. Shipping it as a plugin in com.vellum.sdk.feature would put a bytecode reader in
+    the install of every adopter, which is the objection ADR 0020 raised against shipping the guard at all. A
+    test-scoped Maven dependency is opt-in, reaches no runtime, and is why that objection no longer applies.
+    SdkJarsAreBundlesTest and SdkP2RepositoryTest both key off the bnd plugin, so declaring no bnd block is what
+    keeps this module out of the feature, the target platform and the p2 repository — by construction rather
+    than by an exception list.</description>
+
+  <!--
+    NO DEPENDENCIES, and that is a contract rather than an accident. This is handed to adopters whose test
+    classpath we do not control, so it is pure JDK: no JUnit, no assertion library, no logging. Every type here
+    returns data and asserts nothing, which is also what lets the Vellum Workbench keep its own nine assertions
+    (several of them about this repository's own class names) in repository-integration-tests where they belong.
+
+    Adding a dependency here puts it on the test classpath of every adopter. Don't.
+  -->
+
+  <build>
+    <plugins>
+      <!--
+        A source jar. Not for the p2 reason the SDK bundles have one — this module is not published to p2 — but
+        because the reason to use this rather than write your own is the arguments in the javadoc, and a
+        bytecode reader nobody can read is a black box doing something subtle.
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-source-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+
+</project>

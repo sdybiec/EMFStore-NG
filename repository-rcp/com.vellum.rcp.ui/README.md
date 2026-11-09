@@ -67,18 +67,61 @@ The Vellum Workbench's own protection against this whole class of bug is a deriv
 display thread. It asserts that list against `display-thread-transport-calls.txt` **in both directions** — a new
 line is a freeze nobody meant to add, a line that goes is a fix.
 
-**That guard is not shipped in this bundle**, and where it should live is an open question in ADR 0020 (a test
-fragment, its own bundle, or a documented recipe). If you copy it:
+**You can run that guard against your own application, and you should not copy it.** The reusable half is
+published separately, as a **test-scoped** Maven artifact — deliberately not a plugin in the SDK feature, so a
+bytecode reader never lands in your install:
+
+```xml
+<dependency>
+  <groupId>com.humanfactor.emf</groupId>
+  <artifactId>repository-buildscan</artifactId>
+  <version><!-- the version of the kit you depend on --></version>
+  <scope>test</scope>
+</dependency>
+```
+
+It has **no dependencies of its own** — not even a test framework — because it goes on your test classpath and
+we do not get to choose what is on it. So nothing in it asserts: `DisplayThreadRule` returns the inventory and
+a two-way verdict, and the assertion, its message and its tolerances are yours.
+
+```java
+var rule = DisplayThreadRule.over(new DisplayThreadRule.Config(
+        myCompiledOutputDirs,
+        List.of("com/example/"),                       // whose callees the graph follows
+        List.of("com/example/ui/"),                    // which of them is display-side code
+        DisplayThreadRule.publicStaticsOf(myCompiledOutputDirs,
+                List.of("com/vellum/rcp/ui/BackgroundWork", "com/vellum/rcp/ui/ViewRefresh")),
+        detachedDeclarations,                          // see detached-callbacks.txt, below
+        "com/humanfactor/emf/repository/api/RepositoryEndpoint", "commit",   // YOUR blocking call
+        true));
+
+var verdict = rule.verdict(Files.readAllLines(myAcknowledgedFile));
+// assert verdict.agrees(), with rule.chains(verdict.appeared()) in the message
+```
+
+Two things about that configuration are worth knowing, because both look like problems and are not.
+
+**Your blocking primitive does not have to be inside a jar you can scan.** Ours is
+`java/net/http/HttpClient#send` — a JDK class, never among the scanned roots. The graph terminates on a
+*reference* in your bytecode, so naming a Vellum API method works identically and no jar reading is involved.
+Pick the operation whose cost you care about; if your own code opens sockets too, run the rule twice.
+
+**Your acknowledged file starts empty.**
 
 > **`display-thread-transport-calls.txt` is a template, not content.** The copy in this repository names *our*
 > four acknowledged entries. Yours starts **empty** and fills with yours. An adopter who keeps our lines will
 > see the guard fail on entries that do not exist in their application and conclude the guard is broken.
 
 The same applies to `detached-callbacks.txt`, which declares the points where a callback legitimately leaves the
-display thread. And one thing to get right if you do copy it: the guard's scope is a **list of package
+display thread — each line is a claim about a framework method's contract, so it is worth a file with a reason
+per line rather than a literal in a test. And one thing to get right: the scope is a **list of package
 prefixes**. Ours is `com/vellum/workbench/` plus `com/vellum/rcp/`. Code outside those prefixes is not watched —
 which we learned by moving `BackgroundWork` out of the first one and silently losing coverage of it for a
 commit.
+
+What is *not* shipped is this project's nine assertions, two of which name our own classes. They stayed in
+`repository-integration-tests`, and they drive the published surface rather than a private copy of it — so if a
+release broke something an adopter needs, our own build stops compiling.
 
 ## A starter host
 

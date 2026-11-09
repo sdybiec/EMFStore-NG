@@ -1,5 +1,8 @@
 package com.humanfactor.emf.repository.it.build;
 
+import com.humanfactor.emf.repository.buildscan.ClassFile;
+import com.humanfactor.emf.repository.buildscan.CompiledOutput;
+
 import java.io.IOException;
 import java.io.Serializable;
 import java.nio.file.Files;
@@ -29,6 +32,21 @@ import java.util.stream.Stream;
  * reported a clean tree, which is exactly what a broken scan and a healthy tree have in common.
  */
 final class SerializableScan {
+
+    /**
+     * How <em>this</em> repository rebuilds stale compiled output, passed to
+     * {@link CompiledOutput#requireFresh} by every build scan here.
+     *
+     * <p>It lives in this module and not in the library because it is not true anywhere else. The text was a
+     * literal inside {@code CompiledOutput} until that class moved into {@code repository-buildscan} to be
+     * published (ADR 0020), at which point a remedy naming {@code repository-rcp/pom.xml} became advice this
+     * project was giving to adopters about a module they do not have. The parameter is the fix, and this is the
+     * one place the project-specific half is written down.
+     */
+    static final String REBUILD = "  mvn -B -ntp install -DskipTests\n"
+            + "  mvn -DskipTests -Ptycho -f repository-rcp/pom.xml verify   (the workbench is Tycho-only and "
+            + "does NOT build in the default reactor — it is declared after this module, so a plain `mvn test` "
+            + "reaches here with the previous build's bytecode)";
 
     enum Verdict { YES, NO, UNKNOWN }
 

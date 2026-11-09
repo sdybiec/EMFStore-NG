@@ -8,9 +8,13 @@
   types, so they move with tier 3 — see *Plan*. **Tier 3 split into two destinations and handed a third to ADR
   0011**: `com.vellum.rcp.platform` takes the OSGi-but-not-UI bindings, the UI kit takes the plaintext guard, and
   the SWT-free session plumbing is 0011 phase 2's, which settles the overlap this record flagged as open.
-  **Tier 4 delivered the kit README and declined the rest on evidence** — see *Plan*. The guard was
-  **deliberately left behind, and where it lives is still open** — the one decision this record carries
-  unresolved, which the test harness is waiting on too.
+  **Tier 4 delivered the kit README and declined the rest on evidence** — see *Plan*. **The guard's home is now
+  settled: a test-scoped Maven artifact, `repository-buildscan`, and no bundle** — the engine plus one
+  parameterised `DisplayThreadRule`, with this project's nine assertions staying behind and now driving the
+  shipped surface. Three of the four options this record listed were refuted by measurement rather than
+  preference; see *What closing the guard's home found*. The test harness takes the same answer. **Whether the
+  kit is API-stable is still open** — the one question in this record that was never about the guard, and
+  `repository-buildscan` has just added a second public surface to it.
 - **Date:** 2026-11-08
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0011](0011-headless-vellum-sdk.md) (the headless SDK this amends — it decides that the
@@ -419,16 +423,62 @@ neither bullet saw.** Their architecture rule forbids their UI tier from naming 
 at all, so what blocks reuse is the package the helper is published under and not anything it depends on. Plan
 step 6 is that finding; step 5 is the two bullets above.
 
+## What closing the guard's home found
+
+The question stayed open for three tiers because it looked like a packaging preference. It was not: four
+measurements decided it, and three of them refuted options this record had listed as plausible.
+
+**The engine's inputs were already parameters, so publishing was a visibility change and not a design.**
+`CallGraph.over(roots, ourNames, cutting, elsewhere, linkingStores)` is exactly the configuration an adopter
+needs, because tier 2's prefix widening had already forced the display-side scope to stop being a literal. The
+cost this record feared — "`CallGraph` and `ClassFile` acquire users outside this repository" — is real but
+bounded: what became public is the surface four in-repo callers already used, minus two methods.
+
+**No jar reading is needed, which was the objection nobody had written down and the one that would have killed
+it.** The natural worry is that an adopter's Vellum dependency is a jar, so a graph from their handlers could
+not reach a blocking call inside it. It does not have to: this project's own primitive is
+`java/net/http/HttpClient#send`, a **JDK** class that is never among the scanned roots, so the graph already
+terminates on a *reference* in scanned bytecode rather than on a body. An adopter names the Vellum operations
+they must not call on the display thread and the engine works unchanged.
+
+**The engine is not RCP-specific, which refutes the `com.vellum.rcp.ui.guards` name this record proposed.** It
+has four callers here and three of them — `SerialVersionUidPinnedTest`, `SerializableScan`,
+`SessionListenerCallbacksMarshalTest` — have nothing to do with the display thread. A bundle named for the RCP
+kit would have misfiled a general build-scan library, and a bundle of any name would have landed in the install
+of every adopter who wanted none of it, which is the objection this record raised in the first place.
+
+**And a test-scoped Maven dependency makes that objection disappear**, which is only true since the kit became a
+Maven jar. It is opt-in, reaches no runtime, and is invisible to `SdkJarsAreBundlesTest`, `SdkP2RepositoryTest`
+and the target platform *by construction* rather than through an exception list — all three key off the bnd
+plugin, and this module declares none. **So the test harness takes the same answer** this record said it would:
+whatever SWTBot infrastructure ships, ships this way, and never into a p2 install.
+
+**What is shipped and what deliberately is not.** `repository-buildscan` holds the engine and one rule,
+`DisplayThreadRule`, which is the reusable half: config in, inventory and a two-way verdict out. The nine
+assertions stay in `repository-integration-tests`, two of them naming this repository's own classes — and they
+are now also the test of the shipped surface, since they drive it and the inventory still reads **four**. Two
+smaller things fell out of the move: `CompiledOutput` asserted through JUnit, which a library handed to an
+adopter's test classpath must not do, so it now returns the stale list and throws instead; and its failure
+message named `repository-rcp/pom.xml`, which was this project giving adopters advice about a module they do not
+have, so the remedy is a parameter.
+
 ## What this record does not decide
 
 **Whether the kit is API-stable.** An SDK bundle invites dependents, and nothing here commits to keeping
 `BackgroundWork`'s four shapes or `MergeActions`' two methods unchanged. That is a separate decision and it
 should be taken before the first external adopter, not after.
 
-**Whether the guard belongs in a shipped bundle at all.** It is test-scoped infrastructure that reads compiled
-output; shipping it means an integrator runs it against their own bundles, which is the point, but it also means
-`CallGraph` and `ClassFile` acquire users outside this repository. A test fragment, a separate
-`com.vellum.rcp.ui.guards` bundle, and a documented recipe are all plausible and this record picks none.
+*Closing the guard's home made this question bigger rather than leaving it alone, which is worth saying here
+rather than only in the ledger.* `repository-buildscan` publishes `CallGraph`, `ClassFile`, `CompiledOutput`
+and `DisplayThreadRule`, and an adopter's build breaks if any of their signatures move — so there are now two
+public surfaces awaiting this decision and they do not obviously deserve the same answer. The kit is
+application code an adopter calls at runtime; the build-scan library is test infrastructure whose consumers are
+all opt-in and can pin a version. **This is the only thing in this record still open.**
+
+~~**Whether the guard belongs in a shipped bundle at all.**~~ **Decided: it belongs in a test-scoped Maven
+artifact, `repository-buildscan`, and in no bundle.** The three options this record listed — a test fragment, a
+`com.vellum.rcp.ui.guards` bundle, a documented recipe — were all written before the kit became a Maven jar, and
+measuring the guard settled it against all three. See *What closing the guard's home found* below.
 
 **Whether 0011's phase 2 and this ADR's step 3 are one piece of work.** They overlap on `RepositoryConnector`
 and `RepositorySession`. Someone should decide which record owns them before either is started, because lifting

@@ -1,5 +1,10 @@
 package com.humanfactor.emf.repository.it.build;
 
+import com.humanfactor.emf.repository.buildscan.CallGraph;
+import com.humanfactor.emf.repository.buildscan.ClassFile;
+import com.humanfactor.emf.repository.buildscan.CompiledOutput;
+import com.humanfactor.emf.repository.buildscan.rcp.DisplayThreadRule;
+
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -142,23 +147,18 @@ class DisplayThreadTransportCallsTest {
 
     @Test
     void everyWorkbenchEntryPointThatCanReachTheNetworkIsOneThisProjectHasAcknowledged() throws IOException {
-        CallGraph graph = graph(true);
-        Set<CallGraph.Ref> found = displayThreadEntryPoints(graph);
-
-        List<String> acknowledged = lines(inventoryFile());
-        List<String> current = found.stream().map(CallGraph.Ref::toString).toList();
-
-        Set<String> appeared = new TreeSet<>(current);
-        appeared.removeAll(acknowledged);
-        Set<String> gone = new TreeSet<>(acknowledged);
-        gone.removeAll(current);
+        DisplayThreadRule rule = rule(true);
+        DisplayThreadRule.Verdict verdict = rule.verdict(lines(inventoryFile()));
+        List<String> current = verdict.current();
+        Set<String> appeared = verdict.appeared();
+        Set<String> gone = verdict.gone();
 
         assertEquals(Set.of(), appeared,
                 "these workbench entry points can reach the network from the display thread and are not in "
                         + INVENTORY + ". Each one freezes the workbench for the length of a server round trip: "
                         + "move the call off the thread (BackgroundWork, or a job where a modal dialog would be "
                         + "wrong), and if that is not this commit's business, say so by adding the line.\n\n"
-                        + chains(graph, found, appeared)
+                        + rule.chains(appeared)
                         + "\nPaste this as the whole file:\n\n" + String.join("\n", current) + "\n");
         assertEquals(Set.of(), gone,
                 "these entries of " + INVENTORY + " no longer reach the network from the display thread, which "
@@ -178,7 +178,8 @@ class DisplayThreadTransportCallsTest {
      */
     @Test
     void theGraphIsCompleteEnoughForTheQuestionToMeanAnything() throws IOException {
-        CallGraph graph = graph(true);
+        DisplayThreadRule rule = rule(true);
+        CallGraph graph = rule.graph();
         List<Path> declared = declaredJavaModules();
         List<String> uncompiled = declared.stream()
                 .filter(m -> !Files.isDirectory(m.resolve("target").resolve("classes")))
@@ -197,7 +198,7 @@ class DisplayThreadTransportCallsTest {
         assertTrue(graph.methodCount() >= FEWEST_PLAUSIBLE_METHODS,
                 "parsed only " + graph.methodCount() + " methods, under the floor of "
                         + FEWEST_PLAUSIBLE_METHODS + "; the method table is no longer being read.");
-        assertFalse(graph.seeds(this::isBlockingPrimitive).isEmpty(),
+        assertFalse(graph.seeds(rule::isBlockingPrimitive).isEmpty(),
                 "no method in this project calls " + BLOCKING_OWNER + "." + BLOCKING_CALL + ", so nothing blocks "
                         + "and every entry point is clean. Either the transport stopped waiting on the JDK client "
                         + "or the primitive moved — in which case move it here.");
@@ -219,8 +220,8 @@ class DisplayThreadTransportCallsTest {
      */
     @Test
     void takingTheBackgroundingAwayPutsMoreEntryPointsOnTheList() throws IOException {
-        Set<CallGraph.Ref> cut = displayThreadEntryPoints(graph(true));
-        Set<CallGraph.Ref> uncut = displayThreadEntryPoints(graph(false));
+        Set<CallGraph.Ref> cut = rule(true).entryPoints();
+        Set<CallGraph.Ref> uncut = rule(false).entryPoints();
         assertTrue(uncut.size() > cut.size(),
                 "the inventory is the same size (" + cut.size() + ") whether or not work handed to "
                         + UTILITIES + " is credited to the thread it runs on. So either nothing in the workbench "
@@ -253,8 +254,9 @@ class DisplayThreadTransportCallsTest {
      */
     @Test
     void everyCallbackThisGraphStopsFollowingIsOneDeclaredToRunElsewhere() throws IOException {
-        CallGraph graph = graph(true);
-        Set<CallGraph.Ref> reaching = graph.reaching(this::isBlockingPrimitive);
+        DisplayThreadRule rule = rule(true);
+        CallGraph graph = rule.graph();
+        Set<CallGraph.Ref> reaching = graph.reaching(rule::isBlockingPrimitive);
         // Reachable FROM the workbench, not merely written in it. The detachment that keeps CommitHandler off
         // the inventory is SyncEngine's `drainExecutor.execute(this::drainOutbox)`, three modules away in the
         // kit — so scoping this to workbench-authored detachments would have declared the executors unused and
@@ -312,9 +314,10 @@ class DisplayThreadTransportCallsTest {
      */
     @Test
     void takingAwayTheStoreLinkPutsTheStoredCallbacksBackOnTheList() throws IOException {
-        CallGraph linked = graph(true, true);
-        Set<CallGraph.Ref> with = displayThreadEntryPoints(linked);
-        Set<CallGraph.Ref> without = displayThreadEntryPoints(graph(true, false));
+        DisplayThreadRule linkedRule = rule(true, true);
+        CallGraph linked = linkedRule.graph();
+        Set<CallGraph.Ref> with = linkedRule.entryPoints();
+        Set<CallGraph.Ref> without = rule(true, false).entryPoints();
         Set<CallGraph.Ref> retired = new TreeSet<>(without);
         retired.removeAll(with);
 
@@ -342,58 +345,36 @@ class DisplayThreadTransportCallsTest {
     // ---------------------------------------------------------------------------------------------------------
 
     /**
-     * Workbench methods that reach the blocking primitive and that nothing in the workbench calls.
+     * This project's configuration of the <b>shipped</b> rule, which is why the assertions above compute almost
+     * nothing themselves.
      *
-     * <p>The second half is what turns a path into an entry point. Every method along the way reaches the wire —
-     * {@code HistoryBrowserView.applyRows} as much as the handler that led to it — and listing all of them would
-     * make the inventory a transcript of the call graph instead of a list of places the workbench freezes.
+     * <h2>What moved out, and what deliberately did not</h2>
+     * {@link DisplayThreadRule}, {@link CallGraph}, {@link ClassFile} and {@link CompiledOutput} are published
+     * as {@code repository-buildscan}, so an application built on {@code com.vellum.rcp.ui} can run this same
+     * rule against its own bundles — ADR 0020's one open decision. What could move was every line true of any
+     * application, and the reason it could is that the engine's inputs were already parameters rather than
+     * literals. What stayed is this method, the inputs above, the two acknowledgement files, and the nine
+     * assertions — two of which name this repository's own classes and would fail for everybody else.
      *
-     * <p>Lambda bodies are excluded here and not because they are safe. One handed to the utility is detached, so
-     * nothing calls it and it would read as an entry point; one handed to anything else is <em>not</em> detached,
-     * so its creator is on the list and the lambda itself would be a duplicate of it. Either way the method that
-     * decided is the one worth naming.
+     * <p>So these assertions are also the test of the shipped surface. If publishing had left something they
+     * need package-private they would not compile, and if it had changed an answer the inventory would move;
+     * it reads four either way.
+     *
+     * <p>The cut went with the rule for the same reason — every public static of every {@link #UTILITIES} entry,
+     * read off the classes rather than written down, is now {@code DisplayThreadRule.publicStaticsOf}, because
+     * an adopter's utilities are named in their own config and read exactly the same way. One thing changed in
+     * that move: {@code 0x0001} became {@code ClassFile.ACC_PUBLIC}, having been a magic number sitting beside
+     * a named {@code ACC_STATIC} in the same boolean.
      */
-    private Set<CallGraph.Ref> displayThreadEntryPoints(CallGraph graph) {
-        Set<CallGraph.Ref> reaching = graph.reaching(this::isBlockingPrimitive);
-        Set<CallGraph.Ref> workbench = new TreeSet<>(reaching.stream()
-                .filter(m -> isDisplaySide(m.owner())).toList());
-        Set<CallGraph.Ref> entryPoints = new TreeSet<>();
-        for (CallGraph.Ref method : workbench) {
-            if (!graph.isLambdaBody(method) && !graph.calledFromAny(method, workbench)) {
-                entryPoints.add(method);
-            }
-        }
-        return entryPoints;
-    }
-
-    /** The call chain from each named entry point through to the socket, which is the actionable half. */
-    private String chains(CallGraph graph, Set<CallGraph.Ref> found, Set<String> named) {
-        StringBuilder text = new StringBuilder();
-        for (CallGraph.Ref entry : found) {
-            if (!named.contains(entry.toString())) {
-                continue;
-            }
-            List<CallGraph.Ref> chain = graph.pathTo(entry, this::isBlockingPrimitive);
-            text.append("  ").append(chain.stream().map(DisplayThreadTransportCallsTest::shortly).toList())
-                    .append('\n');
-        }
-        return text.toString();
-    }
-
-    private static String shortly(CallGraph.Ref method) {
-        String owner = method.owner().substring(method.owner().lastIndexOf('/') + 1);
-        return owner + "." + method.name();
-    }
-
-    private boolean isBlockingPrimitive(ClassFile.Call call) {
-        return BLOCKING_OWNER.equals(call.owner()) && BLOCKING_CALL.equals(call.name());
+    private DisplayThreadRule rule(boolean credited) throws IOException {
+        return rule(credited, true);
     }
 
     private CallGraph graph(boolean credited) throws IOException {
-        return graph(credited, true);
+        return rule(credited).graph();
     }
 
-    private CallGraph graph(boolean credited, boolean linkingStores) throws IOException {
+    private DisplayThreadRule rule(boolean credited, boolean linkingStores) throws IOException {
         List<Path> modules = declaredJavaModules();
         List<Path> roots = compiledOutputOf(modules);
         assumeTrue(roots.stream().anyMatch(r -> r.toString().contains("com.vellum.workbench.ui")),
@@ -402,40 +383,14 @@ class DisplayThreadTransportCallsTest {
                         + "The workbench is Tycho-only and does not build in the default reactor: run "
                         + "`mvn -DskipTests -Ptycho -f repository-rcp/pom.xml verify` first, which is what the "
                         + "rcp-resolve workflow does before this check.");
-        CompiledOutput.requireFresh(repoRoot(), modules);
-        return CallGraph.over(roots, OURS, credited ? cutMethods(roots) : Set.of(),
-                new TreeSet<>(lines(detachedFile())), linkingStores);
+        CompiledOutput.requireFresh(repoRoot(), modules, SerializableScan.REBUILD);
+        return DisplayThreadRule.over(new DisplayThreadRule.Config(roots, OURS, DISPLAY_SIDE,
+                credited ? DisplayThreadRule.publicStaticsOf(roots, UTILITIES) : Set.of(),
+                new TreeSet<>(lines(detachedFile())), BLOCKING_OWNER, BLOCKING_CALL, linkingStores));
     }
 
 
     /**
-     * Every public static method of every {@link #UTILITIES} entry — the cut, read off the classes rather than
-     * written down.
-     *
-     * <p>An overload added to either is covered by existing; a renamed utility empties this set, and the test
-     * above is what notices.
-     */
-    private Set<CallGraph.Ref> cutMethods(List<Path> roots) throws IOException {
-        Set<CallGraph.Ref> cut = new TreeSet<>();
-        for (Path root : roots) {
-            for (String utilityName : UTILITIES) {
-                Path file = root.resolve(utilityName + ".class");
-                if (!Files.exists(file)) {
-                    continue;
-                }
-                ClassFile utility = ClassFile.read(file);
-                for (ClassFile.Method method : utility.methods) {
-                    boolean publicStatic = (method.access() & ClassFile.ACC_STATIC) != 0
-                            && (method.access() & 0x0001) != 0;
-                    if (publicStatic && !method.isLambdaBody()) {
-                        cut.add(new CallGraph.Ref(utility.name, method.name(), method.descriptor()));
-                    }
-                }
-            }
-        }
-        return cut;
-    }
-
     /**
      * Every module's compiled output, Tycho bundles included — minus the test bundles.
      *

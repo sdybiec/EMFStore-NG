@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.it.build;
+package com.humanfactor.emf.repository.buildscan;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -35,13 +35,20 @@ import java.util.Set;
  * creates the lambda is the nearest one before the {@code invokestatic} that consumes it. Sorting or de-duplicating
  * this list destroys that.
  */
-final class ClassFile {
+public final class ClassFile {
 
-    static final int ACC_INTERFACE = 0x0200;
-    static final int ACC_STATIC = 0x0008;
-    static final int ACC_SYNTHETIC = 0x1000;
-    static final int ACC_ENUM = 0x4000;
-    static final int ACC_MODULE = 0x8000;
+    /**
+     * Named because {@link Method#isPublicStatic} needed it and the one caller that asked the same question
+     * wrote {@code 0x0001} inline, beside a named {@code ACC_STATIC} — half the test spelled out and half a
+     * magic number, in the same boolean.
+     */
+    public static final int ACC_PUBLIC = 0x0001;
+
+    public static final int ACC_INTERFACE = 0x0200;
+    public static final int ACC_STATIC = 0x0008;
+    public static final int ACC_SYNTHETIC = 0x1000;
+    public static final int ACC_ENUM = 0x4000;
+    public static final int ACC_MODULE = 0x8000;
 
     /**
      * How a call reaches its target, which decides whether the hierarchy has to be consulted — plus
@@ -55,7 +62,7 @@ final class ClassFile {
      * saw, because a listener field was assigned two statements earlier. A {@code STORE} between the two stops
      * the backward scan, which is the whole of the fix.
      */
-    enum Kind { STATIC, VIRTUAL, SPECIAL, INTERFACE, DYNAMIC, STORE }
+    public enum Kind { STATIC, VIRTUAL, SPECIAL, INTERFACE, DYNAMIC, STORE }
 
     /**
      * One call instruction. For {@link Kind#DYNAMIC} the target is the bootstrap's <em>implementation</em> method
@@ -73,24 +80,29 @@ final class ClassFile {
      *            without it. Null for every other kind, for a concatenation bootstrap, and for a site whose
      *            descriptor returns something other than an object type
      */
-    record Call(Kind kind, String owner, String name, String descriptor, String sam) {
+    public record Call(Kind kind, String owner, String name, String descriptor, String sam) {
     }
 
     /** One declared method, with its calls in bytecode order. Abstract and native methods have no calls. */
-    record Method(int access, String name, String descriptor, List<Call> calls) {
+    public record Method(int access, String name, String descriptor, List<Call> calls) {
 
-        boolean isLambdaBody() {
+        public boolean isLambdaBody() {
             return name.startsWith("lambda$");
+        }
+
+        /** Whether this method is both {@code public} and {@code static} — the shape a utility's cut is made of. */
+        public boolean isPublicStatic() {
+            return (access & ACC_STATIC) != 0 && (access & ACC_PUBLIC) != 0;
         }
     }
 
     /** Internal name ({@code com/example/Foo}), as the constant pool spells it. */
-    final String name;
-    final String superName;
-    final List<String> interfaces;
-    final int accessFlags;
-    final Set<String> fieldNames;
-    final List<Method> methods;
+    public final String name;
+    public final String superName;
+    public final List<String> interfaces;
+    public final int accessFlags;
+    public final Set<String> fieldNames;
+    public final List<Method> methods;
 
     private ClassFile(String name, String superName, List<String> interfaces, int accessFlags,
                       Set<String> fieldNames, List<Method> methods) {
@@ -102,21 +114,21 @@ final class ClassFile {
         this.methods = methods;
     }
 
-    boolean pinsSerialVersionUid() {
+    public boolean pinsSerialVersionUid() {
         return fieldNames.contains("serialVersionUID");
     }
 
     /** A record's identity is fixed by its components, so it is exempt; the marker is its superclass. */
-    boolean isRecord() {
+    public boolean isRecord() {
         return "java/lang/Record".equals(superName);
     }
 
-    boolean isInterfaceEnumOrSynthetic() {
+    public boolean isInterfaceEnumOrSynthetic() {
         return (accessFlags & (ACC_INTERFACE | ACC_ENUM | ACC_SYNTHETIC | ACC_MODULE)) != 0;
     }
 
     /** Reads {@code file}, or returns null when it is not a class file this parser understands. */
-    static ClassFile read(Path file) throws IOException {
+    public static ClassFile read(Path file) throws IOException {
         ByteBuffer b = ByteBuffer.wrap(Files.readAllBytes(file)); // big-endian, which is the class file's order
         if (b.remaining() < 10 || b.getInt() != 0xCAFEBABE) {
             return null;

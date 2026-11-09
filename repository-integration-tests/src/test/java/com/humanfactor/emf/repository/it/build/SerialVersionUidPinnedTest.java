@@ -1,5 +1,8 @@
 package com.humanfactor.emf.repository.it.build;
 
+import com.humanfactor.emf.repository.buildscan.ClassFile;
+import com.humanfactor.emf.repository.buildscan.CompiledOutput;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -246,7 +249,7 @@ class SerialVersionUidPinnedTest {
     private static SerializableScan scan() throws IOException {
         Path root = repoRoot();
         List<Path> modules = SerializableScan.modulesWithClasses(root);
-        CompiledOutput.requireFresh(root, modules);
+        CompiledOutput.requireFresh(root, modules, SerializableScan.REBUILD);
         return new SerializableScan(root, modules);
     }
 

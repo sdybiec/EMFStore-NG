@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.it.build;
+package com.humanfactor.emf.repository.buildscan;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -100,10 +100,10 @@ import java.util.stream.Stream;
  * and so is anything in a module whose output is absent — which is why {@link #unresolved()} exists and why
  * callers are expected to fail on it rather than report a smaller answer.
  */
-final class CallGraph {
+public final class CallGraph {
 
     /** A method, as the constant pool spells it: internal class name, method name, descriptor. */
-    record Ref(String owner, String name, String descriptor) implements Comparable<Ref> {
+    public record Ref(String owner, String name, String descriptor) implements Comparable<Ref> {
 
         @Override
         public int compareTo(Ref other) {
@@ -141,12 +141,12 @@ final class CallGraph {
     }
 
     /** Every functional value rule 3 detached from its creator. */
-    List<Detachment> detachments() {
+    public List<Detachment> detachments() {
         return detached;
     }
 
     /** Every edge rule 4 drew: the stored callbacks, and where their holder runs each one. */
-    List<StoreLink> storeLinks() {
+    public List<StoreLink> storeLinks() {
         return storeLinks;
     }
 
@@ -163,7 +163,7 @@ final class CallGraph {
      * @param linkingStores whether rule 4 runs — false builds the graph that leaves a constructor-stored callback
      *                 with no caller at all, which is only useful for asking what that rule is worth
      */
-    static CallGraph over(List<Path> roots, List<String> ourNames, Set<Ref> cutting, Set<String> elsewhere,
+    public static CallGraph over(List<Path> roots, List<String> ourNames, Set<Ref> cutting, Set<String> elsewhere,
                           boolean linkingStores) throws IOException {
         Map<String, ClassFile> classes = new TreeMap<>();
         int read = 0;
@@ -245,7 +245,7 @@ final class CallGraph {
      * things that can hide a round trip from this scan</b> — and a list computed from the tree is answerable,
      * where the prose version ("a lambda handed to a scheduler is invisible") is not.
      */
-    record Detachment(Ref creator, Ref target, Ref consumer) {
+    public record Detachment(Ref creator, Ref target, Ref consumer) {
     }
 
     /**
@@ -260,7 +260,7 @@ final class CallGraph {
      * @param callback the implementation method the constructor was given
      * @param sam      the functional-interface method both sides are joined through
      */
-    record StoreLink(Ref invoker, Ref callback, String sam) {
+    public record StoreLink(Ref invoker, Ref callback, String sam) {
 
         @Override
         public String toString() {
@@ -396,7 +396,7 @@ final class CallGraph {
     }
 
     /** Every method that reaches a call matching {@code primitive}, including the ones that make it directly. */
-    Set<Ref> reaching(Predicate<ClassFile.Call> primitive) {
+    public Set<Ref> reaching(Predicate<ClassFile.Call> primitive) {
         Set<Ref> found = new TreeSet<>(seeds(primitive));
         Deque<Ref> pending = new ArrayDeque<>(found);
         while (!pending.isEmpty()) {
@@ -410,7 +410,7 @@ final class CallGraph {
     }
 
     /** Everything callable from a method {@code from} accepts, following edges forwards. */
-    Set<Ref> reachableFrom(Predicate<Ref> from) {
+    public Set<Ref> reachableFrom(Predicate<Ref> from) {
         Set<Ref> found = new TreeSet<>(bodies.keySet().stream().filter(from).toList());
         Deque<Ref> pending = new ArrayDeque<>(found);
         while (!pending.isEmpty()) {
@@ -424,7 +424,7 @@ final class CallGraph {
     }
 
     /** The methods that make a {@code primitive} call themselves — the seed of {@link #reaching}. */
-    Set<Ref> seeds(Predicate<ClassFile.Call> primitive) {
+    public Set<Ref> seeds(Predicate<ClassFile.Call> primitive) {
         Set<Ref> seeds = new TreeSet<>();
         bodies.forEach((method, calls) -> {
             if (calls.stream().anyMatch(primitive)) {
@@ -443,7 +443,7 @@ final class CallGraph {
      * the diagnosis and the only way to tell a real path from an artefact of the hierarchy analysis — which is
      * how the first run's oddest-looking entries were confirmed rather than argued about.
      */
-    List<Ref> pathTo(Ref from, Predicate<ClassFile.Call> primitive) {
+    public List<Ref> pathTo(Ref from, Predicate<ClassFile.Call> primitive) {
         Set<Ref> seeds = seeds(primitive);
         Map<Ref, Ref> cameFrom = new HashMap<>();
         cameFrom.put(from, null);
@@ -468,7 +468,7 @@ final class CallGraph {
     }
 
     /** One call instruction and the method whose body makes it. */
-    record Site(Ref in, ClassFile.Call call) {
+    public record Site(Ref in, ClassFile.Call call) {
         @Override public String toString() {
             return in + " calls " + call.owner() + "#" + call.name();
         }
@@ -485,7 +485,7 @@ final class CallGraph {
      * dataflow. {@code SessionListenerCallbacksMarshalTest} is built on that and could not have been while the
      * seam it checks took a raw {@code Runnable}.
      */
-    List<Site> callsMatching(Predicate<ClassFile.Call> predicate) {
+    public List<Site> callsMatching(Predicate<ClassFile.Call> predicate) {
         List<Site> found = new ArrayList<>();
         bodies.forEach((method, calls) -> calls.stream().filter(predicate)
                 .forEach(call -> found.add(new Site(method, call))));
@@ -493,26 +493,36 @@ final class CallGraph {
     }
 
     /** Whether any method in {@code candidates} calls {@code target}. */
-    boolean calledFromAny(Ref target, Set<Ref> candidates) {
+    public boolean calledFromAny(Ref target, Set<Ref> candidates) {
         return backward.getOrDefault(target, Set.of()).stream().anyMatch(candidates::contains);
     }
 
-    boolean isLambdaBody(Ref method) {
+    public boolean isLambdaBody(Ref method) {
         return method.name().startsWith("lambda$");
     }
 
     /** Our own classes a call named but no root supplied — the graph's own statement that it is incomplete. */
-    Set<String> unresolved() {
+    public Set<String> unresolved() {
         return unresolved;
     }
 
-    int classFilesRead() {
+    public int classFilesRead() {
         return classesRead;
     }
 
-    int methodCount() {
+    public int methodCount() {
         return bodies.size();
     }
+
+    /*
+     * These two are package-private DELIBERATELY, and were nearly published by accident.
+     *
+     * Making this class public (ADR 0020) was done by a script over every package-private member, because the
+     * four in-repo callers used nearly all of them. These two they do not use at all — they were unused before
+     * the move too — so publishing them would have added API with no consumer to a surface whose cost is the
+     * reason the decision took three tiers. Left at their original visibility instead of deleted: an unused
+     * accessor on a graph is a plausible affordance, and removing one is a separate judgement from publishing it.
+     */
 
     Set<String> classNames() {
         return classes.keySet();

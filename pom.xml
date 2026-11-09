@@ -53,6 +53,13 @@
     <module>repository-clientkit-testkit</module>
     <module>repository-clientkit-cli</module>
     <module>vellum-sdk-emf-swt-editor</module>
+    <!--
+      The build-scan library (ADR 0020). Before repository-integration-tests because that module's build guards
+      are its first consumer, and published as a plain jar because it is handed to adopters: it is the one
+      module here that ships test-scoped infrastructure rather than product code. It declares no bnd block on
+      purpose — see its own POM — which is what keeps it out of the SDK feature and the p2 repository.
+    -->
+    <module>repository-buildscan</module>
     <module>repository-integration-tests</module>
     <module>repository-rcp</module>
     <!--
@@ -214,6 +221,11 @@
   <dependencyManagement>
     <dependencies>
 			<!-- Intra-reactor modules, version-managed so a module depends on a sibling without a version. -->
+      <dependency>
+        <groupId>com.humanfactor.emf</groupId>
+        <artifactId>repository-buildscan</artifactId>
+        <version>${project.version}</version>
+      </dependency>
       <dependency>
         <groupId>com.humanfactor.emf</groupId>
         <artifactId>repository-core</artifactId>
