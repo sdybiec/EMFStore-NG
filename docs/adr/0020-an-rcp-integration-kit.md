@@ -18,8 +18,11 @@
   guard recomputes it from the compiled output — and **`com.vellum.ui.host` is promised stable** on top of
   that, with its signatures in a hand-written `published-api-promise.txt`, its package exported at **1.0.0**
   independently of the 0.2.x bundle, and a subset check that a re-baseline does not satisfy.
-  `com.vellum.rcp.ui` and `repository-buildscan` are visible and unpromised — visibility and stability turned
-  out to be two questions, which is why one dump and one hand-written file do what three policies would not.
+  `com.vellum.rcp.ui`, `repository-buildscan` and the four client tiers are visible and unpromised — visibility
+  and stability turned out to be two questions, which is why one dump and one hand-written file do what three
+  policies would not. **The scope this record argued for was then overruled**: the client tiers are pinned too,
+  seven modules and 6,033 lines, and the guard was changed rather than enlarged — a failure classifies the
+  difference and leads with removals, and the anti-vacuity floor is per module as well as global.
   **Plan step 6 is built**: the SWT-free display-thread helpers are `com.vellum.ui.host`, a module with no
   dependencies at all, with deprecated names left in `repository-clientkit` for the two of the three that were
   in `v0.2.2` — and the publication fact that decides which those are had to be re-verified, because the
@@ -539,9 +542,10 @@ differently:
   of the 0.2.x bundle it ships in, and a guard requires everything promised to still be published. It earns
   that where the others do not — it was carved out of the client kit's package *for* an external consumer who
   could not adopt it otherwise, it is three types and seven members over nothing but `java.util.function`, and
-  its shape has not moved since `UiExecutor` was written in August. `com.vellum.rcp.ui` and
-  `repository-buildscan` are **not** promised: the kit grew three tiers in the month this was decided, and the
-  build-scan library's consumers are opt-in and can pin a version.
+  its shape has not moved since `UiExecutor` was written in August. `com.vellum.rcp.ui`,
+  `repository-buildscan` and the four client tiers are **pinned but not promised**: the kit grew three tiers in
+  the month this was decided, the build-scan library's consumers are opt-in and can pin a version, and the
+  client tiers are ADR 0011's to promise if it ever wants to.
 - **A break is now an edit somebody made.** `published-api.txt` holds `javap -public` for every exported
   package of the three surfaces, and `ThePublishedApiMovesOnlyWhenSaidSoTest` recomputes it from
   `target/classes` and refuses any difference. A removed method, a renamed one, a narrowed parameter, a type
@@ -558,16 +562,26 @@ a method or deleted one*, so a regenerated record cannot carry a promise. `publi
 written by hand, the guard requires it to be a **subset** of what is published, and the property was checked by
 deleting a promised method, **re-baselining over the deletion**, and watching the promise still refuse.
 
-**What the scope deliberately leaves out, with the number that decided it.** The three pinned modules are
-**39 class files**; `repository-core`, `-client`, `-clientkit` and `-clientkit-emf` are **798**. A baseline
-that size is a file whose diff gets waved through, which is worse than no baseline because it reads as a
-check — the same argument this repository makes wherever it keeps an exemption list. Those are ADR 0011's
-surfaces and that record can take this decision at a granularity that suits them. The guard does not let the
-gap go unstated: every module that ships a source jar is either pinned or carries a written reason, derived
-from the poms rather than listed, so a new published module cannot arrive without one. `com.vellum.emf.ui` and
-`com.vellum.rcp.platform` are excused for a different reason again — they are `eclipse-plugin`s, so pinning
-them would move this guard behind the Tycho profile, where it would report a break only after the expensive
-build rather than before it.
+**The scope argument this record made was overruled, and the guard was changed rather than merely enlarged.**
+It said the client tiers should stay out: the three ADR 0020 surfaces are **39 class files**, while
+`repository-core`, `-client`, `-clientkit` and `-clientkit-emf` are **798**, and *"a baseline that size is a
+file whose diff gets waved through, which is worse than no baseline because it reads as a check."* They are
+pinned now — seven modules, **837 class files, 701 public types, 4,624 members, 6,033 lines** — by decision.
+
+The argument was not simply discarded; it named a real failure mode, so the two things it predicted would
+break were fixed first. **A failure no longer puts two 6,000-line files side by side**: it classifies the
+difference and leads with the *removals*, named and per module, reducing additions to a count, because an
+addition cannot break a caller and a reviewer's attention is the scarce thing. **And the anti-vacuity floor is
+now per module as well as global** — at 33 types a global floor meant *"the scan reached something"*; at 701 it
+would let six of the seven modules come back empty and still clear it. Falsified by exporting a package a
+bundle does not contain: the global floors passed and the per-module check named the module.
+
+What is still out: `repository-server`, `repository-clientkit-samples`, and `com.vellum.emf.ui` /
+`com.vellum.rcp.platform` — the last two because they are `eclipse-plugin`s, so pinning them would move this
+guard behind the Tycho profile, where it would report a break only after the expensive build rather than
+before it. The guard does not let any of that go unstated: every module that ships a source jar is either
+pinned or carries a written reason, derived from the poms rather than listed, so a new published module cannot
+arrive without one.
 
 ~~**Whether the guard belongs in a shipped bundle at all.**~~ **Decided: it belongs in a test-scoped Maven
 artifact, `repository-buildscan`, and in no bundle.** The three options this record listed — a test fragment, a

@@ -63,6 +63,10 @@ class ThePublishedApiMovesOnlyWhenSaidSoTest {
     private static final List<String> PINNED = List.of(
             "com.vellum.ui.host",
             "repository-buildscan",
+            "repository-core",
+            "repository-client",
+            "repository-clientkit",
+            "repository-clientkit-emf",
             "repository-rcp/com.vellum.rcp.ui");
 
     /**
@@ -89,17 +93,6 @@ class ThePublishedApiMovesOnlyWhenSaidSoTest {
     private record Unpinned(String module, String why) { }
 
     private static final List<Unpinned> UNPINNED = List.of(
-            new Unpinned("repository-core",
-                    "ADR 0011's surface, not ADR 0020's, and the one that decides the scope question: core, "
-                            + "client, clientkit and clientkit-emf are 798 class files against the pinned three's "
-                            + "39. A baseline that size is one whose diff gets waved through, which is worse than "
-                            + "no baseline because it reads as a check. ADR 0011 can take this decision at a "
-                            + "granularity that suits a surface that large — per package, or per published "
-                            + "interface — and this entry is here so the gap is stated rather than implied."),
-            new Unpinned("repository-client", "see repository-core: ADR 0011's surface and part of the same 798."),
-            new Unpinned("repository-clientkit", "see repository-core: ADR 0011's surface and part of the same 798."),
-            new Unpinned("repository-clientkit-emf",
-                    "see repository-core: ADR 0011's surface and part of the same 798."),
             new Unpinned("repository-clientkit-samples",
                     "the Gutenberg evaluation content. It ships sources because it exists to be read and copied, "
                             + "which is the opposite of a surface to keep stable — com.vellum.sdk.feature "
@@ -124,16 +117,23 @@ class ThePublishedApiMovesOnlyWhenSaidSoTest {
     /**
      * A floor on the dump, because a scan that reads nothing writes an empty baseline and then matches it.
      *
-     * <p>Far below the real figures at the commit that added this — 33 public types and 181 members over 39
-     * class files — and guarding a zero rather than a number, for the reason
+     * <p>Far below the real figures — 701 public types and 4,624 members over 837 class files once the client
+     * tiers were pinned — and guarding a zero rather than a number, for the reason
      * {@code NoCompiledClassOutlivesItsSourceTest} records at
      * length: the probe that preceded that guard reported a clean tree across 35 modules after walking no files
      * at all, and the only thing that would have caught it was a count of the thing being graded.
+     *
+     * <p><b>A global floor stopped being enough when the dump grew to seven modules, and that is the one thing
+     * scale genuinely broke here.</b> At 33 types a floor of 20 meant "the scan reached something"; at 701 it
+     * would mean six of the seven modules could come back empty and still clear it. So there is a per-module
+     * floor as well, in {@link #theDumpFindsTheTypesAndMembersItIsSupposedTo} — every pinned module must
+     * contribute at least one public type. These two numbers stay loose on purpose; the per-module check is
+     * the one doing the work.
      */
-    private static final int FEWEST_PLAUSIBLE_TYPES = 20;
+    private static final int FEWEST_PLAUSIBLE_TYPES = 400;
 
     /** And a floor on the members, which catches a dump that found the classes and none of their signatures. */
-    private static final int FEWEST_PLAUSIBLE_MEMBERS = 90;
+    private static final int FEWEST_PLAUSIBLE_MEMBERS = 2500;
 
     /** A floor on the derivation below, which catches a pom scan that stopped matching. */
     private static final int FEWEST_PLAUSIBLE_SOURCE_SHIPPING_MODULES = 9;
@@ -188,19 +188,99 @@ class ThePublishedApiMovesOnlyWhenSaidSoTest {
             Path rejected = Path.of("target", "published-api.actual.txt").toAbsolutePath();
             Files.createDirectories(rejected.getParent());
             Files.writeString(rejected, actual, StandardCharsets.UTF_8);
-            assertEquals(recorded, actual,
+            throw new AssertionError(
                     "a signature this project publishes for third parties has changed. Nothing is wrong with "
-                            + "that by itself — these surfaces are not promised stable — but it must be a change "
-                            + "somebody made on purpose, which is what this file is for.\n"
-                            + "  1. read the diff above and decide whether it breaks a caller: a removed or "
-                            + "renamed member, a narrowed parameter, a type that stopped being public;\n"
-                            + "  2. if it does, say so in the commit message, because an adopter reads that and "
-                            + "not this file;\n"
-                            + "  3. then copy the recomputed dump over the baseline:\n"
+                            + "that by itself — only com.vellum.ui.host is promised stable — but it must be a "
+                            + "change somebody made on purpose, which is what the baseline is for.\n\n"
+                            + classify(recorded, actual) + "\n"
+                            + "  1. read the removals above first: a removed or renamed member, a narrowed "
+                            + "parameter, a type that stopped being public. Those are what break a caller;\n"
+                            + "  2. if any of them does, say so in the commit message, because an adopter reads "
+                            + "that and not this file;\n"
+                            + "  3. then see the whole dump and copy it over the baseline:\n"
+                            + "       diff <repo>/" + Path.of("repository-integration-tests").resolve(BASELINE)
+                            + " " + rejected + "\n"
                             + "       cp " + rejected + " <repo>/" + Path.of("repository-integration-tests")
                             .resolve(BASELINE) + "\n"
                             + "Copying without step 1 defeats the guard, which is the whole of it.");
         }
+    }
+
+    /**
+     * What changed, as removals and counts rather than as two files side by side.
+     *
+     * <p><b>This is the part that keeps a 6,000-line baseline reviewable, and it is why the comparison does not
+     * use {@code assertEquals}.</b> Handing JUnit two strings of that size produces a failure nobody reads,
+     * which is precisely the objection this scope was expanded against: a diff too large to read is waved
+     * through, and then the guard has cost seconds and bought nothing. So the message leads with the
+     * <em>breaking</em> half — every removed type and every removed member, named — and reduces the additive
+     * half to a count, because an addition cannot break a caller and a reviewer's attention is the scarce
+     * thing.
+     *
+     * <p>Per module, so the first line of a failure says which surface moved before anybody reads a signature.
+     */
+    private static String classify(String recorded, String actual) {
+        Map<String, Map<String, TreeSet<String>>> before = byModule(recorded);
+        Map<String, Map<String, TreeSet<String>>> after = byModule(actual);
+        StringBuilder report = new StringBuilder();
+        TreeSet<String> modules = new TreeSet<>(before.keySet());
+        modules.addAll(after.keySet());
+        for (String module : modules) {
+            Map<String, TreeSet<String>> was = before.getOrDefault(module, new TreeMap<>());
+            Map<String, TreeSet<String>> now = after.getOrDefault(module, new TreeMap<>());
+            List<String> removals = new ArrayList<>();
+            int added = 0;
+            for (String type : was.keySet()) {
+                if (!now.containsKey(type)) {
+                    removals.add("type GONE: " + type);
+                    continue;
+                }
+                for (String member : was.get(type)) {
+                    if (!now.get(type).contains(member)) {
+                        removals.add("gone from " + type.replaceAll(" \\{$", "") + "\n        " + member);
+                    }
+                }
+            }
+            for (String type : now.keySet()) {
+                if (!was.containsKey(type)) {
+                    added++;
+                    continue;
+                }
+                added += (int) now.get(type).stream().filter(m -> !was.get(type).contains(m)).count();
+            }
+            if (removals.isEmpty() && added == 0) {
+                continue;
+            }
+            report.append("  ").append(module).append(": ").append(removals.size())
+                    .append(" removal(s), ").append(added).append(" addition(s)\n");
+            removals.forEach(removal -> report.append("      ").append(removal).append('\n'));
+        }
+        return report.isEmpty()
+                ? "  the dumps differ without any type or member being added or removed — a formatting or "
+                        + "ordering change, which still has to be re-baselined so the file stays the record\n"
+                : report.toString();
+    }
+
+    /** The dump indexed module -> type -> members, which is what makes a per-module report possible. */
+    private static Map<String, Map<String, TreeSet<String>>> byModule(String dump) {
+        Map<String, Map<String, TreeSet<String>>> byModule = new TreeMap<>();
+        StringBuilder section = new StringBuilder();
+        String module = null;
+        for (String line : dump.split("\n", -1)) {
+            if (line.startsWith("=== ") && line.endsWith(" ===")) {
+                if (module != null) {
+                    byModule.put(module, signaturesByType(section.toString()));
+                }
+                module = line.substring(4, line.length() - 4).trim();
+                section.setLength(0);
+            } else {
+                section.append(line).append('\n');
+            }
+        }
+        if (module != null) {
+            byModule.put(module, signaturesByType(section.toString()));
+        }
+        return byModule;
     }
 
     /**
@@ -360,6 +440,17 @@ class ThePublishedApiMovesOnlyWhenSaidSoTest {
                 "the dump found " + types + " type(s) and only " + members + " member(s), under the floor of "
                         + FEWEST_PLAUSIBLE_MEMBERS + ". The classes resolved and their signatures did not, which "
                         + "is the half of a breaking change this guard exists for");
+
+        Map<String, Map<String, TreeSet<String>>> perModule = byModule(actual);
+        List<String> empty = PINNED.stream()
+                .filter(module -> perModule.getOrDefault(module, new TreeMap<>()).isEmpty())
+                .toList();
+        assertEquals(List.of(), empty,
+                "a pinned module contributed no public type at all, which the totals above cannot see: with "
+                        + PINNED.size() + " modules in the dump the global floors are satisfied while one of "
+                        + "them reads as empty, and an empty section matches an empty section in the baseline. "
+                        + "That is the partial version of the same vacuous pass — either the module was not "
+                        + "built, or its manifest stopped naming its exports: " + empty);
     }
 
     // -------------------------------------------------------------------------------------------------------------
@@ -428,7 +519,7 @@ class ThePublishedApiMovesOnlyWhenSaidSoTest {
             if (!line.startsWith("Export-Package:")) {
                 continue;
             }
-            for (String clause : line.substring("Export-Package:".length()).split(",")) {
+            for (String clause : topLevelClauses(line.substring("Export-Package:".length()))) {
                 String pkg = clause.split(";")[0].trim();
                 if (!pkg.isEmpty()) {
                     exported.add(pkg);
@@ -436,6 +527,36 @@ class ThePublishedApiMovesOnlyWhenSaidSoTest {
             }
         }
         return exported;
+    }
+
+    /**
+     * Splits an OSGi header on its clause commas, ignoring the ones inside a quoted directive.
+     *
+     * <p>Not fussiness: {@code uses:="a.b.c,a.b.d,a.b.e"} is a single directive with commas in it, and a naive
+     * {@code split(",")} turns a long one into a crowd of invented package names. It reported <b>52</b>
+     * exported packages for {@code repository-core}, which has <b>26</b>, and the junk was harmless only by
+     * luck — a clause's first and last fragments carry a stray quote and match nothing, while the ones in the
+     * middle come out clean and would admit a package the bundle does not export at all. That matters the day
+     * a module exports selectively rather than by a {@code *} glob; it was found by pinning a tier whose
+     * {@code uses} clauses are long enough for the two counts to disagree visibly.
+     */
+    private static List<String> topLevelClauses(String header) {
+        List<String> clauses = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean quoted = false;
+        for (char c : header.toCharArray()) {
+            if (c == '"') {
+                quoted = !quoted;
+            }
+            if (c == ',' && !quoted) {
+                clauses.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        clauses.add(current.toString());
+        return clauses;
     }
 
     /**

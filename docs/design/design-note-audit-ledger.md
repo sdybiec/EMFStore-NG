@@ -36035,3 +36035,64 @@ passes everything here — correctly, because that is the supported way to break
 check can decide for a project whether a break is worth making.
 
 **Windows is green** — last green `f6e9b9f`, 5 ledger entries ago.
+
+## 2026-11-09 — the client tiers pinned too, and what a scope argument is worth once it is overruled
+
+Two entries ago this file argued the client tiers out of the API baseline: 39 class files pinned against their
+798, on the ground that *"a baseline that size is a file whose diff gets waved through, which is worse than no
+baseline because it reads as a check."* That was overruled. They are pinned. Seven modules, **837 class files,
+701 public types, 4,624 members, 6,033 lines.**
+
+**The argument was wrong about scope and right about mechanism**, and separating those two is the whole of this
+entry. It named a real failure mode — a diff too large to read gets waved through — and the honest response to
+being overruled was not to paste in 6,000 lines and leave the guard as it was. It was to make the predicted
+failure stop being available. Two things changed:
+
+- **A failure no longer puts two 6,000-line files side by side.** `assertEquals` on strings that size produces
+  a message nobody reads, which *is* the waved-through diff, arriving by a different route. The guard now
+  **classifies** the difference and leads with the **removals** — named, per module — while reducing additions
+  to a count. An addition cannot break a caller; a reviewer's attention is the scarce thing and the message
+  spends it on the breaking half.
+- **The anti-vacuity floor is per module as well as global.** At 33 public types a global floor of 20 meant
+  "the scan reached something". At 701 it means **six of the seven modules could come back empty and still
+  clear it** — the partial version of the vacuous pass this package keeps relearning, and the first time one of
+  these floors has been outgrown by its own subject rather than mis-set.
+
+### A latent parser defect, found by the counts disagreeing
+
+Pinning the client tiers was what surfaced it. `exportedPackagesOf` split the `Export-Package` header on every
+comma — including the ones inside a quoted `uses:="a,b,c"` directive. It reported **52** exported packages for
+`repository-core`, which has **26**.
+
+Harmless so far, and only by luck: a split clause's first and last fragments carry a stray quote and match no
+package name, while the fragments in the *middle* come out clean and would admit a package the bundle does not
+export. It cannot bite today because every client tier exports by a `com.humanfactor.emf.repository.*` glob, so
+everything in them is exported anyway. It would bite the first module that exports selectively. The header is
+now split respecting quotes.
+
+**The three surfaces pinned before this never showed it**, because none has a long `uses` clause naming its own
+packages — `com.vellum.ui.host` has no `uses` at all. A parser bug that only a bigger input reveals is the
+ordinary kind, and it is the second thing this scope change bought.
+
+### Falsified two ways, on the two mechanisms that changed
+
+| injection | result |
+|---|---|
+| the baseline made to claim `public void aMemberNobodyPublishes();` in `repository-clientkit` | red, and the classification is the point: *"repository-clientkit: 1 removal(s), 0 addition(s)"* naming the type and the signature. That is the recorded-minus-actual path, which is what a real removal is |
+| `repository-clientkit-emf`'s manifest rewritten to export a package the bundle does not contain | red from the **per-module** floor naming the module — and **the global floors passed**, which is exactly the hole it was added for |
+
+Each reverted and proved with `cmp`. The second is the one worth keeping: it is a falsification that the
+*previous* version of this guard would have survived.
+
+### What this does not change
+
+**Pinned is still not promised.** `com.vellum.ui.host` remains the only surface this project says is
+API-stable; the client tiers are visible and unpromised, and promising them is ADR 0011's to do. Nothing about
+701 types makes a promise cheaper to keep.
+
+**And the original argument has not been refuted, only answered.** A reviewer who copies the recomputed dump
+over without reading the removals gets nothing from any of this, and that is as true at 6,033 lines as at 230.
+What changed is that the message now makes reading the removals the cheap option rather than the diligent one.
+Whether that is enough is a claim about people, and no run here tests it.
+
+**Windows is green** — last green `f6e9b9f`, 6 ledger entries ago.
