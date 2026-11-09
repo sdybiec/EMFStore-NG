@@ -154,12 +154,60 @@ lifecycle that defines their packaging. Two things have to be true, and each fai
 2. **m2e can map the Tycho lifecycle** — the Tycho m2e integration (`m2e-tycho` / "Tycho Project Configurators")
    is installed.
 
-A useful piece of evidence before you start changing settings: **the error should appear on all 13
-Tycho-packaged modules, not a few.** The list is
-`com.vellum.emf.ui`, `…workbench.{app,dev,emf,minimal,minimal.tests,samples.extlibrary,samples.extlibrary.tests,tests,ui}`
-and the three `org.eclipse.emf.examples.library*`. If only some of them are flagged, the difference is which
-projects your workspace imported as Maven projects rather than anything about the projects themselves — the poms
-are uniform.
+A useful piece of evidence before you start changing settings: **the error should appear on every
+Tycho-packaged module, not a few.** Don't take the list from here — this paragraph named nine workbench bundles
+and a count of 13 for long enough that both were wrong (it predated `com.vellum.rcp.platform` and
+`com.vellum.workbench.app.tests`, and `com.vellum.rcp.ui` has since stopped being one). Ask the tree:
+
+```sh
+grep -rl '<packaging>eclipse-' --include=pom.xml repository-rcp
+```
+
+**15 at the commit that moved the RCP kit off Tycho**, which is a dated observation and not a maintained
+number. If only some of them are flagged, the difference is which projects your workspace imported as Maven
+projects rather than anything about the projects themselves — the poms are uniform.
+
+### The RCP kit is not a plug-in project any more, and the IDE notices first
+
+`com.vellum.rcp.ui` became a **plain-Maven jar** (ADR 0020's delivery half), so its `META-INF/MANIFEST.MF` and
+`build.properties` are gone — bnd generates the manifest into the jar at build time. PDE therefore cannot see it
+as a workspace plug-in project, and the workbench bundles get it from the **target platform** instead, via the
+Maven location in `com.vellum.workbench.target.target`.
+
+The consequence is a workspace full of errors that name everything except the cause:
+
+```
+Neither an available bundle nor the associated JRE export package 'com.vellum.rcp.ui'   MANIFEST.MF
+The import com.vellum.rcp cannot be resolved                                            <every consumer>
+BackgroundWork cannot be resolved                                                       <every call site>
+```
+
+Every one of those is downstream of a single missing jar. **The target platform can only supply the kit if the
+kit is in your local Maven repository**, so:
+
+```sh
+mvn -B -ntp install -DskipTests     # needs network the first time — see the SWT note below
+```
+
+then, in Eclipse, open `com.vellum.workbench.target.target` and **Reload Target Platform** (or
+*Preferences → Plug-in Development → Target Platform → Reload*). Nothing in the workspace fixes itself until the
+target is reloaded, because PDE caches the resolved bundle set.
+
+**Two things that look like the same problem and are not:**
+
+- `com.vellum.rcp.platform` **is** still an `eclipse-plugin` with a hand-written manifest, so it is resolved
+  from the *workspace* and not the target. If its packages are unavailable, the project is simply not imported
+  — it is newer than most of this tree. *File → Import → Existing Projects into Workspace*, from
+  `repository-rcp/com.vellum.rcp.platform`.
+- The first `mvn install` after a fresh clone needs **network access**, because SWT ships one artifact per
+  OS/arch and your platform's fragment will not be in `~/.m2` yet. An offline build fails with
+  `Cannot access central … in offline mode` naming an `org.eclipse.swt.*` artifact. That is the one step here
+  that cannot be done offline.
+
+**Editing the kit from the IDE now costs a round trip**: a change to `BackgroundWork` reaches the workbench
+bundles only after `mvn -pl repository-rcp/com.vellum.rcp.ui install -DskipTests` and a target reload. That is a
+real cost of publishing the kit as a Maven artifact and it was not written down anywhere when the change was
+made.
 
 ### `target/browser-src` and the Problems view
 

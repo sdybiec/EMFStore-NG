@@ -35231,3 +35231,85 @@ needs network access once; no assertion here changes that, and the test would pa
 build.
 
 **Windows is green** — last green `7867342`, 7 ledger entries ago.
+
+## 2026-11-09 — the packaging change that only the IDE noticed, and a README count that had drifted twice over
+
+A workspace report: roughly two hundred Problems-view entries across nine bundles — `BackgroundWork cannot be
+resolved`, `The import com.vellum.rcp cannot be resolved`, and four
+`Neither an available bundle nor the associated JRE export package 'com.vellum.rcp.ui*'`. Every command-line
+check in this project was green at the same commit.
+
+### One missing jar, and the chain that led to it
+
+`com.vellum.rcp.ui` became a plain-Maven jar yesterday, so its `META-INF/MANIFEST.MF` and `build.properties`
+were deleted — bnd generates the manifest into the jar instead. **PDE can therefore no longer see it as a
+workspace plug-in project**, and the workbench bundles resolve it from the *target platform*, through the Maven
+location added to `com.vellum.workbench.target.target` in the same change.
+
+A target Maven location reads `~/.m2`. The reporter's `~/.m2` did not have the kit, because their Maven build
+had been failing *before reaching that module* — first on stale bytecode (the reactor-order defect, two entries
+ago), then on the Linux-only SWT fragment (one entry ago). So: three reports, one causal chain, and the IDE one
+is the tail of it. The jar installs correctly here and is a well-formed bundle —
+`Bundle-SymbolicName: com.vellum.rcp.ui;singleton:=true`, the three packages exported — so nothing in the tree
+is wrong. What was wrong is that **nothing told anybody the workflow had changed.**
+
+### What the IDE consequence actually is, and that it is permanent
+
+Not a one-off. Editing the kit from Eclipse now costs a round trip: a change to `BackgroundWork` reaches the
+workbench bundles only after `mvn -pl repository-rcp/com.vellum.rcp.ui install -DskipTests` **and** a target
+reload, because PDE caches the resolved bundle set. Before the change the kit was a workspace project and an
+edit was visible immediately.
+
+That is a real cost of publishing the kit as a Maven artifact, it was not written down when the change was made,
+and it is **invisible to every check in this repository** — the Tycho build resolves the kit from the same
+target location and passes, the plain reactor builds it from source and passes. There is no CI surface on which
+"a workbench developer's IDE is broken" shows up.
+
+**Restoring it is a decision and not a fix.** A checked-in `MANIFEST.MF` would make the kit a PDE project again
+and would also re-add a hand-maintained `Bundle-Version` to the twelve that `-Pbump` rewrites — which is the
+maintenance the conversion deliberately removed, and its POM says so. So this entry documents the workflow and
+leaves the trade to whoever wants to take it.
+
+### A count that had been wrong in two directions at once
+
+The README's Eclipse section offered a diagnostic: *"the error should appear on all **13** Tycho-packaged
+modules, not a few"*, with the list spelled out. The tree holds **15**, and the list was missing
+`com.vellum.rcp.platform` and `com.vellum.workbench.app.tests` while still implying `com.vellum.rcp.ui` was one
+— so it had drifted *up* by two additions and was about to drift *down* by one removal. The fifth
+hand-maintained count on this branch to go stale.
+
+It is now a command rather than a number:
+
+```sh
+grep -rl '<packaging>eclipse-' --include=pom.xml repository-rcp
+```
+
+with 15 kept only as an explicitly dated observation, which is the move this project has settled on after the
+51-checks, `it/torture/`, typed-Windows-line and torture-totals cases.
+
+**And one count I suspected and was wrong about**, which is worth recording because the check cost one command.
+The root POM says `-Pbump` rewrites "12 MANIFEST.MF" and the tree holds 15 manifest files, which looked like the
+same drift again. It is not: three are the vendored `org.eclipse.emf.examples.library*` bundles at
+`1.0.0.qualifier`, deliberately not bumped. Exactly 12 state `0.2.3`. The number was right and checking it was
+cheaper than the paragraph I nearly wrote about it.
+
+| | result |
+|---|---|
+| the kit jar, installed | well-formed bundle, three packages exported |
+| Tycho-packaged modules | 15, now derived by command |
+| manifests `-Pbump` rewrites | 12, confirmed correct |
+| docs guards | green |
+
+### What this cannot say
+
+**Nothing here was verified in an Eclipse workspace**, because there is none in this container. The diagnosis is
+from the repository's own state — which project has a manifest, what the target definition names, what the
+installed jar exports — and the remedy follows from how PDE resolves bundles rather than from watching it work.
+The reporter's workspace is the test, and until it is reloaded this is reasoning.
+
+**And the three reports share a cause, which flatters the fixes.** The reactor-order fix and the SWT fix were
+both real and both necessary, but a reader comparing "three Windows/IDE reports in one afternoon" against "three
+commits" should know the second and third were only reachable once the first was cleared. The count of reports
+is not a count of independent defects.
+
+**Windows is green** — last green `7867342`, 8 ledger entries ago.
