@@ -357,6 +357,30 @@ Three guards encoded assumptions this module is the first to break — `SdkJarsA
 freshness list, `SdkP2RepositoryTest`'s two derivations, and the supertypes `SerialVersionUidPinnedTest` can
 resolve. Each was taught the new shape without changing what it asserts; the ledger entry has the detail.
 
+### The reimplementation this record predicted, found
+
+This record's Context says an integrator *"either depends on the whole workbench application bundle… or they
+reimplement the layer. In practice they reimplement it."* There is a known instance, and it is worth naming
+here because it is evidence for the decision rather than a hypothetical: an embedder's RCP application carries
+`OnePerTrack`, `ReadingTheLibrary` and `WhileSaying`, which are `ViewRefresh` and `BackgroundWork` arrived at
+independently. Its own register holds the correspondence class by class.
+
+**It also cost them the defect this kit's `ViewRefresh` documents.** Their three copies of the display-thread
+hop check `Display.isDisposed()` while describing themselves as guarding a read that lands after a perspective
+closed — the case only a widget check catches, which `ViewRefresh` rule 3 states and theirs did not. They found
+it from a one-off CI failure. That is the argument for shipping this layer, made by the thing that happens when
+it is not shipped.
+
+**And two things their version has that this kit does not**, which is why adoption is not simply a deletion on
+their side and is the agenda for the next tier:
+
+- **Bounded concurrency.** `ViewRefresh` supersedes by generation and drops the stale answer, starting a Job
+  per request. Theirs keeps at most one read in flight and coalesces everything arriving during it into a
+  single follow-up — necessary because a 10 Hz beat drives it, where this kit's shape would start ten Jobs a
+  second.
+- **An injected executor.** `ViewRefresh` schedules its own `Job`, which a plain widget test cannot drive.
+  Theirs takes the executor, and that is what makes their part tests deterministic.
+
 ## What this record does not decide
 
 **Whether the kit is API-stable.** An SDK bundle invites dependents, and nothing here commits to keeping
