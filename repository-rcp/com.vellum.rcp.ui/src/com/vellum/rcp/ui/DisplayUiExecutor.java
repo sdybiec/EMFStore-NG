@@ -1,6 +1,6 @@
 package com.vellum.rcp.ui;
 
-import com.humanfactor.emf.repository.clientkit.host.UiExecutor;
+import com.vellum.ui.host.UiExecutor;
 import java.util.function.Supplier;
 import org.eclipse.swt.widgets.Display;
 

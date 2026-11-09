@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.clientkit.host;
+package com.vellum.ui.host;
 
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
@@ -42,18 +42,26 @@ import java.util.function.Function;
  * current label is the failure worth preventing by default; a caller that would genuinely rather keep the old
  * answer visible has to say so, and none has asked.
  *
- * <h2>Why it is here and not in the RCP kit (ADR 0004)</h2>
+ * <h2>Why it is here and not in the RCP kit (ADR 0004), and not in the client kit either (ADR 0020 step 6)</h2>
  *
  * <p>Every rule above is about <b>sequencing</b>, and none of them mentions a widget. The first draft of this
  * class took an SWT {@code Control} and lived in {@code com.vellum.rcp.ui}, which made it untestable without
  * a display — and would have made {@code mvn verify} at the repository root need one, breaking the invariant
  * that the default reactor resolves no target platform and opens no window.
  *
- * <p>ADR 0004 already decided this shape: the SWT-free view-models were promoted out of the RCP aggregator
- * into this module *"so non-RCP offline clients can reuse them"*. A state machine over a {@link UiExecutor}
- * and a {@link BooleanSupplier} is that, so it belongs here, and the RCP kit holds the three lines that bind
- * it to a {@code Control} and a {@code Display}. The CLI and the web client can drive it too, which is the
+ * <p>ADR 0004 already decided the first half of that: the SWT-free view-models were promoted out of the RCP
+ * aggregator into the client kit *"so non-RCP offline clients can reuse them"*. A state machine over a
+ * {@link UiExecutor} and a {@link BooleanSupplier} is that, and the RCP kit holds the three lines that bind it
+ * to a {@code Control} and a {@code Display}. The CLI and the web client can drive it too, which is the
  * dividend ADR 0004 said this split pays.
+ *
+ * <p>It then moved <b>again</b>, out of {@code com.humanfactor.emf.repository.clientkit.host} and into this
+ * bundle, and the second move is the one the embedder below forced. Being SWT-free was not enough to be
+ * adoptable: their architecture rule — in bytecode and again in a source sweep — permits the name
+ * {@code com.humanfactor.emf.repository..} in exactly the two of their packages that own persistence and
+ * migration. So the class they could not reach was unreachable for its <em>package name</em>, not for anything
+ * it depends on. This class is the newer of the two moved types and the only one that moved outright: it was
+ * added after the last release, so there is no old name to keep working, and there is no shim for it.
  *
  * <h2>Where it came from</h2>
  *

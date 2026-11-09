@@ -31,7 +31,8 @@ Three things exist that a design would build on:
 - **`WorkbenchSession.traced`** brackets the long actions already — `traced(op, projectId, action, summary)` and
   `tracedVersioned(...)`, at **three call sites**: `CommitHandler`, `UpdateHandler` and `SyncHandler`. It exists
   for the Sync Trace, so it times the action and records its outcome, and does nothing while it runs.
-- **`UiExecutor`** (`clientkit/host`) is the toolkit-free thread-hop seam — `async(Runnable)` / `sync(Supplier)` —
+- **`UiExecutor`** (`clientkit/host` when this was written; `com.vellum.ui.host` since ADR 0020 step 6, with the
+  old name kept as a deprecated sub-interface) is the toolkit-free thread-hop seam — `async(Runnable)` / `sync(Supplier)` —
   which the RCP binds to SWT's `Display` and a headless embedder binds to `DirectUiExecutor`. It is the
   precedent for how this codebase writes a seam that three frontends bind differently.
 - **A progress vocabulary, on the server side.** `api.admin.Job` carries `type`, `target`, `status`, `total`,
@@ -286,6 +287,13 @@ through `BackgroundWork.reporting`.
 **It lives in `repository-client`, not beside `UiExecutor` in `clientkit/host` as §3 B proposed.** The dependency
 runs clientkit → client, so a seam in clientkit cannot be used by `WorkspaceSdk`, which is where step 4 needs it.
 The package is deep enough not to be transpiled — the closure takes `client/*.java` at one level only.
+
+*That reason still holds, and the destination it rejected no longer exists: `UiExecutor` left `clientkit/host`
+for `com.vellum.ui.host` (ADR 0020 step 6), a dependency-free module that `repository-client` could therefore
+depend on without inverting anything. So the layering objection would no longer apply to a seam placed beside
+it — which changes nothing here, because the layering was never the only objection. A sink that reports
+progress is not a seam that marshals threads, and the two sharing a package is the §3 B idea this paragraph
+talked out of.*
 
 **The producer was chosen for having a real denominator, not for being the biggest wait.** Attachments are the
 one place in this client where a determinate total exists *before* the work: `uploadPending` can settle the set

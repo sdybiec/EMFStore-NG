@@ -21,7 +21,9 @@ pending log, that undo canonizes it away, and that `TimeTravel` round-trips.
 
 **Opt-in `swt` profile (`mvn -Pswt compile`) — the SWT UI binding (`src/swt/java`):**
 
-- `SwtUiExecutor` — the SDK `host.UiExecutor` over an SWT `Display`, the one threading funnel.
+- `SwtUiExecutor` — `com.vellum.ui.host.UiExecutor` over an SWT `Display`, the one threading funnel. (That seam
+  was `clientkit.host`'s until ADR 0020 step 6 gave it a bundle whose package name is not the persistence
+  SDK's; the old name still resolves, deprecated.)
 - `VellumModelEditorView` — the JFace `TreeViewer` + property table over a `VellumEmfEditingSession`, built on
   `org.eclipse.emf.edit.ui`: `AdapterFactoryContentProvider`/`AdapterFactoryLabelProvider` render the tree with
   ItemProvider **icons**; `UndoAction`/`RedoAction` bind the command stack; and a context menu runs

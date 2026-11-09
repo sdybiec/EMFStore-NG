@@ -3,7 +3,7 @@ package com.vellum.workbench.ui.services;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
-import com.humanfactor.emf.repository.clientkit.host.UiExecutor;
+import com.vellum.ui.host.UiExecutor;
 import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor.Connectivity;
 import com.humanfactor.emf.repository.clientkit.net.ProjectSyncStatus;
 import com.humanfactor.emf.repository.clientkit.sync.OutboxPusher;

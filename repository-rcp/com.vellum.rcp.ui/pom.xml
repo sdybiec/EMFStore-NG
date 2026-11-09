@@ -75,7 +75,19 @@
     platform — which is what makes it adoptable by a host that shares nothing else with this project.</description>
 
   <dependencies>
-    <!-- The seams this binds: UiExecutor, the sync gateway and the merge session all live in the client kit. -->
+    <!--
+      The display-thread seams this binds. UiExecutor and OneReadAtATime moved out of the client kit into their
+      own dependency-free bundle (ADR 0020 step 6), and DisplayUiExecutor / ViewRefresh are the two classes that
+      bind them to an SWT Display and a Control — so this is the module whose entire reason for existing is
+      binding that one, and it names it directly rather than taking it through the kit.
+    -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>com.vellum.ui.host</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+
+    <!-- The rest of what this binds: the sync gateway and the merge session live in the client kit. -->
     <dependency>
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-clientkit</artifactId>

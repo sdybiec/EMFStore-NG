@@ -43,6 +43,10 @@
    -->
    <plugin id="com.vellum.rcp.platform"                            download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.rcp.ui"                            download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <!-- The UI host seams (ADR 0020 step 6): the SWT-free half of the display-thread discipline, in a bundle
+        whose packages say UI plumbing rather than persistence SDK. com.vellum.rcp.ui binds them to an SWT
+        Display and the client kit's managers hop onto them, so every adopter of either needs this present. -->
+   <plugin id="com.vellum.ui.host"                            download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.emf.ui"                            download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.humanfactor.emf.repository-core"          download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.humanfactor.emf.repository-client"        download-size="0" install-size="0" version="0.0.0" unpack="false"/>

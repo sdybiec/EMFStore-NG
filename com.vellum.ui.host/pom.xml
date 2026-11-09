@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.2.3</version>
+  </parent>
+
+  <artifactId>com.vellum.ui.host</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Vellum SDK (UI host seams)</name>
+  <description>The display-thread seams a GUI host binds, with no persistence in them: UiExecutor (the
+    single-writer serializing-executor seam), DirectUiExecutor (its run-inline binding) and OneReadAtATime (one
+    read in the air for a driven view, and nothing lost behind it). Toolkit-free and SDK-free — the whole module
+    imports java.util.function and java.util.Objects and nothing else, this project included.
+
+    ADR 0020 step 6, and the module exists because of a package name rather than a dependency. These types lived
+    in com.humanfactor.emf.repository.clientkit.host, and an embedder could not adopt them: their architecture
+    rule permits the name com.humanfactor.emf.repository.. in exactly the two of their packages that own
+    persistence and migration, which is a rule every careful consumer of a persistence SDK has some version of.
+    So a state machine over a Function and a BooleanSupplier was unreachable for saying "repository" in its
+    package, and they wrote their own — which is how rule 4 of OneReadAtATime got here, from their defect.
+
+    The old names remain as deprecated shims in repository-clientkit, so nothing published breaks. What they
+    cannot do is re-export: Java has no type aliasing, so clientkit.host.UiExecutor is now a sub-interface of
+    this one. That keeps an external implementor compiling and assignable; it does not help an external API whose
+    own parameter is typed to the old name.</description>
+
+  <dependencies>
+    <!--
+      NOTHING, and like repository-buildscan that is the module rather than an accident of its size. A seam this
+      small is adopted for its argument, and a dependency here is a dependency an adopter inherits for taking
+      three types. The description's claim — java.util.function and java.util.Objects and nothing else — is
+      checked by this block being empty, which is the cheapest check there is.
+    -->
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <!-- A source jar, which SdkJarsAreBundlesTest requires of every bundle: the target platform's
+           includeSource="true" makes a source bundle only if one is there, and says nothing when it is not. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-source-plugin</artifactId>
+      </plugin>
+
+      <!--
+        OSGi identity, and the second module in this reactor to override the shared instruction rather than
+        inherit it (com.vellum.rcp.ui is the first; read its block for the same two reasons stated against the
+        same two lines).
+
+          Bundle-SymbolicName  ${project.groupId}.${project.artifactId} would make this
+                               `com.humanfactor.emf.com.vellum.ui.host` — and the groupId in that name is the
+                               very string this module exists to keep out of an adopter's compile unit.
+          -exportcontents      the shared line exports com.humanfactor.emf.repository.*, which this bundle does
+                               not contain and must never contain.
+
+        No `singleton:=true` and no Bundle-ActivationPolicy: this bundle contributes no extension point and has
+        no activator, so there is nothing to be a singleton for and nothing to activate lazily.
+      -->
+      <plugin>
+        <groupId>biz.aQute.bnd</groupId>
+        <artifactId>bnd-maven-plugin</artifactId>
+        <configuration>
+          <bnd><![CDATA[
+Bundle-SymbolicName:   com.vellum.ui.host
+Bundle-Name:           Vellum SDK UI Host Seams
+Bundle-Vendor:         Human Factor
+Automatic-Module-Name: com.vellum.ui.host
+-exportcontents:       com.vellum.ui.host;version="${Bundle-Version}"
+Import-Package:        *
+-noextraheaders:       true
+# The POM's <description> is this module's argument for existing, which is the right place for it and the wrong
+# thing to carry in a manifest header. bnd copies it unless told not to.
+-removeheaders:        Bundle-Description
+]]></bnd>
+        </configuration>
+      </plugin>
+
+      <!-- Ship the manifest bnd generated, instead of the one maven-archiver would invent. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>default-jar</id>
+            <configuration>
+              <archive>
+                <manifestFile>${project.build.outputDirectory}/META-INF/MANIFEST.MF</manifestFile>
+              </archive>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+</project>

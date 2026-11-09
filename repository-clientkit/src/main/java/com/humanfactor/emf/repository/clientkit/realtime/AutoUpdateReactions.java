@@ -9,7 +9,7 @@ import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
  * it — refresh its views, re-materialize open editors, or hand a hard conflict to an interactive merge UI. A GUI
  * integrator binds the real reactions (the RCP workbench binds one over {@code PlatformUI}/JFace + the Merge Wizard);
  * a headless embedder or test binds {@link NoUiAutoUpdateReactions}. Every method is invoked on the writer loop (the
- * manager marshals via its {@link com.humanfactor.emf.repository.clientkit.host.UiExecutor} first).
+ * manager marshals via its {@link com.vellum.ui.host.UiExecutor} first).
  */
 public interface AutoUpdateReactions {
 

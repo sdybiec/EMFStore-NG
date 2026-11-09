@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
-import com.humanfactor.emf.repository.clientkit.host.DirectUiExecutor;
+import com.vellum.ui.host.DirectUiExecutor;
 import com.humanfactor.emf.repository.clientkit.sync.OutboxPusher;
 import com.humanfactor.emf.repository.clientkit.sync.SyncEngine.PushOutcome;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;

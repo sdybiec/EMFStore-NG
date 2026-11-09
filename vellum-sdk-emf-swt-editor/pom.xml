@@ -27,6 +27,13 @@
     platform-specific fragment; see that profile below. See docs/design/vellum-plain-swt.html.</description>
 
   <dependencies>
+    <!-- The thread-marshalling seam SwtUiExecutor binds and VellumEditorSession takes (ADR 0020 step 6): its own
+         dependency-free bundle since the client kit's package name turned out to be what blocked its reuse. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>com.vellum.ui.host</artifactId>
+      <version>${project.version}</version>
+    </dependency>
     <!-- The neutral Workspace SDK — everything the live features need, headless and SWT-free. -->
     <dependency>
       <groupId>com.humanfactor.emf</groupId>

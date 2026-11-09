@@ -30,6 +30,13 @@
   </licenses>
 
   <modules>
+    <!--
+      The UI host seams (ADR 0020 step 6), FIRST because nothing depends on less: it has no dependencies at all
+      and repository-clientkit depends on it. Declared here rather than beside the other `com.vellum.*` module
+      because it is not RCP — it is SWT-free and Eclipse-free, and putting it under `repository-rcp` would say
+      the opposite of the thing it exists to say.
+    -->
+    <module>com.vellum.ui.host</module>
     <module>repository-core</module>
     <module>repository-client</module>
     <module>repository-server</module>
@@ -236,6 +243,11 @@
   <dependencyManagement>
     <dependencies>
 			<!-- Intra-reactor modules, version-managed so a module depends on a sibling without a version. -->
+      <dependency>
+        <groupId>com.humanfactor.emf</groupId>
+        <artifactId>com.vellum.ui.host</artifactId>
+        <version>${project.version}</version>
+      </dependency>
       <dependency>
         <groupId>com.humanfactor.emf</groupId>
         <artifactId>repository-buildscan</artifactId>
@@ -713,18 +725,30 @@ Import-Package:       ${bnd.optional.imports}*
       Tycho will not accept a property-valued version for an `eclipse-plugin`. So the work is split by
       who understands the file:
 
-        tycho-versions-plugin  61 files — every pom, 12 MANIFEST.MF, 6 feature.xml/.product. It is the
-                               only thing that knows those last three are versions at all, and
+        tycho-versions-plugin  every pom, every MANIFEST.MF, every feature.xml/.product — and no count
+                               here either, for the reason given under antrun below: this line has read
+                               "62 files — every pom, 13 MANIFEST.MF" and then "61 files — … 12
+                               MANIFEST.MF", because ADR 0020 deleted a hand-written manifest and the
+                               count had to be chased. It is the only thing that knows the last two of
+                               those are versions at all, and
                                measured here: it moves the three upstream org.eclipse.emf.examples.*
                                bundles' <parent> pointer while leaving their own
                                `Bundle-Version: 1.0.0.qualifier` alone, which is what
                                tools/ReleaseGate.java's FOREIGN_VERSIONS is protecting.
 
-        antrun                 the 16 places no plugin owns, which the gate lists and nothing fixed:
-                               6 <version> entries in com.vellum.workbench.target.target (a Maven
+        antrun                 the places no plugin owns, which the gate lists and nothing fixed: this
+                               project's own coordinates in com.vellum.workbench.target.target (a Maven
                                location cannot interpolate a property), the engine-bundle file name in
                                the parity/e2e/scaffold scripts, and the server jar's name in
-                               ChildProcessLauncherTest.
+                               ChildProcessLauncherTest. CARRY NO NUMBERS HERE. This paragraph said
+                               "the 16 places" and "6 <version> entries"; the target file already held
+                               seven of our dependencies when com.vellum.rcp.ui joined it and eight
+                               once com.vellum.ui.host did, so both figures were stale before anyone
+                               read them. They bought nothing either: the Ant half matches by PATTERN,
+                               not by count, and `java tools/ReleaseGate.java` is the authority on what
+                               the surfaces are. Sixth hand-maintained count on this branch to drift,
+                               and the only one living inside a comment whose own subject is a warning
+                               about plugin coverage.
 
       Ant runs inside Maven, so there is no `sed`, no `sh`, no `python3` and no second `mvn` to find.
       `java tools/ReleaseGate.java` remains the check that the bump was complete; this is the thing
@@ -733,8 +757,8 @@ Import-Package:       ${bnd.optional.imports}*
       Cambium's two idioms carry over. Literal versions are matched by pattern — any semver, not the
       current one — so a file that has drifted out of lockstep is healed rather than silently skipped.
       And ANTRUN IS DECLARED FIRST on purpose: both executions bind to `validate`, Maven runs them in
-      declaration order, and with the setter first a refused bump would already have rewritten 62 files
-      before the guards said no.
+      declaration order, and with the setter first a refused bump would already have rewritten every pom
+      in the tree before the guards said no.
     -->
     <profile>
       <id>bump</id>

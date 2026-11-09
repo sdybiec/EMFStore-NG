@@ -14,10 +14,11 @@
   shipped surface. Three of the four options this record listed were refuted by measurement rather than
   preference; see *What closing the guard's home found*. The test harness takes the same answer. **Whether the
   kit is API-stable is still open** — the one question in this record that was never about the guard, and
-  `repository-buildscan` has just added a second public surface to it. **Plan step 6 is decided in shape and
-  not scheduled**: the SWT-free helpers that would move are three pure-JDK types rather than a package, and
-  moving them is a published breaking change in `repository-clientkit` — measured, with the step's own claim
-  about `OneReadAtATime` corrected there.
+  `repository-buildscan` and `com.vellum.ui.host` have now added a second and a third public surface to it.
+  **Plan step 6 is built**: the SWT-free display-thread helpers are `com.vellum.ui.host`, a module with no
+  dependencies at all, with deprecated names left in `repository-clientkit` for the two of the three that were
+  in `v0.2.2` — and the publication fact that decides which those are had to be re-verified, because the
+  measurement that closed the step's shape read a grafted branch's first-commit date as a release date.
 - **Date:** 2026-11-08
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0011](0011-headless-vellum-sdk.md) (the headless SDK this amends — it decides that the
@@ -65,9 +66,11 @@ Three further facts make the moment right rather than merely arguable:
   repository; `SdkP2RepositoryTest` asserts every SDK bundle is published and that the feature names nothing
   that does not exist; `SdkJarsAreBundlesTest` asserts each SDK module generates and ships a manifest *and* its
   sources. Adding a bundle to the SDK is a content change to a mechanism already proven.
-- **The seam is already the right shape.** `UiExecutor` lives in `clientkit.host`, framework-neutral, and
-  `DisplayUiExecutor` is its SWT binding — twenty lines in the workbench. The kit was built expecting this; the
-  binding was simply never shipped.
+- **The seam is already the right shape.** `UiExecutor` lived in `clientkit.host` when this was written,
+  framework-neutral, and `DisplayUiExecutor` is its SWT binding — twenty lines in the workbench. The kit was
+  built expecting this; the binding was simply never shipped. (The seam is now `com.vellum.ui.host`'s, by step
+  6 below. Its shape never changed; only the package it is declared in, which turned out to be the thing
+  stopping anybody reusing it.)
 
 ## Decision
 
@@ -244,9 +247,9 @@ Staged so that each step is independently useful and the first is the one with t
    *Nothing in this tree drives it. The workbench's views are asked, not driven — which is why `ViewRefresh`
    was enough here, and why the embedder built this and we did not. It has a caller downstream; that is the
    point of shipping it and it is not the same as having one here.*
-6. **An identity for the SWT-free half that is not the persistence SDK's.** **Not started.** A packaging
-   decision rather than a refactor, and listed as a step because the measurement that argues for it now
-   exists.
+6. **An identity for the SWT-free half that is not the persistence SDK's.** **Built**, as
+   `com.vellum.ui.host`. A packaging decision rather than a refactor, and listed as a step because the
+   measurement that argues for it now exists.
 
    The embedder tried to adopt step 5 and could not. Their architecture rule — enforced in bytecode and again
    by a sweep of every `src/main/java` file — permits the name `com.humanfactor.emf.repository..` in exactly
@@ -261,40 +264,61 @@ Staged so that each step is independently useful and the first is the one with t
    So: publish the SWT-free display-thread helpers under a coordinate whose packages say *UI plumbing* rather
    than *persistence SDK*.
 
-   **The shape is now decided and the spend is not scheduled.** What was open when this step was written was
-   partly a measurement, and the measurement has been taken. One sentence of it was wrong:
+   **Built.** `com.vellum.ui.host` is a module with no dependencies at all — the manifest bnd generates for it
+   imports `java.lang`, `java.lang.invoke`, `java.util` and `java.util.function`, and nothing else, this
+   project included — holding the three types, published in both features and wrapped in the target platform
+   like every other SDK jar. What was open when this step was written was partly a measurement, and the
+   measurement has been taken. One sentence of it was wrong:
 
    > *"`OneReadAtATime` imports nothing of this SDK: it is a state machine over a `Function`, a `Consumer` and
    > a `BooleanSupplier`."*
 
    It is also a state machine over a **`UiExecutor`**, which it takes as a constructor parameter and holds as a
    field. There is no `import` line for it only because the two share a package — so the absence of an import
-   was read as the absence of coupling. **`OneReadAtATime` therefore cannot move alone**, and the cheapest
-   version of this step, the one the sentence implies, does not exist. That also answers the third cost below
-   rather than leaving it to be weighed: `UiExecutor` goes, because nothing can be given away without it.
+   was read as the absence of coupling. **`OneReadAtATime` therefore could not move alone**, and the cheapest
+   version of this step, the one the sentence implies, never existed. That also answered the third cost below
+   rather than leaving it to be weighed: `UiExecutor` went, because nothing could be given away without it.
 
-   - **What would move is three types, not a package.** `UiExecutor`, `DirectUiExecutor` and `OneReadAtATime`
+   - **What moved is three types, not a package.** `UiExecutor`, `DirectUiExecutor` and `OneReadAtATime`
      import nothing but `java.util.function` and `java.util.Objects`. The other three files in
      `clientkit.host` — `KeyValueStore`, `InMemoryKeyValueStore`, `Logger` — are host seams rather than
-     display-thread helpers, nobody has asked for them, and they stay. So the old package survives the move
-     whatever happens, which is what makes the shim below natural rather than a leftover.
-   - **What it would cost in-tree is 9 files across 7 modules** — `repository-client`,
+     display-thread helpers, nobody has asked for them, and they stayed. So the old package survives the move,
+     which is what makes the deprecated names below natural rather than a leftover.
+   - **It cost 9 files across 7 modules in-tree** — `repository-client` (a javadoc sentence),
      `repository-clientkit`, `repository-integration-tests`, `com.vellum.rcp.ui`,
-     `com.vellum.workbench.tests`, `com.vellum.workbench.ui`, `vellum-sdk-emf-swt-editor` — in a bundle
-     `com.vellum.sdk.feature` publishes, so the external half is a real breaking change and not a rename.
-   - **"Unless the old names re-export" is not available in Java**, which has no type aliasing. The nearest
-     thing is a deprecated `interface UiExecutor extends <new>.UiExecutor {}` in the old package, and it is
-     better than it sounds: `UiExecutor` declares **two** abstract methods (`async`, `sync`), so it is not a
-     functional interface and there is no lambda-compatibility question; an external class that
-     `implements clientkit.host.UiExecutor` keeps compiling *and* stays assignable to the new type; and a
-     caller passing the old type into a new API is fine. The break is one-directional and narrow: an external
-     API whose **own parameter** is typed to the old name cannot be handed a new-typed instance.
+     `com.vellum.workbench.tests`, `com.vellum.workbench.ui`, `vellum-sdk-emf-swt-editor` — plus every pom
+     that names it, two `MANIFEST.MF`, both `feature.xml`, the target definition and `repository-rcp`'s
+     freshness list. It is
+     in a bundle `com.vellum.sdk.feature` publishes, so the external half is a real breaking change and not a
+     rename, which is what the two deprecated names are for.
+   - **"Unless the old names re-export" is not available in Java**, which has no type aliasing. What shipped is
+     the nearest thing, and it is better than it sounds: a deprecated
+     `interface UiExecutor extends <new>.UiExecutor {}` in the old package, plus a deprecated
+     `DirectUiExecutor` that **forwards** to the moved class rather than re-implementing it — two inline
+     statements would have been obviously correct today and would have been a second run-inline binding that
+     nothing compares to the first. `UiExecutor` declares **two** abstract methods (`async`, `sync`), so it is
+     not a functional interface and there is no lambda-compatibility question; an external class that
+     `implements` the old name keeps compiling *and* stays assignable to the new type; and a caller passing the
+     old type into a new API is fine. The break is one-directional and narrow: an external API whose **own
+     parameter** is typed to the old name cannot be handed a new-typed instance. `OneReadAtATime` has no old
+     name at all, because it was added after `v0.2.2`. Neither deprecation carries `forRemoval` — removal is a
+     release decision nobody has taken, and a deprecation that promises one is a promise to an adopter this
+     project has not made.
 
-   **Doing nothing remains an answer and its price is unchanged** — the layer this record exists to share stays
-   unreachable from the one tier that has asked for it, and the embedder keeps the test-scoped conformance
-   check they built instead, which guards against drift and is not reuse. What is no longer open is *what*
-   would move and *what it would cost*; what is still open is whether to spend it, and that is a scheduling
-   decision rather than a design one.
+   **The publication fact had to be re-verified, and the first answer was wrong.** The measurement that closed
+   this step's shape said `UiExecutor` was *first committed 2026-10-25* — after the last tag, which would have
+   made the deprecated names unnecessary and this a clean rename. It was a graft artifact: this branch has **no
+   merge base** with `v0.2.2`, and the commit `git log --diff-filter=A` named is a 3287-file graft. Asking the
+   tag instead — `git cat-file -e v0.2.2:<path>` — finds `UiExecutor` and `DirectUiExecutor` present and
+   `OneReadAtATime` absent, which is exactly the split the three types were given. **A `--diff-filter=A` date
+   is relative to the branch you ask from**; on a grafted branch it is not a publication date, and it reads
+   like one.
+
+   **Doing nothing was an answer and it was not taken.** Its price was that the layer this record exists to
+   share stayed unreachable from the one tier that had asked for it. What is still open is the part this step
+   cannot close: the embedder's rule is theirs, nothing here proves their build accepts the new name, and
+   nothing reproduces an adopter's *separate* build resolving the deprecated type out of the published jar —
+   the in-tree compatibility test compiles both names in one unit, which is a weaker thing.
 
 ## What building tier 1 found
 

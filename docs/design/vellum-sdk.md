@@ -254,9 +254,13 @@ lives, in `DisplayUiExecutor`; a run-inline `DirectUiExecutor` for headless/test
 **Done (step 4 — relocate the orchestration into SDK managers).** The headless orchestration now lives in the kit, not
 the RCP:
 
-- `com.humanfactor.emf.repository.clientkit.host.UiExecutor` (+ `DirectUiExecutor`) and
+- `UiExecutor` (+ `DirectUiExecutor`) and
   `com.humanfactor.emf.repository.clientkit.realtime.{AutoUpdateReactions, NoUiAutoUpdateReactions}` moved down into the
   SDK; the RCP keeps only the SWT bindings (`DisplayUiExecutor`, `WorkbenchAutoUpdateReactions`).
+  The first pair has since moved **again**, to `com.vellum.ui.host` (ADR 0020 step 6), because being SWT-free
+  was not enough to be adoptable — a consumer's architecture rule fenced off the name
+  `com.humanfactor.emf.repository..`, so the package the seam was declared in was the obstacle. The old names
+  remain in `clientkit.host`, deprecated.
 - **`AutoUpdateManager`** (`clientkit.realtime`) owns the whole watcher lifecycle — resync, the background opener,
   start/finish-watch, admission wiring, the `react()` decision, and headless conflict resolution — over four seams:
   a `WorldSource` (the host exposes the current connection + checked-out projects + admission), the `UiExecutor`,

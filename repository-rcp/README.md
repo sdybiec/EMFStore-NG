@@ -51,7 +51,9 @@ repository-rcp/
 
   com.vellum.sdk.feature/                         what a THIRD PARTY installs: the four client
                                                   SDK bundles, com.vellum.emf.ui, the two
-                                                  com.vellum.rcp.* bundles, and slf4j           feature
+                                                  com.vellum.rcp.* bundles, com.vellum.ui.host
+                                                  (which is NOT in this tree — see below), and
+                                                  slf4j                                         feature
   com.vellum.sdk.repository/                      category.xml → the SDK p2 site + its zip,
                                                   carrying no Eclipse platform of its own       repository
 
@@ -166,6 +168,16 @@ grep -rl '<packaging>eclipse-' --include=pom.xml repository-rcp
 **15 at the commit that moved the RCP kit off Tycho**, which is a dated observation and not a maintained
 number. If only some of them are flagged, the difference is which projects your workspace imported as Maven
 projects rather than anything about the projects themselves — the poms are uniform.
+
+### Two bundles the SDK feature publishes are not in this directory
+
+`com.vellum.rcp.ui` is a module of this aggregator that the *default* reactor builds (see the root POM), and
+**`com.vellum.ui.host` is not under `repository-rcp` at all** — it sits at the repository root, because it is
+SWT-free and Eclipse-free and putting it here would say the opposite of the thing it exists to say. It holds the
+three display-thread seams `com.vellum.rcp.ui` binds (`UiExecutor`, `DirectUiExecutor`, `OneReadAtATime`), and it
+reaches the workbench exactly as the client jars do: wrapped by the Maven location in
+`com.vellum.workbench.target.target`, named in both features, and watched by the `requireFresh` list in this
+aggregator's POM. Everything the next section says about reloading the target platform applies to it unchanged.
 
 ### The RCP kit is not a plug-in project any more, and the IDE notices first
 

@@ -4,7 +4,7 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
-import com.humanfactor.emf.repository.clientkit.host.UiExecutor;
+import com.vellum.ui.host.UiExecutor;
 import com.humanfactor.emf.repository.clientkit.realtime.ConflictResolution;
 import com.humanfactor.emf.repository.client.workspace.SyncRetry;
 import com.humanfactor.emf.repository.client.workspace.SyncWait;

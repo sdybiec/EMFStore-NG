@@ -30,8 +30,11 @@ stops mid-commit cannot be told whether their work landed.
 `ViewRefresh` is the fourth shape and a different problem: a forked read whose answer is dropped if a newer read
 has superseded it, so a view that refreshes faster than the server answers cannot paint stale data.
 
-`DisplayUiExecutor` binds the client kit's framework-neutral `UiExecutor` seam to an SWT `Display`, which is
-what lets auto-update and realtime hop their model mutations onto your UI thread.
+`DisplayUiExecutor` binds the framework-neutral `UiExecutor` seam to an SWT `Display`, which is what lets
+auto-update and realtime hop their model mutations onto your UI thread. That seam is
+`com.vellum.ui.host.UiExecutor` — its own dependency-free bundle rather than part of the client kit, because
+the kit's package name is `com.humanfactor.emf.repository..` and that turned out to be what stopped a consumer
+reusing it (ADR 0020 step 6). The old name still resolves, deprecated.
 
 ## The conflict dialogs
 

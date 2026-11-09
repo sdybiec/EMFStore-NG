@@ -1,7 +1,7 @@
 package com.vellum.workbench.tests;
 
-import com.humanfactor.emf.repository.clientkit.host.DirectUiExecutor;
-import com.humanfactor.emf.repository.clientkit.host.UiExecutor;
+import com.vellum.ui.host.DirectUiExecutor;
+import com.vellum.ui.host.UiExecutor;
 import com.humanfactor.emf.repository.clientkit.net.ProjectSyncStatus;
 import com.humanfactor.emf.repository.clientkit.realtime.NoUiAutoUpdateReactions;
 import com.vellum.workbench.ui.services.AutoUpdateService;

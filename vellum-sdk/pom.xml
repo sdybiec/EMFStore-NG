@@ -24,6 +24,15 @@
     compile-scoped closure, exactly like repository-dist bundles the server tier.</description>
 
   <dependencies>
+    <!-- The display-thread seams a GUI host binds: UiExecutor, DirectUiExecutor, OneReadAtATime (ADR 0020
+         step 6). Brought transitively by repository-clientkit, and named here for the same reason
+         repository-core is — an embedder reads this list to learn what the aggregate's surface is, and these
+         three are the part of it a UI tier touches first. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>com.vellum.ui.host</artifactId>
+    </dependency>
+
     <!-- The operation algebra — the neutral Project/Operation model every layer versions. Brought transitively by
          repository-client, but named here so the aggregate's public surface is explicit. -->
     <dependency>

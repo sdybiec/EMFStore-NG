@@ -19,13 +19,26 @@
     conflicts), history, permissions, diagnostics, editor selection, realtime auto-update, and file attachments —
     plus their production HTTP gateway/transport bindings. Every view-model sits over an injectable seam, so any
     offline JVM client (RCP, JavaFX, CLI, a daemon) reuses the logic and supplies only its presentation and a
-    thread marshaller. Depends only on repository-client; it never reaches into the server (ADR 0001), which the
-    invariant ModuleBoundaryTest proves.</description>
+    thread marshaller. Depends on repository-client and on com.vellum.ui.host (the thread marshaller's seam, which
+    is dependency-free); it never reaches into the server (ADR 0001), which the invariant ModuleBoundaryTest
+    proves.</description>
 
   <dependencies>
     <dependency>
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-client</artifactId>
+    </dependency>
+
+    <!--
+      The UI host seams (ADR 0020 step 6). UiExecutor and DirectUiExecutor were declared in this module's
+      `clientkit.host` package until that package name turned out to be the whole obstacle to an embedder
+      adopting them; they are now in com.vellum.ui.host, and what is left here are two deprecated names that
+      point at them. This dependency is therefore partly for the shims and mostly for the managers — the
+      realtime and sync managers hop their model-mutating work onto that seam and always have.
+    -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>com.vellum.ui.host</artifactId>
     </dependency>
 
     <dependency>

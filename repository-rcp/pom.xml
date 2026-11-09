@@ -198,6 +198,10 @@
                          installed. Its sources are at `src`, not `src/main`. -->
                     <requireFresh module="com.vellum.rcp.ui"
                                   src="${project.basedir}/com.vellum.rcp.ui/src"/>
+                    <!-- The UI host seams (ADR 0020 step 6). A root-level plain-Maven module with Maven
+                         layout, so the macro's default src path is right for it and only the name is
+                         needed. -->
+                    <requireFresh module="com.vellum.ui.host"/>
                   </target>
                 </configuration>
               </execution>

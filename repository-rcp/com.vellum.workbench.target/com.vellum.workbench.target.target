@@ -189,6 +189,24 @@
 				   <version>0.2.3</version>
 				   <type>jar</type>
 			   </dependency>
+			   <!--
+			        The UI host seams (ADR 0020 step 6): UiExecutor, DirectUiExecutor and OneReadAtATime, which
+			        were com.humanfactor.emf.repository.clientkit.host's until that package name turned out to
+			        be what stopped an embedder reusing them. Wrapped here for the same reason the kit above is
+			        — com.vellum.workbench.ui and .tests import com.vellum.ui.host by package, and
+			        com.vellum.rcp.ui binds the seam — and it is the second entry whose Bundle-SymbolicName its
+			        own bnd block states by hand, because the shared rule would have prefixed it with the very
+			        groupId this bundle exists to keep out of an adopter's compile unit.
+
+			        It carries no dependency of its own. The whole jar imports java.util.function and
+			        java.util.Objects, so this entry widens the target platform's closure by nothing.
+			   -->
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>com.vellum.ui.host</artifactId>
+				   <version>0.2.3</version>
+				   <type>jar</type>
+			   </dependency>
 		   </dependencies>
 	   </location>
 

@@ -13,7 +13,7 @@ import com.humanfactor.emf.repository.client.workspace.ServerRef;
 import com.humanfactor.emf.repository.client.workspace.SyncRetry;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
-import com.humanfactor.emf.repository.clientkit.host.DirectUiExecutor;
+import com.vellum.ui.host.DirectUiExecutor;
 import com.humanfactor.emf.repository.clientkit.realtime.ConflictResolution;
 import com.humanfactor.emf.repository.clientkit.sync.SyncEngine.PushOutcome;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;

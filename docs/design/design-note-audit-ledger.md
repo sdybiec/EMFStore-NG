@@ -35721,3 +35721,112 @@ entirely on a developer's machine, which is the one place this project's checks 
 automatically.
 
 **Windows is green** — last green `f6e9b9f`, 2 ledger entries ago.
+
+## 2026-11-09 — ADR 0020 step 6 built: the display-thread seams get a name that is not the persistence SDK's
+
+Step 6 was *decided in shape and not scheduled*. It is built. `UiExecutor`, `DirectUiExecutor` and
+`OneReadAtATime` are now `com.vellum.ui.host`, a module with no dependencies at all: the generated manifest's
+whole `Import-Package` is `java.lang`, `java.lang.invoke`, `java.util`, `java.util.function`.
+
+The obstacle was never a dependency. The embedder's architecture rule — in bytecode and again in a sweep of
+every `src/main/java` file — permits the name `com.humanfactor.emf.repository..` in exactly the two of their
+packages that own persistence and migration, so a state machine over a `Function` and a `BooleanSupplier` was
+unreachable for *where it was declared*. They wrote their own, and rule 4 of `OneReadAtATime` is in this
+repository because their version had it and ours did not.
+
+### The measurement that set up this step was wrong, and the way it was wrong is the reusable part
+
+The note that closed step 6's shape said `UiExecutor` and `DirectUiExecutor` were *first committed 2026-10-25*.
+Taken at face value that puts them after `v0.2.2` (2026-10-01) and makes the whole shim question moot — nothing
+published, nothing to keep working, a clean rename.
+
+It was a graft artifact. `git merge-base --is-ancestor v0.2.2 HEAD` answers **NO**: this branch's history and
+the released tags' history are disjoint, and the commit `--diff-filter=A` named is a 3287-file,
+587,673-insertion graft titled *"docs: withdraw the walk figure this note cited"*. In the released line the file
+was added in `9d7d7ac4`, **2026-08-18**, and `git cat-file -e v0.2.2:<path>` finds `UiExecutor` and
+`DirectUiExecutor` **present** at the tag and `OneReadAtATime` **absent**.
+
+**A `--diff-filter=A` date is relative to the branch you ask from.** On a grafted branch every file's "first
+commit" is the graft or later, which is a date and reads like a fact. The check that cost one command and
+settled it was asking the tag directly. The previous note recorded the inconsistency rather than resolving it —
+it said the two readings disagreed and must be re-verified before relying on "published" — and that is the only
+reason this was caught before the shims were skipped.
+
+### What stayed behind, and why one of the two forwards
+
+Java has no type aliasing, so an old name cannot re-export a new type.
+
+- `clientkit.host.UiExecutor` is a deprecated **sub-interface** of the moved one. An external implementor keeps
+  compiling and stays assignable; a caller handing an old-typed instance to a new API is fine. The residual
+  break is one-directional: an external API whose *own parameter* is typed to the old name cannot be handed an
+  instance that implements only the new one. That cannot be written as a test, because it is a compile error by
+  construction.
+- `clientkit.host.DirectUiExecutor` **forwards** to the moved class rather than re-implementing it. Two inline
+  statements would have been obviously correct today and would have been a second run-inline binding that
+  nothing compares to the first.
+- `OneReadAtATime` gets **no shim**: it is newer than `v0.2.2`.
+
+Neither carries `forRemoval`. Removal is a release decision nobody has taken, and a deprecation that promises
+one is a promise to an adopter this project has not made.
+
+### The claim is now asserted rather than described
+
+`TheDeprecatedUiExecutorNamesAreStillTheSameSeamTest` holds a class written against the old name and shows it
+reaching an API typed to the new one, constructing the `OneReadAtATime` the move was for, and running through
+the forwarding binding — with each assertion about the adopter's own method body having executed, not about an
+assignment having compiled. Falsified by making the old interface stand alone instead of extending: the test
+does not compile, which is the shape of the risk. The sentences about the sub-interface were in three javadocs
+and asserted nowhere, and a tidying commit that makes the old name independent leaves every one of them
+true-looking while every external implementor stops being assignable.
+
+No manifest row. The strongest half of this test is compile-time and cannot go quietly vacuous — the file
+stops compiling — which is the condition a row exists for.
+
+### One guard is green by luck, and it is worth knowing which
+
+`SeamContractCoverageTest` needed no edit, and not because its derivation reaches the new module. It takes its
+seam set from `repository-clientkit/…/clientkit/` by `^public interface (\w+)` — and the **shim** is one, so
+`UiExecutor` is still a kit seam. Its implementations are still found because the scan matches
+`\bUiExecutor\b` inside `implements com.vellum.ui.host.UiExecutor`. Both halves work by the old and the new name
+being the same string.
+
+Left as it is, deliberately: the failure direction is safe. Remove the shim and
+`everyRecordedReasonStillNamesASeamThatNeedsOne` fires loudly — *"no longer has two implementations to
+compare"* — which is a true statement about the derivation having lost sight of the seam, and the right moment
+to widen the roots. Hardening it now would be writing the fix before the question.
+
+### Found in passing, raised rather than fixed
+
+`check-split-packages.py` rule 3 covers `org.eclipse.*` / `org.osgi.*`; rule 4 covers `com.humanfactor.*`.
+**`com.vellum.*` packages are covered by neither.** A workbench bundle whose source imports
+`com.vellum.rcp.ui`, `com.vellum.rcp.platform`, `com.vellum.emf.ui` or now `com.vellum.ui.host` without listing
+it in `Import-Package` is caught only by the Tycho resolve — minutes, a network and a display, under a profile
+that is off by default, where the lint's own purpose is to catch it in seconds in the build where the manifest
+was edited. This predates step 6 by three packages. Widening a rule's scope changes what the gate asserts, and
+CLAUDE.md puts that in the raise-first column.
+
+### Verified
+
+| | result |
+|---|---|
+| reactor | clean `install`, then `test` across the default reactor |
+| the new module | 9 tests (`OneReadAtATimeTest`, moved with the class) |
+| the shim contract | 3 tests, falsified by removing the `extends` |
+| Tycho tier | green with the new bundle resolving, including the p2 repository and both products |
+| docs tier | 114 |
+| `it.build` | 30 |
+| split-package lint | 12 bundles, unchanged |
+
+### What this cannot say
+
+**Nothing here was verified in an Eclipse workspace**, and the last four breakages of this exact kind — reactor
+order, the SWT fragment, the JDK 21 toolchain, PDE un-importability — were every one of them invisible in this
+container and reported from a Windows machine or a Problems view.
+
+**The compatibility test compiles both names in one compilation unit against one reactor.** An adopter's
+situation is a separate build resolving the old type out of a published jar, and nothing here reproduces that.
+
+**And nothing proves the embedder can now adopt it.** Their rule is theirs. The package name no longer says
+`repository`, which is the obstacle they named; that is the whole claim.
+
+**Windows is green** — last green `f6e9b9f`, 3 ledger entries ago.

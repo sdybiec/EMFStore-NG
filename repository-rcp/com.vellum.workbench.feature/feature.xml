@@ -28,6 +28,9 @@
         org.eclipse.ui, only org.eclipse.emf.edit.ui and repository-clientkit-emf. -->
    <plugin id="com.vellum.rcp.platform"         download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.rcp.ui"         download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <!-- The UI host seams (ADR 0020 step 6), which com.vellum.rcp.ui binds and com.vellum.workbench.ui imports
+        by package. In com.vellum.sdk.feature too, for the same reason every bundle above it is in both. -->
+   <plugin id="com.vellum.ui.host"         download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.emf.ui"         download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.workbench.ui"   download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.workbench.emf"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>

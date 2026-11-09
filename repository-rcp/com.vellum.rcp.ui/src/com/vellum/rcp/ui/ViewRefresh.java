@@ -1,6 +1,6 @@
 package com.vellum.rcp.ui;
 
-import com.humanfactor.emf.repository.clientkit.host.OneReadAtATime;
+import com.vellum.ui.host.OneReadAtATime;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
