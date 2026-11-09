@@ -20,19 +20,23 @@ target/
 # ignore rules existed, and `.gitignore` does not untrack what is already tracked. So the list is not the set of
 # PDE projects and never was; `git ls-files '*/.project'` is.
 #
-# com.vellum.emf.ui has the same omission and is deliberately NOT fixed here: anyone whose workspace already
-# imported it has an untracked .project of their own, and committing ours would break their next `git pull`
-# with "untracked working tree file would be overwritten". Add it in a commit that says so, after checking.
+# com.vellum.emf.ui carried the same omission and is now listed too. It was held back for one commit because
+# anyone whose workspace had already imported it has an untracked .project of their own, and committing ours
+# breaks their next `git pull` with "untracked working tree file would be overwritten" — the remedy is to
+# delete the local copy and pull again, which costs nothing because what arrives is the same file.
 !repository-rcp/com.vellum.workbench.emf/.project
 !repository-rcp/com.vellum.workbench.ui/.project
 !repository-rcp/com.vellum.workbench.dev/.project
 !repository-rcp/com.vellum.workbench.app/.project
 !repository-rcp/com.vellum.rcp.platform/.project
+!repository-rcp/com.vellum.emf.ui/.project
+!repository-rcp/com.vellum.workbench.app.tests/.project
 !repository-rcp/com.vellum.workbench.emf/.classpath
 !repository-rcp/com.vellum.workbench.ui/.classpath
 !repository-rcp/com.vellum.workbench.dev/.classpath
 !repository-rcp/com.vellum.workbench.app/.classpath
 !repository-rcp/com.vellum.rcp.platform/.classpath
+!repository-rcp/com.vellum.emf.ui/.classpath
 !repository-rcp/com.vellum.workbench.emf/.settings/
 !repository-rcp/com.vellum.workbench.ui/.settings/
 !repository-rcp/com.vellum.workbench.dev/.settings/

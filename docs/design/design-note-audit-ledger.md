@@ -35313,3 +35313,77 @@ commits" should know the second and third were only reachable once the first was
 is not a count of independent defects.
 
 **Windows is green** — last green `7867342`, 8 ledger entries ago.
+
+## 2026-11-09 — "you were able to test these tycho builds": I was, and the test found a third defect
+
+Three things in one short round, and the first is a correction of my own posture.
+
+### I claimed something was unverifiable when the verification was a command I had run all day
+
+The previous commit ended *"nothing here was verified in an Eclipse workspace, because there is none in this
+container"* — true — and then let that stand as the reason the change was unverified. The reporter pushed back:
+**I had been running the Tycho tier all session.** What is unverifiable is PDE *resolution*; "does adding
+`.project` and `.classpath` break the build" is an ordinary measurement, and I had reached for the honest
+disclaimer in place of the available check.
+
+So I ran it. `xvfb-run -a mvn -Ptycho -f repository-rcp/pom.xml clean verify` → **BUILD SUCCESS**, 152 tests
+across the four bundles, split-package lint OK. The metadata disturbs nothing, which is what the sibling
+bundles already implied and is now a result.
+
+**And the first run of it failed**, which is worth keeping: `require-fresh-vellum-jars` refused because
+`com.vellum.rcp.ui`'s sources were newer than its installed jar. That was my residue — the ordering
+falsification two entries ago `touch`ed `ViewRefresh.java` *after* the last `install`, and I never put the
+container back. The guard caught my own mess, correctly, and the "what this cannot say" disclaimer would have
+shipped without ever discovering it.
+
+### The guard this unblocked found a third instance, four days old and mine
+
+With `com.vellum.emf.ui` fixed the invariant held, so the guard I had said was blocked became writable:
+**every Tycho bundle must commit its `.project`**. Derived in both halves — the bundle set from
+`<packaging>eclipse-plugin</packaging>`, and what counts as committed from `git ls-files` rather than from the
+filesystem.
+
+That last choice is the whole value of it. On its first run it named a bundle I had not fixed and had, an hour
+earlier, surveyed as fine: **`com.vellum.workbench.app.tests/.project`, present on disk since 2026-11-05 and
+never in the repository.** My survey used `ls`, which cannot tell a committed file from one `.gitignore`
+swallowed — exactly the trap the guard exists for, and I walked into it while writing the guard for it.
+
+**I nearly mis-diagnosed it, and the thing that saved it was a date.** The file's mtime read `16:29:15`, which
+sat inside the window of the build then running, so the obvious reading was "Tycho generates this, committing it
+would be wrong, and the guard is asserting the wrong thing". I had formatted `ls` with `%H:%M:%S` and thrown the
+date away. With `--time-style=full-iso` it is **2026-11-05** — the day that fragment was added. Not generated:
+hand-written, by me, and ignored ever since.
+
+Three instances of one defect, then: `com.vellum.rcp.platform`, `com.vellum.emf.ui`,
+`com.vellum.workbench.app.tests`. All three created after the `.gitignore` negation list existed, none added to
+it, each invisible locally because the file is on the author's disk.
+
+### Falsified
+
+`git rm --cached` on one bundle's `.project` — the exact real condition, present on disk and out of the index —
+reddens the guard with that path and the remedy; `git reset HEAD --` restores it and the index verifies clean.
+One assertion, naming one bundle.
+
+| | result |
+|---|---|
+| Tycho tier with the new metadata | BUILD SUCCESS, 152 tests (6 / 142 / 3 / 1) |
+| split-package lint | OK, 12 bundles |
+| the new guard | 2 assertions, green once all 15 bundles are tracked |
+| instances found | 3, one of them by the guard and not by me |
+| falsification | 1 injection, 1 assertion red, index restored |
+
+### What this cannot say
+
+**Still nothing about PDE resolution.** The Tycho result says the build is indifferent to these files, which is
+the opposite of saying Eclipse will import the bundles — Tycho reads the manifest and the reactor, and the
+`.project`/`.classpath` pair is for a tool that is not present here. The reporter's workspace remains the only
+test of the thing the files are *for*, and the honest split is: build impact measured, IDE behaviour reasoned
+from how PDE resolves bundles.
+
+**And the guard cannot see the next variant.** It asserts a committed `.project` per Tycho bundle and that an
+existing `.classpath` is committed. It does not assert a `.classpath` exists — two test fragments do without
+one — so a bundle shipped with a `.project` and no build path still passes, and whether that imports cleanly is
+untested. Two of fifteen are in that state today and have been for months, which is the argument for leaving it
+and also the reason not to call this closed.
+
+**Windows is green** — last green `7867342`, 9 ledger entries ago.
