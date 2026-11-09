@@ -1,0 +1,272 @@
+# The signatures this project publishes for third parties
+#
+# WHAT THIS FILE DECIDES, which ADR 0020 left open for five tiers: these surfaces are NOT promised
+# API-stable, and no break in them ships silently. Removing a method, renaming one, narrowing a
+# parameter, un-publicising a class or dropping a type changes the dump below, and that diff is in the
+# commit for a reviewer to agree with. ThePublishedApiMovesOnlyWhenSaidSoTest is the check.
+#
+# Promising stability is a different decision and a later one. It belongs to a release, and unlike this
+# one it cannot be taken back.
+#
+# WHAT IS IN HERE AND WHY ONLY THIS MUCH. Three modules, 39 class files, because that is what a reviewer
+# will actually read the diff of. The client tiers an adopter installs beside them -- repository-core,
+# -client, -clientkit, -clientkit-emf -- are 798 class files and are ADR 0011's surfaces; the test's
+# UNPINNED list says so per module, with the reason, rather than leaving the gap implied. Every module
+# that ships a source jar is either here or named there.
+#
+# HOW TO CHANGE IT. Do not hand-edit the signatures. Run the test, read the diff it prints, decide
+# whether it breaks a caller, say so in the commit message if it does -- an adopter reads that and not
+# this file -- and then copy repository-integration-tests/target/published-api.actual.txt over this
+# file's generated half. Copying without reading the diff defeats the guard, which is the whole of it.
+#
+--- generated below this line ---
+=== com.vellum.ui.host ===
+public final class com.vellum.ui.host.DirectUiExecutor implements com.vellum.ui.host.UiExecutor {
+  public com.vellum.ui.host.DirectUiExecutor();
+  public void async(java.lang.Runnable);
+  public <T> T sync(java.util.function.Supplier<T>);
+}
+public final class com.vellum.ui.host.OneReadAtATime<K, T> {
+  public com.vellum.ui.host.OneReadAtATime(java.util.function.Function<K, T>, T, com.vellum.ui.host.OneReadAtATime$Worker, com.vellum.ui.host.UiExecutor, java.util.function.BooleanSupplier);
+  public T showing();
+  public K showingKey();
+  public boolean reading();
+  public void wants(K, java.util.function.Consumer<T>);
+}
+public interface com.vellum.ui.host.OneReadAtATime$Worker {
+  public abstract void run(java.lang.Runnable);
+}
+public interface com.vellum.ui.host.UiExecutor {
+  public abstract void async(java.lang.Runnable);
+  public abstract <T> T sync(java.util.function.Supplier<T>);
+}
+=== repository-buildscan ===
+public final class com.humanfactor.emf.repository.buildscan.CallGraph {
+  public java.util.List<com.humanfactor.emf.repository.buildscan.CallGraph$Detachment> detachments();
+  public java.util.List<com.humanfactor.emf.repository.buildscan.CallGraph$StoreLink> storeLinks();
+  public static com.humanfactor.emf.repository.buildscan.CallGraph over(java.util.List<java.nio.file.Path>, java.util.List<java.lang.String>, java.util.Set<com.humanfactor.emf.repository.buildscan.CallGraph$Ref>, java.util.Set<java.lang.String>, boolean) throws java.io.IOException;
+  public java.util.Set<com.humanfactor.emf.repository.buildscan.CallGraph$Ref> reaching(java.util.function.Predicate<com.humanfactor.emf.repository.buildscan.ClassFile$Call>);
+  public java.util.Set<com.humanfactor.emf.repository.buildscan.CallGraph$Ref> reachableFrom(java.util.function.Predicate<com.humanfactor.emf.repository.buildscan.CallGraph$Ref>);
+  public java.util.Set<com.humanfactor.emf.repository.buildscan.CallGraph$Ref> seeds(java.util.function.Predicate<com.humanfactor.emf.repository.buildscan.ClassFile$Call>);
+  public java.util.List<com.humanfactor.emf.repository.buildscan.CallGraph$Ref> pathTo(com.humanfactor.emf.repository.buildscan.CallGraph$Ref, java.util.function.Predicate<com.humanfactor.emf.repository.buildscan.ClassFile$Call>);
+  public java.util.List<com.humanfactor.emf.repository.buildscan.CallGraph$Site> callsMatching(java.util.function.Predicate<com.humanfactor.emf.repository.buildscan.ClassFile$Call>);
+  public boolean calledFromAny(com.humanfactor.emf.repository.buildscan.CallGraph$Ref, java.util.Set<com.humanfactor.emf.repository.buildscan.CallGraph$Ref>);
+  public boolean isLambdaBody(com.humanfactor.emf.repository.buildscan.CallGraph$Ref);
+  public java.util.Set<java.lang.String> unresolved();
+  public int classFilesRead();
+  public int methodCount();
+}
+public final class com.humanfactor.emf.repository.buildscan.CallGraph$Detachment extends java.lang.Record {
+  public com.humanfactor.emf.repository.buildscan.CallGraph$Detachment(com.humanfactor.emf.repository.buildscan.CallGraph$Ref, com.humanfactor.emf.repository.buildscan.CallGraph$Ref, com.humanfactor.emf.repository.buildscan.CallGraph$Ref);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public com.humanfactor.emf.repository.buildscan.CallGraph$Ref creator();
+  public com.humanfactor.emf.repository.buildscan.CallGraph$Ref target();
+  public com.humanfactor.emf.repository.buildscan.CallGraph$Ref consumer();
+}
+public final class com.humanfactor.emf.repository.buildscan.CallGraph$Ref extends java.lang.Record implements java.lang.Comparable<com.humanfactor.emf.repository.buildscan.CallGraph$Ref> {
+  public com.humanfactor.emf.repository.buildscan.CallGraph$Ref(java.lang.String, java.lang.String, java.lang.String);
+  public int compareTo(com.humanfactor.emf.repository.buildscan.CallGraph$Ref);
+  public java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.String owner();
+  public java.lang.String name();
+  public java.lang.String descriptor();
+  public int compareTo(java.lang.Object);
+}
+public final class com.humanfactor.emf.repository.buildscan.CallGraph$Site extends java.lang.Record {
+  public com.humanfactor.emf.repository.buildscan.CallGraph$Site(com.humanfactor.emf.repository.buildscan.CallGraph$Ref, com.humanfactor.emf.repository.buildscan.ClassFile$Call);
+  public java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public com.humanfactor.emf.repository.buildscan.CallGraph$Ref in();
+  public com.humanfactor.emf.repository.buildscan.ClassFile$Call call();
+}
+public final class com.humanfactor.emf.repository.buildscan.CallGraph$StoreLink extends java.lang.Record {
+  public com.humanfactor.emf.repository.buildscan.CallGraph$StoreLink(com.humanfactor.emf.repository.buildscan.CallGraph$Ref, com.humanfactor.emf.repository.buildscan.CallGraph$Ref, java.lang.String);
+  public java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public com.humanfactor.emf.repository.buildscan.CallGraph$Ref invoker();
+  public com.humanfactor.emf.repository.buildscan.CallGraph$Ref callback();
+  public java.lang.String sam();
+}
+public final class com.humanfactor.emf.repository.buildscan.ClassFile {
+  public static final int ACC_PUBLIC;
+  public static final int ACC_INTERFACE;
+  public static final int ACC_STATIC;
+  public static final int ACC_SYNTHETIC;
+  public static final int ACC_ENUM;
+  public static final int ACC_MODULE;
+  public final java.lang.String name;
+  public final java.lang.String superName;
+  public final java.util.List<java.lang.String> interfaces;
+  public final int accessFlags;
+  public final java.util.Set<java.lang.String> fieldNames;
+  public final java.util.List<com.humanfactor.emf.repository.buildscan.ClassFile$Method> methods;
+  public boolean pinsSerialVersionUid();
+  public boolean isRecord();
+  public boolean isInterfaceEnumOrSynthetic();
+  public static com.humanfactor.emf.repository.buildscan.ClassFile read(java.nio.file.Path) throws java.io.IOException;
+}
+public final class com.humanfactor.emf.repository.buildscan.ClassFile$Call extends java.lang.Record {
+  public com.humanfactor.emf.repository.buildscan.ClassFile$Call(com.humanfactor.emf.repository.buildscan.ClassFile$Kind, java.lang.String, java.lang.String, java.lang.String, java.lang.String);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public com.humanfactor.emf.repository.buildscan.ClassFile$Kind kind();
+  public java.lang.String owner();
+  public java.lang.String name();
+  public java.lang.String descriptor();
+  public java.lang.String sam();
+}
+public final class com.humanfactor.emf.repository.buildscan.ClassFile$Kind extends java.lang.Enum<com.humanfactor.emf.repository.buildscan.ClassFile$Kind> {
+  public static final com.humanfactor.emf.repository.buildscan.ClassFile$Kind STATIC;
+  public static final com.humanfactor.emf.repository.buildscan.ClassFile$Kind VIRTUAL;
+  public static final com.humanfactor.emf.repository.buildscan.ClassFile$Kind SPECIAL;
+  public static final com.humanfactor.emf.repository.buildscan.ClassFile$Kind INTERFACE;
+  public static final com.humanfactor.emf.repository.buildscan.ClassFile$Kind DYNAMIC;
+  public static final com.humanfactor.emf.repository.buildscan.ClassFile$Kind STORE;
+  public static com.humanfactor.emf.repository.buildscan.ClassFile$Kind[] values();
+  public static com.humanfactor.emf.repository.buildscan.ClassFile$Kind valueOf(java.lang.String);
+}
+public final class com.humanfactor.emf.repository.buildscan.ClassFile$Method extends java.lang.Record {
+  public com.humanfactor.emf.repository.buildscan.ClassFile$Method(int, java.lang.String, java.lang.String, java.util.List<com.humanfactor.emf.repository.buildscan.ClassFile$Call>);
+  public boolean isLambdaBody();
+  public boolean isPublicStatic();
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public int access();
+  public java.lang.String name();
+  public java.lang.String descriptor();
+  public java.util.List<com.humanfactor.emf.repository.buildscan.ClassFile$Call> calls();
+}
+public final class com.humanfactor.emf.repository.buildscan.CompiledOutput {
+  public static void requireFresh(java.nio.file.Path, java.util.List<java.nio.file.Path>, java.lang.String) throws java.io.IOException;
+  public static java.util.List<java.lang.String> stale(java.nio.file.Path, java.util.List<java.nio.file.Path>) throws java.io.IOException;
+}
+public final class com.humanfactor.emf.repository.buildscan.rcp.DisplayThreadRule {
+  public static com.humanfactor.emf.repository.buildscan.rcp.DisplayThreadRule over(com.humanfactor.emf.repository.buildscan.rcp.DisplayThreadRule$Config) throws java.io.IOException;
+  public static java.util.Set<com.humanfactor.emf.repository.buildscan.CallGraph$Ref> publicStaticsOf(java.util.List<java.nio.file.Path>, java.util.List<java.lang.String>) throws java.io.IOException;
+  public com.humanfactor.emf.repository.buildscan.CallGraph graph();
+  public boolean isBlockingPrimitive(com.humanfactor.emf.repository.buildscan.ClassFile$Call);
+  public java.util.Set<com.humanfactor.emf.repository.buildscan.CallGraph$Ref> entryPoints();
+  public java.util.List<java.lang.String> inventory();
+  public com.humanfactor.emf.repository.buildscan.rcp.DisplayThreadRule$Verdict verdict(java.util.List<java.lang.String>);
+  public java.lang.String chains(java.util.Set<java.lang.String>);
+}
+public final class com.humanfactor.emf.repository.buildscan.rcp.DisplayThreadRule$Config extends java.lang.Record {
+  public com.humanfactor.emf.repository.buildscan.rcp.DisplayThreadRule$Config(java.util.List<java.nio.file.Path>, java.util.List<java.lang.String>, java.util.List<java.lang.String>, java.util.Set<com.humanfactor.emf.repository.buildscan.CallGraph$Ref>, java.util.Set<java.lang.String>, java.lang.String, java.lang.String, boolean);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.util.List<java.nio.file.Path> roots();
+  public java.util.List<java.lang.String> ourNames();
+  public java.util.List<java.lang.String> displaySide();
+  public java.util.Set<com.humanfactor.emf.repository.buildscan.CallGraph$Ref> backgrounding();
+  public java.util.Set<java.lang.String> detached();
+  public java.lang.String blockingOwner();
+  public java.lang.String blockingCall();
+  public boolean linkingStores();
+}
+public final class com.humanfactor.emf.repository.buildscan.rcp.DisplayThreadRule$Verdict extends java.lang.Record {
+  public com.humanfactor.emf.repository.buildscan.rcp.DisplayThreadRule$Verdict(java.util.Set<java.lang.String>, java.util.Set<java.lang.String>, java.util.List<java.lang.String>);
+  public boolean agrees();
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.util.Set<java.lang.String> appeared();
+  public java.util.Set<java.lang.String> gone();
+  public java.util.List<java.lang.String> current();
+}
+=== repository-rcp/com.vellum.rcp.ui ===
+public final class com.vellum.rcp.ui.BackgroundWork {
+  public static <T> T run(org.eclipse.swt.widgets.Shell, java.lang.String, java.util.function.Supplier<T>);
+  public static <T> T reporting(org.eclipse.swt.widgets.Shell, java.lang.String, java.util.function.Function<com.humanfactor.emf.repository.client.progress.ProgressSink, T>);
+  public static <T> T abandonable(org.eclipse.swt.widgets.Shell, java.lang.String, java.util.function.BiFunction<com.humanfactor.emf.repository.client.progress.ProgressSink, com.humanfactor.emf.repository.client.progress.Cancellation, T>);
+  public static void run(org.eclipse.swt.widgets.Shell, java.lang.String, java.lang.Runnable);
+}
+public final class com.vellum.rcp.ui.DisplayUiExecutor implements com.vellum.ui.host.UiExecutor {
+  public com.vellum.rcp.ui.DisplayUiExecutor();
+  public void async(java.lang.Runnable);
+  public <T> T sync(java.util.function.Supplier<T>);
+}
+public final class com.vellum.rcp.ui.MergeActions {
+  public static com.humanfactor.emf.repository.clientkit.merge.MergeSession readConflicts(org.eclipse.swt.widgets.Shell, java.lang.String, com.humanfactor.emf.repository.clientkit.sync.SyncGateway, com.humanfactor.emf.repository.client.ProjectSpace);
+  public static com.humanfactor.emf.repository.clientkit.merge.MergeSession describe(com.humanfactor.emf.repository.client.workspace.ConflictInbox, com.humanfactor.emf.repository.client.ProjectSpace);
+}
+public final class com.vellum.rcp.ui.PlaintextConnectionGuard {
+  public static boolean exposesPassword(java.lang.String, boolean);
+  public static boolean isLoopback(java.lang.String);
+  public static boolean permitInteractive(org.eclipse.swt.widgets.Shell, java.lang.String, boolean, com.vellum.rcp.ui.PlaintextPolicy);
+  public static boolean permitUnattended(java.lang.String, boolean, com.vellum.rcp.ui.PlaintextPolicy);
+}
+public final class com.vellum.rcp.ui.PlaintextPolicy extends java.lang.Enum<com.vellum.rcp.ui.PlaintextPolicy> {
+  public static final com.vellum.rcp.ui.PlaintextPolicy ALLOW;
+  public static final com.vellum.rcp.ui.PlaintextPolicy WARN;
+  public static final com.vellum.rcp.ui.PlaintextPolicy REFUSE;
+  public static com.vellum.rcp.ui.PlaintextPolicy[] values();
+  public static com.vellum.rcp.ui.PlaintextPolicy valueOf(java.lang.String);
+  public static com.vellum.rcp.ui.PlaintextPolicy from(java.lang.String);
+}
+public final class com.vellum.rcp.ui.ViewRefresh {
+  public static com.vellum.rcp.ui.ViewRefresh$Elsewhere onAJob();
+  public static <K, T> com.vellum.ui.host.OneReadAtATime<K, T> drivenInto(org.eclipse.swt.widgets.Control, java.lang.String, java.util.function.Function<K, T>, T);
+  public static <T> void into(org.eclipse.swt.widgets.Control, java.lang.String, java.util.function.Supplier<T>, java.util.function.Consumer<T>, java.util.function.Consumer<java.lang.RuntimeException>);
+  public static <T> void into(org.eclipse.swt.widgets.Control, java.lang.Object, java.lang.String, java.util.function.Supplier<T>, java.util.function.Consumer<T>, java.util.function.Consumer<java.lang.RuntimeException>);
+  public static <T> void into(org.eclipse.swt.widgets.Control, java.lang.Object, java.lang.String, java.util.function.Supplier<T>, java.util.function.Consumer<T>, java.util.function.Consumer<java.lang.RuntimeException>, com.vellum.rcp.ui.ViewRefresh$Elsewhere);
+}
+public interface com.vellum.rcp.ui.ViewRefresh$Elsewhere {
+  public abstract void run(java.lang.String, java.lang.Runnable);
+}
+public final class com.vellum.rcp.ui.changetree.ChangeNodes {
+  public static int childCount(java.lang.Object);
+  public static java.lang.Object childAt(java.lang.Object, int);
+}
+public final class com.vellum.rcp.ui.changetree.ChangeTree {
+  public static org.eclipse.swt.widgets.Composite create(org.eclipse.swt.widgets.Composite, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, com.humanfactor.emf.repository.clientkit.sync.NameResolver);
+  public static org.eclipse.swt.widgets.Composite create(org.eclipse.swt.widgets.Composite, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, com.humanfactor.emf.repository.clientkit.sync.NameResolver, com.vellum.rcp.ui.changetree.ChangeTreeSettings);
+}
+public final class com.vellum.rcp.ui.changetree.ChangeTreeLabelProvider extends org.eclipse.jface.viewers.LabelProvider {
+  public com.vellum.rcp.ui.changetree.ChangeTreeLabelProvider(com.humanfactor.emf.repository.clientkit.sync.NameResolver);
+  public com.vellum.rcp.ui.changetree.ChangeTreeLabelProvider(com.humanfactor.emf.repository.clientkit.sync.NameResolver, com.vellum.rcp.ui.changetree.ChangeTreeSettings);
+  public java.lang.String getText(java.lang.Object);
+  public org.eclipse.swt.graphics.Image getImage(java.lang.Object);
+  public void dispose();
+}
+public interface com.vellum.rcp.ui.changetree.ChangeTreeSettings {
+  public static final java.lang.String NAME_DISPLAY_NAME;
+  public static final java.lang.String NAME_DISPLAY_ID;
+  public static final java.lang.String NAME_DISPLAY_BOTH;
+  public abstract java.lang.String nameDisplay();
+  public abstract boolean showTypeIcons();
+  public abstract int autoExpandLimit();
+  public abstract java.lang.String lastFilter();
+  public abstract void rememberFilter(java.lang.String);
+  public static com.vellum.rcp.ui.changetree.ChangeTreeSettings defaults();
+}
+public interface com.vellum.rcp.ui.changetree.ElementIcons {
+  public abstract org.eclipse.jface.resource.ImageDescriptor iconFor(java.lang.String);
+}
+public final class com.vellum.rcp.ui.changetree.ElementTypeIcons {
+  public static void set(com.vellum.rcp.ui.changetree.ElementIcons);
+  public static org.eclipse.jface.resource.ImageDescriptor iconFor(java.lang.String);
+}
+public final class com.vellum.rcp.ui.dialogs.CommitDialog extends org.eclipse.jface.dialogs.TitleAreaDialog {
+  public com.vellum.rcp.ui.dialogs.CommitDialog(org.eclipse.swt.widgets.Shell, com.humanfactor.emf.repository.clientkit.sync.CommitViewModel);
+  public com.vellum.rcp.ui.dialogs.CommitDialog(org.eclipse.swt.widgets.Shell, com.humanfactor.emf.repository.clientkit.sync.CommitViewModel, java.lang.String);
+  public com.vellum.rcp.ui.dialogs.CommitDialog(org.eclipse.swt.widgets.Shell, com.humanfactor.emf.repository.clientkit.sync.CommitViewModel, java.lang.String, com.vellum.rcp.ui.changetree.ChangeTreeSettings);
+  public java.lang.String message();
+}
+public final class com.vellum.rcp.ui.dialogs.MergeWizard extends org.eclipse.jface.wizard.Wizard {
+  public com.vellum.rcp.ui.dialogs.MergeWizard(java.lang.String, com.humanfactor.emf.repository.clientkit.merge.MergeSession, com.humanfactor.emf.repository.clientkit.sync.SyncGateway);
+  public void addPages();
+  public boolean performFinish();
+  public com.humanfactor.emf.repository.client.SyncResults$UpdateResult result();
+}
+public final class com.vellum.rcp.ui.dialogs.MergeWizardPage extends org.eclipse.jface.wizard.WizardPage {
+  public void createControl(org.eclipse.swt.widgets.Composite);
+}

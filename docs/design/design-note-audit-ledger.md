@@ -35854,3 +35854,113 @@ this change cannot say is about the two places it does not run: an Eclipse works
 build.
 
 **Windows is green** — last green `f6e9b9f`, 3 ledger entries ago.
+
+## 2026-11-09 — the API-stability question, closed by answering a different question than it asked
+
+ADR 0020 carried one undecided item through five tiers: *whether the kit is API-stable*. One entry here put the
+sharper half of it in a sentence — *"and no check would notice a breaking change… ADR 0020 names this as
+undecided, which is honest and is not a mechanism."* Both halves are now answered, and they get **different**
+answers, which is the part worth writing down.
+
+**Nothing is promised stable.** `com.vellum.rcp.ui` grew three tiers in a month, `com.vellum.ui.host` was
+carved out of the client kit's package the same week, and a stability promise cannot be withdrawn. Making one
+now would be a promise this project is in no position to keep.
+
+**And no break in them ships silently.** `published-api.txt` holds `javap -public` for every exported package
+of the three surfaces — 33 public types, 181 members, 39 class files — and
+`ThePublishedApiMovesOnlyWhenSaidSoTest` recomputes it from `target/classes` and refuses any difference. The
+guard's message does the rest of the work: read the diff, decide whether it breaks a caller, *"say so in the
+commit message, because an adopter reads that and not this file"*, then copy the recomputed dump over.
+
+### The question expected three answers and the measurement said one
+
+This record predicted the surfaces would diverge: *"the kit is application code an adopter calls at runtime;
+the build-scan library is test infrastructure whose consumers are all opt-in and can pin a version"*. That
+distinction is real, and it turns out to bear on **what a break costs**, not on **whether a break should be
+visible**. Visibility has the same answer for all three and it is one mechanism, so the tiering lives in the
+baseline's prose and the guard's recorded reasons rather than in three policies. A question can be closed by
+noticing it was asking about the wrong axis.
+
+### Why `javap` and not a formatter of our own
+
+The published signature is the one in the bytecode, and it differs from the source in ways that matter to a
+caller: a record's accessors, an enum's `values()`, erasure, a bridge method. A hand-rolled dump would also
+have made the diff a reviewer reads a format only this project uses — and would have had this file asserting
+that two of its own opinions about descriptors agree. `javap` is located beside the `java` running the test and
+a missing one is a hard failure, not an assumption: this guard reads compiled output, so the JDK that produced
+that output is the JDK running it.
+
+### The scope is a number, not a preference
+
+The three pinned modules are **39** class files. `repository-core`, `-client`, `-clientkit` and
+`-clientkit-emf` are **798**. A baseline that size is a file whose diff gets waved through, which is worse than
+no baseline because it reads as a check — the same argument this repository makes wherever it keeps an
+exemption list. Those are ADR 0011's surfaces and that record can take this decision at a granularity suited
+to them.
+
+The gap is not left implied. The candidate set is derived from *"this module publishes a source jar"* — the
+closest thing in this build to a declaration that a module is meant for somebody outside it, and the half
+`SdkJarsAreBundlesTest` already argues (*"a bundle without a source jar beside it gives an adopter a
+decompiler"*). **Both spellings are read**, `maven-source-plugin` and `tycho-source-plugin`, and reading only
+the first would have dropped `com.vellum.emf.ui` and `com.vellum.rcp.platform` — two SDK bundles — straight out
+of the question. Every module in that set is pinned or carries a written reason.
+
+Those two are excused for a reason of their own: they are `eclipse-plugin`s, so pinning them would move this
+guard behind the Tycho profile, where it would report a break *after* the expensive build instead of before it.
+They are the obvious next entries if anybody is willing to pay that.
+
+### Falsified four ways
+
+Each reverted and proved with `cmp`, because the guard and its baseline are one change.
+
+| injection | result |
+|---|---|
+| `OneReadAtATime.reading()` made package-private | red, naming `public boolean reading();` as missing — **and nothing else in the tree noticed**: the module's own tests are in the same package, so they still compiled and passed |
+| the type floor raised above the real count | red: *"the dump found only 33 public type(s), under the floor of 40"* |
+| the `repository-server` reason deleted from the excuse list | red, naming it as a module that ships sources and has no signatures recorded |
+| the baseline's `--- generated below this line ---` marker removed | red, saying the check can no longer tell prose from signatures |
+
+The first is the one that matters. Un-publicising a method is the breaking direction, it compiles everywhere
+in-tree, and before this guard existed it was invisible to every check in the repository.
+
+### No manifest row, and the arithmetic is the reason
+
+The manifest supports this shape of row — there is an `install` column for exactly the case where the patched
+module is not the tested one. It is not getting one. **The manifest is at 367 rows, which is 91.81 minutes
+against a ceiling of 92**, so the next row anybody adds fails the budget guard; adding this one means raising
+the ceiling, and that is a decision to argue rather than a step in a commit. By the manifest's own standard
+this row would mostly buy reassurance: the assertion names the defect directly by printing the signature, and
+the silent-decay paths it would guard are already held by the two floors and the marker check — each of which
+was itself falsified above.
+
+That headroom figure is worth knowing on its own. **0.19 minutes**, after a run of raises each of which said
+the next row would bind. It does.
+
+### Found in passing, and fixed because it is a record disagreeing with itself
+
+ADR 0020's *"What this record does not decide"* section still listed *"whether 0011's phase 2 and this ADR's
+step 3 are one piece of work"* as open, while the record's own status line said tier 3 had settled it — *"the
+SWT-free session plumbing is 0011 phase 2's, which settles the overlap this record flagged as open."* It is
+struck now, with the decision beside it. A *does-not-decide* section is a claim about the rest of the document,
+and this is the sixth hand-maintained thing on this branch to drift out of agreement with what it describes —
+the first one that was a claim rather than a count.
+
+With that and the API-stability item, ADR 0020 decides everything it raised.
+
+### What this cannot say
+
+**It is not an API compatibility checker.** It notices that a signature moved; it does not know whether the
+move breaks anybody. That judgement is the reviewer's, which the guard's message says in as many words, and a
+reviewer who re-baselines without reading the diff gets exactly nothing from it. No mechanism here can fix
+that, and pretending otherwise would be the rubber stamp this entry's own scope argument is about.
+
+**It cannot see a behaviour change.** A method whose signature is identical and whose contract is now different
+is a worse break than a removal and this guard is blind to it. The seam contracts in
+`repository-clientkit-testkit` are the thing that watches behaviour, and they cover the client kit's gateways
+rather than these three surfaces.
+
+**And it does not cover the surfaces an adopter is most likely to compile against.** The client tiers are 798
+class files and 20 times the pinned set; the decision above is ADR 0020's, for ADR 0020's surfaces, and
+`UNPINNED` says so per module rather than letting the silence read as coverage.
+
+**Windows is green** — last green `f6e9b9f`, 4 ledger entries ago.

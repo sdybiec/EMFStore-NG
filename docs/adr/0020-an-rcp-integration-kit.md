@@ -12,9 +12,12 @@
   settled: a test-scoped Maven artifact, `repository-buildscan`, and no bundle** — the engine plus one
   parameterised `DisplayThreadRule`, with this project's nine assertions staying behind and now driving the
   shipped surface. Three of the four options this record listed were refuted by measurement rather than
-  preference; see *What closing the guard's home found*. The test harness takes the same answer. **Whether the
-  kit is API-stable is still open** — the one question in this record that was never about the guard, and
-  `repository-buildscan` and `com.vellum.ui.host` have now added a second and a third public surface to it.
+  preference; see *What closing the guard's home found*. The test harness takes the same answer. **The
+  API-stability question is now decided and this record decides everything it raised**: the three surfaces are
+  **not** promised stable — a month old, and one of them carved out this week — but no break in them ships
+  silently, because `published-api.txt` holds `javap -public` for every exported package and a guard
+  recomputes it from the compiled output. The three did not need three answers: the kit-versus-test-infra
+  distinction is about what a break *costs*, not whether it is *visible*.
   **Plan step 6 is built**: the SWT-free display-thread helpers are `com.vellum.ui.host`, a module with no
   dependencies at all, with deprecated names left in `repository-clientkit` for the two of the three that were
   in `v0.2.2` — and the publication fact that decides which those are had to be re-verified, because the
@@ -522,22 +525,50 @@ have, so the remedy is a parameter.
 
 ## What this record does not decide
 
-**Whether the kit is API-stable.** An SDK bundle invites dependents, and nothing here commits to keeping
-`BackgroundWork`'s four shapes or `MergeActions`' two methods unchanged. That is a separate decision and it
-should be taken before the first external adopter, not after.
+~~**Whether the kit is API-stable.**~~ **Decided: it is not, and no break in it ships silently.** The question
+was *"an SDK bundle invites dependents, and nothing here commits to keeping `BackgroundWork`'s four shapes or
+`MergeActions`' two methods unchanged"* — and the ledger put the sharper half of it as *"no check would notice
+a breaking change… which is honest and is not a mechanism."* Both halves are answered, and they are answered
+differently:
 
-*Closing the guard's home made this question bigger rather than leaving it alone, which is worth saying here
-rather than only in the ledger.* `repository-buildscan` publishes `CallGraph`, `ClassFile`, `CompiledOutput`
-and `DisplayThreadRule`, and an adopter's build breaks if any of their signatures move — so there are now two
-public surfaces awaiting this decision and they do not obviously deserve the same answer. The kit is
-application code an adopter calls at runtime; the build-scan library is test infrastructure whose consumers are
-all opt-in and can pin a version. **This is the only thing in this record still open.**
+- **No stability is promised.** These surfaces are a month old, the kit grew three tiers in that month, and
+  `com.vellum.ui.host` was carved out of the client kit's package the same week. A promise made now would be
+  one this project cannot keep, and a promise cannot be withdrawn.
+- **A break is now an edit somebody made.** `published-api.txt` holds `javap -public` for every exported
+  package of the three surfaces, and `ThePublishedApiMovesOnlyWhenSaidSoTest` recomputes it from
+  `target/classes` and refuses any difference. A removed method, a renamed one, a narrowed parameter, a type
+  that stopped being public: all of them are a diff a reviewer sees, with the guard's own message saying to
+  put it in the commit message *"because an adopter reads that and not this file"*.
+
+**The three surfaces did not need three answers, and the measurement is what said so.** This record expected
+them to diverge — *"the kit is application code an adopter calls at runtime; the build-scan library is test
+infrastructure whose consumers are all opt-in and can pin a version"* — and that distinction is real but it
+bears on **what a break costs**, not on **whether a break should be visible**. Visibility is the same answer
+for all three and it is one mechanism, so the tiering lives in the baseline's prose and the test's
+`UNPINNED` reasons rather than in three policies.
+
+**What the scope deliberately leaves out, with the number that decided it.** The three pinned modules are
+**39 class files**; `repository-core`, `-client`, `-clientkit` and `-clientkit-emf` are **798**. A baseline
+that size is a file whose diff gets waved through, which is worse than no baseline because it reads as a
+check — the same argument this repository makes wherever it keeps an exemption list. Those are ADR 0011's
+surfaces and that record can take this decision at a granularity that suits them. The guard does not let the
+gap go unstated: every module that ships a source jar is either pinned or carries a written reason, derived
+from the poms rather than listed, so a new published module cannot arrive without one. `com.vellum.emf.ui` and
+`com.vellum.rcp.platform` are excused for a different reason again — they are `eclipse-plugin`s, so pinning
+them would move this guard behind the Tycho profile, where it would report a break only after the expensive
+build rather than before it.
 
 ~~**Whether the guard belongs in a shipped bundle at all.**~~ **Decided: it belongs in a test-scoped Maven
 artifact, `repository-buildscan`, and in no bundle.** The three options this record listed — a test fragment, a
 `com.vellum.rcp.ui.guards` bundle, a documented recipe — were all written before the kit became a Maven jar, and
 measuring the guard settled it against all three. See *What closing the guard's home found* below.
 
-**Whether 0011's phase 2 and this ADR's step 3 are one piece of work.** They overlap on `RepositoryConnector`
-and `RepositorySession`. Someone should decide which record owns them before either is started, because lifting
-them twice in different directions is the one outcome that would leave both worse.
+~~**Whether 0011's phase 2 and this ADR's step 3 are one piece of work.**~~ **Decided by building tier 3: the
+four SWT-free session classes are ADR 0011 phase 2's, and the OSGi-but-not-UI bindings are
+`com.vellum.rcp.platform`'s.** They overlapped on `RepositoryConnector` and `RepositorySession`, and the
+overlap was settled by reading each class's imports rather than by arguing about which list it was on — see
+the status line and *Plan* step 3. This item stood here as open for as long as the status line said it was
+settled, which is the same drift this record keeps catching in counts, in a place nothing checks: a
+*"does not decide"* section is a claim about the rest of the document.
+
+*With that and the API-stability question above, this record decides everything it raised.*
