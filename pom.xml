@@ -581,6 +581,69 @@ Import-Package:       ${bnd.optional.imports}*
   </build>
 
   <profiles>
+    <!--
+      THE SWT FRAGMENT PER OS/ARCH, which the `swt.fragment` property above promised and nothing provided.
+
+      That property's comment said "the default is this project's CI and development host; the profiles below
+      name the rest" and there were no such profiles — so `com.vellum.rcp.ui`, the one module that compiles
+      against SWT in the default reactor, pinned `org.eclipse.swt.gtk.linux.x86_64` on every machine. Reported
+      from a Windows build:
+
+        Could not resolve dependencies for project com.humanfactor.emf:com.vellum.rcp.ui:jar:0.2.3
+        dependency: org.eclipse.platform:org.eclipse.swt.gtk.linux.x86_64:jar:3.135.0 (provided)
+
+      It is the complaint that module's own POM makes about libraries, one level up: it was careful to keep the
+      fragment out of the PUBLISHED pom (every platform dependency is `provided`, so a consumer supplies its
+      own) and then hard-coded one for its own BUILD. Latent until the module was ordered before
+      repository-integration-tests, because until then the integration tests failed first and this module was
+      never reached.
+
+      Activation is on `os.arch` as the JDK reports it, so the conditions are mutually exclusive: `amd64` on
+      Windows and Linux, `aarch64` on Apple silicon and ARM Linux, `x86_64` on Intel macOS. Linux x86_64 stays
+      the property default rather than becoming a fifth profile — it is what CI and this project's containers
+      run, and a build with no profile active must still work.
+
+      WHAT THESE PROFILES DO NOT DO: fetch the jar. A machine that has only ever built offline will not have
+      its fragment in `~/.m2`, so the first build after this needs network access once. There is no way around
+      that from here — the artifact is per-platform by construction.
+    -->
+    <profile>
+      <id>swt-windows-x86_64</id>
+      <activation>
+        <os><family>windows</family><arch>amd64</arch></os>
+      </activation>
+      <properties>
+        <swt.fragment>org.eclipse.swt.win32.win32.x86_64</swt.fragment>
+      </properties>
+    </profile>
+    <profile>
+      <id>swt-macos-aarch64</id>
+      <activation>
+        <os><family>mac</family><arch>aarch64</arch></os>
+      </activation>
+      <properties>
+        <swt.fragment>org.eclipse.swt.cocoa.macosx.aarch64</swt.fragment>
+      </properties>
+    </profile>
+    <profile>
+      <id>swt-macos-x86_64</id>
+      <activation>
+        <os><family>mac</family><arch>x86_64</arch></os>
+      </activation>
+      <properties>
+        <swt.fragment>org.eclipse.swt.cocoa.macosx.x86_64</swt.fragment>
+      </properties>
+    </profile>
+    <profile>
+      <id>swt-linux-aarch64</id>
+      <activation>
+        <os><name>linux</name><arch>aarch64</arch></os>
+      </activation>
+      <properties>
+        <swt.fragment>org.eclipse.swt.gtk.linux.aarch64</swt.fragment>
+      </properties>
+    </profile>
+
     <!-- The browser engine (ADR 0015 phase 2): the J2CL transpile of the Java client tier. Opt-in and NOT in the
          default reactor, because it needs the J2CL toolchain (the j2cl-maven-plugin downloads the Closure compiler +
          JRE emulation on first use) and would otherwise fail every plain `mvn` build. Activate with `-Pweb-engine` in

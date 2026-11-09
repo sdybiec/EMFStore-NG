@@ -35058,3 +35058,85 @@ pulled new sources and then run one plain `mvn` command. That is the same shape 
 entries ago: a condition `clean verify` destroys on its way past.
 
 **Windows is green** — last green `7867342`, 5 ledger entries ago.
+
+## 2026-11-09 — a property promised four profiles and had none, and the reorder is what made it matter
+
+Second Windows report in an hour, on the module the previous entry had just moved earlier in the reactor:
+
+```
+Could not resolve dependencies for project com.humanfactor.emf:com.vellum.rcp.ui:jar:0.2.3
+dependency: org.eclipse.platform:org.eclipse.swt.gtk.linux.x86_64:jar:3.135.0 (provided)
+```
+
+A **Linux** SWT fragment, demanded on a Windows machine.
+
+### The defect
+
+The root POM's `swt.fragment` comment reads: *"The default is this project's CI and development host; the
+profiles below name the rest."* **There were no such profiles.** A `grep` for `<os>` across every POM in the
+tree returns three hits, all of them Tycho `<environment>` elements in `repository-rcp/pom.xml`, which are a
+different mechanism entirely. So the one module that compiles against SWT in the default reactor pinned
+`org.eclipse.swt.gtk.linux.x86_64` on every machine in the world.
+
+It is the complaint that module's own POM makes about libraries, one level up. It was careful to keep the
+fragment out of the **published** pom — every platform dependency is `provided`, so a consumer supplies its own,
+"exactly as an OSGi host supplies an Import-Package" — and then hard-coded one for its own **build**. The
+argument was made at the right level and applied at the wrong one.
+
+Four profiles now set it, activated on `os.arch` as the JDK reports it so the conditions are mutually exclusive:
+`amd64` on Windows and Linux, `aarch64` on Apple silicon and ARM Linux, `x86_64` on Intel macOS. Linux x86_64
+stays the property default rather than becoming a fifth profile, because a build with no profile active must
+still work.
+
+### Tested per platform instead of reasoned about
+
+Profile activation is the kind of thing that looks obviously right and silently does not fire, so it was worth
+measuring. `-Dos.name` and `-Dos.arch` reach Maven's OS profile activator, and the *dependency resolution
+failure* names whichever fragment was selected — so the thing that was broken is also the probe:
+
+| `os.name` / `os.arch` | fragment selected |
+|---|---|
+| `Linux` / `amd64` | builds (the property default, present locally) |
+| `Windows 10` / `amd64` | `org.eclipse.swt.win32.win32.x86_64` |
+| `Mac OS X` / `aarch64` | `org.eclipse.swt.cocoa.macosx.aarch64` |
+| `Mac OS X` / `x86_64` | `org.eclipse.swt.cocoa.macosx.x86_64` |
+| `Linux` / `aarch64` | `org.eclipse.swt.gtk.linux.aarch64` |
+
+Five platforms from one container, with no Windows machine involved. That is a cheap trick worth remembering:
+**an OS-activated profile can be exercised anywhere, because the activator reads system properties the CLI can
+set.** Nothing in this project had tried it before, and the whole class of "works on the author's OS" build
+defect is testable this way.
+
+### The previous entry's fix is why this surfaced, and that is the fix working
+
+This was latent from the moment `com.vellum.rcp.ui` became a Maven module. It did not surface because the
+module was declared **after** `repository-integration-tests`, so the integration tests failed on stale bytecode
+first and the kit showed as `SKIPPED` — the reporter's earlier log says exactly that. Moving the kit earlier
+made the reactor reach it, and it failed immediately.
+
+So one report replaced another, which looks like no progress and is the opposite: **the build now fails on the
+module that is actually broken, at second 41 instead of minute 12.** A 9-minute integration run that refuses
+because of a module scheduled after it is a worse failure than a dependency error in the module itself, even
+though it is the same underlying tree.
+
+| | result |
+|---|---|
+| fragment selection, five platforms | correct on each, measured |
+| default reactor `install -DskipTests` | green, 25.7 s |
+| the three build scans, kit deliberately stale | 15 tests, 0 failures |
+| display-thread inventory | four, unchanged |
+
+### What this cannot say
+
+**It does not fetch anybody's jar.** The reporter builds offline, and a machine that has only ever built offline
+will not have its platform's fragment in `~/.m2`. The first build after this needs network access once, and
+there is no way around that from here — the artifact is per-platform by construction, so there is no portable
+jar to have cached instead.
+
+**And no check here covers it.** Nothing asserts that `swt.fragment` resolves to something fetchable on a given
+OS, and the profiles are now exercised only by the table above, which is a one-off in this entry rather than a
+test. A guard is buildable — the five-row table is a parameterised test waiting to be written — and it is not
+written, so the next platform added to this project gets the same silence. Naming that is the honest version of
+"fixed".
+
+**Windows is green** — last green `7867342`, 6 ledger entries ago.
