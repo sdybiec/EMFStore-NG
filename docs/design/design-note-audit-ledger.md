@@ -35630,3 +35630,94 @@ conformance check they built instead still guards against drift without being re
 them nothing and gains them nothing; only the spend would.
 
 **Windows is green** — last green `f6e9b9f`, 1 ledger entries ago.
+
+## 2026-11-09 — the ghost-class guard, and a probe that reported a clean tree after reading nothing
+
+Three incidents in one day traced to the same condition: a `.class` whose `.java` has moved or gone, sitting in
+`target/classes` and being graded as real code. `NoCompiledClassOutlivesItsSourceTest` asserts the invariant
+nothing asserted — **every compiled class still has the source it was compiled from.**
+
+### The three it pins, which looked like three unrelated defects
+
+| reported as | actually |
+|---|---|
+| `EmfElementIcons` access-restriction **compile error** on Windows | a javadoc `@link` resolving against the ghost of a moved class, in a bundle that no longer exports its package |
+| the display-thread guard naming a **second unacknowledged caller** of `IWizardContainer#run` | the call graph read **two** `MergeWizard`s, one of them a ghost; the message was about wizards |
+| **24 × `NoClassDefFound …ConformanceTest$1`** | anonymous classes missing beside outer classes that were present — the same partial sweep from the other side |
+
+None of the three names stale output. Two of them name a defect in code that is correct.
+
+### Why the existing freshness guard cannot see it
+
+`CompiledOutput.requireFresh` compares a module's **newest** class against its **newest** source. A ghost is
+older than everything, so the comparison passes with the stale file in place. CLAUDE.md already records that
+guard as narrower than its name for the *dependency* case; this is a **second** blind spot. The two are
+complementary and worth stating as a pair: freshness asks whether the output is *current*, this asks whether it
+is *real*.
+
+### The mistake worth more than the guard: a probe that passed by reading nothing
+
+Before writing the test I wrote a throwaway probe. It reported:
+
+```
+modules scanned: 35
+  no unmatched class files anywhere
+```
+
+It had scanned **zero class files.** It took `.parent` of each `target/classes` path — which is `target` — and
+then looked for `target/target/classes`, which does not exist. Every module yielded an empty walk, and an empty
+walk has no unmatched files in it.
+
+I reported that clean result in conversation as "clean across 35 modules with no exceptions needed" and started
+writing the test on the strength of it. **The only reason I know it was false is that I then planted a ghost
+and the probe did not find it.** The positive control was not a formality; it was the entire difference between
+a guard and a decoration.
+
+Two things follow, and the second is the one to keep:
+
+1. The module count was *real* — 35 modules were found — which is what made the output look substantiated. A
+   true number beside a vacuous one reads as corroboration. The honest check is the count of the thing being
+   *graded*, not of the containers it was looked for in.
+2. **This is what the floors in this package are for**, and I had just finished writing two of them into
+   another test while making exactly the mistake they prevent. `FEWEST_PLAUSIBLE_CLASS_FILES` is now that
+   mistake written down, with the story in the javadoc so the next person to tune it knows what it cost.
+
+### Falsified, three ways
+
+Committed first, so each revert was exact:
+
+| injection | result |
+|---|---|
+| the reported ghost — moved `MergeWizard.class` replaced in `com.vellum.workbench.ui` | red, naming `com/vellum/workbench/ui/dialogs/MergeWizard.java` and the clean-build remedy |
+| an anonymous-class ghost, `GoneEntirely$1.class` | red, naming `GoneEntirely.java` — the `$1` → outer-source mapping works |
+| the floor raised above the real count | red: *"walked only 1885 class files"* — the floor is live, not decoration |
+
+The third is the one the probe needed and did not have.
+
+### One design choice that matters
+
+**The module list is globbed, not read from the reactor.** `SerializableScan.allDeclaredModules` excludes
+anything declared inside a `<profile>` — which is every Tycho bundle, because `repository-rcp`'s modules live
+in the `tycho` profile. The reported ghost was in `com.vellum.workbench.ui`, one of those. Using the reactor
+list would have produced a guard that could not see the defect it was written for, and it would have passed.
+
+| | result |
+|---|---|
+| the guard | 1 assertion + 2 floors, green; 1885 class files across 35 modules |
+| falsifications | 3, each reverted exactly |
+| `it.build` package | 30 tests, 0 failures |
+
+### What this cannot say
+
+**It does not detect the inverse**, a source whose classes are missing — which is the shape the 24
+`NoClassDefFound` errors took from the compiler's side. An abstract class or an interface legitimately produces
+no `$1`, and a class with no anonymous inner classes legitimately produces one file, so "every source has its
+classes" has no clean form. This guard would have caught that incident only because the *same* sweep that lost
+the `$1` files also left ghosts; a tree with only missing classes and no ghosts still passes.
+
+**And it cannot run where the ghost does the most damage.** It reads `target/classes`, so it is only as useful
+as the build that precedes it — on CI, where everything is freshly built, it will never fire. Its value is
+entirely on a developer's machine, which is the one place this project's checks have no way to run
+automatically.
+
+**Windows is green** — last green `f6e9b9f`, 2 ledger entries ago.
