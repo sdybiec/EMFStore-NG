@@ -35480,3 +35480,76 @@ compare each module's effective release against the root's and demand a toolchai
 and it is not written, so the next module to raise its compiler level finds this out the same way.
 
 **Windows is green** — last green `7867342`, 10 ledger entries ago.
+
+## 2026-11-09 — Windows green at `f6e9b9f`, and the four separate breakages one packaging change produced
+
+Both builds reported green by the project owner at `f6e9b9f` — the default reactor **and** the Tycho workbench,
+together, which no previous anchor has covered. The gap closes after **10 entries**, the shortest this constant
+has measured, and it closed by being worked rather than waited out: five reports and five fixes in one day.
+
+### The day's real subject, which was not any of the five defects
+
+`com.vellum.rcp.ui` became a plain-Maven jar yesterday. The ADR argues that change well and the argument still
+holds. What it produced, in one afternoon, was **four separate breakages**, none of them in the code the change
+was about:
+
+| | what broke | why it was invisible to the author |
+|---|---|---|
+| reactor order | the build scans read the kit's `target/classes` before the kit was built | their reactor had already built everything |
+| SWT fragment | `swt.fragment` promised per-OS profiles that did not exist | their OS was the hard-coded default |
+| JDK toolchain | `release 21` became a demand on every plain `mvn` | their JVM was 21 |
+| PDE metadata | the kit stopped being importable; `.gitignore` swallowed two siblings' metadata | the files were on their disk |
+
+The pattern is one sentence: **a module moving from one build system into another inherits the host's
+requirements, and every one of those requirements is already satisfied on the machine doing the moving.** Not
+one of the four is a mistake in the packaging work. All four are the same blind spot, and the only instrument
+that found them was a person on a different machine running builds.
+
+### What this green establishes that the derivation could not
+
+**The `swt.fragment` profiles are now exercised on a real Windows JDK.** The five-platform table that justified
+them was produced here by overriding `os.name` and `os.arch` — a simulation of Maven's *activator*, not of the
+*platform*. It was good evidence and it was not this: `org.eclipse.swt.win32.win32.x86_64` has now actually been
+selected, downloaded and compiled against by the machine it exists for. That is the gap between a derived table
+and a green build, and it is worth naming because the table read as conclusive.
+
+**And the reactor order held**, since the reporting build reached `repository-integration-tests` and passed
+there — the module whose scans the reorder exists to feed.
+
+### What it does not establish, including one thing by construction
+
+**The JDK 21 toolchain profile may never have run.** It activates on `(,21)` precisely so a JDK 21 build is
+byte-for-byte unchanged, so a green on a JDK 21 Windows machine is *consistent with the profile being inert*.
+Which JDK the build used was not reported. The toolchain path is therefore verified in this container across
+four JDK/toolchain combinations and on Windows not at all — and no amount of Windows green on a 21 JVM will
+change that. It needs a JDK below 21 to be tested at all, which is the same property that makes it safe.
+
+**The ghost class is cleared, not prevented.** The duplicate `MergeWizard` that failed the display-thread guard
+was stale output; a clean build removed it. Nothing stops it returning, and the guard that would — *every
+`.class` in `target/classes` maps to a `.java` under the module's source roots* — is still unwritten, because
+it changes what the build asserts and that is the owner's call. Three incidents today traced to stale compiled
+output; this is the one open thread with a known shape.
+
+**And nothing here is about the Eclipse workspace.** A green Maven build on Windows says nothing about whether
+PDE imports the bundles, which is the thing the `.project` commits were for. That remains reasoned.
+
+| | result |
+|---|---|
+| Windows, at `f6e9b9f` | **green, both builds** — reactor and Tycho |
+| the gap it closes | 10 ledger entries, the shortest measured |
+| the full gate here, same commit | 54/54, 0 skipped |
+| anchor moves | `7867342` → `f6e9b9f` |
+
+### What this cannot say
+
+**Five reports is not five independent defects, and the ordering matters.** Each was reachable only once the
+previous was cleared: stale bytecode hid the SWT fragment, which hid the JDK level, which hid nothing further
+because it was last. A reader counting "five Windows failures in an afternoon" should read it as one chain
+walked to its end, which is a better outcome than five unrelated faults and a worse one than the single report
+it would have been had the packaging change been tried on a second machine first.
+
+**And the local gate's green is worth exactly what it was yesterday.** 54/54 passed at this commit and at the
+four before it, through every one of these defects. The anchor moving is the only thing in this entry that is
+news; the sweep is the thing that was never going to tell us.
+
+**Windows is green** — last green `f6e9b9f`, 0 ledger entries ago.

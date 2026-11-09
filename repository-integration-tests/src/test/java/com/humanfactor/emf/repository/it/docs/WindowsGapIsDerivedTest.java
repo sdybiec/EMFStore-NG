@@ -103,8 +103,24 @@ class WindowsGapIsDerivedTest {
      * present, and a green run is consistent with the condition having been absent. A fix that removes a cause
      * unconditionally is verified by construction; only a recurrence could have refuted it, and pulling the fix
      * destroyed the condition that would have produced one.
+     *
+     * <p>And now {@code f6e9b9f}, after only <b>10 entries</b> — the shortest gap this constant has measured,
+     * because the previous one was closed by a day of five reports and five fixes rather than by waiting. It is
+     * also the first anchor to cover <em>both</em> Windows builds, the default reactor and the Tycho workbench,
+     * reported green together.
+     *
+     * <p>What it establishes that no green before it could: the {@code swt.fragment} profiles are exercised on
+     * a real Windows JDK. The five-platform table that justified them was produced in a Linux container by
+     * overriding {@code os.name} and {@code os.arch}, which is a simulation of the activator and not of the
+     * platform — this green is the first time {@code org.eclipse.swt.win32.win32.x86_64} has actually been
+     * selected and resolved by the machine it is for.
+     *
+     * <p>What it still does not establish is the <b>JDK 21 toolchain profile</b>, and the reason is the
+     * profile's own design: it activates on {@code (,21)} so that a JDK 21 build is unchanged. A green on a
+     * JDK 21 Windows machine is therefore consistent with that profile never having run. Which JDK the
+     * reporting build used was not stated, so the toolchain path remains verified only in this container.
      */
-    static final String LAST_GREEN = "`7867342`";
+    static final String LAST_GREEN = "`f6e9b9f`";
 
     /** The heading of the entry that recorded the last green Windows run — the anchor the gap is measured from. */
     static final String ANCHOR = "Windows green at " + LAST_GREEN;
