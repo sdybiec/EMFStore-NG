@@ -29,7 +29,18 @@ import java.util.function.Function;
  *       <b>coalesce</b>, because only the newest was ever wanted.
  *   <li><b>A view that has gone renders nothing.</b> {@code alive} is asked before scheduling and again when
  *       the answer lands, because both are reachable and the second is the one that matters.
+ *   <li><b>A stale answer comes off at once, not when its replacement lands.</b> The moment the key changes,
+ *       what is showing belongs to a key nobody asked about, so it is cleared and {@code nothing} is rendered
+ *       immediately — rather than left up for however long the next read takes, which through a busy library
+ *       can be seconds.
  * </ol>
+ *
+ * <p><b>Rule 4 is the one that was learned rather than designed</b>, and it came from the embedder: their
+ * lyrics pane held the <em>previous</em> track's words while the next track's read was in the air, which is
+ * worse than an empty pane because it is wrong rather than absent, and it reads as correct. The first draft of
+ * this class did not have the rule and would have given it back to them. A view showing stale data under a
+ * current label is the failure worth preventing by default; a caller that would genuinely rather keep the old
+ * answer visible has to say so, and none has asked.
  *
  * <h2>Why it is here and not in the RCP kit (ADR 0004)</h2>
  *
@@ -139,6 +150,17 @@ public final class OneReadAtATime<K, T> {
             return;
         }
         this.wanted = key;
+        if (showing != null && !Objects.equals(wanted, showing)) {
+            // Rule 4. `showing != null` is load-bearing and was learned by writing the tests: without it the
+            // very first ask renders `nothing` before anything has landed, and four keys arriving during one
+            // read render four more. That is the difference between this push API and the pull-based original
+            // it came from -- there, clearing the field was invisible until the caller next looked, so the
+            // condition could be the bare comparison. Here the clear IS a render, so it has to be a render
+            // that somebody would notice: there is something on screen, and it is the wrong thing.
+            showing = null;
+            showingValue = null;
+            render.accept(nothing);
+        }
         startIfNeeded(render);
     }
 

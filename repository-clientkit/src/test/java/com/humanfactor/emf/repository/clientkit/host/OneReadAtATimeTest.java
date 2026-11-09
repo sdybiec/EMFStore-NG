@@ -107,6 +107,44 @@ class OneReadAtATimeTest {
     }
 
     @Test
+    void takesAStaleAnswerOffAtOnceRatherThanWhenItsReplacementLands() {
+        OneReadAtATime<String, String> reads = reads();
+        reads.wants("a", rendered::add);
+        assertTrue(worker.land());
+        assertEquals(List.of("answer for a"), rendered);
+        rendered.clear();
+
+        // RULE 4, and the defect it is from: the embedder's lyrics pane held the PREVIOUS track's words while
+        // the next track's read was in the air. The read for "b" has not landed -- it has not even run -- and
+        // a's answer must already be off screen, because it is wrong rather than merely old.
+        reads.wants("b", rendered::add);
+
+        assertEquals(List.of("nothing"), rendered, "cleared at once, not when b lands");
+        assertNull(reads.showingKey());
+        assertEquals("nothing", reads.showing());
+        assertTrue(reads.reading(), "and b's read is on its way");
+
+        assertTrue(worker.land());
+        assertEquals(List.of("nothing", "answer for b"), rendered);
+    }
+
+    @Test
+    void andDoesNotClearWhenTheKeyHasNotChanged() {
+        OneReadAtATime<String, String> reads = reads();
+        reads.wants("a", rendered::add);
+        assertTrue(worker.land());
+        rendered.clear();
+
+        // Rule 4 must not fire on rule 1's path, or a 10 Hz driver would blank the view ten times a second.
+        for (int tick = 0; tick < 10; tick++) {
+            reads.wants("a", rendered::add);
+        }
+
+        assertEquals(List.of(), rendered, "nothing rendered at all: the view already shows what is wanted");
+        assertEquals("answer for a", reads.showing());
+    }
+
+    @Test
     void rendersNothingOnceTheViewHasGone() {
         OneReadAtATime<String, String> reads = reads();
         reads.wants("a", rendered::add);
