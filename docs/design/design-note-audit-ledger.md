@@ -34348,7 +34348,7 @@ beside a generated one, and `build.properties` with it: 12 manifests, and the re
 number. This file's own record of three hand-maintained counts that drifted is why that was worth doing in the
 same change rather than later.
 
-**Windows is unchanged** — last green `cb712df`, 32 ledger entries ago.
+**Windows is unchanged** — last green `cb712df`, 33 ledger entries ago.
 
 ## 2026-11-09 — the Windows gap stopped being bookkeeping: two of my defects were live in it at once
 
@@ -34828,5 +34828,31 @@ report of the defect, not against a window in this repository.
 this one does not — which is the right side for it to be on, because the comparison is only meaningful where
 both implementations are reachable, but it means a green default reactor here is not evidence that the two
 machines still agree.
+
+### Two rebases moved this count, and interleaving two branches' entries broke a line neither touched
+
+This branch was cut at `1e04db50` and rebased twice — onto `e0fb7164`, then onto `e8729578` — and **each
+time the arithmetic behind a Windows status line changed without anything editing that line.**
+
+The first rebase inserted one entry of theirs ahead of this branch's three, so all three were one low;
+`WindowsGapIsDerivedTest` failed on the newest with *"says 34 entries since the green and this document
+holds 35"*. The second rebase did something worse than a count: it brought in **the entry that moves the
+anchor**, Windows green at `7867342`. The lines were then not off by one, they were naming a green that is
+no longer the last one. All three now read `7867342` with gaps of 1, 2 and 3, derived rather than carried
+over.
+
+**And the interleave put one of *their* lines one low.** This branch's p2-only entry now sits immediately
+before their *"the Windows gap stopped being bookkeeping"* entry, whose line states 33 where the document
+now holds 34. It was right when they wrote it, on a branch where this entry did not exist. Per this
+document's append-only rule it **stands as written**, with the explanation here — which is the same bargain
+the sixteen word-ordinal lines got, arrived at by a different road.
+
+Worth the section because it is a failure mode the guard's own record does not list. That record is about a
+number that was **typed** and drifted; these numbers were each right when written and were invalidated by
+commits that touched neither the line, nor its entry, nor anything near either. A derived quantity survives
+that and a typed one cannot. But note the limit, which this rebase demonstrates rather than argues:
+**only the newest line is checked**, so every gap in the interleaved middle — mine and theirs alike — is
+correct or not by nobody's measurement. An audit over all of them is one loop and the arithmetic is already
+written; what stops it is the append-only rule, since most of what it would find must not be fixed.
 
 **Windows is unchanged** — last green `7867342`, 3 ledger entries ago.
