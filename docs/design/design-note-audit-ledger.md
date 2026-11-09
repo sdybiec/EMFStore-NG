@@ -34457,3 +34457,109 @@ and will sit until somebody runs a build. The anchor measures that, which is its
 verification step, it is a thermometer.
 
 **Windows is green** — last green `7867342`, 0 ledger entries ago.
+
+## 2026-11-09 — the gated torture tiers are green, and they reach one of the 150 files this campaign changed
+
+Ran the seven gated torture classes, which `--all` never covers, on the theory that after two Windows-only
+defects slipped through a 54/54 gate the right next move is the surface nothing sweeps. They pass. Then I went
+looking for what that actually licenses, and the answer is much narrower than the table suggests.
+
+### The run
+
+| | result |
+|---|---|
+| `repository-integration-tests`, flag on | 1503 tests, **0 failures**, 41 skipped |
+| the same module, flag off | 1503 tests, 0 failures, 59 skipped |
+| skips the flag converts to runs | **18**, which is the invariant exactly |
+| the eleven `it.torture` classes | all green; 7 gated, 4 not |
+| every upstream module | green — 378 / 252 / 9 / 484 / 163 / 255 / 302 / 42 / 8 / 35 / 4 |
+| pre-flight | 18 gate annotations in 7 classes, `staleArtifacts([])` empty, reactor `install` clean |
+
+**I ran the baseline on purpose and it is the point of the exercise.** CLAUDE.md says the run is confirmed real
+by its *skip count*, not by its exit code, and that equal skip counts mean the gate never opened whatever the
+totals are. I had a perfectly good indirect argument that the gate had opened — `TortureContentionTest` at
+211.5 s and `HttpTortureTest` at 175.1 s cannot be hiding inside a full-reactor sweep that finishes in 480 s —
+and an argument is not the documented check. Today has already supplied one green that looked like it
+established more than it did; running the second half costs twelve minutes and converts an inference into a
+measurement.
+
+**The pair came out 1503 / 41 and 1503 / 59**, so the delta is 18 and the totals are identical, which is what a
+correct pair looks like. CLAUDE.md's recorded pair is 1491 / 41 and 1491 / 59 from 2026-11-05: **the absolutes
+drifted +12 and the 18 held, for the third recorded pair running.** I am deliberately *not* refreshing those
+figures in CLAUDE.md, by that file's own argument — updating them buys one accurate reading and restarts the
+clock on a hand-maintained number, and the paragraph already says to treat the totals as dated and the 18 as
+the rule. The drift is the paragraph working.
+
+### What this green reaches, which took three goes to get right
+
+The table above invites "the branch is verified". It is not, and the gap is specific. Since the previous
+Windows anchor `cb712df` this branch has changed **150 files**: 124 under `repository-rcp`, 15 under
+`repository-integration-tests`, 11 docs, and **nine** production and test files in the stack the torture
+harness drives.
+
+Of those nine, the torture classes execute **one**, and not the part of it that changed:
+
+- `Backend`, the harness's entry point, imports `RepositoryEndpoint`, `RepositoryService` and the two transport
+  clients. It goes **straight at the server** and never constructs a client workspace, so `WorkspaceProject`,
+  `RebasingPush`, `CommitViewModel` and `ControllerSyncGateway` — the whole of this campaign's sync work below
+  the UI — are off the path.
+- The one exception is `ClientActor`, which uses `SyncRetry`, which uses `SyncWait.Cause` from the same package.
+  `SyncWait` *is* one of the three changed client files, so the harness does execute it. But the change to it
+  was `giveUpDetail()`, read only by `RebasingPush` when a push exhausts its budget — and `RebasingPush` is not
+  on the harness path. **The file is reached; the diff in it is not.**
+- And none of the 124 `repository-rcp` files, which are a Tycho tier the default reactor does not even build.
+
+**My first two attempts at this paragraph were both wrong, which is the part worth recording.** I first assumed
+`TortureContentionTest` must reach `RebasingPush`, because it is the class about contention on push and
+`RebasingPush` is the push-retry loop — a reasonable inference from two names, and false: the harness contends
+at the endpoint, not through the client loop. Then I ran a grep for `client.workspace` imports under
+`it/torture`, printed the output with the label *"empty above = the harness never enters the client workspace
+layer"*, and the output was **not empty** — `ClientActor` imports `SyncRetry` on line 18. I had written the
+conclusion into the label before reading the result.
+
+That is the loopback entry's lesson again, in the smallest possible form: **the thing that gets this right is
+enumerating the imports, not reasoning about the class names**, and a label asserting a negative is the easiest
+place in the world to assert one that is not there.
+
+### So what did the run buy
+
+Stated precisely, because the honest version is still worth having:
+
+1. **The core stack is unbroken after a reactor-wide reinstall and 33 entries of adjacent work.** Nothing in the
+   server, transport, persistence, lock, commit, conflict or merge layers regressed while the campaign worked
+   above them. That is a real negative result about the part of the tree most of this branch's value sits in.
+2. **The gate mechanism still opens**, measured by the skip delta rather than argued from a runtime.
+3. It says **nothing whatever** about the Merge Wizard path, the two new SDK bundles, the plaintext guard, the
+   seam defaults, or `RebasingPush`'s give-up detail. Those are covered by the rcp tier and the clientkit unit
+   tests, and this run does not add to them.
+
+Point 3 is why the table is at the top of this entry and not the bottom of it. CLAUDE.md's warning is that a
+table of passes under a commit message about something those checks never reach invites exactly the wrong
+inference, and this run is a textbook instance: eleven green torture classes, ~390 seconds of stress, one
+changed file touched.
+
+### Timing: one prediction checked, and nothing minted
+
+`TortureContentionTest` and `HttpTortureTest` both landed inside the ~1–2% the model claims for wait-bound
+classes, on a container that had not run them before. That is the model's one real cross-machine prediction
+holding again, and it is **all** I am recording: no endpoints quoted as bounds, and no column added to the
+per-class series, which was declared finished as an instrument and has already produced four withdrawn claims.
+
+`PowerCutTortureTest` read 30.3 s. By this document's own rules that number is uninformative at one sample per
+run — its spread is 1.5× with no code change — so it is written here as a reading and not as a data point, and
+anyone tempted to compare it to a previous entry's figure should run it three times first.
+
+### What this entry cannot say
+
+**It cannot say the torture tiers would catch a defect in this campaign's work**, because it has just
+established that they do not execute it. A green here and a green on Windows are two non-overlapping
+statements, and today produced one of each; neither covers the other, and together they still leave the rcp
+tier as the only check that reaches 124 of the 150 changed files.
+
+**And it cannot say the skip delta generalises past this run.** The 18 is a count of annotations in the tree
+today; it is checked by grep rather than by a guard, so a method added with the annotation and no corresponding
+update to this document's rule would go unnoticed exactly the way the hand-maintained counts in CLAUDE.md did.
+I am not building that guard — the annotation count is one grep and the rule is one sentence — but the asymmetry
+with the counts this project *has* automated is worth naming rather than leaving implied.
+
+**Windows is green** — last green `7867342`, 1 ledger entries ago.
