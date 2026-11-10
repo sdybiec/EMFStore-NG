@@ -36496,3 +36496,45 @@ repository could have — which is the gap the subsection fills with prose becau
 check.
 
 **Windows is green** — last green `f6e9b9f`, 13 ledger entries ago.
+
+## 2026-11-10 — the advice one entry old had a trap in it, found by somebody following it
+
+One entry ago this README gained *"import `repository-buildscan` into the workspace"* as the permanent fix for
+an IDE compiling against a stale jar. Following it produced:
+
+```
+Invalid project description for project 'repository-parent' at 'file:/C:/…/git/EMFStore-NG'
+C:\…\git\EMFStore-NG overlaps the location of another project: 'EMFStore-NG'
+```
+
+**Nothing is wrong with the clone.** *Existing Maven Projects* pointed at the repository root offers every pom
+in the tree including the root aggregator — artifactId `repository-parent` — and Eclipse allows one project per
+location, so the aggregator cannot be created at a location the clone's own project already holds. Point the
+wizard's **Root Directory** at the module and only the module is offered.
+
+### Why this is worth an entry rather than a correction
+
+**The advice was not wrong, it was underspecified, and the difference is the whole lesson.** *"Import the
+module"* is a true sentence that omits the one field in the dialog that decides whether it works. The failure it
+produces then names `repository-parent` and a path, so it reads as a defect in the repository — which is the
+same mis-pointing property the entry it came from was written about, reproduced by the remedy that entry
+recommended. Three of today's reports have now had that shape: the message names the consumer, the path, or a
+field, and never the boundary.
+
+The amendment also states the thing a reader would otherwise reasonably doubt: **the aggregator does not need
+importing.** It carries no code, m2e resolves it as a *parent* from `~/.m2`, and the `install` the same
+paragraph already prescribes has put it there. A workspace holding one module and no aggregator is the normal
+shape, and saying so is what stops somebody fighting the overlap instead of avoiding it.
+
+### What this cannot say
+
+**Still no guard, and now one step further from one.** This is a dialog field in an IDE on somebody else's
+machine. The repository cannot check it, cannot reproduce it, and did not predict it — I wrote the advice and
+the first person to follow it found the hole. The only instrument is the document, and its quality is now
+measured by whether the next person following it gets further than this one did.
+
+**And the sample is one.** The overlap depends on the clone already being imported as a project, which is
+usual but not universal; a workspace where it is not would see a different failure, or none, and nothing here
+has observed that case.
+
+**Windows is green** — last green `f6e9b9f`, 14 ledger entries ago.

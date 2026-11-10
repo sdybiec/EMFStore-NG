@@ -241,9 +241,29 @@ Two fixes, and the second one is permanent:
 mvn -B -ntp install -DskipTests          # refresh the installed jar, then Maven > Update Project
 ```
 
-or **import `repository-buildscan` into the workspace** (*File → Import → Existing Maven Projects*, from
-`repository-buildscan`). m2e prefers a workspace project over a repository jar, so once it is imported the
-round trip disappears for good — which is the better answer if you are editing that module at all.
+or **import `repository-buildscan` into the workspace**. m2e prefers a workspace project over a repository jar,
+so once it is imported the round trip disappears for good — which is the better answer if you are editing that
+module at all.
+
+**Point the wizard at the module, not at the clone**, or the import fails on something that reads like a broken
+project:
+
+```
+Invalid project description for project 'repository-parent' at 'file:/C:/…/git/EMFStore-NG'
+C:\…\git\EMFStore-NG overlaps the location of another project: 'EMFStore-NG'
+```
+
+Nothing is wrong with the clone. *Existing Maven Projects* pointed at the repository root offers **every** pom
+including the root aggregator, whose artifactId is `repository-parent`; Eclipse allows one project per
+location, and the clone's own location is already taken by whatever project you imported it as. So in
+*File → Import → Existing Maven Projects*, set **Root Directory** to the module —
+`…/EMFStore-NG/repository-buildscan` — and only that module is offered. Pointed at the root instead, untick
+the top-level `/pom.xml` entry and leave the module ticked; the same two moves work for any single module.
+
+**The aggregator does not need importing for this to work.** It carries no code — it is a `<modules>` list and
+the shared `pluginManagement` — and m2e resolves it as a *parent* from `~/.m2`, which the `install` above has
+already put there. A workspace with one module and no aggregator is the normal shape here, not a half-done
+import.
 
 **The general rule, of which the kit paragraph above is one instance:** any plain-Maven module this reactor
 builds will be resolved by the IDE from `~/.m2` unless it is in the workspace, so a change to its *API* is
