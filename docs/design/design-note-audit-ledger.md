@@ -36606,3 +36606,62 @@ test — that an unrelated death is delegated — would still pass while meaning
 precondition and it is not checked anywhere.
 
 **Windows is green** — last green `f6e9b9f`, 15 ledger entries ago.
+
+## 2026-11-10 — Windows green at `48ac6d4`, which is ADR 0020 step 6 verified where it could actually break
+
+Both builds green on Windows at `48ac6d4`. This is the first green since `f6e9b9f`, and the span between them
+is the whole of ADR 0020 step 6 plus everything the API-stability question grew into — fourteen commits, and
+the only ones that could have broken a Windows build are the ones nobody could verify here.
+
+### What this green is actually evidence for
+
+Step 6 was *a packaging change of exactly the kind that produced four separate breakages one day earlier, all
+invisible in this container*: reactor order, the SWT fragment, the JDK 21 toolchain, PDE un-importability.
+Every surface that family goes through moved in this span:
+
+- a **new module with bnd identity** — `com.vellum.ui.host`, whose `Bundle-SymbolicName` is stated by hand
+  because the shared rule would have prefixed it with the groupId it exists to keep out of an adopter's
+  compile unit;
+- the **target definition**, which now wraps it, under `missingManifest="error"`;
+- **both features**, which now publish it;
+- **two workbench `MANIFEST.MF`** files, one of which *lost* an `Import-Package` it no longer needs;
+- `repository-rcp/pom.xml`'s **`requireFresh` list**, which is the guard the Windows build failed on earlier
+  this week naming `ViewRefresh.java`;
+- and the **exported package at version 1.0.0** while the bundle stays 0.2.3, which is the one change in the
+  set whose whole purpose is to alter what a *resolver* does. A Tycho resolve on another machine agreeing with
+  the one here is the only evidence that claim holds.
+
+**The deprecated names are also verified, and only here.** `clientkit.host.UiExecutor` as a sub-interface and
+`DirectUiExecutor` as a forwarder compile in this container by construction — the in-tree test compiles both
+names in one unit. A second JDK and a second filesystem compiling the same pair is not the adopter's separate
+build, which nothing here reproduces, but it is more than one data point where there was one.
+
+### What it is not evidence for, and one piece is worth naming
+
+**Three commits landed after it**, and `git diff --name-only 48ac6d4..HEAD` touches no `src/main` at all —
+docs, two READMEs, and test sources. So the production tree Windows graded is the production tree that is
+here.
+
+**But one of those three is the most platform-sensitive thing in the session.** `5e88d5af` changes
+`PowerCutFileSystem`, a harness that registers its own H2 `FilePath` scheme, holds channels open, marks them
+dead and drops a page cache — and Windows differs from Linux on exactly that ground: open-file locking, and
+whether a file can be deleted while a handle is held. The change itself is a `Thread` handler and a counter,
+which is platform-neutral; the *code it sits in* is not. **This green says nothing about it**, and it is the
+one commit in the tail where "test-only" is weaker reassurance than usual.
+
+The three before it are the inverse-ghost guard (`48ac6d4` itself, so covered), the command-stack quieting and
+the two README amendments.
+
+### What this cannot say
+
+**A green build is not a green sweep.** Windows ran the two builds; it did not run the 54-check gate, the
+browser tiers or the gated torture classes, and the new `EveryCompiledClassHasTheAuxiliariesItNamesTest` reads
+compiled output, so on a freshly-built CI machine it will never fire — which is the property its own javadoc
+records and which this green therefore cannot test.
+
+**And the fourteen-commit gap is the thing to read, not the green.** Two greens this week bracket a span that
+includes a module move, two API-baseline mechanisms and a package version change, and the gap is wide because
+nothing in this container can produce the evidence. That is the same argument the Windows status line exists
+to keep visible, and the number below is derived rather than typed for the same reason.
+
+**Windows is green** — last green `48ac6d4`, 0 ledger entries ago.

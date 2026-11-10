@@ -119,8 +119,26 @@ class WindowsGapIsDerivedTest {
      * profile's own design: it activates on {@code (,21)} so that a JDK 21 build is unchanged. A green on a
      * JDK 21 Windows machine is therefore consistent with that profile never having run. Which JDK the
      * reporting build used was not stated, so the toolchain path remains verified only in this container.
+     *
+     * <p>And now {@code 48ac6d4}, after <b>14 commits</b> — the whole of ADR&nbsp;0020 step 6 and everything the
+     * API-stability question grew into. The reason this one matters more than its gap suggests is that step 6
+     * is a packaging change of exactly the family that produced four separate breakages in one day a week ago,
+     * every one of them invisible here: it added a module with a hand-stated {@code Bundle-SymbolicName}, an
+     * entry in the target definition under {@code missingManifest="error"}, a plugin in both features, an
+     * {@code Import-Package} in two workbench manifests and the removal of another, a {@code requireFresh}
+     * entry in the guard a Windows build failed on earlier this week — and an <b>exported package at version
+     * 1.0.0 while its bundle stays 0.2.3</b>, which is the one change in the set whose entire purpose is to
+     * alter what a resolver does. A Tycho resolve on another machine agreeing with this one is the only
+     * evidence available that the version claim holds.
+     *
+     * <p>What this anchor does <b>not</b> cover is the one place where "test-only" is weaker reassurance than
+     * usual. Three commits landed after it and none touches {@code src/main} — but one of them changes
+     * {@code PowerCutFileSystem}, a harness that registers its own H2 {@code FilePath} scheme, holds channels
+     * open, marks them dead and drops a page cache. Windows differs from Linux on precisely that ground:
+     * open-file locking, and whether a file can be deleted while a handle is held. The change itself is a
+     * {@code Thread} handler and a counter and is platform-neutral; the code it sits in is not.
      */
-    static final String LAST_GREEN = "`f6e9b9f`";
+    static final String LAST_GREEN = "`48ac6d4`";
 
     /** The heading of the entry that recorded the last green Windows run — the anchor the gap is measured from. */
     static final String ANCHOR = "Windows green at " + LAST_GREEN;
