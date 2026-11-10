@@ -221,6 +221,36 @@ bundles only after `mvn -pl repository-rcp/com.vellum.rcp.ui install -DskipTests
 real cost of publishing the kit as a Maven artifact and it was not written down anywhere when the change was
 made.
 
+### A plain-Maven module's API changed and the workspace is a build behind
+
+Also not in this directory, and here because this is the section somebody reads with the Problems view open.
+The error looks like a mistake in a test:
+
+```
+innerClasses cannot be resolved or is not a field    EveryCompiledClassHasTheAuxiliariesItNamesTest.java
+```
+
+It is not. `repository-integration-tests` compiles against `repository-buildscan`, and **m2e resolved that
+dependency from `~/.m2` rather than from your workspace**, so the jar it compiled against predates the field.
+The command line is green on the same checkout, which is the tell: javac used the reactor, Eclipse used the
+installed jar.
+
+Two fixes, and the second one is permanent:
+
+```sh
+mvn -B -ntp install -DskipTests          # refresh the installed jar, then Maven > Update Project
+```
+
+or **import `repository-buildscan` into the workspace** (*File → Import → Existing Maven Projects*, from
+`repository-buildscan`). m2e prefers a workspace project over a repository jar, so once it is imported the
+round trip disappears for good — which is the better answer if you are editing that module at all.
+
+**The general rule, of which the kit paragraph above is one instance:** any plain-Maven module this reactor
+builds will be resolved by the IDE from `~/.m2` unless it is in the workspace, so a change to its *API* is
+invisible to the IDE until you install it. The failure always names the consumer and never the boundary —
+above it was `BackgroundWork cannot be resolved` in the workbench, here it is a field in a test, and both
+times the cause is one module and one `install`.
+
 ### `target/browser-src` and the Problems view
 
 `vellum-engine-mergecore` registers `target/browser-src` as a generated source root (`build-helper:add-source`),

@@ -36450,3 +36450,49 @@ where everything is freshly built — it will never fire. Its value is entirely 
 is the one place this project's checks have no way to run themselves.
 
 **Windows is green** — last green `f6e9b9f`, 12 ledger entries ago.
+
+## 2026-11-10 — three Problems-view entries, two already answered by the document that predicted them
+
+Reported from an Eclipse workspace. Worth recording because of how the three split: **two needed nothing, and
+the README had already predicted the shape of the evidence.**
+
+`Unknown packaging: eclipse-plugin` on `com.vellum.emf.ui` and `eclipse-test-plugin` on
+`com.vellum.workbench.minimal.tests`. `repository-rcp/README.md` covers this — the `tycho` profile holds the
+plugin *and* the `<modules>` list, so a workspace without it has neither — and it also says the diagnostic:
+*"the error should appear on every Tycho-packaged module, not a few. If only some of them are flagged, the
+difference is which projects your workspace imported as Maven projects rather than anything about the projects
+themselves."* Two flagged out of fifteen Tycho modules is that sentence being right. **Nothing to write; the
+right answer was to say where it already is.**
+
+### The third was new, and it is the kit round-trip through a different resolver
+
+`innerClasses cannot be resolved or is not a field` in `EveryCompiledClassHasTheAuxiliariesItNamesTest` — the
+field added to `ClassFile` the same day. `repository-integration-tests` compiles against
+`repository-buildscan`, and **m2e resolved that from `~/.m2` rather than the workspace**, so the IDE compiled
+against a jar older than the field while the command line was green on the same checkout.
+
+Mechanically the same lesson as *"editing the kit from the IDE now costs a round trip"*, which this README
+already carried — but through **m2e's Maven classpath** instead of PDE's target platform, so the remedy is
+`install` + *Update Project* rather than *Reload Target Platform*, and the better remedy is importing the
+module so workspace resolution takes over permanently.
+
+**What made it worth a subsection is the mis-pointing.** The kit's version of this failure says
+`BackgroundWork cannot be resolved` in the workbench; this one names a *field in a test file*. Both point at
+the consumer and neither at the boundary, and a reader who believes the message edits the wrong file. The
+README now states the general rule once, with both instances under it, rather than a third paragraph the next
+module will need a fourth of.
+
+### What this cannot say
+
+**No guard catches any of the three, and none can.** They are properties of a workspace, not of the tree: the
+same checkout is green from the command line in all three cases. That is why they arrive as reports rather
+than as failures, and why the only available instrument is a document somebody finds — which is a weaker
+instrument than this project usually settles for, and is the honest ceiling here.
+
+**And the API change that triggered the third was mine, made hours earlier.** `ClassFile.innerClasses` is a
+new public field on a module three others compile against; the API baseline caught it and the classifier
+called it additive, both correctly. Neither says anything about an IDE holding a stale jar, and nothing in the
+repository could have — which is the gap the subsection fills with prose because it cannot be filled with a
+check.
+
+**Windows is green** — last green `f6e9b9f`, 13 ledger entries ago.
