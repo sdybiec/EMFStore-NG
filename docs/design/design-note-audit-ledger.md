@@ -36306,3 +36306,64 @@ injection that behaved as the reading predicted. Nothing here is coverage instru
 would settle it in seconds for anybody who wants it settled.
 
 **Windows is green** — last green `f6e9b9f`, 10 ledger entries ago.
+
+## 2026-11-10 — three stack traces in a passing build, and the seam that was already there for them
+
+Reported from a build log, not from a failure: `CommandStackChangeRecorderTest` printed three full
+`WrappedException` traces — *"An exception was ignored during command execution"* — into the output of a module
+whose 35 tests all pass. Confusing for anybody scanning a build for a real problem, which is the whole of the
+defect.
+
+**The production behaviour was already a decided question and is untouched.** `VellumCommandStack.logError`
+exists for exactly this, and its javadoc had already recorded everything needed to diagnose the report: that
+`BasicCommandStack.handleError` does nothing but log, that outside OSGi `EMFPlugin.log` finds no logger and
+calls `printStackTrace(System.err)`, that the seam drops EMF's logging *without* dropping the `commandFailed`
+announcement because `handleError` tells the observers first — and that it is deliberately **not** overridden by
+default, because *"a stack that silently swallowed failures for every caller would be the worse error, and a
+host that has not thought about it should keep EMF's behaviour."*
+
+So the noise was not a defect in the kit. It was a test being a host that **had** thought about it and had not
+said so. The fix is a `quietStack()` helper in that test, overriding `logError` to do nothing, routed through
+**all 21** of its construction sites rather than only the three that throw today — so a test added later cannot
+quietly put the traces back. That is the "covered by existing" shape this repository prefers over a comment
+asking the next person to remember.
+
+**No coverage was lost, and that was checked rather than assumed.** `CommandFailureLoggingSeamTest` already
+owns the logging claim across three cases: the default writes EMF's trace, an overriding subclass silences it
+and still hears the failure, and a succeeding command never reaches the seam at all. It captures `System.err`
+instead of letting it through, which is precisely why it is the right home for the assertion and the recorder
+test is not.
+
+### The sweep beat the inference, which is the reusable half
+
+The first instinct was to reason about which other tests could print the same thing: grep for
+`new VellumCommandStack()`, count `throw new` per file, decide. That count is crude — it cannot tell a throw
+inside a `Command.execute` from a throw anywhere else in the file, and it flagged two sample tours and an
+editor that cannot reach this path at all. **The cheap answer was to run the reactor and grep the output**, and
+it is a better answer than the reasoning could have been:
+
+| after the fix, across the default reactor | count |
+|---|---|
+| `An exception was ignored during command execution` | **0** |
+| raw exception headers at column 0, any type | **0** |
+| stack frames (`\tat …`) at column 0 | **0** |
+
+1518 tests, 0 failures, 59 skipped. So this was the only family, and the reactor's test output now contains no
+raw stack frames at all.
+
+**That last row is an invariant worth noticing and it is not guarded.** "The build prints no stack traces"
+would be a real check and an expensive one — it needs a full test run, so it belongs in a tier rather than a
+unit test, and adding a tier is a change to what the gate asserts. Raised here, not built.
+
+### What this cannot say
+
+**The zero is a measurement of one run of the default reactor.** The Tycho tiers, the browser tiers and the
+gated torture classes were not in it, and a trace printed by one of those would not have appeared in this
+grep. The claim is "the default `mvn test` is clean", not "the build is".
+
+**And a quiet test is a test that no longer notices if the default changes.** If somebody made
+`logError` stop calling `super`, this class would not tell them — `CommandFailureLoggingSeamTest` would, which
+is the arrangement on purpose, and is only as good as that test continuing to exist. It is in the manifest's
+sense a single point of truth for a behaviour three other tests used to demonstrate accidentally.
+
+**Windows is green** — last green `f6e9b9f`, 11 ledger entries ago.

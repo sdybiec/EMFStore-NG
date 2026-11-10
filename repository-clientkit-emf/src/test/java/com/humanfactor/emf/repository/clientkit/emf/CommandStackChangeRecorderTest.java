@@ -57,6 +57,37 @@ class CommandStackChangeRecorderTest {
     private VellumCommandStack stack;
     private ProjectSpace ps;
 
+    /**
+     * A stack whose failed commands do not print EMF's trace to {@code System.err}.
+     *
+     * <p><b>Several tests here execute a command that throws on purpose</b> — that is their subject: the bracket
+     * closes as a failure, a partial edit is recorded on its own, the previous command stays undoable. The
+     * default {@link VellumCommandStack} keeps EMF's logging, which outside OSGi is
+     * {@code printStackTrace(System.err)}, so those tests used to put three full stack traces into the build
+     * log of a passing module. A reader scanning for a real problem finds them first.
+     *
+     * <p>Silenced through {@link VellumCommandStack#logError}, which exists for exactly this and documents it:
+     * the seam drops EMF's logging <em>without</em> dropping the {@code commandFailed} announcement, because
+     * {@code handleError} tells the observers before it calls here. These tests assert on the announcement, so
+     * they lose nothing.
+     *
+     * <p><b>And the logging itself is still covered</b>, by {@code CommandFailureLoggingSeamTest}: that the
+     * default writes EMF's trace, that an overriding subclass silences it and still hears the failure, and that
+     * a succeeding command never reaches the seam at all. It captures {@code System.err} rather than letting it
+     * through, which is why it is the right home for the claim and this class is not.
+     *
+     * <p>Used for <em>every</em> stack in this class, not only the three that throw today, so a test added
+     * later cannot quietly put the traces back.
+     */
+    private static VellumCommandStack quietStack() {
+        return new VellumCommandStack() {
+            @Override
+            protected void logError(Exception failed) {
+                // Deliberately nothing; see this method's note.
+            }
+        };
+    }
+
     @BeforeEach
     void setUp() {
         EPackage library = buildMetamodel();
@@ -66,7 +97,7 @@ class CommandStackChangeRecorderTest {
         resource.setID(book, "book");
         resource.getContents().add(book);
 
-        stack = new VellumCommandStack();
+        stack = quietStack();
         ps = new ProjectSpace("p", new InMemoryProject());
         new CommandStackChangeRecorder(resource, stack).install(ps);
     }
@@ -444,7 +475,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void oneUserCommandThatRunsANestedCommandBecomesOneEntry() {
-        VellumCommandStack nesting = new VellumCommandStack();
+        VellumCommandStack nesting = quietStack();
         ProjectSpace space = new ProjectSpace("nested", new InMemoryProject());
         new CommandStackChangeRecorder(resource, nesting).install(space);
 
@@ -474,7 +505,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void anEditMadeOutsideAnyCommandIsNotAbsorbedByTheNextCommand() {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         ProjectSpace space = new ProjectSpace("stray", new InMemoryProject());
         new CommandStackChangeRecorder(resource, signalling).install(space);
 
@@ -511,7 +542,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void aFailedCommandThatChangedNothingLeavesThePreviousCommandUndoable() {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         ProjectSpace space = new ProjectSpace("failed-noop", new InMemoryProject());
         new CommandStackChangeRecorder(resource, signalling).install(space);
 
@@ -544,7 +575,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void aCommandEmfWillNotRunAnnouncesNothing() {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         List<String> seen = new ArrayList<>();
         signalling.addCommandObserver(new CommandObserver() {
             @Override
@@ -582,7 +613,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void aFailureToRecordIsReportedRatherThanThrownAtEmf() {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         ProjectSpace space = new ProjectSpace("record-fails", new InMemoryProject());
         CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
         recorder.install(space);
@@ -637,7 +668,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void anUndoIsRecognisedByTheAnnouncedKind() {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         ProjectSpace space = new ProjectSpace("kind", new InMemoryProject());
         new CommandStackChangeRecorder(resource, signalling).install(space);
 
@@ -670,7 +701,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void aFlushWithNoBracketClearsTheLedgerExactlyOnce() {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         ProjectSpace space = new ProjectSpace("flushed", new InMemoryProject());
         CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
         recorder.install(space);
@@ -710,7 +741,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void anEmptyStackPredictsNothingToUndo() {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
         recorder.install(new ProjectSpace("none", new InMemoryProject()));
 
@@ -720,7 +751,7 @@ class CommandStackChangeRecorderTest {
     /** The command's entry is on top of the log, so the undo removes it — a true undo. */
     @Test
     void anUndoThatWillPopIsPredictedAsPop() {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         ProjectSpace space = new ProjectSpace("pop", new InMemoryProject());
         CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
         recorder.install(space);
@@ -735,7 +766,7 @@ class CommandStackChangeRecorderTest {
     /** The entry was committed away, so there is nothing to pop and the inverses become a new forward edit. */
     @Test
     void anUndoOfACommittedEditIsPredictedAsCompensating() {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         ProjectSpace space = new ProjectSpace("committed", new InMemoryProject());
         CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
         recorder.install(space);
@@ -754,7 +785,7 @@ class CommandStackChangeRecorderTest {
     /** A non-command edit landed on top of the entry, so the stack has stopped describing the log. */
     @Test
     void anUndoUnderAStrayEditIsPredictedAsDiscardingTheHistory() {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         ProjectSpace space = new ProjectSpace("buried", new InMemoryProject());
         CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
         recorder.install(space);
@@ -780,7 +811,7 @@ class CommandStackChangeRecorderTest {
      * whole of what {@link CommandStackChangeRecorder.UndoAfterDivergence} decides.
      */
     private Diverged divergedHistory(String spaceName, CommandStackChangeRecorder.UndoAfterDivergence mode) {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         ProjectSpace space = new ProjectSpace(spaceName, new InMemoryProject());
         CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
         recorder.undoAfterDivergence(mode);
@@ -884,7 +915,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void aLedgerThatDisagreesWithTheStackDiscardsUnderBothModes() {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         ProjectSpace space = new ProjectSpace("desync", new InMemoryProject());
         CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
         recorder.undoAfterDivergence(CommandStackChangeRecorder.UndoAfterDivergence.KEEP_COMPENSATING);
@@ -929,7 +960,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void aKeptEntryIsNotPoppedEvenWhenAnInverseIsItsValueTwin() {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         ProjectSpace space = new ProjectSpace("twin", new InMemoryProject());
         CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
         recorder.undoAfterDivergence(CommandStackChangeRecorder.UndoAfterDivergence.KEEP_COMPENSATING);
@@ -979,7 +1010,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void theRecorderIsFoundFromTheStackItIsInstalledOn() {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
 
         assertTrue(CommandStackChangeRecorder.installedOn(signalling).isEmpty(),
@@ -997,14 +1028,14 @@ class CommandStackChangeRecorderTest {
     /** A stack nobody is recording answers "no answer", which is not the same as "nothing to undo". */
     @Test
     void anUnrecordedStackYieldsNoRecorder() {
-        assertTrue(CommandStackChangeRecorder.installedOn(new VellumCommandStack()).isEmpty());
+        assertTrue(CommandStackChangeRecorder.installedOn(quietStack()).isEmpty());
         assertTrue(CommandStackChangeRecorder.installedOn(null).isEmpty());
     }
 
     /** Execute, undo and redo each announce a start and a completion, and say which they were. */
     @Test
     void theStackAnnouncesEachActionAndWhichKindItWas() {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         List<String> seen = new ArrayList<>();
         signalling.addCommandObserver(new CommandObserver() {
             @Override
@@ -1032,7 +1063,7 @@ class CommandStackChangeRecorderTest {
     /** A nested execute belongs to the action that contains it and announces nothing of its own. */
     @Test
     void aNestedExecuteAnnouncesNoBoundaryOfItsOwn() {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         List<String> seen = new ArrayList<>();
         signalling.addCommandObserver(new CommandObserver() {
             @Override
@@ -1057,7 +1088,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void aCommandThatThrowsClosesItsBracketAsAFailure() {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         List<String> seen = new ArrayList<>();
         List<Exception> failures = new ArrayList<>();
         signalling.addCommandObserver(new CommandObserver() {
@@ -1086,7 +1117,7 @@ class CommandStackChangeRecorderTest {
     /** An observer that throws is skipped, so one tool cannot break another's — or the user's edit. */
     @Test
     void aMisbehavingObserverDoesNotBreakTheCommand() {
-        VellumCommandStack signalling = new VellumCommandStack();
+        VellumCommandStack signalling = quietStack();
         List<String> seen = new ArrayList<>();
         signalling.addCommandObserver(new CommandObserver() {
             @Override
