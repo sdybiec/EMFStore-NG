@@ -36538,3 +36538,71 @@ usual but not universal; a workspace where it is not would see a different failu
 has observed that case.
 
 **Windows is green** — last green `f6e9b9f`, 14 ledger entries ago.
+
+## 2026-11-10 — the power-cut harness now absorbs the thread deaths it causes, and counts them
+
+Reported from a build: `Exception in thread "H2-lob-cleaner" org.h2.mvstore.MVStoreException: Map
+tempLobMap(7) is closed … Caused by: java.nio.channels.ClosedChannelException`, a hundred frames deep, in a
+`ForcingFilesystemDurabilityTest` that **passed** and printed its summary table underneath.
+
+The mechanism is the test's own subject working. Cutting power means marking an open channel dead; H2 has
+threads of its own, and its LOB cleaner can be mid-task when the cut lands. It writes, gets
+`ClosedChannelException` from `PowerCutFileChannel.checkAlive`, and dies — on a thread no test body can wrap,
+so the JVM's default handler prints it.
+
+`PowerCutFileSystem.install()` now installs a default uncaught-exception handler and `uninstall()` restores
+whatever was there before. All three durability tests get it from the shared hook rather than one of them
+getting it by hand.
+
+### It keys on the exception, not on the thread name
+
+`ClosedChannelException` from our channel can only come from a cut this harness fired, because the channel
+does not exist unless the filesystem is installed. Matching `"H2-"` in a thread name would be guessing at
+H2's internals, and would absorb a genuine H2 failure that happened to land on the same pool. **Everything
+else is delegated to the previous handler, so a thread dying for a reason this harness did not cause stays
+exactly as loud as it was** — which is the assertion worth having, since a handler that swallowed everything
+would turn every future background defect in these three tests into silence.
+
+**And absorbed is not unobserved.** The count is reported in the sweep's existing summary table
+(`background deaths absorbed`), because a number in a table is the opposite of noise and the opposite of
+hiding.
+
+### Intermittent, which decided how it is tested
+
+The symptom needs H2's cleanup to be in flight at the moment of the cut. Measured here: **2 of 8 runs**
+absorbed something (2 and 1); the other six absorbed nothing. A full reactor run earlier on this commit had
+printed it **zero** times, which is why the "0 stack frames" measurement in an entry two days' work ago was
+scoped to one run — that hedge turns out to have been load-bearing.
+
+**A test that waited for the race would pass for the wrong reason most of the time**, reporting the handler
+working on runs where it was never reached. So `ACutAbsorbsOnlyTheThreadDeathsItCausedTest` synthesises the
+thread death and asserts the thing that can actually be got wrong — *which* failures are absorbed — plus the
+save/restore, by installing a recording handler before `install()` and watching what reaches it. No stderr
+capture: watching a handler is stronger than reading a stream, and it pins the restore as well.
+
+### Falsified by removing the handler and waiting for the race
+
+The synthetic test proves the mechanism, not the fix. So: handler install commented out, sweep run
+repeatedly — **run 3 printed the reported trace**, the exact symptom, and the injection was reverted and
+proved with `cmp`. That is the before-and-after this entry needed, and it cost three runs because the
+condition reproduces about a quarter of the time.
+
+| | result |
+|---|---|
+| with the handler, 8 runs | 0 raw traces; 2 runs absorbed something |
+| without it, 3 runs | the reported trace returned |
+
+### What this cannot say
+
+**Zero absorbed is an ordinary reading and proves nothing.** Six of eight runs here absorbed nothing, so a
+reader who sees `background deaths absorbed 0` should conclude that H2's cleanup never happened to be in
+flight — not that the handler is working, and not that it is broken.
+
+**The restore is only safe because surefire here is sequential.** `Thread.setDefaultUncaughtExceptionHandler`
+is JVM-global; nothing in this build configures parallel test execution, and the traces that prompted the fix
+show `SameThreadHierarchicalTestExecutorService`. If anybody turns on parallelism, a test running beside a
+durability test would inherit the absorbing handler for the duration, and the second assertion in the new
+test — that an unrelated death is delegated — would still pass while meaning less. That is a real
+precondition and it is not checked anywhere.
+
+**Windows is green** — last green `f6e9b9f`, 15 ledger entries ago.

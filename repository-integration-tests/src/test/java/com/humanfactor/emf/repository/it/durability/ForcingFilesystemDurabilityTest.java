@@ -235,10 +235,16 @@ class ForcingFilesystemDurabilityTest {
                         + "  positions where the cut fired    %d%n"
                         + "  positions with a commit at stake %d%n"
                         + "  FORCED   positions losing data   %d%n"
-                        + "  UNFORCED positions losing data   %d%n",
+                        + "  UNFORCED positions losing data   %d%n"
+                        // H2 has threads of its own and a cut can land mid-task, killing one. The harness
+                        // absorbs those (PowerCutFileSystem.absorbOrDelegate) instead of letting the JVM print
+                        // a hundred frames into a passing test's log -- but absorbed is not the same as
+                        // unobserved, so the count is reported here rather than hidden. It is racy by nature:
+                        // zero is an ordinary reading and says the cleanup never happened to be in flight.
+                        + "  background deaths absorbed       %d%n",
                 positions, positionsThatCut, positionsWithACommitToLose,
                 forcedLosses.length() == 0 ? 0 : forcedLosses.toString().split("cut@").length - 1,
-                unforcedLosses);
+                unforcedLosses, PowerCutFileSystem.absorbedBackgroundFailures());
 
         assertTrue(positionsThatCut >= positions / 2,
                 "only " + positionsThatCut + " of " + positions + " positions fired a cut, so most of this "

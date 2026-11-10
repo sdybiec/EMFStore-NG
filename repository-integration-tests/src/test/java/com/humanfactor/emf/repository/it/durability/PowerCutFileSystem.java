@@ -92,11 +92,24 @@ public final class PowerCutFileSystem extends FilePathWrapper {
 
     private static PowerCutFileSystem registered;
 
+    /**
+     * Background thread deaths this harness caused and absorbed, since {@link #install()}.
+     *
+     * <p>Not cleared by {@link #reset()} on purpose: a sweep resets between positions, and the interesting
+     * number is the total for the whole installed window.
+     */
+    private static final AtomicLong ABSORBED = new AtomicLong();
+
+    private static Thread.UncaughtExceptionHandler handlerBeforeInstall;
+
     public static synchronized void install() {
         if (registered == null) {
             registered = new PowerCutFileSystem();
             FilePath.register(registered);
+            handlerBeforeInstall = Thread.getDefaultUncaughtExceptionHandler();
+            Thread.setDefaultUncaughtExceptionHandler(PowerCutFileSystem::absorbOrDelegate);
         }
+        ABSORBED.set(0);
         reset();
     }
 
@@ -104,8 +117,66 @@ public final class PowerCutFileSystem extends FilePathWrapper {
         if (registered != null) {
             FilePath.unregister(registered);
             registered = null;
+            Thread.setDefaultUncaughtExceptionHandler(handlerBeforeInstall);
+            handlerBeforeInstall = null;
         }
         reset();
+    }
+
+    /** How many background thread deaths this harness caused and absorbed since {@link #install()}. */
+    public static long absorbedBackgroundFailures() {
+        return ABSORBED.get();
+    }
+
+    /**
+     * <b>Absorbs a background thread's death when this harness caused it, and delegates everything else.</b>
+     *
+     * <h2>What it is for</h2>
+     * Cutting power means marking an open channel dead, and H2 has threads of its own. Its LOB cleaner can be
+     * mid-task when the cut lands, so it writes, gets {@link ClosedChannelException} from
+     * {@code PowerCutFileChannel.checkAlive}, and dies — on a thread no test body can wrap. The JVM's default
+     * handler then prints {@code Exception in thread "H2-lob-cleaner" …} with a hundred frames under it, into
+     * the log of a test that passed, whose whole subject is that the channel dies mid-write.
+     *
+     * <p><b>It is intermittent, which is worse than constant.</b> It needs H2's cleanup to be in flight at the
+     * moment of the cut, so it appears in some runs and not others: a full reactor run on this commit printed
+     * it zero times while the report that prompted this fix showed three. Noise that comes and goes teaches a
+     * reader that the build is unreliable rather than that one thread complained.
+     *
+     * <h2>Why it keys on the exception and not the thread name</h2>
+     * {@code ClosedChannelException} out of our own channel can only come from a cut this harness fired — the
+     * channel does not exist unless this filesystem is installed. Matching {@code "H2-"} in a thread name
+     * would be guessing at H2's internals instead, and would absorb a genuine H2 failure that happened to
+     * land on the same pool.
+     *
+     * <p>Anything else is handed to whatever handler was in place before {@link #install()}, or printed the
+     * way the JVM would have printed it. <b>A thread dying for a reason this harness did not cause stays
+     * exactly as loud as it was.</b>
+     */
+    private static void absorbOrDelegate(Thread thread, Throwable failure) {
+        if (weKilledTheChannelUnderIt(failure)) {
+            ABSORBED.incrementAndGet();
+            return;
+        }
+        Thread.UncaughtExceptionHandler previous = handlerBeforeInstall;
+        if (previous != null) {
+            previous.uncaughtException(thread, failure);
+            return;
+        }
+        System.err.print("Exception in thread \"" + thread.getName() + "\" ");
+        failure.printStackTrace(System.err);
+    }
+
+    /** Whether a dead channel of ours is anywhere in the cause chain; bounded, because a cause can cycle. */
+    private static boolean weKilledTheChannelUnderIt(Throwable failure) {
+        Throwable cause = failure;
+        for (int depth = 0; cause != null && depth < 32; depth++) {
+            if (cause instanceof ClosedChannelException) {
+                return true;
+            }
+            cause = cause.getCause() == cause ? null : cause.getCause();
+        }
+        return false;
     }
 
     /** Clears counters, the page cache and open channels, between cases. */
