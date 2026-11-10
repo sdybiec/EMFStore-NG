@@ -49,6 +49,16 @@ import org.junit.jupiter.api.Test;
  * {@code tycho} profile. The reported ghost was in {@code com.vellum.workbench.ui}, one of those. Using the
  * reactor list would have produced a guard that could not see the defect it was written for.
  *
+ * <h2>The inverse is now a guard too, and this note used to say it could not be</h2>
+ * This file's own *what this cannot say* read: *"it does not detect the inverse, a source whose classes are
+ * missing… an abstract class legitimately produces no {@code $1}, so 'every source has its classes' has no
+ * clean form."* That was right about <em>sources</em> and wrong about the question. A compiled class names its
+ * own auxiliaries in its {@code InnerClasses} attribute — the same list the JVM resolves against — so asking
+ * the bytecode instead of the source turns it into an equality.
+ * {@code EveryCompiledClassHasTheAuxiliariesItNamesTest} is that check, written after the condition had been
+ * reported three times. The two guards are complementary and neither subsumes the other: this one asks whether
+ * compiled output is <b>real</b>, that one whether it is <b>complete</b>.
+ *
  * <h2>The floor is not decoration, and this file is why</h2>
  * The first version of this scan was written as a throwaway probe and reported <i>"no unmatched class files
  * anywhere"</i> across 35 modules. It had scanned <b>zero</b> class files: it took {@code .parent} of each

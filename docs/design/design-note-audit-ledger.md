@@ -36367,3 +36367,86 @@ is the arrangement on purpose, and is only as good as that test continuing to ex
 sense a single point of truth for a behaviour three other tests used to demonstrate accidentally.
 
 **Windows is green** — last green `f6e9b9f`, 11 ledger entries ago.
+
+## 2026-11-10 — the inverse ghost, guarded on its third report, and a "no clean form" that had one
+
+Reported from a build: `NoClassDefFoundError: SpecNamesTest$1Listed`, and 23 × `…ConformanceTest$1`. Both are
+the **inverse ghost** — outer class present, auxiliary class file absent — and both were failures reported
+against the wrong thing, because the JVM throws at whichever test first touches the missing class. The same
+condition had been reported once before in this session, as 24 × `…ConformanceTest$1`. **Third incident.**
+
+**The tree was never wrong.** Both class files exist here after a clean build, and the sources genuinely declare
+what was missing: a local `record Listed` inside a test method (javac names it `SpecNamesTest$1Listed`) and an
+anonymous class. The reporter's `target/test-classes` was partial.
+
+### Why the partial state persists, which is what makes it worth a guard
+
+Measured: `maven-compiler-plugin`'s staleness check maps `Foo.java` to `Foo.class` — **the outer only**. A
+missing `Foo$1.class` does not make `Foo.java` stale, so an incremental build prints *"Nothing to compile - all
+classes are up to date"* and leaves it missing. Verified both ways in one sitting: a plain `mvn test` left a
+deleted auxiliary deleted, and a `mvn test` whose dependency had changed restored it by full recompile. **So
+the failure survives every `mvn test` and `mvn install` until something forces a full recompile** — which is
+why it can appear to fix itself and then come back, and why "it went away" is not evidence of anything.
+
+### "No clean form" was right about sources and wrong about the question
+
+`NoCompiledClassOutlivesItsSourceTest`'s own *what this cannot say* concluded that the inverse could not be
+checked: *"an abstract class legitimately produces no `$1`, so 'every source has its classes' has no clean
+form."* True of **sources**. But a compiled class names its own auxiliaries in its `InnerClasses` attribute —
+the same list the JVM resolves against — so asking the bytecode turns the question into an equality.
+`EveryCompiledClassHasTheAuxiliariesItNamesTest` is that check. The claim stays in the older guard's javadoc
+with the correction beside it, because a withdrawn impossibility is more useful than a deleted one.
+
+### The first design was wrong in the most dangerous way available
+
+The obvious reading is `CallGraph`'s call owners: an anonymous class is instantiated, so it is the owner of an
+`invokespecial`. A probe found `SpecNamesTest$1Listed` that way — a local record, which is constructed — and
+**missed** `ControllerSyncGatewayConformanceTest$1`, which is javac's synthetic switch-map for a `switch` over
+an enum: the outer only reads a static field from it, a `getstatic`, which is not a call at all.
+
+**A calls-based scan would have seen some auxiliaries and not others**, which is worse than seeing none,
+because it reports clean on exactly the cases it cannot see. The probe had a positive control — 256 call owners
+read across two classes — so it was not vacuous; it was *incomplete*, which no anti-vacuity floor detects. That
+is a third failure mode beside the vacuous pass and the wrong answer, and the thing that caught it was
+checking both reported cases rather than the one that worked.
+
+`ClassFile.innerClasses` was added for this: a new public field on `repository-buildscan`, which the API
+baseline refused until it was re-pinned — and the classifier written yesterday reported it as
+*"repository-buildscan: 0 removal(s), 1 addition(s)"* on its first real use, which is the verdict that says
+no caller breaks.
+
+### The falsification was defeated by the build, and that is recorded in the guard
+
+Deleting an auxiliary class file and running `mvn test` showed the new guard **green**. Not a guard defect: the
+run before it had changed `repository-buildscan`, so `testCompile` recompiled everything and restored the file
+before the scan read it. A falsification here has to bypass compilation — `mvn surefire:test` — or it is
+testing the build instead of the check. With that, red, naming `SpecNamesTest$1Listed` and printing the
+clean-build remedy.
+
+Both floors were falsified by raising them, which is also how the real figures were read rather than from a
+separate probe: **3,299 class files, 1,078 auxiliary references** — about one class in three has one.
+
+### Two design points worth keeping
+
+**It reads `target/test-classes` as well as `target/classes`.** All three incidents were in test output; a
+guard over `target/classes` alone would have caught none of them. The older ghost guard still reads only
+`target/classes`, which is now a visible asymmetry rather than an oversight — widening it is a separate change
+and not made here.
+
+**The auxiliary-reference floor is the load-bearing one.** The class-file floor catches a walk that reaches
+nothing. It would not catch an `innerClasses` that returned empty for every class — the files would still be
+opened, the first floor would pass, and the guard would report a clean tree having compared nothing. Counting
+the thing being graded, again.
+
+### What this cannot say
+
+**It costs 19 seconds cold.** It parses every class file in both output trees, where the ghost guard only
+stats paths. That is ~4% on top of the gate's reactor tier, paid on every run to catch a condition that has
+appeared three times in one project's history. A cheaper version that skipped auxiliary files themselves would
+lose deep nesting, because `Outer` names `Outer$Inner` but not necessarily `Outer$Inner$Deep`.
+
+**And it cannot run where the damage is done.** Like the ghost guard, it reads build output, so on CI —
+where everything is freshly built — it will never fire. Its value is entirely on a developer's machine, which
+is the one place this project's checks have no way to run themselves.
+
+**Windows is green** — last green `f6e9b9f`, 12 ledger entries ago.

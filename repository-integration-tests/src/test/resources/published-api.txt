@@ -124,6 +124,7 @@ public final class com.humanfactor.emf.repository.buildscan.ClassFile {
   public final int accessFlags;
   public final java.util.Set<java.lang.String> fieldNames;
   public final java.util.List<com.humanfactor.emf.repository.buildscan.ClassFile$Method> methods;
+  public final java.util.List<java.lang.String> innerClasses;
   public boolean pinsSerialVersionUid();
   public boolean isRecord();
   public boolean isInterfaceEnumOrSynthetic();

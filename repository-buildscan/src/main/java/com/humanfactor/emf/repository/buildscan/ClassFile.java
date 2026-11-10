@@ -104,14 +104,32 @@ public final class ClassFile {
     public final Set<String> fieldNames;
     public final List<Method> methods;
 
+    /**
+     * Every class named by this class's {@code InnerClasses} attribute, in the pool's spelling.
+     *
+     * <p>Wider than "the classes nested in this one": the attribute also names a nested type this class merely
+     * <em>refers to</em>, so reading {@code Foo} yields {@code java/util/Map$Entry} alongside {@code Foo$1}.
+     * A caller that wants this class's own auxiliaries filters on {@code startsWith(name + "$")}.
+     *
+     * <p><b>Why this is here and {@link Method#calls} was not enough.</b> The auxiliary class files javac emits
+     * beside an outer one — anonymous classes, local classes and records, the synthetic switch-map for a
+     * {@code switch} over an enum — are not all <em>called</em>. A local record is instantiated, so it appears
+     * as a call owner; the switch-map is only read from, through {@code getstatic}, so it does not. A scan
+     * built on call owners therefore sees some of a class's auxiliaries and not others, which is the worst of
+     * the three possible answers. This attribute is the complete one, and it is what the JVM itself is going by
+     * when it reports {@code NoClassDefFoundError} for a missing {@code Outer$1}.
+     */
+    public final List<String> innerClasses;
+
     private ClassFile(String name, String superName, List<String> interfaces, int accessFlags,
-                      Set<String> fieldNames, List<Method> methods) {
+                      Set<String> fieldNames, List<Method> methods, List<String> innerClasses) {
         this.name = name;
         this.superName = superName;
         this.interfaces = interfaces;
         this.accessFlags = accessFlags;
         this.fieldNames = fieldNames;
         this.methods = methods;
+        this.innerClasses = innerClasses;
     }
 
     public boolean pinsSerialVersionUid() {
@@ -220,10 +238,22 @@ public final class ClassFile {
         }
 
         int[] bootstrapImplementation = new int[0];        // bootstrap attr index -> MethodHandle pool index
+        List<String> innerClasses = new ArrayList<>();
         for (int a = 0, attrs = u2(b); a < attrs; a++) {
             String attribute = utf8[u2(b)];
             int length = b.getInt();
             int end = b.position() + length;
+            if ("InnerClasses".equals(attribute)) {
+                for (int i = 0, count = u2(b); i < count; i++) {
+                    int inner = u2(b);
+                    u2(b);                                  // outer_class_info_index — 0 for a local/anonymous class
+                    u2(b);                                  // inner_name_index — 0 for an anonymous class
+                    u2(b);                                  // inner_class_access_flags
+                    if (inner != 0) {
+                        innerClasses.add(utf8[classNameIndex[inner]]);
+                    }
+                }
+            }
             if ("BootstrapMethods".equals(attribute)) {
                 int count = u2(b);
                 bootstrapImplementation = new int[count];
@@ -251,7 +281,7 @@ public final class ClassFile {
                             handleReference, bootstrapImplementation, file);
             methods.add(new Method(methodAccess[i], methodName[i], methodDescriptor[i], calls));
         }
-        return new ClassFile(thisName, superName, interfaces, access, fields, methods);
+        return new ClassFile(thisName, superName, interfaces, access, fields, methods, innerClasses);
     }
 
     /**
