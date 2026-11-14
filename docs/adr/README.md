@@ -17,7 +17,7 @@ one road was taken, and is **immutable once accepted** (supersede it with a new 
 | [0008](0008-framework-neutral-model-mapper-seam.md) | Framework-neutral model core and the `ModelMapper` seam (+ persist a metamodel id per project) | Accepted |
 | [0009](0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) | Non-EMF mapper targets (JSON-LD / JSON) and the live-edit / CRDT boundary | Accepted |
 | [0010](0010-adding-eclipse-features-without-split-packages.md) | Adding Eclipse platform features to the Workbench without split packages | Accepted — all four phases built |
-| [0011](0011-headless-vellum-sdk.md) | A headless, offline, metamodel-agnostic Vellum SDK (package the existing client tiers behind one façade) | Accepted |
+| [0011](0011-headless-vellum-sdk.md) | A headless, offline, metamodel-agnostic Vellum SDK (package the existing client tiers behind one façade) | Accepted — all four phases built; JPMS module names deferred |
 | [0012](0012-emfjson-shape-and-rubric-json-metamodel.md) | An EMF-free JSON metamodel family — the emfjson instance shape (value-inspection) and Rubric, Vellum's JSON metamodel grammar (declarative) | Accepted |
 | [0013](0013-enforcing-the-rubric-grammar.md) | Enforcing the Rubric grammar — a reusable validator invoked per seam, with a repair-at-merge / reject-pre-share posture | Accepted (implemented) |
 | [0014](0014-metamodel-neutral-model-content-type.md) | A metamodel-neutral model content-type and the `ContentTypeHandler` seam (generalize the per-project nsURI id; carry Cambium package/version) | Accepted — implemented, all phases (share+checkout family-neutral; Cambium upgrade-on-checkout, schema-derived editor routing, a JSON-family handler) |

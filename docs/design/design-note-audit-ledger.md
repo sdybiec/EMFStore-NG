@@ -36665,3 +36665,58 @@ nothing in this container can produce the evidence. That is the same argument th
 to keep visible, and the number below is derived rather than typed for the same reason.
 
 **Windows is green** — last green `48ac6d4`, 0 ledger entries ago.
+
+## 2026-11-14 — ADR 0011's status said less than the record, and its design note said two different things about what was open
+
+Found while answering "what's left in the implementation inventory?", and found late: the previous answer to
+the same question said everything outside ADRs 0002 and 0007 was built, and did not name ADR 0011's deferred
+item. The index row is what hid it — plain **Accepted**, with none of the detail every neighbouring row carries,
+so a status scan neither flagged it as open nor confirmed it as built.
+
+**ADR 0011 and its index row.** Both said `Accepted` and nothing more. The design note had recorded all four
+implementation phases complete for some time, and the code agrees: the seven named `WorkspaceSdk` operations
+exist, `MetamodelBinding` is in `clientkit.mapping` with a testkit contract, `ServerConnection` and `BlobRef`
+each exist once, and the workbench `HistoryPortability` is a 46-line forwarder to the kit. The record now says
+so, and names its one deferred item with the measurement behind it: **no spine jar declares an
+`Automatic-Module-Name`** — `repository-core`, `-client`, `-clientkit`, `-clientkit-emf` and `-clientkit-jsonld`
+all lack the header, and the only non-RCP jar carrying one is `com.vellum.ui.host`, which ADR 0020 step 6 added.
+A module-path consumer therefore gets filename-derived names. This differs from 0019's defect, which was a
+headline contradicting its own body; 0011 understated rather than contradicted, which no guard looks for either.
+`AdrIndexTest` compares lead words, and both said `Accepted`.
+
+**`vellum-sdk.md` §7.** The note's status line called the JPMS module graph "the sole deferred item", and said
+it four times (status, §6 twice, the audit section). §7 listed **two further `Open:` items** beneath it.
+Neither was open:
+
+- *Logging/metrics SPI, or adopt `PlatformLog`?* Phase 2's `ConflictPolicyService` step shipped
+  `clientkit.host.Logger` (`warn(msg, cause)`), with the RCP binding `PlatformLog` behind it and headless
+  callers binding `Logger.noop()`. Metrics are `ClientMetrics`/`IncidentRecorder` in `repository-client`, built
+  under `client-diagnostics-and-metrics.md` steps 1–5 and folded into the kit's `DiagnosticBundle`. The SDK
+  ships its own seam, which is one of the two options §7 posed.
+- *Opinionated SDK bootstrap, or pieces the integrator wires?* Pieces. `WorkspaceSdk.open()`/`close()` locates
+  the workspace and closes its project spaces, and starts no service. All five session-following managers
+  (`AutoUpdateManager`, `SyncEngine`, `ConflictPolicyManager`, `PresenceManager`, `SpeculationManager`) live
+  in `repository-clientkit`, and a grep for their constructors outside tests finds only integrators: the RCP
+  `services/*`, `VellumEditorSession`, the CLI and the samples.
+
+Both are marked **answered by what shipped, not by a recorded decision**. That is the honest description: nobody
+decided either question. The code that shipped answered each one, and the section was never updated. Reopening
+the second would mean building a bootstrap, not finishing a phase.
+
+**Two collateral corrections in the same note, both on claims the fix depends on.** §4.5 said the RCP lifecycle
+"becomes an explicit `open()`/`close()` bootstrap" in the SDK. That is true of the workspace half only, and
+it now says so. The status line's last clause read *"the sole deferred item is the JPMS module-name graph (§7)
+— including the phase-2 operation-primitive relocation (§4.3), now landed in the kit"*, which parses as the
+relocation being deferred. The two facts are now two sentences.
+
+**What this cannot say.** The JPMS item is recorded as deferred, not decided, and not built. Adding the five
+headers is small. Choosing the five names is the real work, because once published they are API. No guard
+checks that a status line agrees with its own body or its design note. That is the third instance of the
+pattern this session (0019's headline, then these two), and a sweep of the other ADRs is still on offer rather
+than done. The docs-tagged pass is green (11 + 7 + 114), but its first run was not: `RenderedTwinsTest` refused,
+because `vellum-sdk.md` has a hand-authored rendered twin. I re-read the twin against this diff and found
+nothing it contradicts. It never mentioned either §7 item or the §4.5 sentence, and its "the sole deferred item
+is JPMS module names" is now true without the qualification the note's own status line had been missing. So
+only the lock row moved. That is step 2 of the guard's three, done and found empty, not skipped.
+
+**Windows is green** — last green `48ac6d4`, 1 ledger entries ago.

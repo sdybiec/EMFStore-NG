@@ -7,8 +7,8 @@
   phases are **complete**: the `WorkspaceSdk` façade is finished (phase 1), the workbench session is de-static and the
   services lifted onto injectable seams (phase 2), the `MetamodelBinding` bundle is formalized over the `ModelMapper`
   SPI (phase 3), and the phase-4 cleanups are closed out (§6). This note now tracks the shipped design rather than a
-  proposal; the sole deferred item is the JPMS module-name graph (§7) — including the phase-2 operation-primitive
-  relocation (§4.3), now landed in the kit behind thin RCP adapters.
+  proposal. The phase-2 operation-primitive relocation (§4.3) has landed in the kit behind thin RCP adapters, and the
+  sole deferred item is the JPMS module-name graph (§7).
 - **Audience:** Vellum platform developers planning the SDK extraction, and integrators evaluating what the SDK will
   offer.
 - **Related:**
@@ -361,7 +361,8 @@ stays RCP-only.
 
 All views, handlers, dialogs, wizards, preferences, the reflective editor, and the app-shell advisors — including
 `WorkbenchAdvisor.postStartup/preShutdown`, currently the wiring seam that starts/stops the four services and restores
-the workspace. In the SDK that lifecycle becomes an explicit `open()`/`close()` bootstrap.
+the workspace. In the SDK only the workspace half of that lifecycle is a bootstrap — `WorkspaceSdk.open()`/`close()`;
+the services half is not, and each manager is constructed and closed by its integrator (§7).
 
 ### 4.6 Two cleanups the extraction should also resolve
 
@@ -548,10 +549,21 @@ adapters. Every phase of ADR 0011 is complete; the sole remaining open item is t
   (adds `repository-clientkit-jsonld`) — each re-exporting `vellum-sdk` plus its metamodel binding. The fine-grained
   modules stay as the build units; the aggregates are the consumption surface, the same way `repository-dist` bundles
   the server tier. **Still open:** JPMS module names for a clean `requires` graph.
-- **Open:** whether the SDK ships its own minimal logging/metrics SPI or adopts the existing `PlatformLog`-shaped seam
-  generically.
-- **Open:** how much of the RCP `services/*` lifecycle (start/stop/restore) becomes an opinionated SDK bootstrap vs. a
-  set of pieces the integrator wires themselves.
+- **Answered by what shipped**, not by a recorded decision: whether the SDK ships its own minimal logging/metrics SPI
+  or adopts the existing `PlatformLog`-shaped seam. It ships its own. Logging is `clientkit.host.Logger`
+  (`warn(msg, cause)`), added by phase 2's `ConflictPolicyService` step; the RCP binds `PlatformLog` behind it and a
+  headless embedder binds `Logger.noop()`, so `PlatformLog` sits behind the SDK's seam rather than becoming it.
+  Metrics are [client-diagnostics-and-metrics.md](client-diagnostics-and-metrics.md)'s `ClientMetrics` and
+  `IncidentRecorder` in `repository-client`, folded into the kit's `DiagnosticBundle`.
+- **Answered by what shipped**, likewise: how much of the RCP `services/*` lifecycle (start/stop/restore) becomes an
+  opinionated SDK bootstrap vs. a set of pieces the integrator wires themselves. Pieces. `WorkspaceSdk.open()`/`close()`
+  owns the workspace — locating it and closing every open project space — and starts no service. `AutoUpdateManager`,
+  `SyncEngine`, `ConflictPolicyManager`, `PresenceManager` and `SpeculationManager` all live in `repository-clientkit`
+  and are constructed and closed by whoever embeds them: the RCP's `services/*`, `VellumEditorSession`, the CLI. An
+  opinionated bootstrap over them would be new work, not an unfinished phase.
+
+  Both items read **Open** while the note's status line called JPMS "the sole deferred item" — four times. The code
+  had answered them; the section had not been told.
 
 ## Audited against the code
 

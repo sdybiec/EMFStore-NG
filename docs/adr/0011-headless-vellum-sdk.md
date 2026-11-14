@@ -1,6 +1,9 @@
 # ADR 0011 — A headless, offline, metamodel-agnostic Vellum SDK
 
-- **Status:** Accepted
+- **Status:** Accepted — all four implementation phases built: the finished `WorkspaceSdk` façade, the de-static
+  session with its services lifted onto injectable seams, the formalized `MetamodelBinding` bundle, and the phase-4
+  cleanups ([vellum-sdk.md](../design/vellum-sdk.md) tracks each). One item is deferred: JPMS module names. No spine
+  jar declares an `Automatic-Module-Name` yet, so a module-path consumer gets names derived from the jar's filename.
 - **Date:** 2026-08-18
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free, EMF-free `repository-clientkit`),
