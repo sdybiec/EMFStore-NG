@@ -105,8 +105,9 @@ staying files (`StructuredEmfRepository`, `CambiumMigrationStrategy`) repointed 
 mapper-class imports in `repository-integration-tests` rewritten (leaving `StructuredEmfRepository` on its original
 package). The moved module's 50 unit tests plus the two-way round-trip TCK pass, and the full reactor is green.
 
-**Deferred, intentionally.** (1) A JPMS `module-info` is still deferred reactor-wide; the artifact's automatic
-module name is the stable `repository.clientkit.emf`. (2) Generalizing the `editor` (EMF-editor selection) package
+**Deferred, intentionally.** (1) A JPMS `module-info` is still deferred reactor-wide. The artifact's automatic
+module name is `repository.clientkit.emf`, derived from the jar's file name rather than pinned by an
+`Automatic-Module-Name` header — not "stable", as this line used to say (see ADR 0011's status). (2) Generalizing the `editor` (EMF-editor selection) package
 in `repository-clientkit` is still left for when a non-EMF client needs it (unchanged from ADR 0004). (3) Splitting
 the change recorders (`command-stack`, `transaction`) behind their EMF-edit/-transaction dependencies is left until
 a consumer needs the mapper without them — today they carry no extra dependency beyond Ecore.

@@ -80,8 +80,10 @@ reimplementing the thin view-models per language to running the kit as a local h
 the `editsession` host/session split already uses).
 
 **Deferred, intentionally.** (1) A full JPMS `module-info` / stable `Automatic-Module-Name` is deferred to stay
-consistent with the rest of the reactor, which uses no module descriptors yet; the artifact's automatic module name
-is the stable `repository.clientkit`. (2) Splitting the kit into `…-model` / `…-http` / `…-testkit` (a TCK from the
+consistent with the rest of the reactor, which uses no module descriptors yet. The artifact's automatic module name
+is `repository.clientkit`, but only because the JDK derives it from the jar's file name: no `Automatic-Module-Name`
+header pins it, so a renamed jar gets a different name. This line used to call that name "stable"; ADR 0011 now
+carries the deferred item with that measurement behind it. (2) Splitting the kit into `…-model` / `…-http` / `…-testkit` (a TCK from the
 existing fakes) is deferred until a second real consumer justifies it — one module today. (3) `editor` (EMF-editor
 selection) is the one presentation-adjacent package; it is SWT-free (opaque editor-id strings) so it ships in the
 kit, but generalizing it further is left for when a non-EMF client needs it.

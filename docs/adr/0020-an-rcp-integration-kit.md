@@ -3,7 +3,8 @@
 - **Status:** **Accepted — tiers 1–3 built; tier 4 closed, mostly by declining it; the kit is published as a Maven jar as well as a p2 bundle.** `com.vellum.rcp.ui` ships the thread discipline
   (`BackgroundWork`, `ViewRefresh`, `DisplayUiExecutor`) and the sync-interaction UI (`MergeActions`, the merge
   wizard and its page, `CommitDialog`, the change tree behind a new `ChangeTreeSettings` seam) in both the SDK
-  and application features, with four bundles as consumers. **Tier 2 was narrower than this record first
+  and application features, with five bundles as consumers — four from tier 1, and `com.vellum.workbench.app` once
+  tier 3 gave it code to call (see *What building tier 3 found*). **Tier 2 was narrower than this record first
   described it**: `OpenedProject` and `SyncEngineService` depend on `RepositorySession` and three more session
   types, so they move with tier 3 — see *Plan*. **Tier 3 split into two destinations and handed a third to ADR
   0011**: `com.vellum.rcp.platform` takes the OSGi-but-not-UI bindings, the UI kit takes the plaintext guard, and
@@ -21,7 +22,7 @@
   `com.vellum.rcp.ui`, `repository-buildscan` and the four client tiers are visible and unpromised — visibility
   and stability turned out to be two questions, which is why one dump and one hand-written file do what three
   policies would not. **The scope this record argued for was then overruled**: the client tiers are pinned too,
-  seven modules and 6,033 lines, and the guard was changed rather than enlarged — a failure classifies the
+  seven modules, and the guard was changed rather than enlarged — a failure classifies the
   difference and leads with removals, and the anti-vacuity floor is per module as well as global.
   **Plan step 6 is built**: the SWT-free display-thread helpers are `com.vellum.ui.host`, a module with no
   dependencies at all, with deprecated names left in `repository-clientkit` for the two of the three that were

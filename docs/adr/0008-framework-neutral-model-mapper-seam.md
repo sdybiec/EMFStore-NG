@@ -1,6 +1,7 @@
 # ADR 0008 — Framework-neutral model core and the model-mapper seam
 
-- **Status:** Accepted
+- **Status:** Accepted — all four implementation phases built: the seam, its EMF adoption, the persisted
+  per-project metamodel id, and the retired open-time prompt (see *Implementation phases*).
 - **Date:** 2026-08-15
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the neutral client-kit this seam lives in),

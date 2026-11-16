@@ -4,14 +4,17 @@
   framework-independent piece of phases 3–4, and the phase-5
   desktop sidecar host + native-packaging recipe; **phase 2's offline-first client loop is complete and verified end to
   end** — the merge/sync core transpiles and links, its **merge-algebra parity gate runs green through every runtime
-  layer** (19/19), and a **real-browser + live-server exercise** drives the whole loop in Chromium over real OPFS +
+  layer**, and a **real-browser + live-server exercise** drives the whole loop in Chromium over real OPFS +
   IndexedDB, **sharing + checking out** from a live Vellum server (creating a project, then materializing its state),
   committing to it (buffered **and** a forced NDJSON `commit-stream` the server accepts), and recovering across a worker
-  restart (12/12); phase 5's native-packaging
+  restart; phase 5's native-packaging
   recipe is **built and run** — `electron-builder` produces a Linux **AppImage + `.deb`** bundling a trimmed `jlink`
   JRE + the `vellum-server` dist + the SPA, and the bundled JRE launches the real server from the packaged layout — and
   the **signed macOS/Windows builds are wired** as a per-OS CI workflow with signing/notarization driven by secrets, so
-  the only thing left is supplying the code-signing certificates — see Phase progress.)
+  the only thing left is supplying the code-signing certificates — see Phase progress.) This line deliberately
+  quotes no check counts. The harnesses print their own, and the figures in *Phase progress* are dated to the phase
+  that produced them — this line once said 19/19 and 12/12 in the present tense, after the gates had grown to 32/32
+  and 19/19.
 - **Date:** 2026-08-24
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free, EMF-free `repository-clientkit`),

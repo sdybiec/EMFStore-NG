@@ -1,6 +1,9 @@
 # ADR 0009 — Non-EMF mapper targets and the live-edit/CRDT boundary
 
-- **Status:** Accepted
+- **Status:** Accepted — a direction-and-boundary record that commits no phases of its own. Of the three follow-ups
+  it authorizes, the first two are built: `JoinMergePolicy` through tiers A, B and C, and the JSON-LD `ModelMapper`
+  in `repository-clientkit-jsonld`. The third, a live-edit CRDT layer over the presence channel, is left for an ADR
+  of its own (see *Implementation phases*).
 - **Date:** 2026-08-15
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0008](0008-framework-neutral-model-mapper-seam.md) (the `ModelMapper` seam and the six-point

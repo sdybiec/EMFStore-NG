@@ -1,6 +1,8 @@
 # ADR 0012 — An EMF-free JSON metamodel family: the emfjson instance shape and the Rubric grammar
 
-- **Status:** Accepted
+- **Status:** Accepted — implemented in `repository-clientkit-jsonld`: the value-inspection tier, the Rubric grammar
+  and its gate, the declarative lift/lower tier, the derived merge policy and SDK discovery (see *Implementation
+  status*).
 - **Date:** 2026-08-18
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0008](0008-framework-neutral-model-mapper-seam.md) (the `ModelMapper` seam and the six-point

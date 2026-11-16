@@ -36720,3 +36720,63 @@ is JPMS module names" is now true without the qualification the note's own statu
 only the lock row moved. That is step 2 of the guard's three, done and found empty, not skipped.
 
 **Windows is green** — last green `48ac6d4`, 1 ledger entries ago.
+
+## 2026-11-16 — The other nineteen ADRs, swept for status lines that disagree with their bodies
+
+The sweep the previous two entries offered. All twenty records were read status-first, against their own plan,
+phase or status sections, their index rows and, where a status quoted a number, the thing the number counts.
+Seven records changed, plus the index. Eleven held.
+
+**Understated: built, but the status said only `Accepted`.** This was 0011's defect, in three more places.
+**0008**: every one of its four implementation phases is marked **Done** in its own body. **0012**: its
+*Implementation status* section opens "Built and green". **0009** is a different case. It commits no phases
+of its own by design, but it authorizes three follow-ups, and the first two are built: `JoinMergePolicy`
+through tiers A–C, and the JSON-LD `ModelMapper`. The third, a live-edit CRDT layer, is explicitly left for an ADR of
+its own. All three statuses and their index rows now say what is built. `AdrIndexTest` cannot see this class of
+defect by design, because it compares lead words, and "Accepted" agrees with "Accepted".
+
+**A count in a headline, stated in the present tense, that the gate has since outgrown.** **0015**'s status said
+its merge-algebra parity gate "runs green through every runtime layer (19/19)" and the real-browser loop passes
+"(12/12)". The 2026-11-10 sweep printed **32/32** fixtures for `run-parity.mjs` and **19/19** checks for
+`run-live-loop.mjs`, the harness the 12/12 described. The same figures in *Phase progress* are dated to the phase that
+produced them, which is correct, and were left alone. The status now quotes no count and says why. This is
+another hand-maintained count drifting, the same family as the 51 checks, the `it/torture` file count, the typed
+Windows line and the inventory header. It is deliberately not given an ordinal here: CLAUDE.md and this ledger
+already number that family differently in different places, so a running tally of drifted counts is itself one.
+The fix is the same as before: carry no number.
+
+**0020, three ways.** Its status said "four bundles as consumers". Its own tier-3 section records that
+`com.vellum.workbench.app` was wired late, and a later paragraph says "all five consumers", which the manifests
+confirm: app, dev, emf, tests, ui. Its status also said the client tiers were pinned at "6,033 lines". The baseline
+is 6,035 now, because `48ac6d4` added `ClassFile.innerClasses` and re-baselined. That is the guard working, which is
+exactly why the status should not carry the number, so it is removed rather than updated. And its **index row**
+opened "tiers 1 and 2 built", followed by sentences describing tier 3, tier 4 and plan step 6. New text had been
+appended and the opening never updated, so the row disagreed with itself, which is the same failure as 0019's
+headline. `AdrIndexTest`'s phase-number check did not catch it, because the check reads `phase`/`step` and this
+record counts in **tiers**.
+
+**A body claim, not a status line, corrected because the previous entry made it contradict a status.** **0004**
+and **0005** called the kit's automatic module name "the stable `repository.clientkit`" and "the stable
+`repository.clientkit.emf`". 0011's status, as of the last entry, says no spine jar declares an
+`Automatic-Module-Name`, so those names are derived from the file name. Three records describing one deferred
+item two ways is the failure this sweep exists for. Both now say the name is derived rather than pinned, and point
+at 0011.
+
+**Held, checked rather than assumed.** 0001, 0004 and 0005 (`Implemented`; 0001's "deferred" Hessian module has
+its own later note saying it shipped). 0002 and 0007 (`Proposed`, and still unbuilt: no node-scoped `authorize`
+overload, no `amr`/`acr` claim check in production code). 0003 (phases 1–3, each with its landing recorded). 0006
+(phase 5's sub-items all done, and its "Still open, and narrower" paragraph is the gap the status names). 0010
+(four phases, each marked DONE). 0013. 0014 (its "no non-EMF editor ships yet" holds: the workbench registers
+`ReflectiveModelEditor` and `EXTLibraryEditor` and nothing else). 0016 (`LocalBlobCacheTest` 6/6 holds; "steps
+1–5 implemented, step 6 written" agrees with a body whose step 6 deliverable is a document). 0017 (its phasing
+table's "Built: 1, 2, 3, 5–11; phase 4 dropped; phase 7 half closed" is its status verbatim). 0018 (four
+phases, one section each). 0019, fixed earlier.
+
+**What this cannot say.** The sweep compared each status with its own record and, where cheap, with code. It
+did not re-verify every claim *inside* a body, and the 0004/0005 correction shows bodies drift too. Two guard
+changes would have caught some of this mechanically, and both are left as proposals because each changes what a
+check asserts: `AdrIndexTest.phaseNumbers` could read `tiers?` and `slices?` as well as `phases?`/`steps?`, which
+would have caught 0020's row; and a check that a status line quotes no `N/N` count would have caught 0015's.
+Neither would have caught the three understatements, which take a reader comparing a status with its body.
+
+**Windows is green** — last green `48ac6d4`, 2 ledger entries ago.
