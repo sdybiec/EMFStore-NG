@@ -36942,3 +36942,40 @@ not a hang, and every test after it ran. Why that first jar read took so long on
 investigated.
 
 **Windows is red** — the workbench UI tests fail there; last green `9d4ddaf` (reactor tests, not workbench UI), 1 ledger entries ago.
+
+## 2026-11-17 — Windows green at `8cbb13b`, both builds: the workbench's UI tests, on the platform that failed one
+
+Reported: the Windows builds of both Vellum and the Vellum Workbench are green at `8cbb13b`, two commits after
+`9d4ddaf`. Neither touches `src/main`: one is a ledger entry, and the other is the fix to
+`NativeClicksInTheModelExplorerBindTheHistoryBrowserTest`.
+
+**Built or tested, which this file now has to say.** The report says "green", not "with tests". It is read as
+tested, and the reasoning is stated so it can be checked rather than assumed. The previous workbench report
+failed *in* its UI tests, so that build runs them. This report came in reply to a fix to one of them, and it
+would say nothing about that fix if the tests had been skipped. If that reading is wrong, this anchor is
+"built", like `48ac6d4`, and the paragraphs below lose their force.
+
+### What this green is evidence for, read as tested
+
+- **The workbench's UI tests on Windows, for the first time this ledger can point at.** `9d4ddaf` was
+  narrowed to "reactor tested, workbench UI not" after the workbench run failed. Before that run, no entry
+  records a Windows run of the 142 UI tests at all.
+- **The scroll fix, where the failure actually happened.** The class ran about thirty-third under Windows'
+  alphabetical order, with its rows below the fold, and passed. The Linux reproduction used 60 padding projects
+  as a stand-in for that position; this is the position itself.
+- **The pointer check's first Windows run, and it passed.** That means `getCursorControl()` reported the tree
+  under the pointer, so the workbench was in front when the click was sent. It does not show that the check
+  catches a window in front; only a run with one in front could show that.
+- **And one fact from the previous, red workbench log rather than from this report: the test runtime's JDK.**
+  That run launched the product on `jdk-21.0.9.10-hotspot`, the Tycho toolchain's JDK 21, while the reactor's
+  tests ran on 17.0.5. So that machine has two JDKs, and each build used the one it was configured for.
+
+### What this cannot say
+
+The 54-check gate, the browser tiers and the gated torture classes did not run on Windows, and the runner
+cannot yet launch 26 of the 54 there. The previous workbench log opened with an 8.9-second UI-freeze dump at
+startup; whether it recurred was not reported. The skip count of either build was not reported, so the
+earlier 61-against-59 difference in the reactor is still open. And the commit that follows this entry, which
+extends the pointer check to the other three native-input classes, has not run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested, see above), 0 ledger entries ago.

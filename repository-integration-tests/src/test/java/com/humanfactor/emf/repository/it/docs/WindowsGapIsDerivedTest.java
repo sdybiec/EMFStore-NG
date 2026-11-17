@@ -153,7 +153,14 @@ class WindowsGapIsDerivedTest {
      * summary had com.vellum.rcp.ui built, so swt-kit-jdk21-toolchain, active below 21, resolved a toolchain and
      * compiled on Windows.
      */
-    static final String LAST_GREEN = "`9d4ddaf`";
+    /*
+     * And now 8cbb13b, two commits later: both Windows builds, the reactor and the workbench, reported green
+     * after the workbench's UI tests had failed one class. 9d4ddaf was narrowed after the fact to "reactor
+     * tested, workbench UI not". This is the first anchor reported after a workbench UI test failure, so its
+     * green says the workbench's 142 UI tests passed on Windows, if that build ran them. The report said
+     * "green", and the ledger entry gives the reasoning for reading it as tested.
+     */
+    static final String LAST_GREEN = "`8cbb13b`";
 
     /** The heading of the entry that recorded the last green Windows run — the anchor the gap is measured from. */
     static final String ANCHOR = "Windows green at " + LAST_GREEN;
