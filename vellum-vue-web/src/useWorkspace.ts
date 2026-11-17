@@ -5,6 +5,7 @@ import type {
   CommitRebaseOutcome,
   UpdateOutcome,
   SyncOutcome,
+  MergeBranchOutcome,
 } from "@vellum/client";
 
 /** The reactive result of {@link useWorkspace}. */
@@ -31,22 +32,34 @@ export interface UseWorkspace<P = unknown> {
   commitWithRebase: (message: string, policy?: string) => Promise<CommitRebaseOutcome>;
   /** Update-then-commit, then refreshes. */
   sync: (message: string, policy?: string) => Promise<SyncOutcome>;
-  /** Re-reads the working state from the engine (call from a version-event handler after a remote commit). */
+  /** Resolves the conflicts an aborted update left by re-merging under `policy`, then refreshes. */
+  resolve: (policy?: string) => Promise<UpdateOutcome>;
+  /** Merges another branch into this one as a merge commit and pulls it into the workspace, then refreshes. */
+  mergeFrom: (branch: string, policy?: string, message?: string) => Promise<MergeBranchOutcome>;
+  /** Re-reads the working state from the engine. It does **not** pull a remote commit: for auto-update, call `update`. */
   refresh: () => Promise<void>;
 }
 
 /**
  * Binds a {@link WorkspaceFacade} — the offline engine's per-project editing surface, running in a Web Worker (ADR 0015
  * phase 4) — to Vue refs. It exposes the working state (`project` / `pending` / `hasPending` / `baseVersion`) reactively
- * and the SDK edit verbs (`edit` / `update` / `commit` / `commitWithRebase` / `sync`), each of which runs the facade
- * call and then re-reads the working state so the refs update. The Vue-composable counterpart of `@vellum/react`'s
+ * and the SDK edit verbs (`edit` / `update` / `commit` / `commitWithRebase` / `sync` / `resolve` / `mergeFrom`), each
+ * of which runs the facade call and then re-reads the working state so the refs update. The Vue-composable counterpart of `@vellum/react`'s
  * `useWorkspace` / `@vellum/svelte`'s `workspaceStore`, and the offline-editing sibling of {@link useProjects} /
  * {@link usePresence}.
  *
  * `facade` is reactive: pass a ref/getter and the refs reset and reload when it changes (e.g. null → an opened facade),
  * and reads are discarded when the composable's scope is disposed. It does **not** open the workspace (the app calls
- * `facade.open()` / `facade.checkout()`); a null facade holds an inert binding and its verbs reject. Wire auto-update by
- * calling {@link UseWorkspace.refresh} (or `update`) from a {@link useVersionEvents} handler.
+ * `facade.open()` / `facade.checkout()`); a null facade holds an inert binding and its verbs reject.
+ *
+ * <p>For **auto-update**, call `update` from a {@link useVersionEvents} handler: it pulls and merges the remote commit,
+ * then refreshes. `refresh` alone only re-reads the engine, which a remote commit has not moved; that advice used to be
+ * written here as "refresh (or update)", and all three example apps followed it and never showed a remote commit in
+ * their editor.
+ *
+ * <p>A verb that **fails** is refreshed too. `sync` and `commitWithRebase` can merge the server's changes into the
+ * workspace and then reject (the commit after the merge hits a newer head, or the network drops), and refreshing only
+ * on success left the display on the pre-merge state while the engine had moved.
  */
 export function useWorkspace<P = unknown>(facade: MaybeRefOrGetter<WorkspaceFacade | null>): UseWorkspace<P> {
   const project = ref<P | null>(null) as Ref<P | null>;
@@ -84,6 +97,9 @@ export function useWorkspace<P = unknown>(facade: MaybeRefOrGetter<WorkspaceFaca
       return out;
     } catch (err) {
       if (gen === generation) error.value = err;
+      // The verb may have changed the workspace before it failed (a merge, then a rejected commit): re-read so the
+      // display matches the engine. A failed re-read must not replace the verb's own error.
+      await refresh().catch(() => undefined);
       throw err;
     } finally {
       if (gen === generation) busy.value = false;
@@ -121,5 +137,7 @@ export function useWorkspace<P = unknown>(facade: MaybeRefOrGetter<WorkspaceFaca
     commit: (message) => run((f) => f.commit(message)),
     commitWithRebase: (message, policy) => run((f) => f.commitWithRebase(message, policy)),
     sync: (message, policy) => run((f) => f.sync(message, policy)),
+    resolve: (policy) => run((f) => f.resolve(policy)),
+    mergeFrom: (branch, policy, message) => run((f) => f.mergeFrom(branch, policy, message)),
   };
 }

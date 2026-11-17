@@ -5,6 +5,7 @@ import type {
   CommitRebaseOutcome,
   UpdateOutcome,
   SyncOutcome,
+  MergeBranchOutcome,
 } from "@vellum/client";
 
 export interface UseWorkspaceResult<P = unknown> {
@@ -30,20 +31,34 @@ export interface UseWorkspaceResult<P = unknown> {
   commitWithRebase: (message: string, policy?: string) => Promise<CommitRebaseOutcome>;
   /** Update-then-commit, then refreshes. */
   sync: (message: string, policy?: string) => Promise<SyncOutcome>;
-  /** Re-reads the working state from the engine (call from a version-event handler after a remote commit). */
+  /** Resolves the conflicts an aborted update left by re-merging under `policy`, then refreshes. */
+  resolve: (policy?: string) => Promise<UpdateOutcome>;
+  /** Merges another branch into this one as a merge commit and pulls it into the workspace, then refreshes. */
+  mergeFrom: (branch: string, policy?: string, message?: string) => Promise<MergeBranchOutcome>;
+  /**
+   * Re-reads the working state from the engine. It does **not** pull a remote commit: for auto-update from a
+   * version event, call {@link UseWorkspaceResult.update}.
+   */
   refresh: () => Promise<void>;
 }
 
 /**
  * Binds a {@link WorkspaceFacade} — the offline engine's per-project editing surface, running in a Web Worker (ADR 0015
  * phase 4) — to React state. It exposes the working state (`project` / `pending` / `hasPending` / `baseVersion`)
- * reactively and the SDK edit verbs (`edit` / `update` / `commit` / `commitWithRebase` / `sync`), each of which runs the
- * facade call and then re-reads the working state so the component re-renders. This is the offline-editing counterpart
+ * reactively and the SDK edit verbs (`edit` / `update` / `commit` / `commitWithRebase` / `sync` / `resolve` /
+ * `mergeFrom`), each of which runs the facade call and then re-reads the working state so the component re-renders. This is the offline-editing counterpart
  * to the online {@link useProjects} / {@link useVersionEvents} hooks.
  *
  * Pass `null` (e.g. before the workspace is opened) to hold an empty, inert binding. The hook does **not** open the
  * workspace — the app calls `facade.open()` / `facade.checkout()` — but it refreshes once the facade becomes non-null.
- * Wire auto-update by calling {@link UseWorkspaceResult.refresh} (or `update`) from a {@link useVersionEvents} handler.
+ * For **auto-update**, call `update` from a version-event handler: it pulls and merges the remote commit, then
+ * refreshes. `refresh` alone only re-reads the engine, which a remote commit has not moved; that advice used to be
+ * written here as "refresh (or update)", and all three example apps followed it and never showed a remote commit in
+ * their editor.
+ *
+ * <p>A verb that **fails** is refreshed too. `sync` and `commitWithRebase` can merge the server's changes into the workspace and
+ * then reject (the commit after the merge hits a newer head, or the network drops), and refreshing only on success left the
+ * display on the pre-merge state while the engine had moved.
  * Reads that resolve after the component unmounts (or after the facade changes) are ignored.
  */
 export function useWorkspace<P = unknown>(facade: WorkspaceFacade | null): UseWorkspaceResult<P> {
@@ -85,6 +100,9 @@ export function useWorkspace<P = unknown>(facade: WorkspaceFacade | null): UseWo
         return out;
       } catch (err) {
         if (gen === generation.current) setError(err);
+        // The verb may have changed the workspace before it failed (a merge, then a rejected commit): re-read so the
+        // display matches the engine. A failed re-read must not replace the verb's own error.
+        await refresh().catch(() => undefined);
         throw err;
       } finally {
         if (gen === generation.current) setBusy(false);
@@ -101,6 +119,11 @@ export function useWorkspace<P = unknown>(facade: WorkspaceFacade | null): UseWo
     [run, facade],
   );
   const sync = useCallback((message: string, policy?: string) => run(() => facade!.sync(message, policy)), [run, facade]);
+  const resolve = useCallback((policy?: string) => run(() => facade!.resolve(policy)), [run, facade]);
+  const mergeFrom = useCallback(
+    (branch: string, policy?: string, message?: string) => run(() => facade!.mergeFrom(branch, policy, message)),
+    [run, facade],
+  );
 
   useEffect(() => {
     generation.current += 1;
@@ -116,5 +139,8 @@ export function useWorkspace<P = unknown>(facade: WorkspaceFacade | null): UseWo
     };
   }, [facade, refresh]);
 
-  return { project, pending, hasPending, baseVersion, busy, error, edit, update, commit, commitWithRebase, sync, refresh };
+  return {
+    project, pending, hasPending, baseVersion, busy, error,
+    edit, update, commit, commitWithRebase, sync, resolve, mergeFrom, refresh,
+  };
 }

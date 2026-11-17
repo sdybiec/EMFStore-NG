@@ -64,11 +64,15 @@
     }
   }
 
-  // Auto-update: pull the engine forward when a remote commit lands, so the editor reflects head.
+  // Auto-update: pull the engine forward when a remote commit lands, so the editor reflects head. `update` is the pull
+  // (merging any local edits, PreferLocal) and refreshes after it. This called `refresh` until it was checked in a
+  // real browser: `refresh` only re-reads the engine, which a remote commit has not moved, and the editor stayed at
+  // the old base while the online panels beside it advanced. The `.catch` keeps a failed pull out of the console's
+  // unhandled rejections; the binding's `error` already shows it.
   let lastRemote: string | null = null;
   $: if (remoteEvent && remoteEvent.version !== lastRemote) {
     lastRemote = remoteEvent.version;
-    void ws.refresh();
+    void ws.update().catch(() => undefined);
   }
 
   async function record() {

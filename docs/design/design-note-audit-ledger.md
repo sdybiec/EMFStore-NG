@@ -37469,3 +37469,64 @@ above bracket that case. Reverse exactness is proven for the 32 fixtures' operat
 of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 9 ledger entries ago.
+
+## 2026-11-17 — The example editors never showed a remote commit; the bindings missed a merge on failure and two merging verbs
+
+Asked whether the browser adapters refresh their display after a merge. Three defects, in order of reach. The first
+was the largest and was not about the adapters' code at all.
+
+**All three example apps' offline editors stayed at their old base when another client committed.** On a version
+event, `EditPanel` in the React, Svelte and Vue examples called `refresh()`. That re-reads the engine. Nothing ran
+`update`: not the panel, not `useEngineWorkspace`, not the worker, which has no auto-update of its own. So the engine
+never moved, and the re-read showed the same base. Each panel's comment said "pull the engine forward". The source of
+the mistake is the advice, which all three adapters' JSDoc and READMEs gave as "call `refresh` (or `update`)", as if
+the two were alternatives.
+
+Three things had let it stand, and each is worth knowing:
+
+- The React example's unit test used a fake whose `advanceRemotely` moved the **engine's** base itself, "as a real
+  `checkout`/`update` would", so `refresh()` found the new state.
+- The Svelte and Vue examples had no remote-event test.
+- `run-spa-two-client.mjs`, the real two-browser tier, asserted client B's **History** and **Head** fields. Those are
+  online reads the detail panel re-fetches on every event, and it never looked at B's offline editor.
+
+A probe added to that runner read B's editor at **`base v0`, value `orig`**, five seconds after B's History showed
+`v1`, while the run printed "client B auto-advanced". The panels now call `update`. The React fake now moves only on
+`update`, and the Svelte and Vue tests gained the same fake and test. The runner gained two checks on B's editor, its
+base and its value. Its floor moved 5 → 7, and the map's row and total moved 244 → 246, together with the arithmetic in
+the same cell. `ci-tiers.test.ts` caught the total when only the row had moved, which is that guard doing its job.
+The arithmetic was moved on the reasoning that no test read it, and that was wrong: `BrowserTierCountsTest` reads
+it. The proof was the falsification manifest, whose `browser-total-is-what-ci-runs` row anchored on the old text and
+failed `FalsificationManifestTest`. The row moved with the line, and replaying it went red for its stated reason.
+
+**The bindings refreshed only on success.** `useWorkspace` (React, Vue) and `workspaceStore` (Svelte) re-read after a
+verb resolved, and not after it rejected. `facade.sync` is `update` and then `commit`. `host.commit` rejects on a stale
+base (`ConflictError`) and on any network or validation failure. So `sync`, and `commitWithRebase` after a conflict
+retry, can merge into the workspace and then reject, leaving the display on the pre-merge state while the engine had
+moved. Each binding's `run()` now also refreshes after a failure, best-effort, so a failed re-read cannot replace the
+verb's own error.
+
+**Two merging verbs were not wrapped.** `resolve`, which finishes an aborted update by re-merging, and `mergeFrom`,
+which lands a merge commit and then pulls it in through `update`, both change the local workspace. Neither was on any
+binding, so an app calling them through the facade got no refresh. All three bindings now wrap both. The adapters'
+surface is not pinned by a published-API guard; this adds two verbs and removes none.
+
+**Falsified, each from a backup taken immediately before injecting, each restored and proved with `cmp`.** The work
+was uncommitted because the fix and its tests were one change.
+
+- Each of the three panels with its old `refresh` call fails its unit test; with `update` they pass.
+- The React panel with `refresh` against the real two-browser runner: the five original checks **passed** and only
+  the two editor checks failed. That runner rebuilds the SPA from source, so its `dist` held the injection
+  afterwards. It was rebuilt from the restored source, and a grep found no injected text left in it.
+- The binding tests are new and assert the refreshed state after a merge-then-reject, `resolve` and `mergeFrom`.
+
+**Verified:** the five dists rebuilt in dependency order, and `staleArtifacts` printed `[]`. The binding suites pass:
+React 16, Svelte 18, Vue 18. Through the runner, `web-ci` passed 19 of 19 checks and `browser-e2e` 17 of 17, nothing
+skipped; the second covers the live Svelte and Vue binding tiers and the conflict SPA. The docs-tagged tests passed.
+
+**What this cannot say.** Only the React example has a real-browser two-client tier. The Svelte and Vue panels are
+held by unit tests over a fake, now an honest one. `revert` and `checkoutVersion` change the workspace and are still
+not wrapped; neither is a merge, and an app that calls them must refresh. The bindings do not hook `AutoUpdater`'s
+`onUpdate`, so an app running one must call `refresh` from that callback. And none of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 10 ledger entries ago.

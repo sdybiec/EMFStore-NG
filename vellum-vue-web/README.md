@@ -68,7 +68,7 @@ component's effect scope). A null `projectId` subscribes to nothing.
 | `useProjects(client)` | `{ projects, loading, error, reload }` (refs) |
 | `useVersionEvents(client, projectId, onEvent?)` | `{ event, status }` — the auto-update trigger |
 | `usePresence(client, projectId)` | `{ peers, status, announce }` — the "also here" list |
-| `useWorkspace(facade)` | `{ project, pending, hasPending, baseVersion, busy, error, edit, update, commit, commitWithRebase, sync, refresh }` (refs + verbs) |
+| `useWorkspace(facade)` | `{ project, pending, hasPending, baseVersion, busy, error, edit, update, commit, commitWithRebase, sync, resolve, mergeFrom, refresh }` (refs + verbs) |
 
 `provideVellumClient(client)` / `useVellumClient()` pass the client through Vue's provide/inject (the equivalent of
 React's `<VellumProvider>`); the composables also take the client explicitly, so that is a convenience, not a
@@ -81,7 +81,12 @@ facade) — hold it in a **`shallowRef`**, not a `ref`: `WorkspaceFacade` keeps 
 context in private fields, and `ref`'s deep unwrapping walks the class into a structural type without them,
 which no longer typechecks as a `WorkspaceFacade`. `shallowRef` is also the right choice on its own terms,
 since a worker handle is not something to deep-proxy. It does not open the workspace (the app calls `facade.open()` / `checkout()`); a null facade holds an inert
-binding whose verbs reject. Wire auto-update by calling `refresh` (or `update`) from a `useVersionEvents` handler.
+binding whose verbs reject. For auto-update, call `update` from a `useVersionEvents` handler: it pulls and merges the
+remote commit, then refreshes. `refresh` alone only re-reads the engine, which a remote commit has not moved — this
+page used to say "`refresh` (or `update`)", and all three example apps followed it and never showed a remote commit in
+their editor. Every verb refreshes after it fails as well as after it succeeds, because `sync` and `commitWithRebase`
+can merge and then reject. `resolve` (finish an aborted update) and `mergeFrom` (merge another branch in) are wrapped
+too, since both merge into the workspace.
 Prefer `commitWithRebase` over `sync` to push — it commits first, so a lost-ack retry de-duplicates via the idempotency
 token before an update could double-apply a non-idempotent edit. With this, the offline-editing binding is at parity
 across `@vellum/react`, `@vellum/svelte`, and `@vellum/vue`.

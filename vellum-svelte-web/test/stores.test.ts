@@ -420,7 +420,45 @@ describe("workspaceStore", () => {
     unsub();
   });
 
-  it("refresh re-reads without a mutation (the version-event auto-update path)", async () => {
+  it("a verb that merges and then fails still refreshes, so the display shows the merged state", async () => {
+    // sync = update (merges, moves the base) + commit; the commit can reject after the merge has landed. Refreshing
+    // only on success left the display on the pre-merge state while the engine had moved.
+    const facade = new FakeFacade();
+    facade.sync = async () => {
+      facade.version = "v2";
+      throw new Error("commit rejected after the merge");
+    };
+    const store = workspaceStore(asFacade(facade));
+    const unsub = store.subscribe(() => {});
+    await waitFor(() => get(store).baseVersion !== null);
+    await expect(store.sync("m")).rejects.toThrow("commit rejected after the merge");
+    expect(get(store).baseVersion).toBe("v2");
+    expect(get(store).error).toBeInstanceOf(Error);
+    unsub();
+  });
+
+  it("resolve and mergeFrom merge into the workspace and refresh", async () => {
+    const facade = Object.assign(new FakeFacade(), {
+      async resolve(): Promise<{ status: string; version: string }> {
+        facade.version = "v3";
+        return { status: "MERGED", version: "v3" };
+      },
+      async mergeFrom(branch: string): Promise<{ status: string; version: string; from: string }> {
+        facade.version = "v4";
+        return { status: "MERGED", version: "v4", from: branch };
+      },
+    });
+    const store = workspaceStore(asFacade(facade));
+    const unsub = store.subscribe(() => {});
+    await waitFor(() => get(store).baseVersion !== null);
+    await store.resolve("PreferLocal");
+    expect(get(store).baseVersion).toBe("v3");
+    await store.mergeFrom("feature");
+    expect(get(store).baseVersion).toBe("v4");
+    unsub();
+  });
+
+  it("refresh re-reads without a mutation (it does not pull a remote commit: that is update)", async () => {
     const facade = new FakeFacade();
     const store = workspaceStore(asFacade(facade));
     const unsub = store.subscribe(() => {});
