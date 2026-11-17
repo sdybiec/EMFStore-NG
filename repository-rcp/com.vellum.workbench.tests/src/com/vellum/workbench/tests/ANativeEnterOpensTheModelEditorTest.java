@@ -19,8 +19,6 @@ import org.eclipse.emf.examples.extlibrary.EXTLibraryFactory;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
 import org.eclipse.emf.examples.extlibrary.Library;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.widgets.Display;
-import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Tree;
 import org.eclipse.swtbot.swt.finder.results.Result;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
@@ -84,21 +82,8 @@ public final class ANativeEnterOpensTheModelEditorTest extends WorkbenchBotTest 
     @Test
     public void aNativeEnterOpensTheModelEditor() {
         String projectId = aModelInTheExplorer("native-open-enter");
-        selectedModelNode(projectId);
-
-        boolean posted = onUiThread((Result<Boolean>) () -> {
-            Display display = PlatformUI.getWorkbench().getDisplay();
-            Event down = new Event();
-            down.type = SWT.KeyDown;
-            down.keyCode = SWT.CR;
-            down.character = SWT.CR;
-            Event up = new Event();
-            up.type = SWT.KeyUp;
-            up.keyCode = SWT.CR;
-            up.character = SWT.CR;
-            return display.post(down) && display.post(up);
-        });
-        Assume.assumeTrue("the display refused to post a native key event — no XTest on this X server", posted);
+        Tree explorer = selectedModelNode(projectId);
+        NativeInput.key(explorer, SWT.CR, SWT.CR, "the Model Explorer's tree, with the model node selected");
 
         IEditorPart editor = awaitEditorFor(projectId, "a native Enter");
         assertEquals("Enter opened something other than the generated EMF editor",
@@ -136,7 +121,7 @@ public final class ANativeEnterOpensTheModelEditorTest extends WorkbenchBotTest 
      * screen. That turned this test into a <em>skip</em>, which asserts nothing and is worse than either
      * outcome. The expander test keeps the native click, where the click <em>is</em> the claim.
      */
-    private void selectedModelNode(String projectId) {
+    private Tree selectedModelNode(String projectId) {
         SWTBotTree tree = showViewTree(MODEL_EXPLORER_ID);
         SWTBotTreeItem project = projectRow(tree, projectId);
         project.expand();
@@ -152,6 +137,7 @@ public final class ANativeEnterOpensTheModelEditorTest extends WorkbenchBotTest 
                         && widget.getSelection()[0].getText().contains(MODEL_NAME)),
                 () -> "the model node did not become the selection, so Enter would be sent at nothing"),
                 PATIENCE_SECONDS * 1000);
+        return widget;
     }
 
     /**

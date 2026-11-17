@@ -13,18 +13,15 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
-import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Display;
-import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swtbot.swt.finder.results.Result;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotButton;
 import org.eclipse.ui.PlatformUI;
-import org.junit.Assume;
 import org.junit.Test;
 
 /**
@@ -103,16 +100,11 @@ public final class ANativeCancelStopsAbandonableWorkTest extends WorkbenchBotTes
 
         SWTBotButton cancel = bot.button("Cancel");
         Button button = cancel.widget;
-        boolean posted = onUiThread((Result<Boolean>) () -> {
+        org.eclipse.swt.graphics.Point at = onUiThread((Result<org.eclipse.swt.graphics.Point>) () -> {
             Rectangle bounds = button.getBounds();
-            org.eclipse.swt.graphics.Point at =
-                    button.toDisplay(bounds.width / 2, bounds.height / 2);
-            Display display = button.getDisplay();
-            return post(display, SWT.MouseMove, at.x, at.y, 0)
-                    && post(display, SWT.MouseDown, at.x, at.y, 1)
-                    && post(display, SWT.MouseUp, at.x, at.y, 1);
+            return button.toDisplay(bounds.width / 2, bounds.height / 2);
         });
-        Assume.assumeTrue("the display refused to post a native mouse event — no XTest on this X server", posted);
+        NativeInput.click(button, at, "the progress dialog's Cancel button");
 
         bot.waitUntil(until(() -> thrown.get() != null || ranToCompletion.get(),
                 () -> "a native click on Cancel neither stopped the work nor let it finish; the dialog is "
@@ -133,17 +125,6 @@ public final class ANativeCancelStopsAbandonableWorkTest extends WorkbenchBotTes
 
     private static Shell workbenchShell() {
         return PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell();
-    }
-
-    private static boolean post(Display display, int type, int x, int y, int button) {
-        Event event = new Event();
-        event.type = type;
-        event.x = x;
-        event.y = y;
-        if (button != 0) {
-            event.button = button;
-        }
-        return display.post(event);
     }
 
     private static DefaultCondition until(BooleanSupplier test, java.util.function.Supplier<String> failure) {

@@ -36979,3 +36979,51 @@ earlier 61-against-59 difference in the reactor is still open. And the commit th
 extends the pointer check to the other three native-input classes, has not run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested, see above), 0 ledger entries ago.
+
+## 2026-11-17 — Every native gesture in the workbench tests now checks where it will land before it is sent
+
+The pointer check written for `NativeClicksInTheModelExplorerBindTheHistoryBrowserTest` is now a shared helper,
+`NativeInput`, and the other three classes that post native input use it:
+`ANativeCancelStopsAbandonableWorkTest` (a click on a progress dialog's Cancel),
+`NativeGesturesOnTheHistoryTreeTest` (a click on row 0, then arrow keys), and
+`ANativeEnterOpensTheModelEditorTest` (Enter, a key only).
+
+**A pointer check cannot protect a key**, which is why the helper has two checks and not one. The OS delivers a
+click to whatever is under the pointer and a key to whatever has keyboard focus. So a click waits for
+`getCursorControl()` to be its target, and a key waits for `getFocusControl()` to be its target. On Windows a
+background process does not own keyboard focus, so SWT reports none, and the key check then fails, saying another
+application has focus. Each check fails with what is actually in the way, distinguishes "nothing of this
+workbench is there" from "a different workbench control is there", and presses nothing. Each test's own inline
+`post` helper is gone, along with the imports only that helper used.
+
+**Falsified, and the first attempt proved nothing.** The first injection computed each wrong target off the UI
+thread, so both classes failed with a null active window and an invalid thread access. Those were failures of
+the injection, and they look like a pass for the guard to anyone reading only the red. Reverted from `HEAD` and
+injected again on the UI thread: Cancel's click given the button's parent composite as target, and Enter
+required to reach the explorer tree's parent. Both failed with the intended messages: *"the pointer at Point
+{786, 397} is over Button {Cancel} in the window 'Progress Information', not the progress dialog's Cancel
+button … Nothing was pressed"* and *"keyboard focus is on Tree … not the Model Explorer's tree … so the key would
+go there. Nothing was pressed."* Each class also failed its teardown waiting for the Progress Information dialog
+to close. That second failure is evidence for the first message's last sentence: Cancel really was not pressed.
+Reverted from `HEAD`. The full workbench build then passed: 142 UI tests, 0 failures, 0 skipped, with all four
+native classes run and none skipped.
+
+**A shape this file had seen before, and worked around rather than diagnosed.** `ANativeEnterOpensTheModelEditorTest`'s
+own javadoc records that a native click at a child row "returned **false** from `Display.post` — not because XTest
+is missing … but because a child row deep in a short view is not reliably where its bounds say it is", and that
+the test was changed to select the row synthetically. That is the off-view refusal the Model Explorer test hit
+today. It was correctly not blamed on XTest, and the fix was to stop clicking rather than to scroll. Nobody
+carried it to the other tree-clicking class, which is what a shared helper exists to prevent.
+
+**A documentation defect fixed in passing, and it was mine.** The paragraph I added to CLAUDE.md two commits
+ago ("And a green means whatever the reported build ran") was inserted between the status-line sentence and the
+paragraph that continues it, "The form it replaced…", so that paragraph appeared to refer to the wrong thing.
+It now follows the paragraph it was meant to follow.
+
+**What this cannot say.** None of it has run on Windows, which is the one platform where these checks have
+something to catch. The click check has passed there once, inside the class it came from. Under GTK and Xvfb
+there is no other window to be in front, so the "another application" branch of each message has been exercised
+by neither falsification. Only the "different workbench control" branch has. And a check that fails leaves its
+dialog open, which fails the next class's teardown. That is a second red caused by the first, not a second defect.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 1 ledger entries ago.

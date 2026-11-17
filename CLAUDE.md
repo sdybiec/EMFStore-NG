@@ -538,14 +538,15 @@ the line and let the guard tell you the number. Moving the anchor is two edits: 
 headed with it. This sentence used to name the anchor itself, and was two anchors stale before anyone noticed,
 which is why it now names the constant instead.
 
-**And a green means whatever the reported build ran.** `48ac6d4` was recorded as green when it can only have
-been a build: a test in the tree at that commit failed on every Windows machine. "Green with tests" and
-"green, built" are different anchors, so the entry that moves the anchor says which one it is.
 The form it replaced — *"for the Nth entry running"* — was typed, restarted at eleventh after fourteenth, and
 ran four low for eight entries while forty-eight other docs guards stayed green. That is the **third**
 hand-maintained count on this branch to drift, after the 51 checks and the `it/torture/` file count, and the
 one that took longest to notice precisely because no check was looking. The sixteen wrong lines stay as
 written: this file is append-only and a wrong number that has been explained beats a silently corrected one.
+
+**And a green means whatever the reported build ran.** `48ac6d4` was recorded as green when it can only have
+been a build: a test in the tree at that commit failed on every Windows machine. "Green with tests" and
+"green, built" are different anchors, so the entry that moves the anchor says which one it is.
 
 ## Infrastructure defects found in passing
 
