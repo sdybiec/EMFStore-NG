@@ -37363,3 +37363,63 @@ JUnit 4, and they stay covered by their own two tests. The JSON-LD recorders wer
 None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 7 ledger entries ago.
+
+## 2026-11-17 — The JSON-LD side has no copy defect; the search for it found a double apply and a third recorder
+
+Asked whether the JSON-LD recorders have the editor copy defect: they cannot, because there are none. Both JSON-LD
+bindings, `JsonLdMetamodelBinding` and `RubricMetamodelBinding`, answer `liveRecorder` with `Optional.empty()`
+("snapshot-diff fidelity"). `JsonLdEditor`, the change-capturing editor, edits the `Project` it is given in place and
+keeps its own operation list. Its javadoc leaves the `ProjectSpace` "layered above, not modeled here", and no main
+code layers it: nothing outside the class constructs it, and its operations leave only through `changePackage()`.
+`RubricEditor` wraps it with checks and adds no recording. The defect needs an editor that records into a space
+from a copy, and no JSON-LD code records into a space at all.
+
+**The question was answered by inventory, and the inventory found two things.** Every main-code call that records
+into a `ProjectSpace` was listed and read for what it assumes about the space's project. Most apply before they
+record, or are handed an already-applied edit by design: `WorkspaceSession.recordAll` in the merge core,
+`DirectoryFacade.applyRecord`, `ProjectSpaceFileNodeStore.replace`, `ApiChangeRecorder`, `EmfModelMapper`. The merge
+core's `reconcile` records "log only" after `Merger.merge`, which is right, because the merger mutates the project it
+is handed. Two were not right.
+
+**`InMemoryVellumConnection` applied every incoming change twice when it met local edits.** Its merge passed
+`space.project()` to `Merger.merge`. Phase 2 of that merge rewinds the local edits, applies the incoming span and
+re-applies the kept local edits, all on that project. The connection then applied the incoming span again. `update()`
+routes *every* update with local edits through that merge, the conflict-free auto-merge included. A rename survives
+a double apply; an added element does not. B renamed its library locally and pulled A's new book, and B's space held
+`books = [b1, b2, 75b6…, 75b6…]`. This is the SDK's in-memory connection, which its shell and SWT tests run on.
+
+`AnUpdateOverLocalEditsAppliesTheIncomingOnceTest` pins it, and its first version **passed against the defect**. It
+read titles from an EMF rebuild of the space, and an EMF containment list is unique, so the rebuild collapsed the
+duplicate id and showed the book once. That is also why no editor ever displayed it. The test now compares the raw
+project with "server head plus B's pending" by `ProjectDigest.differences`, and failed against the unfixed code on
+`lib.references`. The fix removes the second apply. A merge that did not complete now refuses: the merger leaves the
+workspace untouched on abort, and the old loop would then have landed the incoming span over unrewound local edits.
+Falsified from a local commit by restoring the loop; the test fails. Reverted from `HEAD`. The SDK's 11 shell SWT
+tests, which resolve conflicts through this method, passed both before and after; their incoming edits are renames.
+
+**`TransactionalChangeRecorder`, the third EMF recorder, still only recorded.** The previous entry made "copy or
+write-through" the recorders' own call and covered two of three; this one was missed because the earlier search
+looked for the other two classes' constructors. It has no production users, but it is published and its javadoc
+presents it as one of "the trio" an integrator chooses from. It now applies over a copy by the same rule. That rule
+lives once, as `EmfProject.writesThrough(space, resource)`, package-private, and all three recorders call it. The
+contract gained two runs, copy and write-through, driven as an EMF Transaction domain drives the recorder: one
+`recordTransaction` per committed transaction, here per command, undo or redo. With the apply removed, the copy run's
+three agreement tests failed and its own six existing tests passed, so only the contract sees it.
+
+**Verified:**
+
+- the default reactor with tests and install: 4662 tests, 0 failures, 0 errors, 82 skipped as before. This run
+  included `EmfTransactionRecordingExampleTest`, `EmfDrivenConvergenceTest`, the bytecode scans on fresh output and
+  the published-API guard, unchanged because the new method is package-private;
+- the SDK module with `-Pswt`: 23 tests, 0 skipped;
+- `repository-clientkit-emf`: 328 tests;
+- the docs-tagged tests.
+
+**What this cannot say.** The workbench was not re-run: its sources did not change, and the two recorders it uses
+behave identically, their rule moved into `EmfProject` unchanged. The inventory covered Java main code. The
+browser-side TypeScript engine (`vellum-client-web`) has its own workspace and was not read. `JsonLdEditor` over a
+copy is still possible for a future caller. It would then hold the edit in the copy and the operations in its list,
+and whoever records them into a space must apply them too, which nothing enforces. And none of it has run on
+Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 8 ledger entries ago.

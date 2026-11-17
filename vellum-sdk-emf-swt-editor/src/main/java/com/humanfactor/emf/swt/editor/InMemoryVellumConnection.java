@@ -222,11 +222,19 @@ public final class InMemoryVellumConnection implements VellumConnection {
 
         @Override
         public int apply() {
-            // Merger rebases the local ops over the incoming ones per the chosen sides; mergedPending is what stays.
+            // Merger rebases the local ops over the incoming ones per the chosen sides, ON space.project(): it rewinds
+            // the local edits, applies the incoming span and re-applies what is kept, so the project already holds the
+            // merged state when it returns, and mergedPending is what stays. The merge core's WorkspaceSession relies
+            // on exactly that. This method used to apply the incoming span a second time here, which a rename survives
+            // and an added element does not: its id landed twice in the owner's list. EMF's unique containment lists
+            // collapse the duplicate when an editor rebuilds, so it never showed; the space was wrong all the same.
             MergeResult result = new Merger().merge(space.project(), local, incoming,
                     new InteractiveMergePolicy(session.prompt()));
-            for (AbstractOperation op : incoming) {
-                op.apply(space.project()); // incoming lands in the base
+            if (!result.isMerged()) {
+                // On abort Merger leaves the workspace untouched. Landing the incoming span over unrewound local edits,
+                // as the old loop did in this case, would silently mix the two; refuse instead.
+                throw new IllegalStateException("the merge did not complete (" + result.status()
+                        + "); resolve every row before applying it");
             }
             space.clearPending();
             for (AbstractOperation op : result.mergedPending()) {

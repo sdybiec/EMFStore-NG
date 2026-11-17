@@ -175,6 +175,6 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
      * (a checkout replaces it) and the answer belongs to the space the edit lands in.
      */
     boolean recordsOverACopy(ProjectSpace space) {
-        return !(space.project() instanceof EmfProject project && project.isBackedBy(resource));
+        return !EmfProject.writesThrough(space, resource);
     }
 }

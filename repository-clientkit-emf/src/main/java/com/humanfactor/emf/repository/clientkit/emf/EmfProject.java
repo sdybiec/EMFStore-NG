@@ -73,6 +73,17 @@ public final class EmfProject implements Project {
         return resource == candidate;
     }
 
+    /**
+     * Whether {@code space}'s project is the write-through project over {@code watched}, the one rule all three EMF
+     * recorders use to decide whether a recorded edit must also be applied to the space. True: the edit already is
+     * the project, so recording is all. False: {@code watched} is a copy, and the space's project needs the edit too.
+     * See {@link NotificationChangeRecorder#recordsOverACopy} for why it is decided and not configured.
+     */
+    static boolean writesThrough(com.humanfactor.emf.repository.client.ProjectSpace space,
+                                 org.eclipse.emf.ecore.resource.Resource watched) {
+        return space.project() instanceof EmfProject project && project.isBackedBy(watched);
+    }
+
     @Override
     public boolean contains(ModelElementId id) {
         return byId.containsKey(id);

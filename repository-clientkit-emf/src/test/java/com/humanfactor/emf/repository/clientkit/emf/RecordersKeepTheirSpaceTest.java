@@ -4,9 +4,11 @@ import com.humanfactor.emf.repository.client.ChangeRecorder;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.testkit.EditedModelReachesTheSpaceContract;
 import com.humanfactor.emf.repository.model.Project;
+import java.util.ArrayList;
 import java.util.List;
 import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.command.CommandStack;
+import org.eclipse.emf.common.notify.Notification;
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAttribute;
@@ -16,6 +18,7 @@ import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
+import org.eclipse.emf.ecore.util.EContentAdapter;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.edit.command.MoveCommand;
@@ -25,8 +28,8 @@ import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
 import org.junit.jupiter.api.Nested;
 
 /**
- * <b>Both recorders keep their space holding what the model shows, over a copy and over a write-through
- * {@link EmfProject}</b>: {@link EditedModelReachesTheSpaceContract}, four ways.
+ * <b>All three recorders keep their space holding what the model shows, over a copy and over a write-through
+ * {@link EmfProject}</b>: {@link EditedModelReachesTheSpaceContract}, six ways.
  *
  * <p>The two halves fail differently and both matter. Over a <b>copy</b>, a recorder that only records leaves the
  * space at its old content: the reported defect. Over a <b>write-through</b> model, a recorder that also applies
@@ -72,11 +75,29 @@ class RecordersKeepTheirSpaceTest {
         }
     }
 
+    @Nested
+    class TheTransactionalRecorderOverACopy extends EditedModelReachesTheSpaceContract {
+        @Override
+        protected Editing open() {
+            return Fixture.overACopy(Recording.TRANSACTIONS);
+        }
+    }
+
+    @Nested
+    class TheTransactionalRecorderWritingThrough extends EditedModelReachesTheSpaceContract {
+        @Override
+        protected Editing open() {
+            return Fixture.writingThrough(Recording.TRANSACTIONS);
+        }
+    }
+
     /**
      * Which recorder, and the stack that goes with it. The command recorder pops by command and needs the Vellum
-     * stack; the notification recorder sees only notifications, so a plain EMF stack is the honest one.
+     * stack; the notification recorder sees only notifications, so a plain EMF stack is the honest one. The
+     * transactional recorder is driven as an EMF Transaction domain drives it: once per committed transaction, with
+     * that transaction's notifications. Here a transaction is one command, its undo or its redo.
      */
-    private enum Recording { COMMANDS, NOTIFICATIONS }
+    private enum Recording { COMMANDS, NOTIFICATIONS, TRANSACTIONS }
 
     /** A library of four writers, a plain containment list as the Gutenberg metamodel's is, plus an attribute. */
     private static final class Fixture implements EditedModelReachesTheSpaceContract.Editing {
@@ -115,6 +136,8 @@ class RecordersKeepTheirSpaceTest {
         private final CommandStack stack;
         private final AdapterFactoryEditingDomain domain;
         private final ChangeRecorder recorder;
+        /** The notifications of the transaction in progress, for {@link Recording#TRANSACTIONS}; null otherwise. */
+        private final List<Notification> transaction;
 
         private Fixture(ProjectSpace space, XMIResource model, Recording recording) {
             this.space = space;
@@ -123,9 +146,22 @@ class RecordersKeepTheirSpaceTest {
                 VellumCommandStack commands = new VellumCommandStack();
                 this.stack = commands;
                 this.recorder = new CommandStackChangeRecorder(model, commands);
-            } else {
+                this.transaction = null;
+            } else if (recording == Recording.NOTIFICATIONS) {
                 this.stack = new BasicCommandStack();
                 this.recorder = new NotificationChangeRecorder(model);
+                this.transaction = null;
+            } else {
+                this.stack = new BasicCommandStack();
+                this.recorder = new TransactionalChangeRecorder(model);
+                this.transaction = new ArrayList<>();
+                model.eAdapters().add(new EContentAdapter() {
+                    @Override
+                    public void notifyChanged(Notification notification) {
+                        super.notifyChanged(notification);
+                        transaction.add(notification);
+                    }
+                });
             }
             this.domain = new AdapterFactoryEditingDomain(new ReflectiveItemProviderAdapterFactory(), stack);
             recorder.install(() -> space);
@@ -187,19 +223,30 @@ class RecordersKeepTheirSpaceTest {
         @Override
         public void edit(int n) {
             List<EObject> writers = writers(library());
-            stack.execute(n == 0
+            inOneTransaction(() -> stack.execute(n == 0
                     ? MoveCommand.create(domain, library(), WRITERS, writers.get(writers.size() - 1), 0) // a reorder
-                    : SetCommand.create(domain, writers.get(1), NAME, "Renamed"));
+                    : SetCommand.create(domain, writers.get(1), NAME, "Renamed")));
         }
 
         @Override
         public void undo() {
-            stack.undo();
+            inOneTransaction(stack::undo);
         }
 
         @Override
         public void redo() {
-            stack.redo();
+            inOneTransaction(stack::redo);
+        }
+
+        /** Runs {@code change}; for the transactional recorder, then commits its notifications as one transaction. */
+        private void inOneTransaction(Runnable change) {
+            if (transaction == null) {
+                change.run();
+                return;
+            }
+            transaction.clear();
+            change.run();
+            ((TransactionalChangeRecorder) recorder).recordTransaction(List.copyOf(transaction));
         }
 
         @Override
