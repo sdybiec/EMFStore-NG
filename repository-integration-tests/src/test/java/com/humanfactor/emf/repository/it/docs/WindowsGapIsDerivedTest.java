@@ -138,7 +138,22 @@ class WindowsGapIsDerivedTest {
      * open-file locking, and whether a file can be deleted while a handle is held. The change itself is a
      * {@code Thread} handler and a counter and is platform-neutral; the code it sits in is not.
      */
-    static final String LAST_GREEN = "`48ac6d4`";
+    /*
+     * And now 9d4ddaf, after 7 commits. Kept as a comment rather than javadoc prose, so the history above stays
+     * the history and this is the correction to it.
+     *
+     * 9d4ddaf is the first anchor known to have run the tests. 48ac6d4 cannot have: the javap lookup that
+     * failed on every Windows machine arrived in 7e938e12, before it, so that green was a build. Nothing under
+     * src/main changed between the two, so this run tests the production tree 48ac6d4 only built, and it ran the
+     * three durability tests the 48ac6d4 note named as the place "test-only" was weak reassurance, on the
+     * platform whose file locking they exercise. PowerCutTortureTest is torture-gated and did not run.
+     *
+     * It also settles the JDK 21 toolchain question the f6e9b9f paragraph left open, though from the run before
+     * it: that red run's javap error printed java.home as C:\Program Files\Java\jdk-17.0.5, and its reactor
+     * summary had com.vellum.rcp.ui built, so swt-kit-jdk21-toolchain, active below 21, resolved a toolchain and
+     * compiled on Windows.
+     */
+    static final String LAST_GREEN = "`9d4ddaf`";
 
     /** The heading of the entry that recorded the last green Windows run — the anchor the gap is measured from. */
     static final String ANCHOR = "Windows green at " + LAST_GREEN;

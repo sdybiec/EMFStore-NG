@@ -36842,3 +36842,49 @@ And the m2e inference is an inference: what compiled `vellum-engine-mergecore/ta
 not observed.
 
 **Windows is red** — tests have not passed there since at least `7e938e12`; last green `48ac6d4` (built, not tested), 3 ledger entries ago.
+
+## 2026-11-17 — Windows green at `9d4ddaf`, with tests: the first Windows anchor known to have run them
+
+Reported as a full Windows build **with tests**, green, at `9d4ddaf`, which is the head. Seven commits since
+`48ac6d4`. The words "with tests" are the point of this entry, because the previous one established that
+`48ac6d4` cannot have had them.
+
+### What this green is evidence for
+
+**The production tree has now been tested on Windows, not only built there.** `git diff --name-only
+48ac6d4..9d4ddaf` touches no `src/main` at all, so the code this run tested is the code `48ac6d4` built. Read
+the two anchors together: `48ac6d4` showed the reactor and workbench *build* on Windows, and this shows the
+same production code *passes its tests* there. Whether any anchor before `48ac6d4` ran tests is not recorded,
+so this is the first one **known** to.
+
+**Both fixes from the last entry, on the platform they were written for.** `javap.exe` is found, and the API
+baseline comparison passed, so batched javap output matched the recorded baseline byte for byte on Windows as
+well as here. Whether the ghost guard's new source roots were exercised depends on whether
+`vellum-engine-mergecore/target/classes` was still present on that machine, which was not stated, so that half
+is unconfirmed. `repository-rcp/emf-codegen/target` must have been deleted, or the guard would have failed.
+
+**The one exposure the `48ac6d4` entry named is mostly closed.** That entry said its green "says nothing about"
+`5e88d5af`'s change to `PowerCutFileSystem`, a harness that holds channels open and drops a page cache,
+on exactly the ground where Windows file locking differs. The durability tests that use it run in the ordinary
+build, so they ran here: `ForcingFilesystemDurabilityTest` and `ACutAbsorbsOnlyTheThreadDeathsItCausedTest`
+among them. **`PowerCutTortureTest` did not.** It is torture-gated, and a full build does not open the gate.
+
+**And the JDK 21 toolchain item, open since the `f6e9b9f` anchor, is closed, by the run before this one.** That
+paragraph said a green on a JDK 21 machine is consistent with `swt-kit-jdk21-toolchain` never activating, and
+that the reporting JDK was unknown. The previous, red run (its commit not stated) printed `java.home` in its javap error, as
+`C:\Program Files\Java\jdk-17.0.5`, and its reactor summary had `com.vellum.rcp.ui` built. A JDK below 21
+activates the profile, so on that machine it resolved a JDK 21 toolchain and compiled. The evidence is a failed
+run's summary, which is worth saying because it would be easy to credit it to this one.
+
+### What this cannot say
+
+**A green build with tests is still not a green sweep.** The 54-check gate, the browser tiers and the gated
+torture classes did not run, and `run-ci-tiers.mjs` cannot yet run them there. It calls `spawn` without a
+shell, so its 19 `npm` and 5 `mvn` checks cannot launch (both are `.cmd` files on Windows), its 2 `python`
+checks ask for `python3`, which Windows does not normally have, and one tier is wrapped in `xvfb-run`. That is
+26 of 54 dying at launch. It was found on 2026-11-10, is first recorded here, and is not fixed.
+**The skip count was not reported.** The previous Windows run skipped 61 against this container's 59, and that
+difference is still uninvestigated. **The inverse-ghost guard on a freshly built machine** remains what its
+own javadoc says: unable to fire, so its green there is not evidence.
+
+**Windows is green** — last green `9d4ddaf` (with tests), 0 ledger entries ago.

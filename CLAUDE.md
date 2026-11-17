@@ -533,7 +533,14 @@ about something those checks never reach invites exactly the wrong inference.
 
 **Each entry closes with the Windows status line, and its count is derived — don't type one.**
 `WindowsGapIsDerivedTest` computes it from this document (entries since the one headed *"Windows green at
-`10a013e`"*) and fails until the newest line agrees, so write the line and let the guard tell you the number.
+`<LAST_GREEN>`"*, where `LAST_GREEN` is that test's constant) and fails until the newest line agrees, so write
+the line and let the guard tell you the number. Moving the anchor is two edits: that constant, and a new entry
+headed with it. This sentence used to name the anchor itself, and was two anchors stale before anyone noticed,
+which is why it now names the constant instead.
+
+**And a green means whatever the reported build ran.** `48ac6d4` was recorded as green when it can only have
+been a build: a test in the tree at that commit failed on every Windows machine. "Green with tests" and
+"green, built" are different anchors, so the entry that moves the anchor says which one it is.
 The form it replaced — *"for the Nth entry running"* — was typed, restarted at eleventh after fourteenth, and
 ran four low for eight entries while forty-eight other docs guards stayed green. That is the **third**
 hand-maintained count on this branch to drift, after the 51 checks and the `it/torture/` file count, and the
