@@ -37195,3 +37195,59 @@ there too; whether that races a background update was already a question for `re
 And none of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 4 ledger entries ago.
+
+## 2026-11-17 — The reported reorder, end to end, by a native drag that checks where it drops
+
+The previous entry left the user's sequence covered in two halves and not end to end. The new
+`ADraggedReorderSurvivesCommitAndCheckoutTest` drives it in one workbench against a live in-process HTTP server. It
+shares a four-book library, then drags the last book above the first with real pointer input in the generated
+editor, through EMF's own `EditingDomainViewerDropAdapter`. It commits through the Commit dialog and then reads
+both sides. The server's checkout is what the second workbench received; the author's project space and a reopened
+editor are what the author saw. Books in `Library.stock`, not writers: EXTLibrary's `writers` is a feature-map
+member, and `stock` is the plain containment list the Gutenberg writers are.
+
+**The drag went into `NativeInput`, guarded at both ends.** The press is guarded like a click: nothing is pressed
+until the source is under the pointer. Before the release it asks the target's own SWT `DropTarget` whether the
+drag is over it. If not, it moves back, releases on the dragged item and fails. A drag that ends over another
+window would drop into that window, which is the half of a drag a click does not have.
+
+**Two things about native input on GTK were found by measuring, not by reading.**
+
+- **`Display.post` cannot drag on GTK.** The first run timed out with the order unchanged. A trace of the tree's
+  own events read `MouseDown`, twelve moves with **button 1 up**, `MouseUp`, and no `DragDetect`. SWT 3.131's
+  `post` was disassembled to confirm it: on GTK it queues a client-side `GdkEvent` (`gdk_event_put`), which is
+  enough for a click and never changes the X server's button state. On GTK the drag now goes through
+  `java.awt.Robot`, which is XTest. Everywhere else it stays on `post`, which on Windows is `SendInput` and does
+  hold the button. A machine that cannot make a `Robot` skips, as one that refuses `post` already did.
+- **Mid-drag, `getCursorControl()` is the wrong question.** With the drag squarely over the tree it answered "no
+  control of this workbench", so the first release check refused a correct drag. The toolkit holds the pointer
+  grab and the drag icon sits under the cursor. The drop target's `dragEnter`/`dragOver`/`dragLeave` are the
+  toolkit's own statement of where a drop goes, so the release asks that. The release message also stopped
+  offering the foreground advice on that null alone: it fired on a run where nothing covered the workbench.
+
+The event trace stays in the test's failure message, because "the drag did nothing" has five causes that look
+identical from the model.
+
+**Falsified from a local commit, three ways, each reverted from `HEAD`.**
+
+- With `appliesToTheSpace()` removed from `VellumLiveResource`, the test fails at the author's project space,
+  `[b1, b2, b3, b4]` against the committed `[b4, b1, b2, b3]`. The server assertion before it passed. That is the
+  user's report reproduced end to end: the server right, the author's side reverted.
+- With the release aimed 30 px left of the editor's tree, the drop-target check refuses with its message.
+- A probe in that same injection, catching the refusal, read the order still `[b1, b2, b3, b4]` and the pointer
+  back at the start. The trace showed `dragLeave`, re-entry, then `drop('Book b4' at 0.50, detail=0)` and
+  `dragFinished(doit=false)`. So "released back at the start, a no-op drop onto the dragged item" is measured,
+  not assumed.
+
+**Verified:** the workbench `clean verify` green, 148 UI tests (147 plus this), 0 failures, **0 skipped**, so
+the drag ran and was not probed away. The other four native tests passed alongside it.
+`DisplayThreadTransportCallsTest` passed 9 tests.
+
+**What this cannot say.** It is one workbench, not two. The second workbench's view is the server's checkout read
+directly, which is what a checkout receives, but no second UI rendered it. The drop position is EMF's "insert
+before" by row fraction under GTK's row geometry; Windows rows are shorter, and the 2 px offset has not been
+checked there. The `Robot` branch is GTK-only and has run only under Xvfb. A desktop GTK session with display
+scaling may place Robot's pixels differently from SWT's points, and nothing here measured that. None of it has run
+on Windows, where `post` is the path and the drop-target release check is new.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 5 ledger entries ago.

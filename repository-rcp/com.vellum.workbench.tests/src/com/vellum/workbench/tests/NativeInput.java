@@ -3,11 +3,16 @@ package com.vellum.workbench.tests;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.dnd.DND;
+import org.eclipse.swt.dnd.DropTarget;
+import org.eclipse.swt.dnd.DropTargetAdapter;
+import org.eclipse.swt.dnd.DropTargetEvent;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swtbot.swt.finder.results.Result;
+import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
 import org.junit.Assume;
 
@@ -24,8 +29,10 @@ import org.junit.Assume;
  *
  * <p>So each gesture is preceded by the question SWT can answer. For a click, after the pointer moves: is the
  * target the control under it ({@link Display#getCursorControl})? For a key: does the target have keyboard focus
- * ({@link Display#getFocusControl})? If not, the test fails, says what is in the way, and presses nothing. A
- * failure here therefore means the input had nowhere safe to go, not that the workbench mishandled it.
+ * ({@link Display#getFocusControl})? For a drag, at both ends: the click's question before the press, and before
+ * the release, does the target's drop target report the drag over it? If not, the test fails, says what is in
+ * the way, and presses (or drops) nothing. A failure here therefore means the input had nowhere safe to go, not
+ * that the workbench mishandled it.
  *
  * <p>This was written after {@code NativeClicksInTheModelExplorerBindTheHistoryBrowserTest} failed on Windows by
  * clicking a row that had been scrolled out of view. That cause was a missing scroll, but the same failure would
@@ -49,6 +56,19 @@ final class NativeInput {
      * @param what names the target in a failure, as a reader would: "the Cancel button", not a widget class
      */
     static void click(Control target, Point at, String what) {
+        pointAt(target, at, what);
+        boolean pressed = WorkbenchBotTest.onUiThread((Result<Boolean>) () ->
+                post(target.getDisplay(), SWT.MouseDown, at.x, at.y, 1)
+                        && post(target.getDisplay(), SWT.MouseUp, at.x, at.y, 1));
+        Assume.assumeTrue("the display refused to post a native mouse click — on X11, no XTest on this server",
+                pressed);
+    }
+
+    /**
+     * Moves the pointer to {@code at} and waits until SWT reports {@code target} under it, pressing nothing. The
+     * shared first half of {@link #click} and {@link #drag}; a failure says what is in the way instead.
+     */
+    private static void pointAt(Control target, Point at, String what) {
         boolean moved = WorkbenchBotTest.onUiThread((Result<Boolean>) () ->
                 post(target.getDisplay(), SWT.MouseMove, at.x, at.y, 0));
         Assume.assumeTrue("the display refused to post a native mouse move — on X11, no XTest on this server",
@@ -68,12 +88,160 @@ final class NativeInput {
                             + describe(target) + "), so the target is covered or out of view and a click would "
                             + "land on the wrong control. Nothing was pressed.";
                 })), SETTLE_MILLIS);
+    }
 
-        boolean pressed = WorkbenchBotTest.onUiThread((Result<Boolean>) () ->
-                post(target.getDisplay(), SWT.MouseDown, at.x, at.y, 1)
-                        && post(target.getDisplay(), SWT.MouseUp, at.x, at.y, 1));
-        Assume.assumeTrue("the display refused to post a native mouse click — on X11, no XTest on this server",
-                pressed);
+    /**
+     * A left-button drag from {@code from} on {@code source} to {@code to} on {@code target}, both in display
+     * coordinates, with the pointer checked at <b>both</b> ends.
+     *
+     * <p>The press is guarded like {@link #click}: nothing is pressed until {@code source} is under the pointer.
+     * The release is guarded too, and that is the half a click does not have. A drag that ends over the wrong window
+     * drops into it. So if {@code target}'s own SWT drop target has not reported the drag over it when the move
+     * finishes, the pointer goes back to {@code from} and the button is released there, which is a drop onto the
+     * dragged item itself and a no-op in EMF's drop adapter, and then the test fails. A failure never leaves the
+     * button held and never drops anywhere the test did not mean.
+     *
+     * <p>The release asks the drop target, not {@link Display#getCursorControl}, because mid-drag the second is
+     * the wrong question. Under GTK it answered "no control of this workbench" with the drag squarely over the
+     * tree: the toolkit holds the pointer grab during a drag and the drag icon sits under the cursor. The drop
+     * target's {@code dragEnter}/{@code dragOver}/{@code dragLeave} are the toolkit's own statement of where the
+     * drop will go.
+     *
+     * <p>The move is posted in steps with a pause between them, because a drag is recognised from motion with the
+     * button down, beyond a threshold of a few pixels, and a single jump can be read as a click that moved.
+     *
+     * <h2>Why GTK goes through {@code java.awt.Robot}</h2>
+     * On GTK, {@link Display#post} does not inject a mouse button into the X server. It builds a {@code GdkEvent}
+     * and queues it in this process ({@code gdk_event_put}), which is enough for a click but leaves the server's
+     * button state untouched. Every motion after the press then reports button 1 <em>up</em>, and no drag can
+     * ever be recognised. That was measured, not assumed: SWT's own trace of the first attempt read
+     * {@code MouseDown}, twelve moves with button 1 up, {@code MouseUp}, and no {@code DragDetect}. A button the
+     * server holds needs XTest, which the JDK reaches through {@code Robot}. On Windows {@code post} is
+     * {@code SendInput}, which already holds it, so nothing changes there. A machine where {@code Robot} cannot
+     * be made (no XTest, or a headless JDK) skips, like a display that refuses {@code post}: a probe of the
+     * machine, not a verdict on the code.
+     */
+    static void drag(Control source, Point from, Control target, Point to, String what) {
+        pointAt(source, from, what);
+        Display display = source.getDisplay();
+        boolean[] over = {false};
+        DropTargetAdapter overTarget = new DropTargetAdapter() {
+            @Override
+            public void dragEnter(DropTargetEvent event) {
+                over[0] = true;
+            }
+
+            @Override
+            public void dragOver(DropTargetEvent event) {
+                over[0] = true;
+            }
+
+            @Override
+            public void dragLeave(DropTargetEvent event) {
+                over[0] = false;
+            }
+        };
+        DropTarget dropTarget = WorkbenchBotTest.onUiThread((Result<DropTarget>) () ->
+                target.getData(DND.DROP_TARGET_KEY) instanceof DropTarget accepting ? accepting : null);
+        if (dropTarget == null) {
+            throw new AssertionError("dragging " + what + ": the target accepts no drops at all");
+        }
+        WorkbenchBotTest.onUiThread((VoidResult) () -> dropTarget.addDropListener(overTarget));
+        try {
+            Pointer pointer = "gtk".equals(SWT.getPlatform()) ? robot() : posted(display);
+            Assume.assumeTrue("the display refused to post a native mouse press — on X11, no XTest on this server",
+                    pointer.press(from));
+            int steps = 12;
+            for (int i = 1; i <= steps; i++) {
+                pointer.move(new Point(from.x + (to.x - from.x) * i / steps, from.y + (to.y - from.y) * i / steps));
+                WorkbenchBotTest.bot.sleep(40);
+            }
+            WorkbenchBotTest.bot.sleep(200); // let the drop target compute its feedback for the final position
+            // The pointer's control is not named here: mid-drag SWT reports none even over the target (see above).
+            String misplaced = over[0] ? null : WorkbenchBotTest.onUiThread((Result<String>) () ->
+                    "dragging " + what + ": when the move finished at " + to + ", the drop target of "
+                            + describe(target) + " did not report the drag over it, so a release would drop it "
+                            + "somewhere else, or nowhere. Either that point is outside the target, or something "
+                            + "covers it: on a desktop, most likely another window, and on Windows the workbench "
+                            + "cannot bring itself back in front. The button was released back at the start "
+                            + "instead, a no-op drop onto the dragged item, so nothing was dropped anywhere else.");
+            if (misplaced != null) {
+                pointer.move(from);
+                WorkbenchBotTest.bot.sleep(200);
+                pointer.release(from);
+                throw new AssertionError(misplaced);
+            }
+            pointer.release(to);
+        } finally {
+            WorkbenchBotTest.onUiThread((VoidResult) () -> dropTarget.removeDropListener(overTarget));
+        }
+    }
+
+    /** The three things a drag does with the pointer, in display coordinates. */
+    private interface Pointer {
+        boolean press(Point at);
+
+        void move(Point to);
+
+        void release(Point at);
+    }
+
+    /** Through {@link Display#post}: real input on Windows ({@code SendInput}), not on GTK. */
+    private static Pointer posted(Display display) {
+        return new Pointer() {
+            @Override
+            public boolean press(Point at) {
+                return WorkbenchBotTest.onUiThread((Result<Boolean>) () ->
+                        post(display, SWT.MouseDown, at.x, at.y, 1));
+            }
+
+            @Override
+            public void move(Point to) {
+                WorkbenchBotTest.onUiThread((Result<Boolean>) () -> post(display, SWT.MouseMove, to.x, to.y, 0));
+            }
+
+            @Override
+            public void release(Point at) {
+                WorkbenchBotTest.onUiThread((Result<Boolean>) () -> post(display, SWT.MouseUp, at.x, at.y, 1));
+            }
+        };
+    }
+
+    /**
+     * Through XTest, via {@code java.awt.Robot}, called from the test thread so the UI thread stays free to run
+     * the drag. A {@code Robot} that cannot be made answers {@code false} to the press, which skips.
+     */
+    private static Pointer robot() {
+        java.awt.Robot made;
+        try {
+            made = new java.awt.Robot();
+        } catch (java.awt.AWTException | RuntimeException unavailable) { // HeadlessException is a RuntimeException
+            made = null;
+        }
+        java.awt.Robot robot = made;
+        int left = java.awt.event.InputEvent.BUTTON1_DOWN_MASK;
+        return new Pointer() {
+            @Override
+            public boolean press(Point at) {
+                if (robot == null) {
+                    return false;
+                }
+                robot.mouseMove(at.x, at.y);
+                robot.mousePress(left);
+                return true;
+            }
+
+            @Override
+            public void move(Point to) {
+                robot.mouseMove(to.x, to.y);
+            }
+
+            @Override
+            public void release(Point at) {
+                robot.mouseMove(at.x, at.y);
+                robot.mouseRelease(left);
+            }
+        };
     }
 
     /**
