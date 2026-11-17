@@ -50,6 +50,18 @@ public final class VellumEmfEditingSession implements EditActivity, AutoCloseabl
      * initial load as edits).
      */
     public VellumEmfEditingSession(ProjectSpace space, XMIResource resource) {
+        this(space, resource, false);
+    }
+
+    /**
+     * @param resourceIsACopy {@code true} when {@code resource} was materialized from {@code space}'s project rather
+     *                        than being that project's own write-through resource. Then each recorded edit must also
+     *                        be applied to the space's project, or the space is left at its old content while its
+     *                        pending list carries the edit, and a commit labels the old content with the new version.
+     *                        That is the defect fixed in the workbench as {@code appliesToTheSpace()}; {@link #open}
+     *                        is the copy case and had it too.
+     */
+    private VellumEmfEditingSession(ProjectSpace space, XMIResource resource, boolean resourceIsACopy) {
         this.space = space;
         this.resource = resource;
 
@@ -61,7 +73,8 @@ public final class VellumEmfEditingSession implements EditActivity, AutoCloseabl
         this.editingDomain = new AdapterFactoryEditingDomain(adapterFactory, commandStack, resource.getResourceSet());
 
         // THE integration seam. One command == one composite operation == one commit-log entry == one undo step.
-        this.recorder = new CommandStackChangeRecorder(resource, commandStack);
+        CommandStackChangeRecorder recording = new CommandStackChangeRecorder(resource, commandStack);
+        this.recorder = resourceIsACopy ? recording.appliesToTheSpace() : recording;
         recorder.install(space);
         commandStack.addCommandStackListener(e -> lastEditMillis = System.currentTimeMillis());
     }
@@ -77,7 +90,8 @@ public final class VellumEmfEditingSession implements EditActivity, AutoCloseabl
         XMIResource resource = mapper.toResource(
                 EmfModelMapper.domainOnly(space.project()), metamodel, rs,
                 URI.createURI("vellum:" + view.projectId()));
-        return new VellumEmfEditingSession(space, resource);
+        return new VellumEmfEditingSession(space, resource, true); // a copy of the space's project, so apply
+
     }
 
     // --- what the SWT view and the sync layer read ------------------------------------------------------------------

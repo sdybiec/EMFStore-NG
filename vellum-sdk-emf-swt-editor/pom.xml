@@ -75,8 +75,9 @@
       reactor already uses; edit.ui's remaining requirements — org.eclipse.ui.workbench / .ui.views / core.runtime —
       resolve from Maven Central, as do JFace and the SWT fragment.
 
-      SWT is a platform-specific fragment: pick the one for your OS/arch — org.eclipse.swt.gtk.linux.x86_64 (below) /
-      cocoa.macosx.{x86_64,aarch64} / win32.win32.x86_64. JFace (and the Platform UI bundles) declare a dependency on
+      SWT is a platform-specific fragment, chosen for you by the root POM's ${swt.fragment}: gtk.linux.x86_64 by
+      default, and win32.win32.x86_64 / cocoa.macosx.{x86_64,aarch64} through its OS-activated profiles.
+      JFace (and the Platform UI bundles) declare a dependency on
       the org.eclipse.platform:org.eclipse.swt AGGREGATOR, whose POM is broken for Maven (a transitive dep with an
       unresolved ${osgi.platform} placeholder) — it comes through as a harmless warning since the real fragment below
       supplies the SWT classes.
@@ -106,7 +107,11 @@
         </dependency>
         <dependency>
           <groupId>org.eclipse.platform</groupId>
-          <artifactId>org.eclipse.swt.win32.win32.x86_64</artifactId>
+          <!-- The root POM's per-platform swt.fragment, the one com.vellum.rcp.ui uses and
+               TheSwtFragmentIsChosenPerPlatformTest guards. This line named the win32 fragment outright from the day
+               the module was added, while the note above said gtk: on Linux SWT then looked for libswt-win32, and
+               every SWT smoke test skipped as "native library unavailable". -->
+          <artifactId>${swt.fragment}</artifactId>
           <version>3.128.0</version>
           <exclusions>
             <!-- The platform fragment provides the SWT classes directly; drop its dependency on the broken aggregator. -->

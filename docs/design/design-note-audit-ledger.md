@@ -37251,3 +37251,42 @@ scaling may place Robot's pixels differently from SWT's points, and nothing here
 on Windows, where `post` is the path and the drop-target release check is new.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 5 ledger entries ago.
+
+## 2026-11-17 — The SDK's editing session had the same copy defect, and its SWT tests had never run on Linux
+
+The workbench's copy defect was looked for in the other places that record an editor's edits over a materialized
+copy. There are three: `VellumLiveResource` and `ReflectiveModelEditor`, fixed in `03250721`, and
+`VellumEmfEditingSession` in `vellum-sdk-emf-swt-editor`. That is the SDK's reusable editing core for SWT editors
+outside RCP, and its javadoc calls itself "exactly this wiring". Its `open()` materializes
+`domainOnly(space.project())` into a fresh resource and installed a recorder that only recorded. So an editor built
+on it committed correctly and left its own space at the old content: the user's report, in the SDK.
+
+**The fix is narrow on purpose.** `open()` makes the copy itself, so it is the one path that knows it is a copy, and
+it now asks the recorder to apply. The public constructor still only records. Its two test fixtures pair a populated
+resource with an *empty* space, a state no real caller produces, and applying there would act on elements the space
+does not hold. Deciding for every caller is the next entry's work, which replaces this flag.
+
+`AnOpenedSessionsEditsReachItsSpaceTest` goes through `open()` from a real `WorkspaceView`. It moves a book, renames
+one, undoes both and redoes the move, and after each step compares the editor's resource with one rebuilt from
+`space.project()`. Falsified from a local commit with `open()` passing `false`: it fails after the edits, the space
+reading `[b1:Book1, b2:Book2, b3:Book3]` against the editor's `[b3:Book3, b1:Renamed, b2:Book2]`. Reverted from `HEAD`.
+
+**The SWT smoke tests had never run on Linux, and still did not see it.** `-Pswt` hard-coded the **win32** SWT
+fragment, while the note above that dependency said gtk, since the module was added. On Linux SWT looked for
+`libswt-win32`, and all 13 SWT tests skipped as "native library unavailable", an honest skip with the wrong cause. The
+dependency now names the root POM's `${swt.fragment}`, the per-platform property `com.vellum.rcp.ui` already uses and
+`TheSwtFragmentIsChosenPerPlatformTest` guards (6 passed). A first draft added four profiles of its own to this
+module, duplicating the root's, and was withdrawn when that test turned up in a search. Two provisioning facts for
+`-Pswt` on a fresh container: `vellum-sdk-emf-swt-editor/mirror/install-emf-ui.sh` must run first, because
+`emf.edit.ui` and `emf.common.ui` are p2-only, and the first run must be online for the Platform UI jars. With both
+done, 19 tests run with 0 skipped. Then the fix was disabled and the 13 SWT tests run alone: **all passed**, including
+the ones that share, commit and sync through `open()`. They check what was recorded and committed, never what the
+space holds, so only the new test sees this defect.
+
+**What this cannot say.** No gate runs `-Pswt`: no workflow names it, so the 13 SWT tests stay outside CI with or
+without the fragment fix. On Windows the root's profile resolves the same win32 fragment the hard-coded line did, but
+that has not been run there either. `TheSwtFragmentIsChosenPerPlatformTest` reads only the root POM, so it did not
+catch a module naming a fragment outright, and it still would not. And the constructor still records over whatever
+it is given without applying.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 6 ledger entries ago.
