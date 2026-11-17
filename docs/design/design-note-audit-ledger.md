@@ -36780,3 +36780,65 @@ would have caught 0020's row; and a check that a status line quotes no `N/N` cou
 Neither would have caught the three understatements, which take a reader comparing a status with its body.
 
 **Windows is green** — last green `48ac6d4`, 2 ledger entries ago.
+
+## 2026-11-17 — Windows red: a javap lookup that could never pass there, and 133 ghosts that were not
+
+A Windows build of the reactor failed in `repository-integration-tests` with one failure and three errors. Both
+causes are this branch's, both are the same family as the six defects in `windows-build.yml`'s header (right
+by construction on Linux, wrong by construction on Windows), and one of them overturns what this ledger has
+been calling the last Windows green.
+
+**`ThePublishedApiMovesOnlyWhenSaidSoTest` looked for `bin/javap` and nothing else.** On Windows the file is
+`javap.exe`, so three of its tests threw on every Windows machine there will ever be. The message they threw
+asserted that the JDK installation was incomplete. It was not: the reporter checked, and `javap.exe` was in
+`C:\Program Files\Java\jdk-17.0.5\bin`. A refusal written to be unambiguous was confidently wrong, and it sent
+the reader to the wrong place first. It now looks for either name and lists both when it finds neither.
+Because nothing here runs on Windows, a new test lays out a `bin` each way in a temp directory and resolves
+both, so the Windows half of the lookup is verified on Linux rather than only by the next Windows build.
+
+**And a second Windows limit in the same function, not yet reached.** `javap` received every exported class
+name on one command line. Windows refuses a command line over 32,767 characters, and `repository-core`'s
+names alone come to about 20,000, already 61% of the limit with the path not yet counted. The names now go
+in batches of at most 8,000 characters. javap prints blocks in argument order, so the concatenated output is
+the single call's output, and the existing byte-for-byte baseline comparison proves it, since `repository-core`
+now spans several batches. A second new test pins that the batches neither exceed the budget nor drop or
+reorder a name.
+
+**What this does to the `48ac6d4` anchor.** The javap lookup arrived in `7e938e12`, before `48ac6d4`. So the
+build reported green at `48ac6d4` cannot have run `repository-integration-tests` to a pass; most likely it ran
+with `-DskipTests`, which is the provisioning line CLAUDE.md gives. That green is evidence the reactor and the
+workbench *build* on Windows, which is everything the 2026-11-10 entry argued from: a Tycho resolve, a
+manifest, a package version, a compile. It is not evidence any test passed there. That entry did not claim
+tests passed, but "Windows is green" in each status line since then reads as if they did. The anchor is left
+where it is, because the guard measures from it and it is still the last commit Windows built cleanly, and its
+meaning is narrowed here: *built*, not *tested*. Whether `f6e9b9f` and `10a013e` ran tests is not recorded, so
+this ledger cannot say. The status line below now says red.
+
+**`NoCompiledClassOutlivesItsSourceTest` reported 133 ghosts in `vellum-engine-mergecore` that were not
+ghosts.** That module copies the browser-safe closure of `repository-core`/`-client` into
+`target/browser-src`, adds it as a source root through `build-helper-maven-plugin`, and sets
+`maven.main.skip`, so Maven never writes `target/classes` there and this guard never saw the module on Linux.
+On the reporting machine something had compiled it. The inference, not verified there, is Eclipse: m2e honours
+the added root and ignores the skip. Every listed class, `GwtIncompatible` included, has its source in
+`target/browser-src`. The guard knew `src/main/java`, `src` and `target/generated-sources/*` and nothing a POM
+declares. It now also reads each module's `build-helper` `add-source` roots, resolved through that POM's own
+properties, which also covers `vellum-sdk-emf-swt-editor`'s `src/swt/java`, the same shape and so far
+unexercised. Reproduced here first, by copying compiled classes into the two output directories as the report
+showed them: same failure, same shape. After the fix the copies clear, and a planted class with no source
+anywhere is still reported in that module, so the new root does not blind the guard there. The planted
+directories did not exist before and were deleted after.
+
+**The report's one real ghost could not be fixed by the guard's own remedy.** `repository-rcp/emf-codegen`'s
+`ExtLibraryGenerator.java` was deleted in `114015fd`, and its `.class` survived on the reporting machine. That
+module is a standalone tool, "no `<parent>`, not listed as a module", so neither `mvn clean install` nor the
+Tycho `clean verify` the message recommended ever reaches it. Following the remedy exactly would have left the
+failure in place. The message now ends with `delete <module>/target` for exactly the modules it names, the one
+remedy that reaches every module whatever builds it.
+
+**What this cannot say.** Neither fix has run on Windows; the javap lookup is verified on Linux against a
+synthetic `bin`, which is what makes it checkable at all, and the next Windows run is the real test. The
+reporter's run also had **61** skips against this container's 59; that difference is not investigated here.
+And the m2e inference is an inference: what compiled `vellum-engine-mergecore/target/classes` on that machine was
+not observed.
+
+**Windows is red** — tests have not passed there since at least `7e938e12`; last green `48ac6d4` (built, not tested), 3 ledger entries ago.

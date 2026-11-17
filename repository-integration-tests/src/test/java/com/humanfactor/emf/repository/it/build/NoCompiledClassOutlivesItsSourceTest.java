@@ -7,9 +7,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
@@ -117,7 +122,13 @@ class NoCompiledClassOutlivesItsSourceTest {
                         + "  mvn -B -ntp clean install -DskipTests\n"
                         + "  mvn -B -ntp -DskipTests -Ptycho -f repository-rcp/pom.xml clean verify\n"
                         + "(the second line is the workbench, which is Tycho-only and whose output a plain "
-                        + "clean does not reach). Ghost classes, by module:\n  " + ghosts);
+                        + "clean does not reach). Neither line reaches a module outside both reactors — a "
+                        + "profile-only module, or a standalone tool such as repository-rcp/emf-codegen — and "
+                        + "the one remedy that reaches every module is deleting its output. For exactly the "
+                        + "modules named here:\n"
+                        + ghosts.keySet().stream().map(m -> "  delete " + m + "/target\n")
+                                .collect(Collectors.joining())
+                        + "Ghost classes, by module:\n  " + ghosts);
     }
 
     // -------------------------------------------------------------------------------------------------------------
@@ -139,10 +150,21 @@ class NoCompiledClassOutlivesItsSourceTest {
     }
 
     /**
-     * Where a module's {@code .java} files live: Maven's layout, Tycho's, and anything generated.
+     * Where a module's {@code .java} files live: Maven's layout, Tycho's, anything generated, and any root the
+     * module's own POM adds through {@code build-helper-maven-plugin}'s {@code add-source}.
      *
      * <p>A module with compiled output and none of these roots has every class reported as a ghost, which is
      * loud and correct: this file would rather refuse a layout it does not understand than quietly skip it.
+     *
+     * <p><b>The declared roots were missing until a Windows workspace reported 133 ghosts that were not.</b>
+     * {@code vellum-engine-mergecore} copies the browser-safe closure of {@code repository-core} and
+     * {@code repository-client} into {@code target/browser-src} and adds that as a source root for J2CL. It also
+     * sets {@code maven.main.skip}, so Maven never writes a {@code target/classes} there and this guard never saw
+     * the module. An IDE that imports it (m2e honours the added root and ignores the skip) compiles the copies
+     * into {@code target/classes}, and every one of them read as a class whose source was gone. They had
+     * sources, in a root the POM states. {@code vellum-sdk-emf-swt-editor}'s {@code src/swt/java} is the same
+     * shape, unexercised. Reading the POM's declaration rather than listing either directory here keeps a third
+     * such module from repeating it.
      */
     private static List<Path> sourceRootsOf(Path module) throws IOException {
         List<Path> roots = new ArrayList<>();
@@ -158,7 +180,74 @@ class NoCompiledClassOutlivesItsSourceTest {
                 kinds.filter(Files::isDirectory).forEach(roots::add);
             }
         }
+        roots.addAll(declaredSourceRoots(module));
         return roots;
+    }
+
+    /**
+     * The roots {@code module}'s POM adds with {@code build-helper-maven-plugin}'s {@code add-source} goal,
+     * resolved through that POM's own {@code <properties>} and Maven's two directory properties.
+     *
+     * <p>Only {@code add-source} executions: an {@code add-test-source} root compiles to {@code test-classes},
+     * which this guard does not read. A root whose expression does not resolve here is left out rather than
+     * guessed, so its classes are reported, which is the loud outcome {@link #sourceRootsOf} prefers.
+     */
+    static List<Path> declaredSourceRoots(Path module) throws IOException {
+        Path pom = module.resolve("pom.xml");
+        if (!Files.isRegularFile(pom)) {
+            return List.of();
+        }
+        String xml = Files.readString(pom);
+        Map<String, String> properties = new HashMap<>();
+        properties.put("project.basedir", module.toString());
+        properties.put("basedir", module.toString());
+        properties.put("project.build.directory", module.resolve("target").toString());
+        Matcher block = Pattern.compile("(?s)<properties>(.*?)</properties>").matcher(xml);
+        if (block.find()) {
+            Matcher property = Pattern.compile("<([\\w.-]+)>([^<]*)</\\1>").matcher(block.group(1));
+            while (property.find()) {
+                properties.putIfAbsent(property.group(1), property.group(2).trim());
+            }
+        }
+        List<Path> roots = new ArrayList<>();
+        Matcher plugin = Pattern.compile("(?s)<artifactId>build-helper-maven-plugin</artifactId>(.*?)</plugin>")
+                .matcher(xml);
+        while (plugin.find()) {
+            Matcher execution = Pattern.compile("(?s)<execution>(.*?)</execution>").matcher(plugin.group(1));
+            while (execution.find()) {
+                if (!execution.group(1).contains("<goal>add-source</goal>")) {
+                    continue;
+                }
+                Matcher source = Pattern.compile("<source>([^<]+)</source>").matcher(execution.group(1));
+                while (source.find()) {
+                    String resolved = interpolate(source.group(1).trim(), properties);
+                    if (!resolved.contains("${")) {
+                        roots.add(module.resolve(resolved).normalize());
+                    }
+                }
+            }
+        }
+        return roots;
+    }
+
+    /** {@code ${name}} replaced from {@code properties}, repeatedly, so a property defined by another resolves. */
+    private static String interpolate(String expression, Map<String, String> properties) {
+        String value = expression;
+        for (int depth = 0; depth < 10 && value.contains("${"); depth++) {
+            Matcher reference = Pattern.compile("\\$\\{([^}]+)}").matcher(value);
+            StringBuilder next = new StringBuilder();
+            while (reference.find()) {
+                String replacement = properties.get(reference.group(1));
+                reference.appendReplacement(next,
+                        Matcher.quoteReplacement(replacement != null ? replacement : reference.group()));
+            }
+            reference.appendTail(next);
+            if (next.toString().equals(value)) {
+                break;
+            }
+            value = next.toString();
+        }
+        return value;
     }
 
     /**

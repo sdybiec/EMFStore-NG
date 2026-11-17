@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.it.build;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.humanfactor.emf.repository.buildscan.CompiledOutput;
@@ -9,12 +10,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * <b>Every signature this project publishes for a third party is written down, so a breaking change is an edit
@@ -560,6 +563,42 @@ class ThePublishedApiMovesOnlyWhenSaidSoTest {
     }
 
     /**
+     * The lookup, run against a {@code bin} laid out each way, because the platform this would fail on is not
+     * one this project's checks run on. Without this the Windows half is verified only by a Windows build.
+     */
+    @Test
+    void javapIsFoundUnderEitherPlatformsName(@TempDir Path root) throws IOException {
+        for (String name : List.of("javap", "javap.exe")) {
+            Path bin = Files.createDirectories(root.resolve(name + "-only"));
+            Path tool = Files.createFile(bin.resolve(name));
+            assertTrue(tool.toFile().setExecutable(true), "could not mark " + tool + " executable");
+            assertEquals(tool, javapIn(bin), "a bin holding only " + name + " must resolve to it");
+        }
+        Path empty = Files.createDirectories(root.resolve("neither"));
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> javapIn(empty));
+        assertTrue(refused.getMessage().contains("javap.exe"),
+                "a refusal must name both spellings it looked for, so it cannot read as a broken JDK again: "
+                        + refused.getMessage());
+    }
+
+    /** No batch over budget, nothing lost, nothing reordered — the property that makes batching invisible. */
+    @Test
+    void batchesStayUnderTheBudgetAndKeepEveryNameInOrder() {
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < 500; i++) {
+            names.add(String.format("com.example.pkg%02d.Type%03d", i % 37, i));
+        }
+        List<List<String>> batches = batches(names, 200);
+        assertTrue(batches.size() > 1, "a budget this small has to split 500 names, or this test proves nothing");
+        for (List<String> batch : batches) {
+            int length = batch.stream().mapToInt(n -> n.length() + 1).sum();
+            assertTrue(length <= 200, "a batch of " + length + " characters is over the 200 budget: " + batch);
+        }
+        assertEquals(names, batches.stream().flatMap(List::stream).toList(),
+                "the batches, concatenated, must be the input exactly");
+    }
+
+    /**
      * Runs the JDK's own {@code javap}, located beside the {@code java} that is running this test.
      *
      * <p>Not probed-and-skipped. This test reads {@code target/classes}, so a tree it can run against was
@@ -568,21 +607,80 @@ class ThePublishedApiMovesOnlyWhenSaidSoTest {
      * assumption would buy here.
      */
     private static String javap(Path classes, TreeSet<String> names) throws IOException, InterruptedException {
-        Path tool = Path.of(System.getProperty("java.home"), "bin", "javap");
-        if (!Files.isExecutable(tool)) {
-            throw new IllegalStateException("no javap at " + tool + ", so the published signatures cannot be "
-                    + "read. This test reads compiled output, so the JDK that built it is the JDK running this "
-                    + "— a missing javap means that installation is incomplete, not that this check is "
-                    + "inapplicable.");
+        Path tool = javapIn(Path.of(System.getProperty("java.home"), "bin"));
+        StringBuilder out = new StringBuilder();
+        for (List<String> batch : batches(names, ARGV_BUDGET)) {
+            List<String> command = new ArrayList<>(
+                    List.of(tool.toString(), "-public", "-classpath", classes.toString()));
+            command.addAll(batch);
+            Process javap = new ProcessBuilder(command).redirectErrorStream(false).start();
+            String stdout = new String(javap.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            if (javap.waitFor() != 0) {
+                throw new IllegalStateException("javap refused to read " + classes + ": " + stdout);
+            }
+            out.append(stdout);
         }
-        List<String> command = new ArrayList<>(List.of(tool.toString(), "-public", "-classpath", classes.toString()));
-        command.addAll(names);
-        Process javap = new ProcessBuilder(command).redirectErrorStream(false).start();
-        String stdout = new String(javap.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        if (javap.waitFor() != 0) {
-            throw new IllegalStateException("javap refused to read " + classes + ": " + stdout);
+        return out.toString();
+    }
+
+    /**
+     * {@code javap} in {@code bin}, under either spelling of its name.
+     *
+     * <p><b>This looked only for {@code javap}, and so could never pass on Windows</b>, where the file is
+     * {@code javap.exe}. Its failure message then said the JDK installation was incomplete, which was wrong in
+     * a way that sent the reader to check their JDK, and the reader did: {@code javap.exe} was there. It is the
+     * same family {@code windows-build.yml}'s header lists six of: right by construction on Linux, wrong by
+     * construction on Windows, and invisible to every check that runs here. It shipped in {@code 7e938e12}
+     * and was found by the first Windows run of this module after that.
+     */
+    static Path javapIn(Path bin) {
+        List<Path> tried = new ArrayList<>();
+        for (String name : List.of("javap", "javap.exe")) {
+            Path tool = bin.resolve(name);
+            if (Files.isRegularFile(tool) && Files.isExecutable(tool)) {
+                return tool;
+            }
+            tried.add(tool);
         }
-        return stdout;
+        throw new IllegalStateException("no javap in " + bin + " (looked for " + tried + "), so the published "
+                + "signatures cannot be read. This test reads compiled output, so the JDK that built it is the JDK "
+                + "running it, and that JDK's bin directory should hold javap under one of those names.");
+    }
+
+    /**
+     * A ceiling on the class names in one {@code javap} command line, in characters.
+     *
+     * <p>Windows refuses a command line over 32,767 characters, and Linux's limit is three orders of magnitude
+     * higher, so this is another check that is right here and wrong there. {@code repository-core}'s names
+     * alone came to about 20,000 characters at the commit that added this, which is 61% of the Windows limit
+     * before the path to {@code target/classes} is counted. 8,000 leaves room for that path and any JDK's
+     * launcher overhead, and the extra processes cost a fraction of a second.
+     */
+    static final int ARGV_BUDGET = 8_000;
+
+    /**
+     * {@code names} in order, split so no batch's names add up to more than {@code budget} characters, counting
+     * one separator each. javap prints one block per name in argument order, so the concatenated output of the
+     * batches is the output of one call. {@link #thePublishedSignaturesAreExactlyTheOnesRecorded} is the check
+     * of that, because {@code repository-core} spans several batches.
+     */
+    static List<List<String>> batches(Collection<String> names, int budget) {
+        List<List<String>> batches = new ArrayList<>();
+        List<String> current = new ArrayList<>();
+        int length = 0;
+        for (String name : names) {
+            if (!current.isEmpty() && length + name.length() + 1 > budget) {
+                batches.add(current);
+                current = new ArrayList<>();
+                length = 0;
+            }
+            current.add(name);
+            length += name.length() + 1;
+        }
+        if (!current.isEmpty()) {
+            batches.add(current);
+        }
+        return batches;
     }
 
     /**
