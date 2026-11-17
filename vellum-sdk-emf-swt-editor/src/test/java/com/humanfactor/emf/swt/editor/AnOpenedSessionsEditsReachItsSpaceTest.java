@@ -1,13 +1,12 @@
 package com.humanfactor.emf.swt.editor;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.testkit.EditedModelReachesTheSpaceContract;
+import com.humanfactor.emf.repository.model.Project;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAttribute;
@@ -22,92 +21,85 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.edit.command.MoveCommand;
 import org.eclipse.emf.edit.command.SetCommand;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * <b>A session from {@link VellumEmfEditingSession#open} keeps its project space holding what its editor shows</b>,
- * through an edit, its undo and its redo.
+ * <b>A session from {@link VellumEmfEditingSession#open} keeps its project space holding what its editor shows</b>:
+ * {@link EditedModelReachesTheSpaceContract}, through the session's own command stack, undo and redo.
  *
  * <p>{@code open} materializes the space's project into a fresh resource and records the editor's edits from it.
- * Recording alone appends to the pending list; the space's project, which by {@code ProjectSpace.record}'s contract
- * is "base plus pending", stayed at the base. A commit then advanced the space to the new version with the old
- * content, and anything rebuilt from the space showed the edits undone. That is the workbench defect reported as a
- * drag-and-drop reorder of the Gutenberg writers, fixed there first; this SDK class had the same shape and was found
- * by reading the three places that record over a copy.
+ * Recording alone appended to the pending list and left the space's project at the base, so a commit advanced the
+ * space to the new version with the old content, and anything rebuilt from the space showed the edits undone. That
+ * is the workbench defect reported as a drag-and-drop reorder of the Gutenberg writers, and this SDK class had the
+ * same shape. The module's thirteen SWT smoke tests, sync included, passed with it present: they check what was
+ * recorded and committed, never what the space holds.
  *
- * <p>Every check here compares the editor's resource with a resource rebuilt from {@code space.project()}, the way a
- * reopened editor or a reload after an update would build it, so a defect in either direction shows as a diff.
- * The existing {@code VellumEmfEditingSessionSmokeTest} could not see this: it pairs a populated resource with an
- * <em>empty</em> space and checks only what was recorded.
+ * <p>The space comes from a real {@link WorkspaceView}, as the SDK's own shell opens one, not from a hand-built
+ * {@code ProjectSpace}.
  */
-class AnOpenedSessionsEditsReachItsSpaceTest {
+class AnOpenedSessionsEditsReachItsSpaceTest extends EditedModelReachesTheSpaceContract {
 
-    private final EmfModelMapper mapper = new EmfModelMapper();
+    private static final EmfModelMapper MAPPER = new EmfModelMapper();
+
+    @TempDir
+    Path root;
+
     private EPackage metamodel;
     private EReference books;
     private EAttribute title;
-    private VellumEmfEditingSession session;
 
-    @AfterEach
-    void close() {
-        if (session != null) {
-            session.close();
-        }
-    }
-
-    @Test
-    void anEditItsUndoAndItsRedoAllReachTheSpace(@TempDir Path root) {
+    @Override
+    protected Editing open() {
         buildMetamodel();
         WorkspaceView workspace = WorkspaceView.atRoot(root);
         workspace.restore();
         ProjectSpaceView view = workspace.createLocal("lib", "lib", seed());
-        session = VellumEmfEditingSession.open(view, metamodel);
-        ProjectSpace space = session.space();
-        EObject library = session.resource().getEObject("lib");
-        EObject third = session.resource().getEObject("b3");
-        EObject first = session.resource().getEObject("b1");
+        VellumEmfEditingSession session = VellumEmfEditingSession.open(view, metamodel);
+        return new Editing() {
+            @Override
+            public ProjectSpace space() {
+                return session.space();
+            }
 
-        session.commandStack().execute(MoveCommand.create(session.editingDomain(), library, books, third, 0));
-        session.commandStack().execute(SetCommand.create(session.editingDomain(), first, title, "Renamed"));
-        List<String> edited = List.of("b3:Book3", "b1:Renamed", "b2:Book2");
-        assertEquals(edited, shown(session.resource()), "the editor must show both edits");
-        assertEquals(edited, shown(rebuilt(space)), "the space must hold what the editor shows after the edits; it "
-                + "reads the original, so a commit would label the old content with the new version");
+            @Override
+            public Project shown() {
+                return MAPPER.toProject(session.resource());
+            }
 
-        session.undo();
-        session.undo();
-        List<String> original = List.of("b1:Book1", "b2:Book2", "b3:Book3");
-        assertEquals(original, shown(session.resource()), "two undos must restore the editor");
-        assertEquals(original, shown(rebuilt(space)), "the space must follow the editor back through the undos");
+            @Override
+            public Project spaceAsShown() {
+                return EmfModelMapper.domainOnly(session.space().project());
+            }
 
-        session.redo();
-        List<String> moved = List.of("b3:Book3", "b1:Book1", "b2:Book2");
-        assertEquals(moved, shown(session.resource()), "the redo must re-apply the move in the editor");
-        assertEquals(moved, shown(rebuilt(space)), "the space must follow the editor through the redo");
+            @Override
+            public void edit(int n) {
+                EObject library = session.resource().getEObject("lib");
+                @SuppressWarnings("unchecked")
+                List<EObject> list = (List<EObject>) library.eGet(books);
+                session.commandStack().execute(n == 0
+                        ? MoveCommand.create(session.editingDomain(), library, books, list.get(list.size() - 1), 0)
+                        : SetCommand.create(session.editingDomain(), list.get(1), title, "Renamed"));
+            }
+
+            @Override
+            public void undo() {
+                session.undo();
+            }
+
+            @Override
+            public void redo() {
+                session.redo();
+            }
+
+            @Override
+            public void close() {
+                session.close();
+            }
+        };
     }
 
-    // ---------------------------------------------------------------------------------------------------------
-
-    private XMIResource rebuilt(ProjectSpace space) {
-        return mapper.toResource(EmfModelMapper.domainOnly(space.project()), metamodel,
-                mapper.newResourceSet(metamodel), URI.createURI("rebuilt.xmi"));
-    }
-
-    /** The library's books in list order, each as {@code id:title}. */
-    private List<String> shown(XMIResource resource) {
-        EObject library = resource.getEObject("lib");
-        List<String> out = new ArrayList<>();
-        for (Object book : (List<?>) library.eGet(books)) {
-            EObject b = (EObject) book;
-            out.add(resource.getID(b) + ":" + b.eGet(title));
-        }
-        return out;
-    }
-
-    private com.humanfactor.emf.repository.model.Project seed() {
-        ResourceSet rs = mapper.newResourceSet(metamodel);
+    private Project seed() {
+        ResourceSet rs = MAPPER.newResourceSet(metamodel);
         XMIResource resource = (XMIResource) rs.createResource(URI.createURI("lib.xmi"));
         EObject library = EcoreUtil.create(books.getEContainingClass());
         resource.getContents().add(library);
@@ -120,7 +112,7 @@ class AnOpenedSessionsEditsReachItsSpaceTest {
             list.add(book);
             resource.setID(book, "b" + i);
         }
-        return mapper.toProject(resource);
+        return MAPPER.toProject(resource);
     }
 
     private void buildMetamodel() {

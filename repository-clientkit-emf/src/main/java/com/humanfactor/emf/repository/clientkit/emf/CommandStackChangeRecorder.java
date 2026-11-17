@@ -613,9 +613,11 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
         boolean ours = entry != null && entry.command() == command;
         if (ours && entry.poppable()
                 && (entry.recorded() == null || projectSpace.get().dropLastRecorded(entry.recorded()))) {
-            if (appliesToTheSpace && entry.recorded() != null) {
+            ProjectSpace space = projectSpace.get();
+            if (entry.recorded() != null && inner.recordsOverACopy(space)) {
                 // The EMF undo reverted the copy; the space's project still holds the edit until it is reversed here.
-                entry.recorded().reverse().apply(projectSpace.get().project());
+                // Over a write-through model the EMF undo already reverted the project, and that is all there is.
+                entry.recorded().reverse().apply(space.project());
             }
             commandBuffer.clear(); // the inverses got the model back; they are not an edit to record
             redoable.push(entry);
@@ -689,31 +691,11 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
                 : new CompositeOperation(List.copyOf(commandBuffer), null, command == null ? null : command.getLabel());
         commandBuffer.clear();
         ProjectSpace space = projectSpace.get();
-        if (appliesToTheSpace) {
-            grouped.apply(space.project()); // the model edited is a copy; see appliesToTheSpace()
+        if (inner.recordsOverACopy(space)) {
+            grouped.apply(space.project()); // a copy; see NotificationChangeRecorder#recordsOverACopy
         }
         space.record(grouped);
         return grouped;
-    }
-
-    private boolean appliesToTheSpace;
-
-    /**
-     * Applies each recorded command to the project space's project before recording it, and reverses it there when
-     * an undo pops it, for a recorder whose model is a <b>copy</b> of that project. Off by default, for the reason
-     * {@link NotificationChangeRecorder#appliesToTheSpace} gives: over a write-through {@link EmfProject} the EMF
-     * model is the project, and applying again would apply every edit twice.
-     *
-     * <p>The pop is the half that is easy to miss. {@link ProjectSpace#dropLastRecorded} only removes the entry from
-     * the pending list. Over a write-through model the EMF undo has already reverted the project, and that is all
-     * there is to do. Over a copy, the EMF undo reverted the copy, so the space's project still holds the edit until
-     * this recorder reverses it there.
-     *
-     * @return this recorder, for chaining at construction
-     */
-    public CommandStackChangeRecorder appliesToTheSpace() {
-        this.appliesToTheSpace = true;
-        return this;
     }
 
     /** The EMF.Edit base class every standard editing command extends — see {@link #collapses}. */

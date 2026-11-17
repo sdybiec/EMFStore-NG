@@ -64,6 +64,15 @@ public final class EmfProject implements Project {
         resource.getAllContents().forEachRemaining(eo -> byId.put(ids.of((EObject) eo), (EObject) eo));
     }
 
+    /**
+     * Whether {@code candidate} is the resource this project writes through to, by identity. The recorders ask it
+     * to tell a write-through model, whose edits already are the project, from a copy, whose edits must also be
+     * applied to the project; see {@link NotificationChangeRecorder#recordsOverACopy}.
+     */
+    boolean isBackedBy(org.eclipse.emf.ecore.resource.Resource candidate) {
+        return resource == candidate;
+    }
+
     @Override
     public boolean contains(ModelElementId id) {
         return byId.containsKey(id);

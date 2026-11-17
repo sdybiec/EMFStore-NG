@@ -26,8 +26,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <b>An edit made on a copy of a space's project reaches the space</b>, when the recorder is told it is editing a
- * copy ({@code appliesToTheSpace()}).
+ * <b>An edit made on a copy of a space's project reaches the space</b>, with nothing telling the recorder it is a
+ * copy: it sees that the space's project is not a write-through {@code EmfProject} over the model it watches.
  *
  * <p>The workbench's live editor materializes the space's project into an EMF resource and edits that copy.
  * {@code ProjectSpace.record} only appends to the pending list and expects its caller to have applied the
@@ -92,7 +92,7 @@ class AnEditedCopyReachesItsSpaceTest {
 
     @Test
     void aMoveAndASetThroughTheNotificationRecorderReachTheSpace() {
-        new NotificationChangeRecorder(copy).appliesToTheSpace().install(() -> space);
+        new NotificationChangeRecorder(copy).install(() -> space);
 
         listOf(library).move(0, 4);
         listOf(library).get(1).eSet(name, "Renamed");
@@ -109,7 +109,7 @@ class AnEditedCopyReachesItsSpaceTest {
         VellumCommandStack stack = new VellumCommandStack();
         AdapterFactoryEditingDomain domain =
                 new AdapterFactoryEditingDomain(new ReflectiveItemProviderAdapterFactory(), stack);
-        new CommandStackChangeRecorder(copy, stack).appliesToTheSpace().install(() -> space);
+        new CommandStackChangeRecorder(copy, stack).install(() -> space);
         List<String> before = rebuilt(space.project());
 
         stack.execute(MoveCommand.create(domain, library, writers, listOf(library).get(4), 0));

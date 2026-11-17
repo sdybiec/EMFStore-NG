@@ -5538,7 +5538,6 @@ public final class com.humanfactor.emf.repository.clientkit.emf.CommandStackChan
   public com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder$UndoAfterDivergence undoAfterDivergence();
   public void undoAfterDivergence(com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder$UndoAfterDivergence);
   public com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder$UndoOutcome undoOutcome();
-  public com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder appliesToTheSpace();
   public void beginComposite();
   public void endComposite();
 }
@@ -5810,7 +5809,6 @@ public final class com.humanfactor.emf.repository.clientkit.emf.NotificationChan
   public void onDropped(java.util.function.Consumer<com.humanfactor.emf.repository.operation.AbstractOperation>);
   public void beginComposite();
   public void endComposite();
-  public com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder appliesToTheSpace();
 }
 public final class com.humanfactor.emf.repository.clientkit.emf.PartitionProxies {
   public static final java.lang.String SCHEME;

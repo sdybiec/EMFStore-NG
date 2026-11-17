@@ -95,8 +95,8 @@ public final class VellumLiveResource extends XMIResourceImpl {
             getResourceSet().getPackageRegistry().put(metamodel.getNsURI(), metamodel);
         }
         new EmfModelMapper().toResource(EmfModelMapper.domainOnly(space.project()), metamodel, this);
-        // appliesToTheSpace: this resource is a COPY of space.project(), so each edit must reach the space too.
-        recorder = new NotificationChangeRecorder(this).appliesToTheSpace();
+        // This resource is a COPY of space.project(); the recorder sees that and applies each edit to the space too.
+        recorder = new NotificationChangeRecorder(this);
         recorder.install(this::currentSpace); // resolved on every edit — see currentSpace
     }
 
@@ -171,7 +171,7 @@ public final class VellumLiveResource extends XMIResourceImpl {
             throw new UnsupportedCommandStackException(editorId, stack);
         }
         recorder.uninstall(); // stop recording through the old one; the command recorder wraps one of its own
-        recorder = RecorderSettings.configured(new CommandStackChangeRecorder(this, nesting).appliesToTheSpace());
+        recorder = RecorderSettings.configured(new CommandStackChangeRecorder(this, nesting));
         recorder.install(this::currentSpace);
         boundStack = stack;
     }

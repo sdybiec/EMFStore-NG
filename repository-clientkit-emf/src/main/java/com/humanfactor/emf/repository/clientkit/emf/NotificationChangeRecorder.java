@@ -144,38 +144,37 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
             sink.accept(operation);
         } else {
             ProjectSpace space = projectSpace.get();
-            if (appliesToTheSpace) {
+            if (recordsOverACopy(space)) {
                 operation.apply(space.project());
             }
             space.record(operation);
         }
     }
 
-    private boolean appliesToTheSpace;
-
     /**
-     * Applies each recorded operation to the project space's project before recording it, for a recorder whose
-     * model is a <b>copy</b> of that project rather than the project itself.
+     * Whether this recorder's model is a <b>copy</b> of {@code space}'s project, so that each recorded edit must also
+     * be applied to that project. Decided from the space, never configured.
      *
      * <h2>Why recording alone is wrong for a copy</h2>
      * {@link ProjectSpace#record} appends to the pending list and, by its contract, expects the caller to have
      * applied the operation to the space's project already, so that the project stays "base plus pending". That
      * contract is what {@link EmfModelMapper#addEmptyModel} follows: apply, then record. A write-through
-     * {@link EmfProject} satisfies it for free, because there the EMF model <em>is</em> the project, which is the
-     * case this recorder was written for and the reason this is off by default: switched on over an
-     * {@code EmfProject}, every edit would be applied twice.
+     * {@link EmfProject} satisfies it for free, because there the EMF model <em>is</em> the project. Anything else
+     * the recorder watches is a copy: an editor that materialized the project into a resource of its own. Recording
+     * alone left that space's project at its old content while the pending list carried the edit. A commit then
+     * advanced the space to the new version with the old content, and anything rebuilt from it showed the edit
+     * undone. Reported as a drag-and-drop reorder of the Gutenberg Library's writers: committed correctly, checked
+     * out correctly elsewhere, and reverted in the author's own editor.
      *
-     * <p>The workbench's live editor is the other case. It materializes the space's project into an EMF resource
-     * and edits that, so recording alone left the space's project at its old content while the pending list carried
-     * the edit. A commit then advanced the space to the new version with the old content, and anything rebuilt from
-     * it, a reopened editor or a reload after an update, showed the edit undone. Reported as a drag-and-drop reorder
-     * of the Gutenberg Library's writers: committed correctly, checked out correctly elsewhere, and reverted in the
-     * author's own editor.
-     *
-     * @return this recorder, for chaining at construction
+     * <h2>Why it is decided here and not by the caller</h2>
+     * It was first an opt-in, {@code appliesToTheSpace()}, set by the workbench's two editors. A third place that
+     * records over a copy, the SDK's {@code VellumEmfEditingSession}, did not set it and had the same defect, and
+     * nothing failed: the opt-in compiled and ran either way. Whether the model is the project is a fact about the
+     * two objects, answerable by identity ({@link EmfProject#isBackedBy}), so no integrator is asked to know it.
+     * Asked at each record rather than at install, because the supplier may hand back a different space later
+     * (a checkout replaces it) and the answer belongs to the space the edit lands in.
      */
-    public NotificationChangeRecorder appliesToTheSpace() {
-        this.appliesToTheSpace = true;
-        return this;
+    boolean recordsOverACopy(ProjectSpace space) {
+        return !(space.project() instanceof EmfProject project && project.isBackedBy(resource));
     }
 }

@@ -37290,3 +37290,76 @@ catch a module naming a fragment outright, and it still would not. And the const
 it is given without applying.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 6 ledger entries ago.
+
+## 2026-11-17 — Copy or write-through is now the recorder's call, and a contract holds every editor to it
+
+The previous two entries fixed the same defect in three editors, two by an opt-in (`appliesToTheSpace()`) and one by
+a flag its `open()` set. The opt-in was the defect's real enabler. Whether a recorder's model *is* its space's
+project is a fact about two objects, yet each integrator was asked to know it, and one of three did not. Nothing
+failed when it was missed.
+
+**The recorders decide.** `NotificationChangeRecorder.recordsOverACopy(space)` asks whether the space's project is an
+`EmfProject` backed, by identity, by the resource the recorder watches (`EmfProject.isBackedBy`, package-private).
+If so, it only records. Otherwise it applies each edit to the space's project before recording it, and
+`CommandStackChangeRecorder` also reverses an undo it pops. It is asked at each record, not at install, because the
+supplier may hand back a different space after a checkout. `appliesToTheSpace()` is gone from both classes, and the
+three editors construct their recorders plainly. `ThePublishedApiMovesOnlyWhenSaidSoTest` reported exactly those two
+removals and no additions, re-baselined in the generated half. Neither method was ever released.
+
+The rule was checked against every production construction before it was trusted. All eight recorder sites in the
+two sample tours are write-through, so their behaviour is unchanged by construction. `ProjectSpace.project()` returns
+the project itself, never a wrapper, so the identity test cannot be fooled by decoration. Twelve test files pair a
+hand-built resource with an *empty* `InMemoryProject` space, a state no production caller reaches. They now apply
+their edits to that space, and all 304 pre-existing `repository-clientkit-emf` tests still passed, because
+`AttributeOperation.apply` and its siblings skip an element the project does not hold. That silent skip is older
+than this change; it is why these fixtures were unaffected, and it is not a guarantee about anything else.
+
+**The shared building block was not built.** What the three editors still share is one line,
+`toResource(domainOnly(space.project()), …)`, plus `install`. Everything around it differs:
+
+- the live resource fills itself, re-resolves its space per edit and swaps recorders when an editor binds;
+- the reflective editor materializes off the UI thread;
+- the session builds its own editing domain.
+
+With the decision inside the recorder, none of that wiring can reintroduce the defect, so a class over it would be
+an abstraction over one line. The recommendation that offered it was written before the decision moved.
+
+**The contract.** `EditedModelReachesTheSpaceContract` in `repository-clientkit-testkit` is framework-neutral. An
+implementation supplies an editor over a fresh space, what it shows, two edits through its own path, undo and redo.
+It compares with `ProjectDigest.differences`, which keeps list order. It runs six times: both recorders over a copy
+and over a write-through `EmfProject` (`RecordersKeepTheirSpaceTest`, four `@Nested` runs), and the SDK session
+through `open()` (`AnOpenedSessionsEditsReachItsSpaceTest`, rewritten onto it). It checks that each edit changes the
+model, that the space agrees after every step, and that the round trips hold: two undos restore the original, and a
+redo reproduces the edit.
+
+**Falsified both ways from a local commit, each reverted from `HEAD`.**
+
+- With the decision forced to "write-through" (the original defect), 8 of the module's 320 tests failed. Those were
+  all six copy-run contract tests plus the two older unit tests; every write-through run passed. Installed into
+  `~/.m2`, the same injection failed the SDK session's contract 3 of 4, the fourth being the non-vacuity check,
+  which should pass. Re-installed after the revert.
+- With it forced to "copy", every edit over a write-through model applies twice. The first version of the contract
+  caught that in one test per write-through run, and only through the undo round trip, behind a message that blamed
+  the undo. Over write-through the space and the editor are one object, so the agreement checks cannot fail. The
+  forward edits, a reorder and a rename, are idempotent when applied twice. It was the only test of 320 that noticed.
+  The contract now names that reading and adds the redo round trip; re-injected, three tests fail.
+
+**Verified:**
+
+- the default reactor's tests: 4653 tests, 0 failures, including `EmfDrivenConvergenceTest` and the four sample
+  tours. Its 11 errors were the two workbench-bytecode scans refusing stale output, which is their job;
+- the workbench `clean verify`: 148 UI tests, 0 failures, 0 skipped, the end-to-end drag test among them, now on
+  detection rather than the opt-in;
+- then those scans: 11 passed;
+- the SDK module with `-Pswt` under Xvfb: 22 tests, 0 skipped;
+- the docs-tagged tests.
+
+The onboarding note's recorder-wiring section now names the copy case and the contract.
+
+**What this cannot say.** The detection recognises one write-through shape, `EmfProject`. A future write-through
+`Project` of another kind would be read as a copy and get every edit applied twice; the contract's round trips would
+catch that only if someone runs it against that editor. The workbench editors are not contract runs: Tycho tests are
+JUnit 4, and they stay covered by their own two tests. The JSON-LD recorders were not examined for the same shape.
+None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 7 ledger entries ago.

@@ -196,7 +196,7 @@ public final class ReflectiveModelEditor extends EditorPart
         VellumCommandStack commands = new VellumCommandStack();
         editingDomain = new AdapterFactoryEditingDomain(adapterFactory, commands, resource.getResourceSet());
         recorder = RecorderSettings.configured(
-                new CommandStackChangeRecorder(resource, commands).appliesToTheSpace()); // resource is a copy of the space
+                new CommandStackChangeRecorder(resource, commands)); // a copy of the space: the recorder applies to it too
         recorder.install(space); // EMF edits → recorded operations on the space, one composite per command
     }
 
