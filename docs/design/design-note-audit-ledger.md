@@ -37075,3 +37075,53 @@ over the new bytecode (9).
 `netstat`/`curl` from that machine.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 2 ledger entries ago.
+
+## 2026-11-17 — One running instance per workspace: both applications now lock it
+
+Raised in the previous entry and asked for: neither Vellum application locked its workspace, so two copies of a
+product started without `-data` silently shared one. They shared `.metadata`, the Local Vellum H2 database, and
+that server's persistent run-record, which the second copy's startup reconcile would **adopt**, taking over the
+first copy's live server. The Eclipse IDE locks its workspace in `IDEApplication`, and an RCP application with its
+own `IApplication` inherits none of that.
+
+**What changed.** A shared `com.vellum.workbench.ui.WorkspaceLock` is called by both `WorkbenchApplication` and
+`MinimalWorkbenchApplication`. It runs immediately after the display is created and before the workbench, and
+follows the IDE's shape. `getURL()` first, so the product's `osgi.instance.area.default` applies when no `-data` is
+given, which is exactly the case this exists for; then `lock()`. On refusal it prints to the console and shows an
+error dialog that names the workspace path and the way out, `-data <another folder>`, then exits. The lock is
+released in the `finally`, after the display is disposed, so `EXIT_RESTART` can take it again. Nothing is locked
+for `-data @none` or a read-only location. An `IOException` from `lock()` refuses too, as the IDE does, and points
+at Equinox's own escape hatch for filesystems that cannot lock, `-Dosgi.locking=none`.
+
+**Checked three ways, and two of them are not tests.**
+
+- `TheRunningWorkbenchHoldsItsWorkspaceTest`, inside the running workbench: a second `Location` over the same
+  directory, put through `WorkspaceLock.acquire`, must be refused with a message naming the path and `-data`.
+  **Falsified** from a local commit: with `acquire` replaced by `Optional.empty()` in `WorkbenchApplication`, the
+  test failed with *"a second claim on the workspace this workbench is running in was granted, so nothing holds
+  it"*. Reverted from `HEAD`. This is a stand-in, and its javadoc says so: a second claim inside one JVM meets the
+  JVM's own lock bookkeeping, not the OS lock a second process meets.
+- **The real thing, with the built products.** Each product was launched twice under xvfb on one **default**
+  workspace, no `-data`, through `osgi.instance.area.default`. For both the workbench and the minimal model
+  editor: the first instance's `.metadata/.lock` existed within 3 s; an outside Python process's `lockf` on it
+  was refused with `BlockingIOError`, so the lock is OS-level; the second instance printed *"[vellum] Workspace in
+  use: This workspace is already in use by another running instance:"* and sat on its dialog until a 40 s timeout
+  ended it; the first was still running afterwards.
+- **The full workbench `clean verify`**: 146 UI tests (145 plus the new one), 0 failures, 0 skipped, plus the
+  sample, minimal-shell and app tests. So taking the lock at startup conflicts with nothing in the product, and
+  `org.eclipse.core.resources` ships in it, pulled in by the EMF example editor. Also green: the integration
+  module, 1523 tests, 0 failures, 59 skipped.
+
+**One check failed first, and it was right.** `check-split-packages.py` refused the new test: it imported
+`org.eclipse.osgi.service.datalocation` without declaring it, reaching it through `org.eclipse.core.runtime`'s
+re-export, which ADR 0010 rules out. Declared in the test bundle's `Import-Package`; the lint is green over 12
+bundles and a Tycho resolve passed after the change. The minimal shell's manifest also gained an explicit
+`org.eclipse.jface.dialogs` for its new dialog, for the same reason.
+
+**What this cannot say.** Neither product has run this on Windows, where Equinox locks through the same
+`FileChannel` call but the OS semantics differ. The dialog itself was never seen: under xvfb the evidence is the
+console line and a process that did not exit, not a screenshot. Nothing tests the `IOException` branch. And this
+changes behaviour on purpose: a second copy launched without `-data`, which used to start and share, now refuses.
+Anyone who relied on that, for example to look at two workbenches on one machine, now needs `-data` for the second.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 3 ledger entries ago.

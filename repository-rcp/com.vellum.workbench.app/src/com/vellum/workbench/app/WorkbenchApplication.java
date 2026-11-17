@@ -1,8 +1,13 @@
 package com.vellum.workbench.app;
 
+import com.vellum.workbench.ui.WorkspaceLock;
 import com.vellum.workbench.ui.logging.PlatformLog;
+import java.util.Optional;
+import org.eclipse.core.runtime.Platform;
 import org.eclipse.equinox.app.IApplication;
 import org.eclipse.equinox.app.IApplicationContext;
+import org.eclipse.jface.dialogs.MessageDialog;
+import org.eclipse.osgi.service.datalocation.Location;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.PlatformUI;
@@ -27,6 +32,16 @@ public final class WorkbenchApplication implements IApplication {
         // the rest of the launch and is done before the first SVG icon paints.
         AwtFontPrewarm.start();
         Display display = PlatformUI.createDisplay();
+        // Take the workspace before anything uses it, or refuse: a second instance sharing it would share its
+        // .metadata, the Local Vellum database, and the run-record its startup reconcile acts on (WorkspaceLock).
+        Location instance = Platform.getInstanceLocation();
+        Optional<WorkspaceLock.Refusal> refused = WorkspaceLock.acquire(instance);
+        if (refused.isPresent()) {
+            System.err.println("[vellum] " + refused.get().title() + ": " + refused.get().message());
+            MessageDialog.openError(null, refused.get().title(), refused.get().message());
+            display.dispose();
+            return IApplication.EXIT_OK;
+        }
         // Watch the UI thread for the "froze with no trace, process still alive" failure a hang produces (an
         // uncaught-exception handler cannot catch a hang — nothing is thrown). When the UI thread stops dispatching,
         // this dumps every thread's stack, so the blocking call is named instead of leaving an empty .log.
@@ -37,6 +52,7 @@ public final class WorkbenchApplication implements IApplication {
         } finally {
             watchdog.stop();
             display.dispose();
+            WorkspaceLock.release(instance); // after the workbench has stopped writing, and before a restart re-locks
         }
     }
 
