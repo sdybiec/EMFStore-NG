@@ -37530,3 +37530,28 @@ not wrapped; neither is a merge, and an app that calls them must refresh. The bi
 `onUpdate`, so an app running one must call `refresh` from that callback. And none of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 10 ledger entries ago.
+
+## 2026-11-17 — `revert` and `checkoutVersion` are wrapped in the bindings too
+
+The previous entry left `revert` and `checkoutVersion` unwrapped, so an app calling them through the facade got no
+refresh. Both are now on all three bindings (`useWorkspace` in React and Vue, `workspaceStore` in Svelte). They run
+through the same `run()` as every other verb: busy, error, a refresh after success, and a refresh after a refusal,
+such as `checkoutVersion` over a workspace that already exists. The verb lists in each binding's JSDoc and README
+name them.
+
+Each suite gained one test: an edit, then `revert` must leave the display with nothing pending, and then
+`checkoutVersion("v7")` must leave it at `v7`. Falsified twice from a local commit, reverted from `HEAD` each time:
+with `revert` sent straight to the facade, bypassing `run()`, that test failed in all three suites and nothing else
+did; with `checkoutVersion` bypassed instead, the same.
+
+**Verified:** React 17, Svelte 19 and Vue 19 tests, and all three typecheck. The five dists were rebuilt in order and
+`staleArtifacts` printed `[]`. Through the runner, `web-ci` passed 19 of 19 checks. In real Chromium,
+`run-adapters-live` passed 10/10 and `run-adapters-online` 6/6, the only real-browser coverage of the Svelte and Vue
+bindings, and `run-spa-two-client` 7/7.
+
+**What this cannot say.** No real-browser tier calls either new verb; they are held by the unit tests over each
+suite's fake. `forget` is still unwrapped, and deliberately: it releases the session, so a refresh after it would
+read a workspace that is gone and turn a successful forget into a rejected verb. An app that forgets passes the
+binding a new facade or `null`, which resets it. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 11 ledger entries ago.

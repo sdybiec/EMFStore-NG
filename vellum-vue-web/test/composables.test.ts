@@ -452,6 +452,27 @@ describe("useWorkspace", () => {
     expect(result.baseVersion.value).toBe("v4");
   });
 
+  it("revert and checkoutVersion change the workspace and refresh", async () => {
+    const facade = Object.assign(new FakeFacade(), {
+      async revert(): Promise<void> {
+        facade["pendingOps"] = []; // the real revert discards the pending edits and keeps the base
+      },
+      async checkoutVersion(version: string): Promise<{ version: string }> {
+        facade.version = version;
+        return { version };
+      },
+    });
+    const { result } = inScope(() => useWorkspace(asFacade(facade)));
+    await waitFor(() => result.baseVersion.value !== null);
+    await result.edit([{ op: "a" }]);
+    expect(result.hasPending.value).toBe(true);
+    await result.revert();
+    expect(result.hasPending.value).toBe(false);
+    expect(result.pending.value).toEqual([]);
+    await result.checkoutVersion("v7");
+    expect(result.baseVersion.value).toBe("v7");
+  });
+
   it("refresh re-reads without a mutation (it does not pull a remote commit: that is update)", async () => {
     const facade = new FakeFacade();
     const { result } = inScope(() => useWorkspace(asFacade(facade)));

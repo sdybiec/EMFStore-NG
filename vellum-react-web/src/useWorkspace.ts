@@ -35,6 +35,10 @@ export interface UseWorkspaceResult<P = unknown> {
   resolve: (policy?: string) => Promise<UpdateOutcome>;
   /** Merges another branch into this one as a merge commit and pulls it into the workspace, then refreshes. */
   mergeFrom: (branch: string, policy?: string, message?: string) => Promise<MergeBranchOutcome>;
+  /** Discards the uncommitted local edits, keeping the checkout at its base version, then refreshes. */
+  revert: () => Promise<void>;
+  /** Opens the local workspace at a past `version` (refused if one already exists here), then refreshes. */
+  checkoutVersion: (version: string) => Promise<{ version: string }>;
   /**
    * Re-reads the working state from the engine. It does **not** pull a remote commit: for auto-update from a
    * version event, call {@link UseWorkspaceResult.update}.
@@ -46,7 +50,7 @@ export interface UseWorkspaceResult<P = unknown> {
  * Binds a {@link WorkspaceFacade} — the offline engine's per-project editing surface, running in a Web Worker (ADR 0015
  * phase 4) — to React state. It exposes the working state (`project` / `pending` / `hasPending` / `baseVersion`)
  * reactively and the SDK edit verbs (`edit` / `update` / `commit` / `commitWithRebase` / `sync` / `resolve` /
- * `mergeFrom`), each of which runs the facade call and then re-reads the working state so the component re-renders. This is the offline-editing counterpart
+ * `mergeFrom` / `revert` / `checkoutVersion`), each of which runs the facade call and then re-reads the working state so the component re-renders. This is the offline-editing counterpart
  * to the online {@link useProjects} / {@link useVersionEvents} hooks.
  *
  * Pass `null` (e.g. before the workspace is opened) to hold an empty, inert binding. The hook does **not** open the
@@ -124,6 +128,8 @@ export function useWorkspace<P = unknown>(facade: WorkspaceFacade | null): UseWo
     (branch: string, policy?: string, message?: string) => run(() => facade!.mergeFrom(branch, policy, message)),
     [run, facade],
   );
+  const revert = useCallback(() => run(() => facade!.revert()), [run, facade]);
+  const checkoutVersion = useCallback((version: string) => run(() => facade!.checkoutVersion(version)), [run, facade]);
 
   useEffect(() => {
     generation.current += 1;
@@ -141,6 +147,6 @@ export function useWorkspace<P = unknown>(facade: WorkspaceFacade | null): UseWo
 
   return {
     project, pending, hasPending, baseVersion, busy, error,
-    edit, update, commit, commitWithRebase, sync, resolve, mergeFrom, refresh,
+    edit, update, commit, commitWithRebase, sync, resolve, mergeFrom, revert, checkoutVersion, refresh,
   };
 }

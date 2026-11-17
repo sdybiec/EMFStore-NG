@@ -36,6 +36,10 @@ export interface UseWorkspace<P = unknown> {
   resolve: (policy?: string) => Promise<UpdateOutcome>;
   /** Merges another branch into this one as a merge commit and pulls it into the workspace, then refreshes. */
   mergeFrom: (branch: string, policy?: string, message?: string) => Promise<MergeBranchOutcome>;
+  /** Discards the uncommitted local edits, keeping the checkout at its base version, then refreshes. */
+  revert: () => Promise<void>;
+  /** Opens the local workspace at a past `version` (refused if one already exists here), then refreshes. */
+  checkoutVersion: (version: string) => Promise<{ version: string }>;
   /** Re-reads the working state from the engine. It does **not** pull a remote commit: for auto-update, call `update`. */
   refresh: () => Promise<void>;
 }
@@ -43,8 +47,8 @@ export interface UseWorkspace<P = unknown> {
 /**
  * Binds a {@link WorkspaceFacade} — the offline engine's per-project editing surface, running in a Web Worker (ADR 0015
  * phase 4) — to Vue refs. It exposes the working state (`project` / `pending` / `hasPending` / `baseVersion`) reactively
- * and the SDK edit verbs (`edit` / `update` / `commit` / `commitWithRebase` / `sync` / `resolve` / `mergeFrom`), each
- * of which runs the facade call and then re-reads the working state so the refs update. The Vue-composable counterpart of `@vellum/react`'s
+ * and the SDK edit verbs (`edit` / `update` / `commit` / `commitWithRebase` / `sync` / `resolve` / `mergeFrom` /
+ * `revert` / `checkoutVersion`), each of which runs the facade call and then re-reads the working state so the refs update. The Vue-composable counterpart of `@vellum/react`'s
  * `useWorkspace` / `@vellum/svelte`'s `workspaceStore`, and the offline-editing sibling of {@link useProjects} /
  * {@link usePresence}.
  *
@@ -139,5 +143,7 @@ export function useWorkspace<P = unknown>(facade: MaybeRefOrGetter<WorkspaceFaca
     sync: (message, policy) => run((f) => f.sync(message, policy)),
     resolve: (policy) => run((f) => f.resolve(policy)),
     mergeFrom: (branch, policy, message) => run((f) => f.mergeFrom(branch, policy, message)),
+    revert: () => run((f) => f.revert()),
+    checkoutVersion: (version) => run((f) => f.checkoutVersion(version)),
   };
 }

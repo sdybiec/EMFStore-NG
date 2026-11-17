@@ -458,6 +458,29 @@ describe("workspaceStore", () => {
     unsub();
   });
 
+  it("revert and checkoutVersion change the workspace and refresh", async () => {
+    const facade = Object.assign(new FakeFacade(), {
+      async revert(): Promise<void> {
+        facade["pendingOps"] = []; // the real revert discards the pending edits and keeps the base
+      },
+      async checkoutVersion(version: string): Promise<{ version: string }> {
+        facade.version = version;
+        return { version };
+      },
+    });
+    const store = workspaceStore(asFacade(facade));
+    const unsub = store.subscribe(() => {});
+    await waitFor(() => get(store).baseVersion !== null);
+    await store.edit([{ op: "a" }]);
+    expect(get(store).hasPending).toBe(true);
+    await store.revert();
+    expect(get(store).hasPending).toBe(false);
+    expect(get(store).pending).toEqual([]);
+    await store.checkoutVersion("v7");
+    expect(get(store).baseVersion).toBe("v7");
+    unsub();
+  });
+
   it("refresh re-reads without a mutation (it does not pull a remote commit: that is update)", async () => {
     const facade = new FakeFacade();
     const store = workspaceStore(asFacade(facade));

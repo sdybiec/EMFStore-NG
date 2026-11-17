@@ -56,7 +56,7 @@ function Workspace({ projectId }: { projectId: string }) {
 | `useProjects()` | `client.projects.listProjects` | `{ projects, loading, error, reload }` |
 | `useVersionEvents(projectId, onEvent?)` | `VersionEventStream` | `{ event, status }` — the auto-update trigger |
 | `usePresence(projectId)` | `PresenceSession` | `{ peers, announce, status }` — the "also here" list |
-| `useWorkspace(facade)` | the offline `WorkspaceFacade` | `{ project, pending, hasPending, baseVersion, busy, error, edit, update, commit, commitWithRebase, sync, resolve, mergeFrom, refresh }` |
+| `useWorkspace(facade)` | the offline `WorkspaceFacade` | `{ project, pending, hasPending, baseVersion, busy, error, edit, update, commit, commitWithRebase, sync, resolve, mergeFrom, revert, checkoutVersion, refresh }` |
 
 Each realtime hook opens its ticket-reconnecting stream on mount and closes it on unmount or when `projectId` changes;
 a null `projectId` subscribes to nothing. Everything reactive comes from the client's own callbacks, so there is no
@@ -69,8 +69,8 @@ binding before then. For auto-update, call `update` from a `useVersionEvents` ha
 remote commit, then refreshes. `refresh` alone only re-reads the engine, which a remote commit has not moved — this
 page used to say "`refresh` (or `update`)", and all three example apps followed it and never showed a remote commit in
 their editor. Every verb refreshes after it fails as well as after it succeeds, because `sync` and `commitWithRebase`
-can merge and then reject. `resolve` (finish an aborted update) and `mergeFrom` (merge another branch in) are wrapped
-too, since both merge into the workspace. Prefer
+can merge and then reject. `resolve` (finish an aborted update), `mergeFrom` (merge another branch in), `revert`
+(discard local edits) and `checkoutVersion` (open at a past version) are wrapped too, since each changes the workspace. Prefer
 `commitWithRebase` over `sync` to push — it commits first, so a lost-ack retry de-duplicates via the idempotency token
 before an update could double-apply a non-idempotent edit.
 
