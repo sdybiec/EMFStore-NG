@@ -37423,3 +37423,49 @@ and whoever records them into a space must apply them too, which nothing enforce
 Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 8 ledger entries ago.
+
+## 2026-11-17 — The browser client's workspace has neither defect: checked by path, then by the parity harness
+
+Asked whether the browser client has the editor copy defect: no, and it was checked for the double apply the
+previous entry found in the SDK's in-memory connection too. Read at commit `8ec204f1`.
+
+**Every edit goes through one engine verb that applies, then records.** The three adapters (React, Svelte, Vue) edit
+through `WorkspaceFacade.edit(ops)`. That reaches `WorkspaceHost.record` in the worker, which calls the engine's
+`recordAll` and then appends exactly those operations to the durable OPFS log. The shipped engine is
+`vellum-engine-mergecore`, transpiled from Java. Its `WorkspaceSession.recordAll` applies each operation to
+`projectSpace.project()` and then records it. No JavaScript code records into the engine any other way:
+`diag/recorder.ts` records network diagnostics, not operations. `vellum-engine-web`, the earlier J2CL engine, is
+superseded and does not build, and was not read.
+
+**Merges apply the incoming span once.** `WorkspaceSession.reconcile` hands `projectSpace.project()` to
+`Merger.merge`, which lands the merged state on it, then clears pending and records `mergedPending` "log only". That
+is the shape `InMemoryVellumConnection` was corrected to in `8ec204f1`; the browser had it right already.
+
+**A reload is where a browser could reach the same state by another route, and it does not.** The host persists
+the snapshot as `session.baseProject()`, not the working `project()`. Every write goes through `flush()`, which
+rewrites the log from `pending()` after clearing it. On reopen, the log is replayed onto that snapshot through
+`recordAll`. If the snapshot were the working state, a reload would apply every pending edit twice; if the replay
+only recorded, a reload would be the copy defect. Neither is the case. `baseProject()` is derived by reversing the
+pending operations on a copy of the working project, so reload correctness rests on every reverse being exact.
+
+**That rests on a test, not on reading.** The host's own vitest suite runs on `FakeBundle`, whose operations are
+symbolic, so it proves the plumbing and not the reversal. The browser-storage tier's two recovery scenarios
+(cross-tab, single-writer) both commit before the tab is released, so they recover with nothing pending. The test
+that covers it is `vellum-engine-mergecore/parity/run-parity-store.mjs`, on the real transpiled engine. Per golden
+fixture it runs open, record, update and flush, reopens a fresh host over the same stores, and refuses
+`reopen≠working`. Run here: **32/32 passed**. Counted from the goldens rather than assumed, **22** of the 32 reopen
+with pending edits still in place, including all three reorder families. So the reversal-derived snapshot with
+non-empty pending is exercised on the operation shape the original report was about.
+
+The testkit's `MemoryWorkspaceSession`, the engine double the adapters are tested against, cannot have the defect by
+construction. It stores base and pending separately and derives the working project on every read, and a merge moves
+its base forward by the incoming span once.
+
+**What this cannot say.** The adapters' own display state was not audited. Whether each one re-reads the project
+after a merge or a revert is a staleness question for the UI, not this defect, and nothing here answers it.
+`run-parity-store.mjs` reopens once per fixture after an update. It never reopens a workspace whose pending list was
+built by edits alone with no update in between, though the cross-tab tier's committed recovery and the reopen test
+above bracket that case. Reverse exactness is proven for the 32 fixtures' operation shapes, not in general. And none
+of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 9 ledger entries ago.
