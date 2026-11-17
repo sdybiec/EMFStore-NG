@@ -36942,3 +36942,136 @@ not a hang, and every test after it ran. Why that first jar read took so long on
 investigated.
 
 **Windows is red** — the workbench UI tests fail there; last green `9d4ddaf` (reactor tests, not workbench UI), 1 ledger entries ago.
+
+## 2026-11-17 — Windows green at `8cbb13b`, both builds: the workbench's UI tests, on the platform that failed one
+
+Reported: the Windows builds of both Vellum and the Vellum Workbench are green at `8cbb13b`, two commits after
+`9d4ddaf`. Neither touches `src/main`: one is a ledger entry, and the other is the fix to
+`NativeClicksInTheModelExplorerBindTheHistoryBrowserTest`.
+
+**Built or tested, which this file now has to say.** The report says "green", not "with tests". It is read as
+tested, and the reasoning is stated so it can be checked rather than assumed. The previous workbench report
+failed *in* its UI tests, so that build runs them. This report came in reply to a fix to one of them, and it
+would say nothing about that fix if the tests had been skipped. If that reading is wrong, this anchor is
+"built", like `48ac6d4`, and the paragraphs below lose their force.
+
+### What this green is evidence for, read as tested
+
+- **The workbench's UI tests on Windows, for the first time this ledger can point at.** `9d4ddaf` was
+  narrowed to "reactor tested, workbench UI not" after the workbench run failed. Before that run, no entry
+  records a Windows run of the 142 UI tests at all.
+- **The scroll fix, where the failure actually happened.** The class ran about thirty-third under Windows'
+  alphabetical order, with its rows below the fold, and passed. The Linux reproduction used 60 padding projects
+  as a stand-in for that position; this is the position itself.
+- **The pointer check's first Windows run, and it passed.** That means `getCursorControl()` reported the tree
+  under the pointer, so the workbench was in front when the click was sent. It does not show that the check
+  catches a window in front; only a run with one in front could show that.
+- **And one fact from the previous, red workbench log rather than from this report: the test runtime's JDK.**
+  That run launched the product on `jdk-21.0.9.10-hotspot`, the Tycho toolchain's JDK 21, while the reactor's
+  tests ran on 17.0.5. So that machine has two JDKs, and each build used the one it was configured for.
+
+### What this cannot say
+
+The 54-check gate, the browser tiers and the gated torture classes did not run on Windows, and the runner
+cannot yet launch 26 of the 54 there. The previous workbench log opened with an 8.9-second UI-freeze dump at
+startup; whether it recurred was not reported. The skip count of either build was not reported, so the
+earlier 61-against-59 difference in the reactor is still open. And the commit that follows this entry, which
+extends the pointer check to the other three native-input classes, has not run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested, see above), 0 ledger entries ago.
+
+## 2026-11-17 — Every native gesture in the workbench tests now checks where it will land before it is sent
+
+The pointer check written for `NativeClicksInTheModelExplorerBindTheHistoryBrowserTest` is now a shared helper,
+`NativeInput`, and the other three classes that post native input use it:
+`ANativeCancelStopsAbandonableWorkTest` (a click on a progress dialog's Cancel),
+`NativeGesturesOnTheHistoryTreeTest` (a click on row 0, then arrow keys), and
+`ANativeEnterOpensTheModelEditorTest` (Enter, a key only).
+
+**A pointer check cannot protect a key**, which is why the helper has two checks and not one. The OS delivers a
+click to whatever is under the pointer and a key to whatever has keyboard focus. So a click waits for
+`getCursorControl()` to be its target, and a key waits for `getFocusControl()` to be its target. On Windows a
+background process does not own keyboard focus, so SWT reports none, and the key check then fails, saying another
+application has focus. Each check fails with what is actually in the way, distinguishes "nothing of this
+workbench is there" from "a different workbench control is there", and presses nothing. Each test's own inline
+`post` helper is gone, along with the imports only that helper used.
+
+**Falsified, and the first attempt proved nothing.** The first injection computed each wrong target off the UI
+thread, so both classes failed with a null active window and an invalid thread access. Those were failures of
+the injection, and they look like a pass for the guard to anyone reading only the red. Reverted from `HEAD` and
+injected again on the UI thread: Cancel's click given the button's parent composite as target, and Enter
+required to reach the explorer tree's parent. Both failed with the intended messages: *"the pointer at Point
+{786, 397} is over Button {Cancel} in the window 'Progress Information', not the progress dialog's Cancel
+button … Nothing was pressed"* and *"keyboard focus is on Tree … not the Model Explorer's tree … so the key would
+go there. Nothing was pressed."* Each class also failed its teardown waiting for the Progress Information dialog
+to close. That second failure is evidence for the first message's last sentence: Cancel really was not pressed.
+Reverted from `HEAD`. The full workbench build then passed: 142 UI tests, 0 failures, 0 skipped, with all four
+native classes run and none skipped.
+
+**A shape this file had seen before, and worked around rather than diagnosed.** `ANativeEnterOpensTheModelEditorTest`'s
+own javadoc records that a native click at a child row "returned **false** from `Display.post` — not because XTest
+is missing … but because a child row deep in a short view is not reliably where its bounds say it is", and that
+the test was changed to select the row synthetically. That is the off-view refusal the Model Explorer test hit
+today. It was correctly not blamed on XTest, and the fix was to stop clicking rather than to scroll. Nobody
+carried it to the other tree-clicking class, which is what a shared helper exists to prevent.
+
+**A documentation defect fixed in passing, and it was mine.** The paragraph I added to CLAUDE.md two commits
+ago ("And a green means whatever the reported build ran") was inserted between the status-line sentence and the
+paragraph that continues it, "The form it replaced…", so that paragraph appeared to refer to the wrong thing.
+It now follows the paragraph it was meant to follow.
+
+**What this cannot say.** None of it has run on Windows, which is the one platform where these checks have
+something to catch. The click check has passed there once, inside the class it came from. Under GTK and Xvfb
+there is no other window to be in front, so the "another application" branch of each message has been exercised
+by neither falsification. Only the "different workbench control" branch has. And a check that fails leaves its
+dialog open, which fails the next class's teardown. That is a second red caused by the first, not a second defect.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 1 ledger entries ago.
+
+## 2026-11-17 — A failed connect now says why, and neither side was logging it
+
+Reported from Windows, with two workbenches on one machine: the second could not connect to the first's Local
+Vellum, and the dialog said only *"Could not connect to localhost:50498 as admin. transport failure calling
+http://localhost:50498"*. The console had nothing, and the first workbench's server log had nothing either.
+The cause is not established. What this entry records is why nothing could establish it.
+
+**The client threw the cause away.** `ConnectHandler` showed `failed.getMessage()`, which is
+`RepositoryHttpClient`'s wrapper, and logged nothing. Whether the connection was refused, reset or untrusted
+lives in the cause, and the cause reached no dialog, console or log. The dialog now shows each cause's type and
+message through a new `FailureText.withCauses`, and the handler logs the full exception. The type is shown as
+well as the message, because the JDK's `ConnectException` from `HttpClient` usually has no message at all.
+`AFailedConnectNamesItsCauseTest` pins three cases: a messageless `ConnectException`, a three-level chain, and a
+cyclic chain walked once. `FailureText` lives in `com.vellum.workbench.ui.logging` because `…ui.handlers` is not
+exported, and widening the bundle's exports for a test was the wrong trade.
+
+**The server could not have said either.** The trial server's log opens *"SLF4J(W): No SLF4J providers were
+found. Defaulting to no-operation (NOP) logger"*. The bundled dist carries `slf4j-api` and no binding, so
+everything the server logs is discarded, and only its direct console prints appear. "No error in the server
+log" therefore carries no information. Recorded, not fixed: choosing a binding for the shipped dist is a
+packaging decision, not a defect found in passing.
+
+**What the message does rule out.** It lacks *"(retried once after the connection closed with no response)"*,
+so the failure was not an accepted connection that closed empty: `noResponseAtAll` found no `EOFException`.
+Ruled out by reading code, not by reproduction:
+- A **proxy**: the client sets none, Java's default selector does not proxy `localhost`, and
+  `org.eclipse.core.net` is not in the product.
+- An **IPv4/IPv6 split**: every server socket binds the wildcard address, and no launch configuration forces a
+  stack.
+- **`LocalServerReaper`**: the second workbench had its own workspace, so it could not see the first's
+  run-record.
+
+**One real defect found on the way there, not the cause here, and not fixed.** The product defaults every
+instance to `@user.home/.vellum-workbench/workspace`, and nothing in the Vellum application locks the instance
+area, as the Eclipse IDE does. Two copies launched without `-data` therefore share one workspace silently:
+`.metadata`, the H2 data directory and the Local Vellum run-record. Because the run-record is persistent, the
+second copy's startup reconcile would **adopt** the first's live server, rather than refuse to start. That
+changes how the product behaves, so it is raised rather than fixed.
+
+**Verified:** the workbench `clean verify` under xvfb-run is green: 145 UI tests (142 plus the 3 new), 0
+failures, 0 skipped, plus the minimal-shell, app and sample tests. `DisplayThreadTransportCallsTest` is green
+over the new bytecode (9).
+
+**What this cannot say:** why the connection failed. That needs the cause this commit makes visible, or a
+`netstat`/`curl` from that machine.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 2 ledger entries ago.

@@ -27,9 +27,7 @@ import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryFactory;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
 import org.eclipse.emf.examples.extlibrary.Library;
-import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Display;
-import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Tree;
 import org.eclipse.swt.widgets.TreeItem;
 import org.eclipse.swtbot.swt.finder.results.Result;
@@ -147,7 +145,8 @@ public final class NativeClicksInTheModelExplorerBindTheHistoryBrowserTest exten
      * take the foreground, so {@code forceActive()} can fail silently, and a native click then lands on
      * whatever window is in front: the developer's own editor or terminal. Waiting for SWT to report the tree
      * as the control under the pointer turns that case into a failure that says what is in the way, instead of a
-     * click delivered to another application.
+     * click delivered to another application. That check now lives in {@link NativeInput}, shared with the three
+     * other native-input classes.
      */
     private void clickRowFor(Tree tree, String projectId) {
         int index = onUiThread((Result<Integer>) () -> {
@@ -177,23 +176,7 @@ public final class NativeClicksInTheModelExplorerBindTheHistoryBrowserTest exten
         org.eclipse.swt.graphics.Point at =
                 onUiThread((Result<org.eclipse.swt.graphics.Point>) () -> tree.toDisplay(centre.x, centre.y));
 
-        boolean moved = onUiThread((Result<Boolean>) () -> post(tree.getDisplay(), SWT.MouseMove, at.x, at.y, 0));
-        Assume.assumeTrue("the display refused to post a native mouse move to a point inside the tree — on X11, "
-                + "no XTest on this server", moved);
-        bot.waitUntil(until(() -> onUiThread((Result<Boolean>) () -> tree.getDisplay().getCursorControl() == tree),
-                () -> "the pointer is at " + at + ", over the Model Explorer row for '" + projectId + "', but SWT "
-                        + "reports " + onUiThread((Result<String>) () -> {
-                            Object under = tree.getDisplay().getCursorControl();
-                            return under == null ? "no control of this workbench" : under.toString();
-                        }) + " under it, so another window is in front of the workbench and a click would go "
-                        + "there. On Windows, keep the workbench in front while the UI tests run: Windows does not "
-                        + "let a background process take the foreground, so forceActive() cannot fix this from "
-                        + "here. Nothing was pressed."), 5_000);
-
-        boolean posted = onUiThread((Result<Boolean>) () -> post(tree.getDisplay(), SWT.MouseDown, at.x, at.y, 1)
-                && post(tree.getDisplay(), SWT.MouseUp, at.x, at.y, 1));
-        Assume.assumeTrue("the display refused to post a native mouse click — on X11, no XTest on this server",
-                posted);
+        NativeInput.click(tree, at, "the Model Explorer row for '" + projectId + "'");
 
         bot.waitUntil(until(() -> onUiThread((Result<Boolean>) () -> tree.getSelectionCount() == 1
                         && tree.getSelection()[0].getText().contains(projectId)),
@@ -234,17 +217,6 @@ public final class NativeClicksInTheModelExplorerBindTheHistoryBrowserTest exten
             }
             return texts;
         });
-    }
-
-    private static boolean post(Display display, int type, int x, int y, int button) {
-        Event event = new Event();
-        event.type = type;
-        event.x = x;
-        event.y = y;
-        if (button != 0) {
-            event.button = button;
-        }
-        return display.post(event);
     }
 
     private RepositorySession connectAndPublish() {

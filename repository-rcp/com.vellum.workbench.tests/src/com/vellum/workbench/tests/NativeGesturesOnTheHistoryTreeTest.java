@@ -40,8 +40,6 @@ import org.eclipse.emf.examples.extlibrary.EXTLibraryFactory;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
 import org.eclipse.emf.examples.extlibrary.Library;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.widgets.Display;
-import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Tree;
 import org.eclipse.swt.widgets.TreeItem;
 import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
@@ -200,20 +198,13 @@ public final class NativeGesturesOnTheHistoryTreeTest extends WorkbenchBotTest {
      * guessed. What is NOT reliable is the expander arrow — see {@link #expandWithTheKeyboard}.
      */
     private void selectRowZero() {
-        int[] at = onUiThread((Result<int[]>) () -> {
+        org.eclipse.swt.graphics.Point at = onUiThread((Result<org.eclipse.swt.graphics.Point>) () -> {
             TreeItem item = tree.getItem(0);
             int x = item.getBounds().x + Math.min(20, Math.max(2, item.getBounds().width / 2));
             int y = item.getBounds().y + item.getBounds().height / 2;
-            org.eclipse.swt.graphics.Point screen = tree.toDisplay(x, y);
-            return new int[] {screen.x, screen.y};
+            return tree.toDisplay(x, y);
         });
-        boolean posted = onUiThread((Result<Boolean>) () -> {
-            Display display = tree.getDisplay();
-            return post(display, SWT.MouseMove, at[0], at[1], 0)
-                    && post(display, SWT.MouseDown, at[0], at[1], 1)
-                    && post(display, SWT.MouseUp, at[0], at[1], 1);
-        });
-        Assume.assumeTrue("the display refused to post a native mouse event — no XTest on this X server", posted);
+        NativeInput.click(tree, at, "row 0 of the History Browser's tree");
         bot.waitUntil(until(() -> onUiThread((Result<Boolean>) () -> tree.getSelectionCount() == 1
                         && tree.getSelection()[0] == tree.getItem(0)),
                 () -> "a native click did not select row 0, so no real input is reaching this tree"),
@@ -238,32 +229,11 @@ public final class NativeGesturesOnTheHistoryTreeTest extends WorkbenchBotTest {
      * depended on that sweep is deleted with this change; its claim is this test's first expansion.
      */
     private void expandWithTheKeyboard(int keyCode) {
-        boolean posted = onUiThread((Result<Boolean>) () -> {
-            Display display = tree.getDisplay();
-            Event down = new Event();
-            down.type = SWT.KeyDown;
-            down.keyCode = keyCode;
-            Event up = new Event();
-            up.type = SWT.KeyUp;
-            up.keyCode = keyCode;
-            return display.post(down) && display.post(up);
-        });
-        Assume.assumeTrue("the display refused to post a native key event — no XTest on this X server", posted);
+        NativeInput.key(tree, keyCode, (char) 0, "the History Browser's tree");
     }
 
     private boolean expanded() {
         return onUiThread((Result<Boolean>) () -> tree.getItem(0).getExpanded());
-    }
-
-    private static boolean post(Display display, int type, int x, int y, int button) {
-        Event event = new Event();
-        event.type = type;
-        event.x = x;
-        event.y = y;
-        if (button != 0) {
-            event.button = button;
-        }
-        return display.post(event);
     }
 
     private static boolean hasRealChangeRow(SWTBotTree rows) {

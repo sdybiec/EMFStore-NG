@@ -3,6 +3,8 @@ package com.vellum.workbench.ui.handlers;
 import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.rcp.ui.PlaintextPolicy;
 import com.vellum.workbench.ui.dialogs.ConnectDialog;
+import com.vellum.workbench.ui.logging.FailureText;
+import com.vellum.workbench.ui.logging.PlatformLog;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
 import com.vellum.rcp.platform.EquinoxSecureCredentialStore;
 import com.vellum.rcp.ui.PlaintextConnectionGuard;
@@ -72,9 +74,13 @@ public final class ConnectHandler extends AbstractHandler {
                 credentials.forgetPassword(dialog.host(), dialog.port(), dialog.user());
             }
         } catch (RuntimeException failed) {
+            LOG.warn("Could not connect to " + dialog.host() + ":" + dialog.port() + " as " + dialog.user(), failed);
             MessageDialog.openError(shell, "Connection failed",
                     "Could not connect to " + dialog.host() + ":" + dialog.port()
-                            + " as " + dialog.user() + ".\n\n" + failed.getMessage());
+                            + " as " + dialog.user() + ".\n\n" + FailureText.withCauses(failed));
         }
     }
+
+    /** The full exception goes here, so a failed connect leaves its cause in the workbench log, not only a dialog. */
+    private static final PlatformLog LOG = PlatformLog.forClass(ConnectHandler.class);
 }
