@@ -124,6 +124,30 @@ public final class NativeClicksInTheModelExplorerBindTheHistoryBrowserTest exten
      * <p>The row's own text, not an expander: a click anywhere in the row selects it, which an earlier commit
      * measured. Selection is asserted before the consequence so that a miss cannot read as a defect in the
      * selection listener.
+     *
+     * <h3>The row is scrolled into view first, and the click is refused unless it will land on the tree</h3>
+     * This used to compute the point from {@code item.getBounds()} as it stood. The Model Explorer lists projects
+     * in workspace order with no sorter, so the two this test creates go to the bottom, and how far down that is
+     * depends on how many classes ran first. Under Linux's run order this class runs third, near an empty
+     * workspace, and passed. On Windows the classes ran alphabetically, this one about thirty-third, after classes
+     * that create projects, and its rows were below the visible part of the tree. The two platforms then failed
+     * differently, and neither failure named the cause.
+     *
+     * <p><b>Measured on Linux</b>, by padding the workspace with 60 projects ahead of this test's two. Unfixed,
+     * {@code display.post} returned false and the class <b>skipped</b>, blaming a missing XTest that the server
+     * did have; the three other native-input classes posted fine in the same run. A first fix that read the
+     * bounds straight after {@code showItem} failed its own new check, because the row was still outside the
+     * visible area: GTK applies the scroll on a later layout pass. Scrolling, waiting until the row is visible,
+     * then clicking, passed. <b>Inferred, not observed:</b> that GTK refused because the point lay below the
+     * screen, and that on Windows, which posts any point, the click landed on whatever lay there and the class
+     * <b>timed out</b>. The Windows run's own message, "no real input is reaching the Model Explorer", with the
+     * selection still on another class's project, is what that inference predicts.
+     *
+     * <p>The pointer is then checked before anything is pressed. Windows will not let a background process
+     * take the foreground, so {@code forceActive()} can fail silently, and a native click then lands on
+     * whatever window is in front: the developer's own editor or terminal. Waiting for SWT to report the tree
+     * as the control under the pointer turns that case into a failure that says what is in the way, instead of a
+     * click delivered to another application.
      */
     private void clickRowFor(Tree tree, String projectId) {
         int index = onUiThread((Result<Integer>) () -> {
@@ -138,17 +162,38 @@ public final class NativeClicksInTheModelExplorerBindTheHistoryBrowserTest exten
         assertEquals("no Model Explorer row mentions '" + projectId + "': rows are " + rowTexts(tree),
                 true, index >= 0);
 
-        boolean posted = onUiThread((Result<Boolean>) () -> {
-            TreeItem item = tree.getItem(index);
-            int x = item.getBounds().x + Math.min(20, item.getBounds().width / 2);
-            int y = item.getBounds().y + item.getBounds().height / 2;
-            org.eclipse.swt.graphics.Point at = tree.toDisplay(x, y);
-            Display display = tree.getDisplay();
-            return post(display, SWT.MouseMove, at.x, at.y, 0)
-                    && post(display, SWT.MouseDown, at.x, at.y, 1)
-                    && post(display, SWT.MouseUp, at.x, at.y, 1);
-        });
-        Assume.assumeTrue("the display refused to post a native mouse event — no XTest on this X server", posted);
+        // Scroll in one turn of the event loop and measure in a later one: GTK applies showItem's scroll on its next
+        // layout pass, so bounds read in the same runnable are the pre-scroll ones. That was measured — the first
+        // version of this fix read them immediately and still found the row outside the visible area.
+        onUiThread((VoidResult) () -> tree.showItem(tree.getItem(index)));
+        bot.waitUntil(until(() -> rowCentreIfVisible(tree, index) != null,
+                () -> "the row for '" + projectId + "' is still not inside the Model Explorer's visible area after "
+                        + "showItem, so a click at its bounds would land on something else: row "
+                        + onUiThread((Result<String>) () -> tree.getItem(index).getBounds() + ", visible area "
+                                + tree.getClientArea())), 5_000);
+        org.eclipse.swt.graphics.Point centre = rowCentreIfVisible(tree, index);
+        assertNotNull("the row for '" + projectId + "' scrolled back out of view between the wait and the click",
+                centre);
+        org.eclipse.swt.graphics.Point at =
+                onUiThread((Result<org.eclipse.swt.graphics.Point>) () -> tree.toDisplay(centre.x, centre.y));
+
+        boolean moved = onUiThread((Result<Boolean>) () -> post(tree.getDisplay(), SWT.MouseMove, at.x, at.y, 0));
+        Assume.assumeTrue("the display refused to post a native mouse move to a point inside the tree — on X11, "
+                + "no XTest on this server", moved);
+        bot.waitUntil(until(() -> onUiThread((Result<Boolean>) () -> tree.getDisplay().getCursorControl() == tree),
+                () -> "the pointer is at " + at + ", over the Model Explorer row for '" + projectId + "', but SWT "
+                        + "reports " + onUiThread((Result<String>) () -> {
+                            Object under = tree.getDisplay().getCursorControl();
+                            return under == null ? "no control of this workbench" : under.toString();
+                        }) + " under it, so another window is in front of the workbench and a click would go "
+                        + "there. On Windows, keep the workbench in front while the UI tests run: Windows does not "
+                        + "let a background process take the foreground, so forceActive() cannot fix this from "
+                        + "here. Nothing was pressed."), 5_000);
+
+        boolean posted = onUiThread((Result<Boolean>) () -> post(tree.getDisplay(), SWT.MouseDown, at.x, at.y, 1)
+                && post(tree.getDisplay(), SWT.MouseUp, at.x, at.y, 1));
+        Assume.assumeTrue("the display refused to post a native mouse click — on X11, no XTest on this server",
+                posted);
 
         bot.waitUntil(until(() -> onUiThread((Result<Boolean>) () -> tree.getSelectionCount() == 1
                         && tree.getSelection()[0].getText().contains(projectId)),
@@ -156,6 +201,16 @@ public final class NativeClicksInTheModelExplorerBindTheHistoryBrowserTest exten
                         + "reaching the Model Explorer: selection is "
                         + onUiThread((Result<String>) () -> tree.getSelectionCount() == 0 ? "empty"
                                 : tree.getSelection()[0].getText())), PATIENCE_SECONDS * 1000);
+    }
+
+    /** The point a click on row {@code index} should land on, in tree coordinates, or null while it is not visible. */
+    private static org.eclipse.swt.graphics.Point rowCentreIfVisible(Tree tree, int index) {
+        return onUiThread((Result<org.eclipse.swt.graphics.Point>) () -> {
+            org.eclipse.swt.graphics.Rectangle row = tree.getItem(index).getBounds();
+            int x = row.x + Math.min(20, row.width / 2);
+            int y = row.y + row.height / 2;
+            return tree.getClientArea().contains(x, y) ? new org.eclipse.swt.graphics.Point(x, y) : null;
+        });
     }
 
     private static String boundProjectId(HistoryBrowserView browser) {

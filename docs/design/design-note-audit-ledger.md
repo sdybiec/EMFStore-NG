@@ -36888,3 +36888,57 @@ difference is still uninvestigated. **The inverse-ghost guard on a freshly built
 own javadoc says: unable to fire, so its green there is not evidence.
 
 **Windows is green** — last green `9d4ddaf` (with tests), 0 ledger entries ago.
+
+## 2026-11-17 — Windows red in the workbench: a native click at a row nobody scrolled to
+
+A Windows build of the Vellum Workbench failed one of its 142 UI tests:
+`NativeClicksInTheModelExplorerBindTheHistoryBrowserTest`, *"a native click did not select the row for
+'explorer-click-a', so no real input is reaching the Model Explorer: selection is > history-tree-scenario
+[SHARED]"*. That message was wrong about the cause, as was a second one the same defect produces on Linux.
+
+**The cause is run order plus a missing scroll.** The test creates two projects and clicks the first at
+`item.getBounds()`. The Model Explorer lists projects in workspace order with no sorter, so new ones go to the
+bottom. In this container's Tycho run the class runs **third**, near an empty workspace, and passed. The
+Windows log shows the classes running alphabetically, putting this one about thirty-third, after classes that
+create projects, and its rows below the visible part of the tree. The leftover selection fits: on Linux
+`HistoryTreePrototypeTest` runs after this class, and on Windows it runs before.
+
+**Measured here, by padding the workspace with 60 projects ahead of the test's two**, and nothing else changed:
+
+- Unfixed, the class **skipped**: `display.post` returned false, and the test's message blamed "no XTest on
+  this X server". XTest was present, checked with `XQueryExtension` on the same Xvfb, and the other three
+  native-input classes posted fine in the same run. A defect that reads as a skip is the worst shape a guard
+  can fail in.
+- A first fix, `showItem` then read the bounds in the same runnable, failed the new visibility check it added:
+  GTK applies the scroll on a later layout pass.
+- Scrolling, waiting until the row's centre is inside the client area, then clicking, **passed**. The padding
+  was then removed by hand, since the fix was uncommitted on top of a local commit, and the diff confirmed
+  only the fix remained.
+
+**Inferred, not observed:** that GTK refused because the point lay off-screen, and that Windows, which posts any
+point, delivered the click to whatever lay there. The Windows message is what that predicts.
+
+**The pointer is now checked before anything is pressed.** Windows will not let a background process take the
+foreground, so `forceActive()` can fail silently, and a native click then goes to the developer's own window. The
+test now waits up to five seconds for SWT to report the tree as the control under the pointer. If it does not,
+the test fails, names what is under the pointer, and presses nothing. This works on GTK under Xvfb, or the
+fixed run would have failed. Whether it was needed on Windows is unknown, because the scrolled-out row explains
+that failure on its own.
+
+**What this does to the `9d4ddaf` anchor.** Nothing under `repository-rcp` changed between `9d4ddaf` and this
+report, and with alphabetical order this failure is deterministic for a given window size. So a Windows run of
+the workbench's UI tests at `9d4ddaf` would almost certainly have failed the same way. The "full build with
+tests" reported green there is therefore most likely the **default reactor's** tests, not the workbench's. That
+is an inference, not a report, and the anchor stays: it is still the last commit Windows ran the reactor's tests
+on cleanly. Its meaning is narrowed again: reactor tested, workbench UI not.
+
+**What this cannot say.** The fix has not run on Windows. The other three native-input classes
+(`ANativeCancelStopsAbandonableWorkTest`, `ANativeEnterOpensTheModelEditorTest`,
+`NativeGesturesOnTheHistoryTreeTest`) passed on Windows, but have neither the visibility check nor the pointer
+check, so the foreground hazard applies to them unguarded. The Windows run's log also opened with a
+**UI-freeze dump**: the main thread stalled about 8.9 s at startup, reading a jar while loading the E4 application
+model, with the AWT font prewarm initializing on another thread. The watchdog was reporting a slow cold start,
+not a hang, and every test after it ran. Why that first jar read took so long on that machine was not
+investigated.
+
+**Windows is red** — the workbench UI tests fail there; last green `9d4ddaf` (reactor tests, not workbench UI), 1 ledger entries ago.
