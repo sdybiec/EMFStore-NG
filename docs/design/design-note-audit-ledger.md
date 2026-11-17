@@ -37027,3 +37027,51 @@ by neither falsification. Only the "different workbench control" branch has. And
 dialog open, which fails the next class's teardown. That is a second red caused by the first, not a second defect.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 1 ledger entries ago.
+
+## 2026-11-17 — A failed connect now says why, and neither side was logging it
+
+Reported from Windows, with two workbenches on one machine: the second could not connect to the first's Local
+Vellum, and the dialog said only *"Could not connect to localhost:50498 as admin. transport failure calling
+http://localhost:50498"*. The console had nothing, and the first workbench's server log had nothing either.
+The cause is not established. What this entry records is why nothing could establish it.
+
+**The client threw the cause away.** `ConnectHandler` showed `failed.getMessage()`, which is
+`RepositoryHttpClient`'s wrapper, and logged nothing. Whether the connection was refused, reset or untrusted
+lives in the cause, and the cause reached no dialog, console or log. The dialog now shows each cause's type and
+message through a new `FailureText.withCauses`, and the handler logs the full exception. The type is shown as
+well as the message, because the JDK's `ConnectException` from `HttpClient` usually has no message at all.
+`AFailedConnectNamesItsCauseTest` pins three cases: a messageless `ConnectException`, a three-level chain, and a
+cyclic chain walked once. `FailureText` lives in `com.vellum.workbench.ui.logging` because `…ui.handlers` is not
+exported, and widening the bundle's exports for a test was the wrong trade.
+
+**The server could not have said either.** The trial server's log opens *"SLF4J(W): No SLF4J providers were
+found. Defaulting to no-operation (NOP) logger"*. The bundled dist carries `slf4j-api` and no binding, so
+everything the server logs is discarded, and only its direct console prints appear. "No error in the server
+log" therefore carries no information. Recorded, not fixed: choosing a binding for the shipped dist is a
+packaging decision, not a defect found in passing.
+
+**What the message does rule out.** It lacks *"(retried once after the connection closed with no response)"*,
+so the failure was not an accepted connection that closed empty: `noResponseAtAll` found no `EOFException`.
+Ruled out by reading code, not by reproduction:
+- A **proxy**: the client sets none, Java's default selector does not proxy `localhost`, and
+  `org.eclipse.core.net` is not in the product.
+- An **IPv4/IPv6 split**: every server socket binds the wildcard address, and no launch configuration forces a
+  stack.
+- **`LocalServerReaper`**: the second workbench had its own workspace, so it could not see the first's
+  run-record.
+
+**One real defect found on the way there, not the cause here, and not fixed.** The product defaults every
+instance to `@user.home/.vellum-workbench/workspace`, and nothing in the Vellum application locks the instance
+area, as the Eclipse IDE does. Two copies launched without `-data` therefore share one workspace silently:
+`.metadata`, the H2 data directory and the Local Vellum run-record. Because the run-record is persistent, the
+second copy's startup reconcile would **adopt** the first's live server, rather than refuse to start. That
+changes how the product behaves, so it is raised rather than fixed.
+
+**Verified:** the workbench `clean verify` under xvfb-run is green: 145 UI tests (142 plus the 3 new), 0
+failures, 0 skipped, plus the minimal-shell, app and sample tests. `DisplayThreadTransportCallsTest` is green
+over the new bytecode (9).
+
+**What this cannot say:** why the connection failed. That needs the cause this commit makes visible, or a
+`netstat`/`curl` from that machine.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 2 ledger entries ago.
