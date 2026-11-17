@@ -143,7 +143,39 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
         if (sink != null) {
             sink.accept(operation);
         } else {
-            projectSpace.get().record(operation);
+            ProjectSpace space = projectSpace.get();
+            if (appliesToTheSpace) {
+                operation.apply(space.project());
+            }
+            space.record(operation);
         }
+    }
+
+    private boolean appliesToTheSpace;
+
+    /**
+     * Applies each recorded operation to the project space's project before recording it, for a recorder whose
+     * model is a <b>copy</b> of that project rather than the project itself.
+     *
+     * <h2>Why recording alone is wrong for a copy</h2>
+     * {@link ProjectSpace#record} appends to the pending list and, by its contract, expects the caller to have
+     * applied the operation to the space's project already, so that the project stays "base plus pending". That
+     * contract is what {@link EmfModelMapper#addEmptyModel} follows: apply, then record. A write-through
+     * {@link EmfProject} satisfies it for free, because there the EMF model <em>is</em> the project, which is the
+     * case this recorder was written for and the reason this is off by default: switched on over an
+     * {@code EmfProject}, every edit would be applied twice.
+     *
+     * <p>The workbench's live editor is the other case. It materializes the space's project into an EMF resource
+     * and edits that, so recording alone left the space's project at its old content while the pending list carried
+     * the edit. A commit then advanced the space to the new version with the old content, and anything rebuilt from
+     * it, a reopened editor or a reload after an update, showed the edit undone. Reported as a drag-and-drop reorder
+     * of the Gutenberg Library's writers: committed correctly, checked out correctly elsewhere, and reverted in the
+     * author's own editor.
+     *
+     * @return this recorder, for chaining at construction
+     */
+    public NotificationChangeRecorder appliesToTheSpace() {
+        this.appliesToTheSpace = true;
+        return this;
     }
 }

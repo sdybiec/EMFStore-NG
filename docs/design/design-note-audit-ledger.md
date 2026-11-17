@@ -37125,3 +37125,73 @@ changes behaviour on purpose: a second copy launched without `-data`, which used
 Anyone who relied on that, for example to look at two workbenches on one machine, now needs `-data` for the second.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 3 ledger entries ago.
+
+## 2026-11-17 — An editor's edits never reached its own project space: the author's reorder, undone after commit
+
+**The report, from Windows, with two workbenches on one machine.** The first workbench loaded the Gutenberg
+Library, shared it, reordered its writers by drag-and-drop and committed. The second, in a fresh workspace,
+connected and checked it out. Both showed `[HEAD, BASE] v1`, and the writers were in different orders.
+
+**Which side was wrong took the original data to settle, and it was the opposite of the first guess.** The
+bundled `gutenberg.library` starts *Laura F., L. Adams, Kathleen Thompson, Arthur, Robert Ranke, Horatio, …*,
+which is exactly the **first** workbench's list after its own commit. The second's list was that order plus the
+three moves the user made. So the server and the checkout were right. It was the **author** whose editor showed v0
+while labelled v1.
+
+**What it was not, checked before it was found.** A probe drove 1,500 random reorder sequences through the editor's
+real recording paths: raw `EList.move`, `MoveCommand`, multi-writer `DragAndDropCommand`, and the
+`CommandStackChangeRecorder` over a `VellumCommandStack` with random undo and redo. It applied what was recorded,
+canonized, to a copy of the starting project. All of them reproduced the editor's order, 297 of 300 runs per path
+having actually reordered something. The JSON wire codec and `BinaryVersionCodec` both round-trip a move's two
+indices, and `Canonization` only cancels exact inverses. Recording, replay and transport were sound, and that is
+what pointed past them.
+
+**The cause.** `VellumLiveResource` materializes the space's project into an EMF resource, a **copy**, and records
+edits with `ProjectSpace.record`. That method appends to the pending list and expects its caller to have applied
+the operation to the space's project already, so the project stays "base plus pending"; `recover` replays pending
+onto base for the same reason. `EmfModelMapper.addEmptyModel` follows that contract, apply then record. The editor's
+recorders only recorded, because they were written for the write-through `EmfProject`, where the EMF model *is* the
+project. So the pending list, and therefore the commit, carried every edit, while the space's own project never
+did. A commit advanced the space to v1 holding v0's content, and anything rebuilt from it, a reopened editor or a
+reload after an update, showed the edits undone. Nothing about moves: an attribute edit is lost the same way.
+`ReflectiveModelEditor` builds its resource the same way, as a copy, and had the same defect.
+
+**The fix.** Both recorders gain `appliesToTheSpace()`, off by default: when on, an operation is applied to the
+space's project before it is recorded. For the command-stack recorder that happens at the command flush, and a
+popped undo is also reversed on the space's project, because `dropLastRecorded` only removes the entry and the EMF
+undo reverted only the copy. All three workbench sites that edit a copy turn it on: `VellumLiveResource`'s two
+recorders and `ReflectiveModelEditor`'s. The default stays off because over an `EmfProject` it would apply every
+edit twice. The SDK's `EmfWorkspace` maps into a write-through resource and keeps the default;
+`EmfMetamodelBinding.liveRecorder` has no production caller, only the testkit's presence check, and keeps it too.
+
+**Reproduced before it was fixed, and the reproduction was wrong twice first.**
+`AnEditorsEditsReachItsProjectSpaceTest`, in the workbench: a `MoveCommand` and a `SetCommand` in the generated
+EXTLibrary editor, then the space's project materialized as a rebuilt editor would see it, then a real reopen.
+Against the unfixed workbench it failed with exactly the reported shape: editor `[w5:Writer5, w1:Renamed, w2…]`,
+space `[w1:Writer1, … w5:Writer5]`. Its first version read `references("writers")` and saw an empty list before
+any edit. In EXTLibrary, `writers` is a member of the `people` feature map, so the library carries no `writers`
+reference at all; that was the representation, not the defect. Its second version's debug edit did not compile,
+and the run reported the previous run's surefire XML, which reads exactly like a fresh failure. The test now
+materializes rather than reading the representation. `AnEditedCopyReachesItsSpaceTest` in
+`repository-clientkit-emf` pins both recorders on a plain containment list, the Gutenberg shape, including undo
+by pop and redo.
+
+**Falsified from a local commit, twice.** With the apply on record disabled in both recorders, both unit tests fail
+showing the space at the original order. With only the undo reversal disabled, only the undo assertion fails,
+showing the space still holding the edits after the editor undid them. Reverted from `HEAD`, then `install`ed,
+because `repository-clientkit-emf` is one of the jars the Tycho guard watches.
+
+**Verified:** `repository-clientkit-emf` 304 tests, 0 failures; the integration module 1523 tests, with
+`EmfDrivenConvergenceTest`, the write-through path that must not change, green; the workbench `clean verify` green,
+147 UI tests (146 plus the reproduction), 0 failures, 0 skipped. `ThePublishedApiMovesOnlyWhenSaidSoTest` failed
+first, correctly: 2 additions and 0 removals in `repository-clientkit-emf`, the two `appliesToTheSpace()`
+methods. Re-baselined in the generated half only; the diff is those two lines.
+
+**What this cannot say.** The user's workspace still holds the damage: its local copy is at v1 with v0's content,
+and nothing here repairs it. A fresh checkout, or reverting the local project, is the way back. Nothing here ran
+two workbenches against one server, so the user's exact sequence is covered by the reproduction's two halves
+(editor, then space and rebuild) and not end to end. Applying on the UI thread now mutates the space's project
+there too; whether that races a background update was already a question for `record` and is not newly tested.
+And none of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 4 ledger entries ago.
