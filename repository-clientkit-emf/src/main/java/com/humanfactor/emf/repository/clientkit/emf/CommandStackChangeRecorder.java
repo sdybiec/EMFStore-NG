@@ -613,6 +613,12 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
         boolean ours = entry != null && entry.command() == command;
         if (ours && entry.poppable()
                 && (entry.recorded() == null || projectSpace.get().dropLastRecorded(entry.recorded()))) {
+            ProjectSpace space = projectSpace.get();
+            if (entry.recorded() != null && inner.recordsOverACopy(space)) {
+                // The EMF undo reverted the copy; the space's project still holds the edit until it is reversed here.
+                // Over a write-through model the EMF undo already reverted the project, and that is all there is.
+                entry.recorded().reverse().apply(space.project());
+            }
             commandBuffer.clear(); // the inverses got the model back; they are not an edit to record
             redoable.push(entry);
             return;
@@ -684,7 +690,11 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
                 ? commandBuffer.get(0)
                 : new CompositeOperation(List.copyOf(commandBuffer), null, command == null ? null : command.getLabel());
         commandBuffer.clear();
-        projectSpace.get().record(grouped);
+        ProjectSpace space = projectSpace.get();
+        if (inner.recordsOverACopy(space)) {
+            grouped.apply(space.project()); // a copy; see NotificationChangeRecorder#recordsOverACopy
+        }
+        space.record(grouped);
         return grouped;
     }
 

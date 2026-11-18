@@ -143,7 +143,38 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
         if (sink != null) {
             sink.accept(operation);
         } else {
-            projectSpace.get().record(operation);
+            ProjectSpace space = projectSpace.get();
+            if (recordsOverACopy(space)) {
+                operation.apply(space.project());
+            }
+            space.record(operation);
         }
+    }
+
+    /**
+     * Whether this recorder's model is a <b>copy</b> of {@code space}'s project, so that each recorded edit must also
+     * be applied to that project. Decided from the space, never configured.
+     *
+     * <h2>Why recording alone is wrong for a copy</h2>
+     * {@link ProjectSpace#record} appends to the pending list and, by its contract, expects the caller to have
+     * applied the operation to the space's project already, so that the project stays "base plus pending". That
+     * contract is what {@link EmfModelMapper#addEmptyModel} follows: apply, then record. A write-through
+     * {@link EmfProject} satisfies it for free, because there the EMF model <em>is</em> the project. Anything else
+     * the recorder watches is a copy: an editor that materialized the project into a resource of its own. Recording
+     * alone left that space's project at its old content while the pending list carried the edit. A commit then
+     * advanced the space to the new version with the old content, and anything rebuilt from it showed the edit
+     * undone. Reported as a drag-and-drop reorder of the Gutenberg Library's writers: committed correctly, checked
+     * out correctly elsewhere, and reverted in the author's own editor.
+     *
+     * <h2>Why it is decided here and not by the caller</h2>
+     * It was first an opt-in, {@code appliesToTheSpace()}, set by the workbench's two editors. A third place that
+     * records over a copy, the SDK's {@code VellumEmfEditingSession}, did not set it and had the same defect, and
+     * nothing failed: the opt-in compiled and ran either way. Whether the model is the project is a fact about the
+     * two objects, answerable by identity ({@link EmfProject#isBackedBy}), so no integrator is asked to know it.
+     * Asked at each record rather than at install, because the supplier may hand back a different space later
+     * (a checkout replaces it) and the answer belongs to the space the edit lands in.
+     */
+    boolean recordsOverACopy(ProjectSpace space) {
+        return !EmfProject.writesThrough(space, resource);
     }
 }

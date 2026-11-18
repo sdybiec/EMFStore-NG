@@ -64,7 +64,7 @@ subscriber and close it when the last one leaves (Svelte auto-unsubscribes `$sto
 | `projectsStore(client)` | `{ projects, loading, error }` | `reload()` |
 | `versionEventsStore(client, projectId, onEvent?)` | `{ event, status }` | — (each event also calls `onEvent`) |
 | `presenceStore(client, projectId)` | `{ peers, status }` | `announce(node)` |
-| `workspaceStore(facade)` | `{ project, pending, hasPending, baseVersion, busy, error }` | `edit`, `update`, `commit`, `commitWithRebase`, `sync`, `refresh` |
+| `workspaceStore(facade)` | `{ project, pending, hasPending, baseVersion, busy, error }` | `edit`, `update`, `commit`, `commitWithRebase`, `sync`, `resolve`, `mergeFrom`, `revert`, `checkoutVersion`, `refresh` |
 
 `setVellumClient(client)` / `getVellumClient()` pass the client through Svelte context (the equivalent of React's
 `<VellumProvider>`); the stores also accept the client explicitly, so context is a convenience, not a requirement.
@@ -73,7 +73,12 @@ subscriber and close it when the last one leaves (Svelte auto-unsubscribes `$sto
 working reads plus the SDK edit verbs, each of which runs the facade call and then re-reads the working state so
 subscribers update. It reads on first subscribe and stops on the last unsubscribe, like the other stores. It does not
 open the workspace (the app calls `facade.open()` / `checkout()`); pass `null` for an inert store before then, in which
-case the verbs reject. Wire auto-update by calling `refresh` (or `update`) from a `versionEventsStore` subscription.
+case the verbs reject. For auto-update, call `update` from a `versionEventsStore` subscription: it pulls and merges the
+remote commit, then refreshes. `refresh` alone only re-reads the engine, which a remote commit has not moved — this
+page used to say "`refresh` (or `update`)", and all three example apps followed it and never showed a remote commit in
+their editor. Every verb refreshes after it fails as well as after it succeeds, because `sync` and `commitWithRebase`
+can merge and then reject. `resolve` (finish an aborted update), `mergeFrom` (merge another branch in), `revert`
+(discard local edits) and `checkoutVersion` (open at a past version) are wrapped too, since each changes the workspace.
 Prefer `commitWithRebase` over `sync` to push — it commits first, so a lost-ack retry de-duplicates via the idempotency
 token before an update could double-apply a non-idempotent edit. This is the Svelte counterpart of `@vellum/react`'s
 `useWorkspace`; the `@vellum/vue` composable follows.

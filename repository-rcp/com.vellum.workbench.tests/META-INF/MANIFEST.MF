@@ -64,4 +64,5 @@ Import-Package: com.vellum.rcp.platform,
  com.humanfactor.emf.repository.transport.http.client,
  com.humanfactor.emf.repository.transport.http.server,
  com.humanfactor.emf.repository.version,
+ org.eclipse.osgi.service.datalocation,
  org.slf4j

@@ -61,6 +61,8 @@ public final class VellumEmfEditingSession implements EditActivity, AutoCloseabl
         this.editingDomain = new AdapterFactoryEditingDomain(adapterFactory, commandStack, resource.getResourceSet());
 
         // THE integration seam. One command == one composite operation == one commit-log entry == one undo step.
+        // Over a copy of the space's project (what open() makes) it also applies each edit to the space; over the
+        // space's own write-through EmfProject it only records. The recorder tells which.
         this.recorder = new CommandStackChangeRecorder(resource, commandStack);
         recorder.install(space);
         commandStack.addCommandStackListener(e -> lastEditMillis = System.currentTimeMillis());
@@ -78,6 +80,7 @@ public final class VellumEmfEditingSession implements EditActivity, AutoCloseabl
                 EmfModelMapper.domainOnly(space.project()), metamodel, rs,
                 URI.createURI("vellum:" + view.projectId()));
         return new VellumEmfEditingSession(space, resource);
+
     }
 
     // --- what the SWT view and the sync layer read ------------------------------------------------------------------

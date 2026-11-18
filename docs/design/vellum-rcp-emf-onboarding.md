@@ -166,6 +166,17 @@ open(project, modelElementId):
     // on close: recorder.uninstall()
 ```
 
+That wiring records over the project's own write-through resource. An editor that instead materializes the
+space's project into a resource of its own (`toResource(domainOnly(space.project()), …)`, as the workbench's live
+resource, its reflective editor and the SDK's `VellumEmfEditingSession` all do) is editing a **copy**, and each
+recorded edit must also reach the space's project or the space keeps its old content under the new version. The
+recorders tell the two apart themselves: over a space whose project is an `EmfProject` backed by the very resource
+they watch they only record, and over anything else they also apply, and reverse an undo they pop. Nothing is
+configured either way. An earlier opt-in for the copy case was missed by one of the three editors, which then
+committed correctly and reverted in its author's own view. Hold a new editor to
+`EditedModelReachesTheSpaceContract` in `repository-clientkit-testkit`: it checks that the space holds what the
+editor shows after its edits, undos and redo.
+
 ### 4.1 Editor selection — registered editor by content type, else reflective
 
 The workbench opens a model in the **EMF editor registered for that model's content type** when one exists (a

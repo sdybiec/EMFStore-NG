@@ -61,6 +61,7 @@ import java.util.function.Supplier;
  */
 public final class TransactionalChangeRecorder implements ChangeRecorder {
 
+    private final XMIResource resource;
     private final NotificationTranslator translator;
     private Supplier<ProjectSpace> projectSpace;
     /** Nesting depth, not a flag — see {@link com.humanfactor.emf.repository.client.ChangeRecorder#suspend()}. */
@@ -70,6 +71,7 @@ public final class TransactionalChangeRecorder implements ChangeRecorder {
     private boolean coalesce;
 
     public TransactionalChangeRecorder(XMIResource resource) {
+        this.resource = resource;
         this.translator = new NotificationTranslator(new EmfElementIds(resource));
     }
 
@@ -129,7 +131,13 @@ public final class TransactionalChangeRecorder implements ChangeRecorder {
             return;
         }
         AbstractOperation grouped = net.size() == 1 ? net.get(0) : new CompositeOperation(List.copyOf(net));
-        projectSpace.get().record(grouped);
+        ProjectSpace space = projectSpace.get();
+        if (!EmfProject.writesThrough(space, resource)) {
+            // A copy of the space's project: the transaction changed only the copy, so the space needs it too. The
+            // same rule as the other two recorders; see NotificationChangeRecorder#recordsOverACopy.
+            grouped.apply(space.project());
+        }
+        space.record(grouped);
     }
 
     /**

@@ -71,9 +71,13 @@ export function EditPanel({
   const value = draft && draft.key === targetKey ? draft.value : (target?.current ?? "");
   const setValue = (next: string) => setDraft({ key: targetKey, value: next });
 
-  // Auto-update: pull the engine forward when a remote commit lands, so the editor reflects head.
+  // Auto-update: pull the engine forward when a remote commit lands, so the editor reflects head. `update` is the pull
+  // (merging any local edits, PreferLocal) and refreshes after it. This called `refresh` until it was checked in a
+  // real browser: `refresh` only re-reads the engine, which a remote commit has not moved, and the editor stayed at
+  // the old base while the online panels beside it advanced. The `.catch` keeps a failed pull out of the console's
+  // unhandled rejections; the binding's `error` already shows it.
   useEffect(() => {
-    if (remoteEvent) void ws.refresh();
+    if (remoteEvent) void ws.update().catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remoteEvent?.version]);
 

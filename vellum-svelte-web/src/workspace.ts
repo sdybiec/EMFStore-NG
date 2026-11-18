@@ -5,6 +5,7 @@ import type {
   CommitRebaseOutcome,
   UpdateOutcome,
   SyncOutcome,
+  MergeBranchOutcome,
 } from "@vellum/client";
 
 /** The reactive value of a {@link workspaceStore}. */
@@ -35,7 +36,15 @@ export interface WorkspaceStore<P = unknown> extends Readable<WorkspaceState<P>>
   commitWithRebase(message: string, policy?: string): Promise<CommitRebaseOutcome>;
   /** Update-then-commit, then refreshes. */
   sync(message: string, policy?: string): Promise<SyncOutcome>;
-  /** Re-reads the working state from the engine (call from a version-event handler after a remote commit). */
+  /** Resolves the conflicts an aborted update left by re-merging under `policy`, then refreshes. */
+  resolve(policy?: string): Promise<UpdateOutcome>;
+  /** Merges another branch into this one as a merge commit and pulls it into the workspace, then refreshes. */
+  mergeFrom(branch: string, policy?: string, message?: string): Promise<MergeBranchOutcome>;
+  /** Discards the uncommitted local edits, keeping the checkout at its base version, then refreshes. */
+  revert(): Promise<void>;
+  /** Opens the local workspace at a past `version` (refused if one already exists here), then refreshes. */
+  checkoutVersion(version: string): Promise<{ version: string }>;
+  /** Re-reads the working state from the engine. It does **not** pull a remote commit: for auto-update, call `update`. */
   refresh(): Promise<void>;
 }
 
@@ -44,15 +53,23 @@ const INERT: WorkspaceState = { project: null, pending: [], hasPending: false, b
 /**
  * A Svelte store binding of a {@link WorkspaceFacade} — the offline engine's per-project editing surface, running in a
  * Web Worker (ADR 0015 phase 4). It exposes the working state (`project` / `pending` / `hasPending` / `baseVersion`)
- * reactively and the SDK edit verbs (`edit` / `update` / `commit` / `commitWithRebase` / `sync`), each of which runs the
- * facade call and then re-reads the working state so subscribers update. The Svelte-store counterpart of `@vellum/react`'s
+ * reactively and the SDK edit verbs (`edit` / `update` / `commit` / `commitWithRebase` / `sync` / `resolve` /
+ * `mergeFrom` / `revert` / `checkoutVersion`), each of which runs the facade call and then re-reads the working state so subscribers update. The Svelte-store counterpart of `@vellum/react`'s
  * `useWorkspace`, and the offline-editing sibling of {@link projectsStore} / {@link presenceStore}.
  *
  * It reads the working state when the first subscriber attaches and stops tracking when the last leaves — so an unused
  * store makes no request, and a read that resolves after everyone has unsubscribed is ignored. The store does **not**
  * open the workspace (the app calls `facade.open()` / `facade.checkout()`); pass `null` for an inert store before then,
- * in which case the verbs reject. Wire auto-update by calling {@link WorkspaceStore.refresh} (or `update`) from a
- * {@link versionEventsStore} subscription.
+ * in which case the verbs reject.
+ *
+ * <p>For **auto-update**, call `update` from a {@link versionEventsStore} subscription: it pulls and merges the remote
+ * commit, then refreshes. `refresh` alone only re-reads the engine, which a remote commit has not moved; that advice
+ * used to be written here as "refresh (or update)", and all three example apps followed it and never showed a remote
+ * commit in their editor.
+ *
+ * <p>A verb that **fails** is refreshed too. `sync` and `commitWithRebase` can merge the server's changes into the
+ * workspace and then reject (the commit after the merge hits a newer head, or the network drops), and refreshing only
+ * on success left the display on the pre-merge state while the engine had moved.
  */
 export function workspaceStore<P = unknown>(facade: WorkspaceFacade | null): WorkspaceStore<P> {
   let active = false;
@@ -91,6 +108,9 @@ export function workspaceStore<P = unknown>(facade: WorkspaceFacade | null): Wor
       return out;
     } catch (error) {
       if (active) setState((s) => ({ ...s, error }));
+      // The verb may have changed the workspace before it failed (a merge, then a rejected commit): re-read so the
+      // display matches the engine. A failed re-read must not replace the verb's own error.
+      await refresh().catch(() => undefined);
       throw error;
     } finally {
       if (active) setState((s) => ({ ...s, busy: false }));
@@ -105,5 +125,9 @@ export function workspaceStore<P = unknown>(facade: WorkspaceFacade | null): Wor
     commit: (message) => run((f) => f.commit(message)),
     commitWithRebase: (message, policy) => run((f) => f.commitWithRebase(message, policy)),
     sync: (message, policy) => run((f) => f.sync(message, policy)),
+    resolve: (policy) => run((f) => f.resolve(policy)),
+    mergeFrom: (branch, policy, message) => run((f) => f.mergeFrom(branch, policy, message)),
+    revert: () => run((f) => f.revert()),
+    checkoutVersion: (version) => run((f) => f.checkoutVersion(version)),
   };
 }

@@ -418,7 +418,62 @@ describe("useWorkspace", () => {
     expect(result.busy.value).toBe(false);
   });
 
-  it("refresh re-reads without a mutation (the version-event auto-update path)", async () => {
+  it("a verb that merges and then fails still refreshes, so the display shows the merged state", async () => {
+    // sync = update (merges, moves the base) + commit; the commit can reject after the merge has landed. Refreshing
+    // only on success left the display on the pre-merge state while the engine had moved.
+    const facade = new FakeFacade();
+    facade.sync = async () => {
+      facade.version = "v2";
+      throw new Error("commit rejected after the merge");
+    };
+    const { result } = inScope(() => useWorkspace(asFacade(facade)));
+    await waitFor(() => result.baseVersion.value !== null);
+    await expect(result.sync("m")).rejects.toThrow("commit rejected after the merge");
+    expect(result.baseVersion.value).toBe("v2");
+    expect(result.error.value).toBeInstanceOf(Error);
+  });
+
+  it("resolve and mergeFrom merge into the workspace and refresh", async () => {
+    const facade = Object.assign(new FakeFacade(), {
+      async resolve(): Promise<{ status: string; version: string }> {
+        facade.version = "v3";
+        return { status: "MERGED", version: "v3" };
+      },
+      async mergeFrom(branch: string): Promise<{ status: string; version: string; from: string }> {
+        facade.version = "v4";
+        return { status: "MERGED", version: "v4", from: branch };
+      },
+    });
+    const { result } = inScope(() => useWorkspace(asFacade(facade)));
+    await waitFor(() => result.baseVersion.value !== null);
+    await result.resolve("PreferLocal");
+    expect(result.baseVersion.value).toBe("v3");
+    await result.mergeFrom("feature");
+    expect(result.baseVersion.value).toBe("v4");
+  });
+
+  it("revert and checkoutVersion change the workspace and refresh", async () => {
+    const facade = Object.assign(new FakeFacade(), {
+      async revert(): Promise<void> {
+        facade["pendingOps"] = []; // the real revert discards the pending edits and keeps the base
+      },
+      async checkoutVersion(version: string): Promise<{ version: string }> {
+        facade.version = version;
+        return { version };
+      },
+    });
+    const { result } = inScope(() => useWorkspace(asFacade(facade)));
+    await waitFor(() => result.baseVersion.value !== null);
+    await result.edit([{ op: "a" }]);
+    expect(result.hasPending.value).toBe(true);
+    await result.revert();
+    expect(result.hasPending.value).toBe(false);
+    expect(result.pending.value).toEqual([]);
+    await result.checkoutVersion("v7");
+    expect(result.baseVersion.value).toBe("v7");
+  });
+
+  it("refresh re-reads without a mutation (it does not pull a remote commit: that is update)", async () => {
     const facade = new FakeFacade();
     const { result } = inScope(() => useWorkspace(asFacade(facade)));
     await waitFor(() => result.baseVersion.value !== null);

@@ -95,6 +95,7 @@ public final class VellumLiveResource extends XMIResourceImpl {
             getResourceSet().getPackageRegistry().put(metamodel.getNsURI(), metamodel);
         }
         new EmfModelMapper().toResource(EmfModelMapper.domainOnly(space.project()), metamodel, this);
+        // This resource is a COPY of space.project(); the recorder sees that and applies each edit to the space too.
         recorder = new NotificationChangeRecorder(this);
         recorder.install(this::currentSpace); // resolved on every edit — see currentSpace
     }

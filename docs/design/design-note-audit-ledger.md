@@ -37075,3 +37075,483 @@ over the new bytecode (9).
 `netstat`/`curl` from that machine.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 2 ledger entries ago.
+
+## 2026-11-17 — One running instance per workspace: both applications now lock it
+
+Raised in the previous entry and asked for: neither Vellum application locked its workspace, so two copies of a
+product started without `-data` silently shared one. They shared `.metadata`, the Local Vellum H2 database, and
+that server's persistent run-record, which the second copy's startup reconcile would **adopt**, taking over the
+first copy's live server. The Eclipse IDE locks its workspace in `IDEApplication`, and an RCP application with its
+own `IApplication` inherits none of that.
+
+**What changed.** A shared `com.vellum.workbench.ui.WorkspaceLock` is called by both `WorkbenchApplication` and
+`MinimalWorkbenchApplication`. It runs immediately after the display is created and before the workbench, and
+follows the IDE's shape. `getURL()` first, so the product's `osgi.instance.area.default` applies when no `-data` is
+given, which is exactly the case this exists for; then `lock()`. On refusal it prints to the console and shows an
+error dialog that names the workspace path and the way out, `-data <another folder>`, then exits. The lock is
+released in the `finally`, after the display is disposed, so `EXIT_RESTART` can take it again. Nothing is locked
+for `-data @none` or a read-only location. An `IOException` from `lock()` refuses too, as the IDE does, and points
+at Equinox's own escape hatch for filesystems that cannot lock, `-Dosgi.locking=none`.
+
+**Checked three ways, and two of them are not tests.**
+
+- `TheRunningWorkbenchHoldsItsWorkspaceTest`, inside the running workbench: a second `Location` over the same
+  directory, put through `WorkspaceLock.acquire`, must be refused with a message naming the path and `-data`.
+  **Falsified** from a local commit: with `acquire` replaced by `Optional.empty()` in `WorkbenchApplication`, the
+  test failed with *"a second claim on the workspace this workbench is running in was granted, so nothing holds
+  it"*. Reverted from `HEAD`. This is a stand-in, and its javadoc says so: a second claim inside one JVM meets the
+  JVM's own lock bookkeeping, not the OS lock a second process meets.
+- **The real thing, with the built products.** Each product was launched twice under xvfb on one **default**
+  workspace, no `-data`, through `osgi.instance.area.default`. For both the workbench and the minimal model
+  editor: the first instance's `.metadata/.lock` existed within 3 s; an outside Python process's `lockf` on it
+  was refused with `BlockingIOError`, so the lock is OS-level; the second instance printed *"[vellum] Workspace in
+  use: This workspace is already in use by another running instance:"* and sat on its dialog until a 40 s timeout
+  ended it; the first was still running afterwards.
+- **The full workbench `clean verify`**: 146 UI tests (145 plus the new one), 0 failures, 0 skipped, plus the
+  sample, minimal-shell and app tests. So taking the lock at startup conflicts with nothing in the product, and
+  `org.eclipse.core.resources` ships in it, pulled in by the EMF example editor. Also green: the integration
+  module, 1523 tests, 0 failures, 59 skipped.
+
+**One check failed first, and it was right.** `check-split-packages.py` refused the new test: it imported
+`org.eclipse.osgi.service.datalocation` without declaring it, reaching it through `org.eclipse.core.runtime`'s
+re-export, which ADR 0010 rules out. Declared in the test bundle's `Import-Package`; the lint is green over 12
+bundles and a Tycho resolve passed after the change. The minimal shell's manifest also gained an explicit
+`org.eclipse.jface.dialogs` for its new dialog, for the same reason.
+
+**What this cannot say.** Neither product has run this on Windows, where Equinox locks through the same
+`FileChannel` call but the OS semantics differ. The dialog itself was never seen: under xvfb the evidence is the
+console line and a process that did not exit, not a screenshot. Nothing tests the `IOException` branch. And this
+changes behaviour on purpose: a second copy launched without `-data`, which used to start and share, now refuses.
+Anyone who relied on that, for example to look at two workbenches on one machine, now needs `-data` for the second.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 3 ledger entries ago.
+
+## 2026-11-17 — An editor's edits never reached its own project space: the author's reorder, undone after commit
+
+**The report, from Windows, with two workbenches on one machine.** The first workbench loaded the Gutenberg
+Library, shared it, reordered its writers by drag-and-drop and committed. The second, in a fresh workspace,
+connected and checked it out. Both showed `[HEAD, BASE] v1`, and the writers were in different orders.
+
+**Which side was wrong took the original data to settle, and it was the opposite of the first guess.** The
+bundled `gutenberg.library` starts *Laura F., L. Adams, Kathleen Thompson, Arthur, Robert Ranke, Horatio, …*,
+which is exactly the **first** workbench's list after its own commit. The second's list was that order plus the
+three moves the user made. So the server and the checkout were right. It was the **author** whose editor showed v0
+while labelled v1.
+
+**What it was not, checked before it was found.** A probe drove 1,500 random reorder sequences through the editor's
+real recording paths: raw `EList.move`, `MoveCommand`, multi-writer `DragAndDropCommand`, and the
+`CommandStackChangeRecorder` over a `VellumCommandStack` with random undo and redo. It applied what was recorded,
+canonized, to a copy of the starting project. All of them reproduced the editor's order, 297 of 300 runs per path
+having actually reordered something. The JSON wire codec and `BinaryVersionCodec` both round-trip a move's two
+indices, and `Canonization` only cancels exact inverses. Recording, replay and transport were sound, and that is
+what pointed past them.
+
+**The cause.** `VellumLiveResource` materializes the space's project into an EMF resource, a **copy**, and records
+edits with `ProjectSpace.record`. That method appends to the pending list and expects its caller to have applied
+the operation to the space's project already, so the project stays "base plus pending"; `recover` replays pending
+onto base for the same reason. `EmfModelMapper.addEmptyModel` follows that contract, apply then record. The editor's
+recorders only recorded, because they were written for the write-through `EmfProject`, where the EMF model *is* the
+project. So the pending list, and therefore the commit, carried every edit, while the space's own project never
+did. A commit advanced the space to v1 holding v0's content, and anything rebuilt from it, a reopened editor or a
+reload after an update, showed the edits undone. Nothing about moves: an attribute edit is lost the same way.
+`ReflectiveModelEditor` builds its resource the same way, as a copy, and had the same defect.
+
+**The fix.** Both recorders gain `appliesToTheSpace()`, off by default: when on, an operation is applied to the
+space's project before it is recorded. For the command-stack recorder that happens at the command flush, and a
+popped undo is also reversed on the space's project, because `dropLastRecorded` only removes the entry and the EMF
+undo reverted only the copy. All three workbench sites that edit a copy turn it on: `VellumLiveResource`'s two
+recorders and `ReflectiveModelEditor`'s. The default stays off because over an `EmfProject` it would apply every
+edit twice. The SDK's `EmfWorkspace` maps into a write-through resource and keeps the default;
+`EmfMetamodelBinding.liveRecorder` has no production caller, only the testkit's presence check, and keeps it too.
+
+**Reproduced before it was fixed, and the reproduction was wrong twice first.**
+`AnEditorsEditsReachItsProjectSpaceTest`, in the workbench: a `MoveCommand` and a `SetCommand` in the generated
+EXTLibrary editor, then the space's project materialized as a rebuilt editor would see it, then a real reopen.
+Against the unfixed workbench it failed with exactly the reported shape: editor `[w5:Writer5, w1:Renamed, w2…]`,
+space `[w1:Writer1, … w5:Writer5]`. Its first version read `references("writers")` and saw an empty list before
+any edit. In EXTLibrary, `writers` is a member of the `people` feature map, so the library carries no `writers`
+reference at all; that was the representation, not the defect. Its second version's debug edit did not compile,
+and the run reported the previous run's surefire XML, which reads exactly like a fresh failure. The test now
+materializes rather than reading the representation. `AnEditedCopyReachesItsSpaceTest` in
+`repository-clientkit-emf` pins both recorders on a plain containment list, the Gutenberg shape, including undo
+by pop and redo.
+
+**Falsified from a local commit, twice.** With the apply on record disabled in both recorders, both unit tests fail
+showing the space at the original order. With only the undo reversal disabled, only the undo assertion fails,
+showing the space still holding the edits after the editor undid them. Reverted from `HEAD`, then `install`ed,
+because `repository-clientkit-emf` is one of the jars the Tycho guard watches.
+
+**Verified:** `repository-clientkit-emf` 304 tests, 0 failures; the integration module 1523 tests, with
+`EmfDrivenConvergenceTest`, the write-through path that must not change, green; the workbench `clean verify` green,
+147 UI tests (146 plus the reproduction), 0 failures, 0 skipped. `ThePublishedApiMovesOnlyWhenSaidSoTest` failed
+first, correctly: 2 additions and 0 removals in `repository-clientkit-emf`, the two `appliesToTheSpace()`
+methods. Re-baselined in the generated half only; the diff is those two lines.
+
+**What this cannot say.** The user's workspace still holds the damage: its local copy is at v1 with v0's content,
+and nothing here repairs it. A fresh checkout, or reverting the local project, is the way back. Nothing here ran
+two workbenches against one server, so the user's exact sequence is covered by the reproduction's two halves
+(editor, then space and rebuild) and not end to end. Applying on the UI thread now mutates the space's project
+there too; whether that races a background update was already a question for `record` and is not newly tested.
+And none of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 4 ledger entries ago.
+
+## 2026-11-17 — The reported reorder, end to end, by a native drag that checks where it drops
+
+The previous entry left the user's sequence covered in two halves and not end to end. The new
+`ADraggedReorderSurvivesCommitAndCheckoutTest` drives it in one workbench against a live in-process HTTP server. It
+shares a four-book library, then drags the last book above the first with real pointer input in the generated
+editor, through EMF's own `EditingDomainViewerDropAdapter`. It commits through the Commit dialog and then reads
+both sides. The server's checkout is what the second workbench received; the author's project space and a reopened
+editor are what the author saw. Books in `Library.stock`, not writers: EXTLibrary's `writers` is a feature-map
+member, and `stock` is the plain containment list the Gutenberg writers are.
+
+**The drag went into `NativeInput`, guarded at both ends.** The press is guarded like a click: nothing is pressed
+until the source is under the pointer. Before the release it asks the target's own SWT `DropTarget` whether the
+drag is over it. If not, it moves back, releases on the dragged item and fails. A drag that ends over another
+window would drop into that window, which is the half of a drag a click does not have.
+
+**Two things about native input on GTK were found by measuring, not by reading.**
+
+- **`Display.post` cannot drag on GTK.** The first run timed out with the order unchanged. A trace of the tree's
+  own events read `MouseDown`, twelve moves with **button 1 up**, `MouseUp`, and no `DragDetect`. SWT 3.131's
+  `post` was disassembled to confirm it: on GTK it queues a client-side `GdkEvent` (`gdk_event_put`), which is
+  enough for a click and never changes the X server's button state. On GTK the drag now goes through
+  `java.awt.Robot`, which is XTest. Everywhere else it stays on `post`, which on Windows is `SendInput` and does
+  hold the button. A machine that cannot make a `Robot` skips, as one that refuses `post` already did.
+- **Mid-drag, `getCursorControl()` is the wrong question.** With the drag squarely over the tree it answered "no
+  control of this workbench", so the first release check refused a correct drag. The toolkit holds the pointer
+  grab and the drag icon sits under the cursor. The drop target's `dragEnter`/`dragOver`/`dragLeave` are the
+  toolkit's own statement of where a drop goes, so the release asks that. The release message also stopped
+  offering the foreground advice on that null alone: it fired on a run where nothing covered the workbench.
+
+The event trace stays in the test's failure message, because "the drag did nothing" has five causes that look
+identical from the model.
+
+**Falsified from a local commit, three ways, each reverted from `HEAD`.**
+
+- With `appliesToTheSpace()` removed from `VellumLiveResource`, the test fails at the author's project space,
+  `[b1, b2, b3, b4]` against the committed `[b4, b1, b2, b3]`. The server assertion before it passed. That is the
+  user's report reproduced end to end: the server right, the author's side reverted.
+- With the release aimed 30 px left of the editor's tree, the drop-target check refuses with its message.
+- A probe in that same injection, catching the refusal, read the order still `[b1, b2, b3, b4]` and the pointer
+  back at the start. The trace showed `dragLeave`, re-entry, then `drop('Book b4' at 0.50, detail=0)` and
+  `dragFinished(doit=false)`. So "released back at the start, a no-op drop onto the dragged item" is measured,
+  not assumed.
+
+**Verified:** the workbench `clean verify` green, 148 UI tests (147 plus this), 0 failures, **0 skipped**, so
+the drag ran and was not probed away. The other four native tests passed alongside it.
+`DisplayThreadTransportCallsTest` passed 9 tests.
+
+**What this cannot say.** It is one workbench, not two. The second workbench's view is the server's checkout read
+directly, which is what a checkout receives, but no second UI rendered it. The drop position is EMF's "insert
+before" by row fraction under GTK's row geometry; Windows rows are shorter, and the 2 px offset has not been
+checked there. The `Robot` branch is GTK-only and has run only under Xvfb. A desktop GTK session with display
+scaling may place Robot's pixels differently from SWT's points, and nothing here measured that. None of it has run
+on Windows, where `post` is the path and the drop-target release check is new.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 5 ledger entries ago.
+
+## 2026-11-17 — The SDK's editing session had the same copy defect, and its SWT tests had never run on Linux
+
+The workbench's copy defect was looked for in the other places that record an editor's edits over a materialized
+copy. There are three: `VellumLiveResource` and `ReflectiveModelEditor`, fixed in `03250721`, and
+`VellumEmfEditingSession` in `vellum-sdk-emf-swt-editor`. That is the SDK's reusable editing core for SWT editors
+outside RCP, and its javadoc calls itself "exactly this wiring". Its `open()` materializes
+`domainOnly(space.project())` into a fresh resource and installed a recorder that only recorded. So an editor built
+on it committed correctly and left its own space at the old content: the user's report, in the SDK.
+
+**The fix is narrow on purpose.** `open()` makes the copy itself, so it is the one path that knows it is a copy, and
+it now asks the recorder to apply. The public constructor still only records. Its two test fixtures pair a populated
+resource with an *empty* space, a state no real caller produces, and applying there would act on elements the space
+does not hold. Deciding for every caller is the next entry's work, which replaces this flag.
+
+`AnOpenedSessionsEditsReachItsSpaceTest` goes through `open()` from a real `WorkspaceView`. It moves a book, renames
+one, undoes both and redoes the move, and after each step compares the editor's resource with one rebuilt from
+`space.project()`. Falsified from a local commit with `open()` passing `false`: it fails after the edits, the space
+reading `[b1:Book1, b2:Book2, b3:Book3]` against the editor's `[b3:Book3, b1:Renamed, b2:Book2]`. Reverted from `HEAD`.
+
+**The SWT smoke tests had never run on Linux, and still did not see it.** `-Pswt` hard-coded the **win32** SWT
+fragment, while the note above that dependency said gtk, since the module was added. On Linux SWT looked for
+`libswt-win32`, and all 13 SWT tests skipped as "native library unavailable", an honest skip with the wrong cause. The
+dependency now names the root POM's `${swt.fragment}`, the per-platform property `com.vellum.rcp.ui` already uses and
+`TheSwtFragmentIsChosenPerPlatformTest` guards (6 passed). A first draft added four profiles of its own to this
+module, duplicating the root's, and was withdrawn when that test turned up in a search. Two provisioning facts for
+`-Pswt` on a fresh container: `vellum-sdk-emf-swt-editor/mirror/install-emf-ui.sh` must run first, because
+`emf.edit.ui` and `emf.common.ui` are p2-only, and the first run must be online for the Platform UI jars. With both
+done, 19 tests run with 0 skipped. Then the fix was disabled and the 13 SWT tests run alone: **all passed**, including
+the ones that share, commit and sync through `open()`. They check what was recorded and committed, never what the
+space holds, so only the new test sees this defect.
+
+**What this cannot say.** No gate runs `-Pswt`: no workflow names it, so the 13 SWT tests stay outside CI with or
+without the fragment fix. On Windows the root's profile resolves the same win32 fragment the hard-coded line did, but
+that has not been run there either. `TheSwtFragmentIsChosenPerPlatformTest` reads only the root POM, so it did not
+catch a module naming a fragment outright, and it still would not. And the constructor still records over whatever
+it is given without applying.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 6 ledger entries ago.
+
+## 2026-11-17 — Copy or write-through is now the recorder's call, and a contract holds every editor to it
+
+The previous two entries fixed the same defect in three editors, two by an opt-in (`appliesToTheSpace()`) and one by
+a flag its `open()` set. The opt-in was the defect's real enabler. Whether a recorder's model *is* its space's
+project is a fact about two objects, yet each integrator was asked to know it, and one of three did not. Nothing
+failed when it was missed.
+
+**The recorders decide.** `NotificationChangeRecorder.recordsOverACopy(space)` asks whether the space's project is an
+`EmfProject` backed, by identity, by the resource the recorder watches (`EmfProject.isBackedBy`, package-private).
+If so, it only records. Otherwise it applies each edit to the space's project before recording it, and
+`CommandStackChangeRecorder` also reverses an undo it pops. It is asked at each record, not at install, because the
+supplier may hand back a different space after a checkout. `appliesToTheSpace()` is gone from both classes, and the
+three editors construct their recorders plainly. `ThePublishedApiMovesOnlyWhenSaidSoTest` reported exactly those two
+removals and no additions, re-baselined in the generated half. Neither method was ever released.
+
+The rule was checked against every production construction before it was trusted. All eight recorder sites in the
+two sample tours are write-through, so their behaviour is unchanged by construction. `ProjectSpace.project()` returns
+the project itself, never a wrapper, so the identity test cannot be fooled by decoration. Twelve test files pair a
+hand-built resource with an *empty* `InMemoryProject` space, a state no production caller reaches. They now apply
+their edits to that space, and all 304 pre-existing `repository-clientkit-emf` tests still passed, because
+`AttributeOperation.apply` and its siblings skip an element the project does not hold. That silent skip is older
+than this change; it is why these fixtures were unaffected, and it is not a guarantee about anything else.
+
+**The shared building block was not built.** What the three editors still share is one line,
+`toResource(domainOnly(space.project()), …)`, plus `install`. Everything around it differs:
+
+- the live resource fills itself, re-resolves its space per edit and swaps recorders when an editor binds;
+- the reflective editor materializes off the UI thread;
+- the session builds its own editing domain.
+
+With the decision inside the recorder, none of that wiring can reintroduce the defect, so a class over it would be
+an abstraction over one line. The recommendation that offered it was written before the decision moved.
+
+**The contract.** `EditedModelReachesTheSpaceContract` in `repository-clientkit-testkit` is framework-neutral. An
+implementation supplies an editor over a fresh space, what it shows, two edits through its own path, undo and redo.
+It compares with `ProjectDigest.differences`, which keeps list order. It runs six times: both recorders over a copy
+and over a write-through `EmfProject` (`RecordersKeepTheirSpaceTest`, four `@Nested` runs), and the SDK session
+through `open()` (`AnOpenedSessionsEditsReachItsSpaceTest`, rewritten onto it). It checks that each edit changes the
+model, that the space agrees after every step, and that the round trips hold: two undos restore the original, and a
+redo reproduces the edit.
+
+**Falsified both ways from a local commit, each reverted from `HEAD`.**
+
+- With the decision forced to "write-through" (the original defect), 8 of the module's 320 tests failed. Those were
+  all six copy-run contract tests plus the two older unit tests; every write-through run passed. Installed into
+  `~/.m2`, the same injection failed the SDK session's contract 3 of 4, the fourth being the non-vacuity check,
+  which should pass. Re-installed after the revert.
+- With it forced to "copy", every edit over a write-through model applies twice. The first version of the contract
+  caught that in one test per write-through run, and only through the undo round trip, behind a message that blamed
+  the undo. Over write-through the space and the editor are one object, so the agreement checks cannot fail. The
+  forward edits, a reorder and a rename, are idempotent when applied twice. It was the only test of 320 that noticed.
+  The contract now names that reading and adds the redo round trip; re-injected, three tests fail.
+
+**Verified:**
+
+- the default reactor's tests: 4653 tests, 0 failures, including `EmfDrivenConvergenceTest` and the four sample
+  tours. Its 11 errors were the two workbench-bytecode scans refusing stale output, which is their job;
+- the workbench `clean verify`: 148 UI tests, 0 failures, 0 skipped, the end-to-end drag test among them, now on
+  detection rather than the opt-in;
+- then those scans: 11 passed;
+- the SDK module with `-Pswt` under Xvfb: 22 tests, 0 skipped;
+- the docs-tagged tests.
+
+The onboarding note's recorder-wiring section now names the copy case and the contract.
+
+**What this cannot say.** The detection recognises one write-through shape, `EmfProject`. A future write-through
+`Project` of another kind would be read as a copy and get every edit applied twice; the contract's round trips would
+catch that only if someone runs it against that editor. The workbench editors are not contract runs: Tycho tests are
+JUnit 4, and they stay covered by their own two tests. The JSON-LD recorders were not examined for the same shape.
+None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 7 ledger entries ago.
+
+## 2026-11-17 — The JSON-LD side has no copy defect; the search for it found a double apply and a third recorder
+
+Asked whether the JSON-LD recorders have the editor copy defect: they cannot, because there are none. Both JSON-LD
+bindings, `JsonLdMetamodelBinding` and `RubricMetamodelBinding`, answer `liveRecorder` with `Optional.empty()`
+("snapshot-diff fidelity"). `JsonLdEditor`, the change-capturing editor, edits the `Project` it is given in place and
+keeps its own operation list. Its javadoc leaves the `ProjectSpace` "layered above, not modeled here", and no main
+code layers it: nothing outside the class constructs it, and its operations leave only through `changePackage()`.
+`RubricEditor` wraps it with checks and adds no recording. The defect needs an editor that records into a space
+from a copy, and no JSON-LD code records into a space at all.
+
+**The question was answered by inventory, and the inventory found two things.** Every main-code call that records
+into a `ProjectSpace` was listed and read for what it assumes about the space's project. Most apply before they
+record, or are handed an already-applied edit by design: `WorkspaceSession.recordAll` in the merge core,
+`DirectoryFacade.applyRecord`, `ProjectSpaceFileNodeStore.replace`, `ApiChangeRecorder`, `EmfModelMapper`. The merge
+core's `reconcile` records "log only" after `Merger.merge`, which is right, because the merger mutates the project it
+is handed. Two were not right.
+
+**`InMemoryVellumConnection` applied every incoming change twice when it met local edits.** Its merge passed
+`space.project()` to `Merger.merge`. Phase 2 of that merge rewinds the local edits, applies the incoming span and
+re-applies the kept local edits, all on that project. The connection then applied the incoming span again. `update()`
+routes *every* update with local edits through that merge, the conflict-free auto-merge included. A rename survives
+a double apply; an added element does not. B renamed its library locally and pulled A's new book, and B's space held
+`books = [b1, b2, 75b6…, 75b6…]`. This is the SDK's in-memory connection, which its shell and SWT tests run on.
+
+`AnUpdateOverLocalEditsAppliesTheIncomingOnceTest` pins it, and its first version **passed against the defect**. It
+read titles from an EMF rebuild of the space, and an EMF containment list is unique, so the rebuild collapsed the
+duplicate id and showed the book once. That is also why no editor ever displayed it. The test now compares the raw
+project with "server head plus B's pending" by `ProjectDigest.differences`, and failed against the unfixed code on
+`lib.references`. The fix removes the second apply. A merge that did not complete now refuses: the merger leaves the
+workspace untouched on abort, and the old loop would then have landed the incoming span over unrewound local edits.
+Falsified from a local commit by restoring the loop; the test fails. Reverted from `HEAD`. The SDK's 11 shell SWT
+tests, which resolve conflicts through this method, passed both before and after; their incoming edits are renames.
+
+**`TransactionalChangeRecorder`, the third EMF recorder, still only recorded.** The previous entry made "copy or
+write-through" the recorders' own call and covered two of three; this one was missed because the earlier search
+looked for the other two classes' constructors. It has no production users, but it is published and its javadoc
+presents it as one of "the trio" an integrator chooses from. It now applies over a copy by the same rule. That rule
+lives once, as `EmfProject.writesThrough(space, resource)`, package-private, and all three recorders call it. The
+contract gained two runs, copy and write-through, driven as an EMF Transaction domain drives the recorder: one
+`recordTransaction` per committed transaction, here per command, undo or redo. With the apply removed, the copy run's
+three agreement tests failed and its own six existing tests passed, so only the contract sees it.
+
+**Verified:**
+
+- the default reactor with tests and install: 4662 tests, 0 failures, 0 errors, 82 skipped as before. This run
+  included `EmfTransactionRecordingExampleTest`, `EmfDrivenConvergenceTest`, the bytecode scans on fresh output and
+  the published-API guard, unchanged because the new method is package-private;
+- the SDK module with `-Pswt`: 23 tests, 0 skipped;
+- `repository-clientkit-emf`: 328 tests;
+- the docs-tagged tests.
+
+**What this cannot say.** The workbench was not re-run: its sources did not change, and the two recorders it uses
+behave identically, their rule moved into `EmfProject` unchanged. The inventory covered Java main code. The
+browser-side TypeScript engine (`vellum-client-web`) has its own workspace and was not read. `JsonLdEditor` over a
+copy is still possible for a future caller. It would then hold the edit in the copy and the operations in its list,
+and whoever records them into a space must apply them too, which nothing enforces. And none of it has run on
+Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 8 ledger entries ago.
+
+## 2026-11-17 — The browser client's workspace has neither defect: checked by path, then by the parity harness
+
+Asked whether the browser client has the editor copy defect: no, and it was checked for the double apply the
+previous entry found in the SDK's in-memory connection too. Read at commit `8ec204f1`.
+
+**Every edit goes through one engine verb that applies, then records.** The three adapters (React, Svelte, Vue) edit
+through `WorkspaceFacade.edit(ops)`. That reaches `WorkspaceHost.record` in the worker, which calls the engine's
+`recordAll` and then appends exactly those operations to the durable OPFS log. The shipped engine is
+`vellum-engine-mergecore`, transpiled from Java. Its `WorkspaceSession.recordAll` applies each operation to
+`projectSpace.project()` and then records it. No JavaScript code records into the engine any other way:
+`diag/recorder.ts` records network diagnostics, not operations. `vellum-engine-web`, the earlier J2CL engine, is
+superseded and does not build, and was not read.
+
+**Merges apply the incoming span once.** `WorkspaceSession.reconcile` hands `projectSpace.project()` to
+`Merger.merge`, which lands the merged state on it, then clears pending and records `mergedPending` "log only". That
+is the shape `InMemoryVellumConnection` was corrected to in `8ec204f1`; the browser had it right already.
+
+**A reload is where a browser could reach the same state by another route, and it does not.** The host persists
+the snapshot as `session.baseProject()`, not the working `project()`. Every write goes through `flush()`, which
+rewrites the log from `pending()` after clearing it. On reopen, the log is replayed onto that snapshot through
+`recordAll`. If the snapshot were the working state, a reload would apply every pending edit twice; if the replay
+only recorded, a reload would be the copy defect. Neither is the case. `baseProject()` is derived by reversing the
+pending operations on a copy of the working project, so reload correctness rests on every reverse being exact.
+
+**That rests on a test, not on reading.** The host's own vitest suite runs on `FakeBundle`, whose operations are
+symbolic, so it proves the plumbing and not the reversal. The browser-storage tier's two recovery scenarios
+(cross-tab, single-writer) both commit before the tab is released, so they recover with nothing pending. The test
+that covers it is `vellum-engine-mergecore/parity/run-parity-store.mjs`, on the real transpiled engine. Per golden
+fixture it runs open, record, update and flush, reopens a fresh host over the same stores, and refuses
+`reopen≠working`. Run here: **32/32 passed**. Counted from the goldens rather than assumed, **22** of the 32 reopen
+with pending edits still in place, including all three reorder families. So the reversal-derived snapshot with
+non-empty pending is exercised on the operation shape the original report was about.
+
+The testkit's `MemoryWorkspaceSession`, the engine double the adapters are tested against, cannot have the defect by
+construction. It stores base and pending separately and derives the working project on every read, and a merge moves
+its base forward by the incoming span once.
+
+**What this cannot say.** The adapters' own display state was not audited. Whether each one re-reads the project
+after a merge or a revert is a staleness question for the UI, not this defect, and nothing here answers it.
+`run-parity-store.mjs` reopens once per fixture after an update. It never reopens a workspace whose pending list was
+built by edits alone with no update in between, though the cross-tab tier's committed recovery and the reopen test
+above bracket that case. Reverse exactness is proven for the 32 fixtures' operation shapes, not in general. And none
+of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 9 ledger entries ago.
+
+## 2026-11-17 — The example editors never showed a remote commit; the bindings missed a merge on failure and two merging verbs
+
+Asked whether the browser adapters refresh their display after a merge. Three defects, in order of reach. The first
+was the largest and was not about the adapters' code at all.
+
+**All three example apps' offline editors stayed at their old base when another client committed.** On a version
+event, `EditPanel` in the React, Svelte and Vue examples called `refresh()`. That re-reads the engine. Nothing ran
+`update`: not the panel, not `useEngineWorkspace`, not the worker, which has no auto-update of its own. So the engine
+never moved, and the re-read showed the same base. Each panel's comment said "pull the engine forward". The source of
+the mistake is the advice, which all three adapters' JSDoc and READMEs gave as "call `refresh` (or `update`)", as if
+the two were alternatives.
+
+Three things had let it stand, and each is worth knowing:
+
+- The React example's unit test used a fake whose `advanceRemotely` moved the **engine's** base itself, "as a real
+  `checkout`/`update` would", so `refresh()` found the new state.
+- The Svelte and Vue examples had no remote-event test.
+- `run-spa-two-client.mjs`, the real two-browser tier, asserted client B's **History** and **Head** fields. Those are
+  online reads the detail panel re-fetches on every event, and it never looked at B's offline editor.
+
+A probe added to that runner read B's editor at **`base v0`, value `orig`**, five seconds after B's History showed
+`v1`, while the run printed "client B auto-advanced". The panels now call `update`. The React fake now moves only on
+`update`, and the Svelte and Vue tests gained the same fake and test. The runner gained two checks on B's editor, its
+base and its value. Its floor moved 5 → 7, and the map's row and total moved 244 → 246, together with the arithmetic in
+the same cell. `ci-tiers.test.ts` caught the total when only the row had moved, which is that guard doing its job.
+The arithmetic was moved on the reasoning that no test read it, and that was wrong: `BrowserTierCountsTest` reads
+it. The proof was the falsification manifest, whose `browser-total-is-what-ci-runs` row anchored on the old text and
+failed `FalsificationManifestTest`. The row moved with the line, and replaying it went red for its stated reason.
+
+**The bindings refreshed only on success.** `useWorkspace` (React, Vue) and `workspaceStore` (Svelte) re-read after a
+verb resolved, and not after it rejected. `facade.sync` is `update` and then `commit`. `host.commit` rejects on a stale
+base (`ConflictError`) and on any network or validation failure. So `sync`, and `commitWithRebase` after a conflict
+retry, can merge into the workspace and then reject, leaving the display on the pre-merge state while the engine had
+moved. Each binding's `run()` now also refreshes after a failure, best-effort, so a failed re-read cannot replace the
+verb's own error.
+
+**Two merging verbs were not wrapped.** `resolve`, which finishes an aborted update by re-merging, and `mergeFrom`,
+which lands a merge commit and then pulls it in through `update`, both change the local workspace. Neither was on any
+binding, so an app calling them through the facade got no refresh. All three bindings now wrap both. The adapters'
+surface is not pinned by a published-API guard; this adds two verbs and removes none.
+
+**Falsified, each from a backup taken immediately before injecting, each restored and proved with `cmp`.** The work
+was uncommitted because the fix and its tests were one change.
+
+- Each of the three panels with its old `refresh` call fails its unit test; with `update` they pass.
+- The React panel with `refresh` against the real two-browser runner: the five original checks **passed** and only
+  the two editor checks failed. That runner rebuilds the SPA from source, so its `dist` held the injection
+  afterwards. It was rebuilt from the restored source, and a grep found no injected text left in it.
+- The binding tests are new and assert the refreshed state after a merge-then-reject, `resolve` and `mergeFrom`.
+
+**Verified:** the five dists rebuilt in dependency order, and `staleArtifacts` printed `[]`. The binding suites pass:
+React 16, Svelte 18, Vue 18. Through the runner, `web-ci` passed 19 of 19 checks and `browser-e2e` 17 of 17, nothing
+skipped; the second covers the live Svelte and Vue binding tiers and the conflict SPA. The docs-tagged tests passed.
+
+**What this cannot say.** Only the React example has a real-browser two-client tier. The Svelte and Vue panels are
+held by unit tests over a fake, now an honest one. `revert` and `checkoutVersion` change the workspace and are still
+not wrapped; neither is a merge, and an app that calls them must refresh. The bindings do not hook `AutoUpdater`'s
+`onUpdate`, so an app running one must call `refresh` from that callback. And none of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 10 ledger entries ago.
+
+## 2026-11-17 — `revert` and `checkoutVersion` are wrapped in the bindings too
+
+The previous entry left `revert` and `checkoutVersion` unwrapped, so an app calling them through the facade got no
+refresh. Both are now on all three bindings (`useWorkspace` in React and Vue, `workspaceStore` in Svelte). They run
+through the same `run()` as every other verb: busy, error, a refresh after success, and a refresh after a refusal,
+such as `checkoutVersion` over a workspace that already exists. The verb lists in each binding's JSDoc and README
+name them.
+
+Each suite gained one test: an edit, then `revert` must leave the display with nothing pending, and then
+`checkoutVersion("v7")` must leave it at `v7`. Falsified twice from a local commit, reverted from `HEAD` each time:
+with `revert` sent straight to the facade, bypassing `run()`, that test failed in all three suites and nothing else
+did; with `checkoutVersion` bypassed instead, the same.
+
+**Verified:** React 17, Svelte 19 and Vue 19 tests, and all three typecheck. The five dists were rebuilt in order and
+`staleArtifacts` printed `[]`. Through the runner, `web-ci` passed 19 of 19 checks. In real Chromium,
+`run-adapters-live` passed 10/10 and `run-adapters-online` 6/6, the only real-browser coverage of the Svelte and Vue
+bindings, and `run-spa-two-client` 7/7.
+
+**What this cannot say.** No real-browser tier calls either new verb; they are held by the unit tests over each
+suite's fake. `forget` is still unwrapped, and deliberately: it releases the session, so a refresh after it would
+read a workspace that is gone and turn a successful forget into a rejected verb. An app that forgets passes the
+binding a new facade or `null`, which resets it. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 11 ledger entries ago.

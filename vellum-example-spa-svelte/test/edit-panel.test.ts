@@ -36,6 +36,22 @@ class FakeFacade {
     return { phase: "commit", commit: { status: "COMMITTED", version: this.version } };
   }
   async refresh(): Promise<void> {}
+  /** A commit another client made, waiting on the server until this engine pulls it. */
+  private remote: { version: string; base: unknown } | null = null;
+  /** Another client's commit lands on the **server**; this engine moves only when something calls `update`. */
+  commitRemotely(version: string, base: unknown): void {
+    this.remote = { version, base };
+  }
+  pulled = 0;
+  /** Pulls a waiting remote commit into the engine, as the real `update` does. */
+  async update(): Promise<{ status: string; version: string }> {
+    this.pulled++;
+    if (!this.remote) return { status: "UP_TO_DATE", version: this.version };
+    this.version = this.remote.version;
+    this.base = this.remote.base;
+    this.remote = null;
+    return { status: "MERGED", version: this.version };
+  }
 }
 const asFacade = (f: FakeFacade) => f as unknown as WorkspaceFacade;
 
@@ -55,6 +71,26 @@ describe("stringTargets", () => {
 });
 
 describe("EditPanel", () => {
+
+  it("pulls a remote commit into the editor when its version event arrives", async () => {
+    // The panel used to call refresh(), which only re-reads the engine; a remote commit has not moved the engine, so
+    // the real app's editor stayed at the old base. This fake moves only on update(), as the real engine does.
+    const facade = new FakeFacade(project);
+    const event = (version: string) => ({ projectId: "p", branch: "trunk", version });
+    const { rerender } = render(EditPanel, { props: { facade: asFacade(facade), remoteEvent: event("v0") } });
+    await waitFor(() => expect(screen.getByText(/base v0/)).toBeDefined());
+
+    facade.commitRemotely("v1", {
+      elements: [{ id: "book", attributes: { title: { k: "s", v: "from-another-client" }, isbn: { k: "i", v: 5 } } }],
+    });
+    await rerender({ facade: asFacade(facade), remoteEvent: event("v1") });
+
+    await waitFor(() => expect(screen.getByText(/base v1/)).toBeDefined());
+    await waitFor(() =>
+      expect((screen.getByLabelText(/new value/i) as HTMLInputElement).value).toBe("from-another-client"),
+    );
+    expect(facade.pulled).toBeGreaterThan(0);
+  });
   it("records an edit and then commits it with rebase", async () => {
     const facade = new FakeFacade(project);
     render(EditPanel, { props: { facade: asFacade(facade) } });

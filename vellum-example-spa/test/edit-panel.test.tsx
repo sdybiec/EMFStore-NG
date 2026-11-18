@@ -27,11 +27,15 @@ class FakeFacade {
     this.calls.push("edit");
     this.pendingOps.push(...ops);
   }
-  /** Simulate a remote commit landing: the engine's base (and materialized value) advance out of band, as a real
-   *  `checkout`/`update` would move them after another client committed — so a subsequent `refresh()` reads the new state. */
-  advanceRemotely(version: string, title: string): void {
-    this.version = version;
-    this.title = title;
+  /** A commit another client made, waiting on the server until this engine pulls it. */
+  private remote: { version: string; title: string } | null = null;
+  /**
+   * Simulate another client's commit: it lands on the **server**, and this engine does not move until something
+   * calls `update`, as in the real engine. This fake used to move the engine's base itself, "as a real update would",
+   * which let a panel that only called `refresh()` pass this test while the real app never showed a remote commit.
+   */
+  commitRemotely(version: string, title: string): void {
+    this.remote = { version, title };
   }
   async commitWithRebase(_m: string, _p?: string): Promise<{ phase: string; commit: { status: string; version: string } }> {
     this.calls.push("commitWithRebase");
@@ -39,10 +43,16 @@ class FakeFacade {
     this.version = "v1";
     return { phase: "commit", commit: { status: "COMMITTED", version: "v1" } };
   }
-  // Unused by EditPanel but part of the facade surface.
+  /** Pulls a waiting remote commit into the engine, as the real `update` does. */
   async update(): Promise<unknown> {
-    return { status: "UP_TO_DATE", version: this.version };
+    this.calls.push("update");
+    if (!this.remote) return { status: "UP_TO_DATE", version: this.version };
+    this.version = this.remote.version;
+    this.title = this.remote.title;
+    this.remote = null;
+    return { status: "MERGED", version: this.version };
   }
+  // Unused by EditPanel but part of the facade surface.
   async commit(): Promise<unknown> {
     return { status: "NOTHING_TO_COMMIT", version: this.version };
   }
@@ -84,23 +94,24 @@ describe("EditPanel", () => {
     await waitFor(() => expect(screen.getByText(/base v1/)).toBeDefined());
   });
 
-  it("auto-refreshes the working state when a remote version event arrives", async () => {
+  it("pulls a remote commit into the editor when its version event arrives", async () => {
     const facade = new FakeFacade();
     const event = (version: string) => ({ projectId: "p", branch: "trunk", version });
     const { rerender } = render(<EditPanel facade={asFacade(facade)} remoteEvent={event("v0")} />);
     await waitFor(() => expect(screen.getByText(/base v0/)).toBeDefined());
     expect((screen.getByLabelText(/New value/) as HTMLInputElement).value).toBe("orig");
 
-    // Another client commits: the head advances and the engine's base/value move to it out of band.
-    facade.advanceRemotely("v1", "from-another-client");
-    // The version event for the new head arrives → EditPanel pulls the engine forward (ws.refresh), no reload.
+    // Another client commits: the server's head advances; this engine has not moved.
+    facade.commitRemotely("v1", "from-another-client");
+    // The version event for the new head arrives → EditPanel pulls it into the engine (ws.update), no reload.
     rerender(<EditPanel facade={asFacade(facade)} remoteEvent={event("v1")} />);
 
     await waitFor(() => expect(screen.getByText(/base v1/)).toBeDefined());
-    // The refreshed working state re-seeds the editor with the new server value.
+    // The pulled working state re-seeds the editor with the new server value.
     await waitFor(() =>
       expect((screen.getByLabelText(/New value/) as HTMLInputElement).value).toBe("from-another-client"),
     );
+    expect(facade.calls).toContain("update");
   });
 
   it("disables Record when the value is unchanged and Commit when nothing is pending", async () => {

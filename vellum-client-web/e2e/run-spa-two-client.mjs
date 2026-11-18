@@ -142,6 +142,15 @@ try {
   result.bHistoryLatest = true;
   await b.page.locator(".rubric").getByText(head, { exact: false }).first().waitFor({ timeout: 20000 });
   result.bHeadAfter = await b.page.locator(".rubric").innerText().catch(() => "");
+
+  // B's OFFLINE EDITOR must follow too, and it is a different claim from the two above. History and Head are online
+  // reads the detail panel re-fetches on every event; the editor is the offline engine, which moves only when the app
+  // runs `update`. This runner checked only the online panels, and passed while all three example apps' editors
+  // called `refresh` on the event and stayed at the old base: a probe added here read B's editor at `base v0`, value
+  // `orig`, five seconds after its History showed v1. Recorded rather than thrown, so every check still prints.
+  result.bEditorBase = await b.page.locator(".editor h3").getByText(new RegExp("base\\s+" + escapeRegExp(head)))
+    .waitFor({ timeout: 20000 }).then(() => true, () => false);
+  result.bEditorValue = await b.page.getByLabel("New value").inputValue().catch(() => null);
 } finally {
   await browser.close();
   server.kill();
@@ -153,16 +162,18 @@ const checks = [
   ["the committed head carries client A's edited value", result.title === "edited-by-A"],
   ["client B auto-updated live: its History shows A's committed version (SSE, no reload)", result.bHistoryLatest === true],
   ["client B's Head field re-fetched to A's committed version", typeof result.bHeadAfter === "string" && result.head && result.bHeadAfter.includes(result.head)],
+  ["client B's OFFLINE EDITOR pulled A's commit: its engine's base is A's version, not only the online panels", result.bEditorBase === true],
+  ["client B's offline editor shows A's edited value", result.bEditorValue === "edited-by-A"],
 ];
 console.log("\n=== assertions ===");
 // A count nobody reads is not a check. Proven necessary: truncating this list to a single entry left this
 // runner printing `1/1 checks pass` and exiting 0, with the success text below still claiming everything the
 // exercise covers. MINIMUM is the count this exercise had when the floor was written — adding checks never
 // trips it, losing them does. Raise it deliberately; never lower it to match a loss.
-const MINIMUM = 5;
+const MINIMUM = 7; // raised from 5 when the two offline-editor checks were added
 let exitCode = 0;
 if (checks.length < MINIMUM) {
-  console.log(`\nFAILED: only ${checks.length} check(s) were assembled; this exercise has 5. A shorter list\n` + "reports a shorter green, which is indistinguishable from a pass to anything reading the exit code.");
+  console.log(`\nFAILED: only ${checks.length} check(s) were assembled; this exercise has 7. A shorter list\n` + "reports a shorter green, which is indistinguishable from a pass to anything reading the exit code.");
   exitCode = 1;
 }
 for (const [name, ok] of checks) {
@@ -174,7 +185,8 @@ console.log(
   exitCode === 0
     ? `\ntwo-client live auto-update exercise: ${checks.length}/${checks.length} checks pass — two independent Chromium\n` +
         "clients opened the same project (each its own offline engine over its own OPFS), client A committed through the\n" +
-        "offline editor, and client B auto-advanced to A's version live over the version-event SSE stream — no reload ✓"
+        "offline editor, and client B auto-advanced to A's version live over the version-event SSE stream — its online\n" +
+        "panels and its offline editor both — no reload ✓"
     : "\nFAILED",
 );
 // The map publishes this tier's count; this is where the number that was published gets compared with the
