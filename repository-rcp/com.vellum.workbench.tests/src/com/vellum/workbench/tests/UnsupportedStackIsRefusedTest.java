@@ -11,7 +11,6 @@ import com.vellum.workbench.emf.VellumModelUri;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 
 import org.eclipse.emf.common.command.BasicCommandStack;
-import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
@@ -50,13 +49,18 @@ public class UnsupportedStackIsRefusedTest extends WorkbenchBotTest {
         GeneratedEditorOpenTest.provisionLocalModel(workspace, projectId);
 
         onUiThread((VoidResult) () -> {
-            // Materialize the live resource the way an editor's resource set does, without an editor.
+            // Materialize the copy an editor's resource set gets for a vellum: URI, without an editor. Built directly,
+            // not through the factory: with live spaces on, the factory lends the space's live model instead (slice 4),
+            // and this test is about the copy's refusal, which must hold in both modes.
             ResourceSet resourceSet = new ResourceSetImpl();
-            resourceSet.getResourceFactoryRegistry().getProtocolToFactoryMap()
-                    .put("vellum", new com.vellum.workbench.emf.VellumLiveResourceFactory());
-            Resource loaded = resourceSet.getResource(
-                    VellumModelUri.of(projectId, "Extended Library", EXTLibraryPackage.eNS_URI), true);
-            VellumLiveResource live = (VellumLiveResource) loaded;
+            VellumLiveResource live = new VellumLiveResource(
+                    VellumModelUri.of(projectId, "Extended Library", EXTLibraryPackage.eNS_URI));
+            resourceSet.getResources().add(live);
+            try {
+                live.load(java.util.Map.of());
+            } catch (java.io.IOException failed) {
+                throw new AssertionError("the copy did not load: " + failed.getMessage(), failed);
+            }
 
             UnsupportedCommandStackException refused = null;
             try {

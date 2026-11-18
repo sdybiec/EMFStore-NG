@@ -161,6 +161,7 @@ final class LiveModels {
         if (SHARED.containsKey(live)) {
             throw new IllegalStateException(openElsewhere(live, "the reflective editor"));
         }
+        healIfItsHolderIsGone(live);
         if (LENT.containsKey(live)) {
             throw new IllegalStateException(openElsewhere(live, "another generated editor"));
         }
@@ -206,6 +207,7 @@ final class LiveModels {
         if (live == null) {
             return null;
         }
+        healIfItsHolderIsGone(live);
         if (LENT.containsKey(live)) {
             return openElsewhere(live, generated ? "another generated editor" : "a generated editor");
         }
@@ -267,6 +269,31 @@ final class LiveModels {
                 }
             }
         });
+    }
+
+    /**
+     * Takes back a loan whose holder is gone. The close listener returns a loan when its editor closes, but it is
+     * registered on the page active at loan time, and a loan can have no editor at all: an editor the workbench
+     * restored before any page was active, or a caller that asked a resource set of its own for a {@code vellum:} URI.
+     * Such a loan would stand for the rest of the session and refuse every later open of the model. So before a loan
+     * refuses anything, it is checked: if no open editor's resource set holds the resource, it goes home.
+     */
+    private static void healIfItsHolderIsGone(Resource live) {
+        if (!LENT.containsKey(live)) {
+            return;
+        }
+        for (IWorkbenchWindow window : PlatformUI.getWorkbench().getWorkbenchWindows()) {
+            for (IWorkbenchPage page : window.getPages()) {
+                for (org.eclipse.ui.IEditorReference reference : page.getEditorReferences()) {
+                    if (reference.getEditor(false) instanceof IEditingDomainProvider provider
+                            && provider.getEditingDomain() != null
+                            && provider.getEditingDomain().getResourceSet() == live.getResourceSet()) {
+                        return; // its holder is open: the loan stands
+                    }
+                }
+            }
+        }
+        returnLent(live);
     }
 
     private static String openElsewhere(Resource live, String where) {

@@ -13,9 +13,12 @@ import com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject;
 import com.humanfactor.emf.repository.model.Project;
 import com.vellum.workbench.emf.ModelEditorOpener;
 import com.vellum.workbench.emf.ReflectiveModelEditorInput;
+import com.vellum.workbench.emf.VellumLiveResourceFactory;
+import com.vellum.workbench.emf.VellumModelUri;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.edit.command.SetCommand;
 import org.eclipse.emf.edit.domain.EditingDomain;
@@ -42,6 +45,10 @@ import org.junit.Test;
  * moves home when the editor closes. While it is lent the editor's objects are the space's, and an edit is recorded
  * once. A live model is edited in one kind of editor at a time, so that its edits have one recorder: the reflective
  * editor is refused while the model is lent, and the generated one while the reflective one holds it.
+ *
+ * <p>And a loan nobody returns does not stand: a resource set of no editor's borrows the model first, and the
+ * generated editor must still open, because a loan whose holder is not an open editor is taken back before it can
+ * refuse anything.
  */
 public final class AGeneratedEditorBorrowsTheLiveModelTest extends WorkbenchBotTest {
 
@@ -62,6 +69,16 @@ public final class AGeneratedEditorBorrowsTheLiveModelTest extends WorkbenchBotT
         });
         ResourceSet home = onUiThread((Result<ResourceSet>) live::getResourceSet);
         URI homeUri = onUiThread((Result<URI>) live::getURI);
+
+        // A stray borrower: a resource set of no editor's asks the factory, and nothing will ever close to return the
+        // loan. Before healing, it would have stood for the session and refused the generated editor below.
+        onUiThread((VoidResult) () -> {
+            ResourceSet stray = new ResourceSetImpl();
+            stray.getResourceFactoryRegistry().getProtocolToFactoryMap()
+                    .put(VellumModelUri.SCHEME, new VellumLiveResourceFactory());
+            stray.getResource(VellumModelUri.of(projectId, MODEL, EXTLibraryPackage.eNS_URI), true);
+            assertSame("the ground: a stray resource set borrowed the live model", stray, live.getResourceSet());
+        });
 
         // Borrowed: the generated editor's set holds the space's own resource, under the vellum: URI it asked for.
         IEditorPart generated = onUiThread((Result<IEditorPart>) () -> opened(() -> openGenerated(projectId)));
