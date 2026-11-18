@@ -39161,3 +39161,79 @@ fix it passes 2 of 2.
 - None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 37 ledger entries ago.
+
+## 2026-11-18 — The workbench's bytecode scans move to the end of the Tycho build
+
+A Windows checkout failed a plain `mvn install` with eleven errors, every one of them `CompiledOutput.requireFresh`
+refusing in `DisplayThreadTransportCallsTest` (9) and `SessionListenerCallbacksMarshalTest` (2). They named four
+workbench sources this branch had changed. The guard was right: the default reactor compiles no bundle, so it
+reached those scans with whatever the last Tycho build had left. The user's point was the build, not the guard.
+`mvn clean install` should work without the developer knowing that the default reactor reads output only the Tycho
+reactor produces, and in which order to run the two. Of the four options offered, the user chose to move the
+scans first and then prototype a single reactor.
+
+**What moved.** Everything in the default build that reads the Tycho bundles' compiled output:
+- `DisplayThreadTransportCallsTest` and `SessionListenerCallbacksMarshalTest`, with their three inventories, now
+  live in `repository-rcp/workbench-scan-tests`. That is a plain-Maven test module, listed **last** in the `tycho`
+  profile. Nothing declares the order as a dependency (the scans read `target/classes` by path), so declaration
+  order is what puts them after the bundles, and the POM says so where it lists the module.
+- The bundles' half of the ghost and missing-auxiliary checks. `NoCompiledClassOutlivesItsSourceTest` and
+  `EveryCompiledClassHasTheAuxiliariesItNamesTest` still glob the tree, but now leave out the modules
+  `repository-rcp` lists in its profiles. `WorkbenchOutputIsCompleteTest` runs the same checks over exactly those
+  modules, at the end of the build that compiles them.
+
+**One implementation, not two.** The ghost and auxiliary logic, and module discovery from POMs, moved into
+`repository-buildscan` as `CompiledOutput.ghosts`, `CompiledOutput.missingAuxiliaries` and `ReactorModules`. Both
+builds call the same code. `published-api.txt` is re-baselined with 0 removals and 5 additions, all in
+`repository-buildscan`, which is pinned and not promised.
+
+**What changed in what is asserted, which is the part to read.**
+- Absence is now a failure, where it used to be a skip. In the default build the workbench scans ran
+  `assumeTrue(workbench compiled)` and skipped, which was honest: that build compiles no bundle. At the end of the
+  Tycho build a missing bundle means the build is wrong, so both now assert it.
+- **`SessionListenerCallbacksMarshalTest` had run in no workflow.** rcp-resolve ran
+  `-Dtest=DisplayThreadTransportCallsTest` alone, and every other gate builds no bundle, so the class's `assumeTrue`
+  skipped it everywhere CI looked. It now runs in rcp-resolve's scan step and again in both UI steps.
+- **A new refusal: a stale scan library.** Inside the Tycho reactor, `repository-buildscan` resolves from `~/.m2`.
+  An edit to the call graph that was never installed would be graded by the old one, and would pass.
+  `WorkbenchScans.requireFresh` refuses when the jar is older than `repository-buildscan/src/main`. It is checked
+  there rather than added to `require-fresh-vellum-jars`, because that list is derived from the target definition
+  (`SdkJarsAreBundlesTest`) and this library is deliberately not in it.
+- The default build's ghost and auxiliary floors (10 modules / 800 files; 20 outputs / 1500 files / 400
+  auxiliaries) still hold without the bundles. The new test's floors are 8 modules, 200 class files and 40
+  auxiliaries, against 15 / 456 / 137 measured.
+
+**CI.** rcp-resolve's scan step is now `-Ptycho … verify -pl workbench-scan-tests`. It compiles nothing, because
+the bundles were compiled by the step before, and it ran 13 tests in 8.6 s here. One check replaced another, so
+the count stays at 55. `ci-tiers.test.ts` counts four `-Ptycho` tiers, not three. Both halves of CLAUDE.md's count
+paragraph say how the 54th tier changed, and its compiled-output section now says where the scans live.
+
+**Falsified, one injection per claim** (all in one round, made after the commit and reverted, with `cmp` on the
+restored class):
+- **The user's state.** `touch LiveModels.java`, a planted `GhostProbe.class` in `com.vellum.workbench.ui`, and
+  `MoveHandler$1.class` deleted. The **previous commit's** default-build scans, run against that state, failed with
+  11 errors in the same two classes as the Windows log, plus the ghost and missing-auxiliary failures. **This
+  commit's** default-build scans passed all 28. The scan module refused with 11 freshness errors and failed both
+  completeness tests, naming the ghost and the missing class.
+- **The library.** `touch` on a `repository-buildscan` source: the scan module refused all 11 graph tests, naming
+  the installed jar.
+
+**Verified** (the user's scenario was still in place when the first gate ran: the `touch` on `LiveModels.java` had
+not been rebuilt):
+- **a root `mvn clean install`, tests included**: 4,683 tests, no failures, in 8 min 26 s. The integration module
+  ran 1,519 tests with 59 skipped. That is 11 tests and 2 skips fewer than the Windows run's 1,530 and 61, which is
+  exactly what moved: the 9 graph tests and the 2 listener tests, which used to skip there;
+- rcp-resolve, 5 of 5. The scan step ran 13 tests in 7.6 s. The default (live, strict) workbench run: 165 tests,
+  no skips, the only breach the control's. The off-switch run: 165 tests, 6 skipped, no breach. The scan module ran
+  again as the last module of both UI runs, and passed;
+- `ci-tiers.test.ts`, 19 of 19; the docs pass.
+
+**What this cannot say.**
+- The default build is not the whole product. `mvn clean install` now checks what it builds, but it does not
+  build the workbench; that is still `-Ptycho`, and the Tycho build still needs an `install` first, which its
+  jar guard enforces. Option 2 is the attempt to remove that, and it is a prototype, below.
+- The ghost walk's exclusion is the `tycho` profile's module list. A module under `repository-rcp` that is in
+  neither reactor (`emf-codegen`) stays in the default walk, as before.
+- None of it has run on Windows, where the report came from.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 38 ledger entries ago.
