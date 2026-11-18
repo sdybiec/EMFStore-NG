@@ -4,15 +4,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * **The SPA runners read versions off the page only through `versionWord`.**
+ * **The browser runners match runtime text only through `versionWord`.**
  *
  * `version-word.test.ts` proves the helper bounds a version. It cannot prove anyone calls it: a runner that went back
  * to a hand-written match would pass there, and pass in the browser too, because the apps render well-formed headings
- * today. That is how all three runners got here. Each wrote its own match and each left a different side open, and
- * nothing failed until a falsification was aimed at it.
+ * today. That is how the three SPA runners got here. Each wrote its own match and each left a different side open,
+ * and nothing failed until a falsification was aimed at it.
  *
- * <p>A runtime value can reach a page-text match in three ways, and every hand-written version match in these
- * runners' history was one of them (the fixtures below are those lines, verbatim):
+ * <p>A runtime value can reach a text match in three ways, and every hand-written version match in the SPA runners'
+ * history was one of them (the fixtures below are those lines, verbatim):
  *
  * <ul>
  *   <li>a pattern built at runtime, `new RegExp("base\\s+" + escapeRegExp(head))`;
@@ -24,11 +24,21 @@ import { fileURLToPath } from "node:url";
  * or `versionWord(…)` imported from `./spa-apps.mjs`. One widening, found by the first run: a template literal whose
  * every interpolation is a module constant the same file defines as a string literal (`` `Forget ${PROJECT}` ``, with
  * `const PROJECT = "spa-server-ui"`) is literal text spelled in two places, so it is allowed. A constant computed at
- * runtime (`const APPS = prepareApps()`) is not, and neither is any other variable. That is deliberately broader than "version matches": a scan
- * cannot tell a version from any other runtime string, and a runner that needs a non-literal match for something
- * else is a reason to widen the helper or this rule on purpose, not to slip past it. Today it fires on nothing.
+ * runtime (`const APPS = prepareApps()`) is not, and neither is any other variable.
  *
- * <p>The runner list is derived (`e2e/run-spa-*.mjs`), so a new SPA runner is covered on arrival.
+ * <p>That is deliberately broader than "version matches": a scan cannot tell a version from any other runtime string,
+ * nor a string from an array. Extending it past the SPA runners found exactly that: `run-multi-process.mjs` tested
+ * presence membership with `named(view).includes(leaver)`, an exact test on an array of user names that reads, to a
+ * scan and to a person, like a substring search. It now says `.some((user) => user === leaver)`, which is the same
+ * test with its exactness written where both can see it. A runner that needs another non-literal match is a reason
+ * to widen the helper or this rule on purpose, not to slip past it.
+ *
+ * <p>The scanned files are derived: every browser runner in `e2e/`, meaning each `run-*.mjs` and each
+ * `*.browser.ts` page a runner bundles into Chromium. So a new runner of either kind is covered on arrival. The
+ * modules the runners share are not runners and are not scanned: `harness.mjs` (whose one hit is a directory-name
+ * prefix), `model-oracle.mjs`, and `spa-apps.mjs`, which defines the helper. `versionWord` lives in `spa-apps.mjs`
+ * because only the SPA runners need it today. A page cannot import that module, since it imports Node built-ins, so
+ * a page that needs the helper means moving it somewhere browser-safe first.
  */
 const E2E = join(dirname(fileURLToPath(import.meta.url)), "..", "e2e");
 
@@ -120,15 +130,19 @@ function handWrittenMatches(source: string): string[] {
   return found;
 }
 
+/** Every browser runner: the node half (`run-*.mjs`) and the page it drives (`*.browser.ts`). */
 const RUNNERS = readdirSync(E2E)
-  .filter((f) => /^run-spa-.*\.mjs$/.test(f))
+  .filter((f) => /^run-.*\.mjs$/.test(f) || /\.browser\.ts$/.test(f))
   .sort();
 
-describe("the SPA runners use versionWord", () => {
-  it("finds the SPA runners", () => {
-    // A scan over nothing passes. The runner list is derived, so a rename or a move must not turn this into that.
-    expect(RUNNERS.length).toBeGreaterThan(0);
+describe("the browser runners use versionWord", () => {
+  it("finds the browser runners, both halves", () => {
+    // A scan over nothing passes. The list is derived, so a rename or a move must not turn this into that: one of
+    // each kind is named, so losing either kind fails here rather than shrinking the scan in silence.
     expect(RUNNERS).toContain("run-spa-two-client.mjs");
+    expect(RUNNERS).toContain("run-multi-process.mjs");
+    expect(RUNNERS).toContain("live-loop.browser.ts");
+    expect(RUNNERS).not.toContain("harness.mjs");
   });
 
   it("flags every hand-written version match the runners once had", () => {
@@ -147,6 +161,8 @@ describe("the SPA runners use versionWord", () => {
       "const HEAD = await headOf(PROJECT);\nawait page.getByText(`latest ${HEAD}`).waitFor();",
       "const PROJECT = \"spa-server-ui\";\nawait page.getByTitle(`Forget ${PROJECT} at ${head}`).click();",
       "await page.getByTitle(`Forget ${PROJECT}`).click(); // PROJECT defined nowhere in this source",
+      // The multi-process tier's presence test before this scan reached it: exact on an array, but unreadable as such.
+      "presence.rejoined = await views((seen) => seen.every((v) => named(v).includes(leaver)), USERS - 1);",
     ];
     for (const line of history) expect(handWrittenMatches(line), line).not.toEqual([]);
   });
@@ -163,6 +179,7 @@ describe("the SPA runners use versionWord", () => {
       "/** getByText(head) is a substring match */",
       'const url = "http://localhost/x"; // getByText(head) here would be wrong',
       'const PROJECT = "spa-server-ui";\nawait page.getByTitle(`Forget ${PROJECT}`).first().click({ timeout: 15000 });',
+      "presence.rejoined = await views((seen) => seen.every((v) => named(v).some((user) => user === leaver)), USERS - 1);",
     ];
     for (const line of allowed) expect(handWrittenMatches(line), line).toEqual([]);
   });

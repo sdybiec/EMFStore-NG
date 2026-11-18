@@ -85,7 +85,7 @@ try {
 
 /** One adapter's three online bindings: catalog listed, SSE delivered a real commit as a version event, presence WS open. */
 function checksFor(label, r) {
-  const listed = Array.isArray(r?.projects) && ["catalog-1", "catalog-2"].every((p) => r.projects.includes(p));
+  const listed = Array.isArray(r?.projects) && ["catalog-1", "catalog-2"].every((p) => r.projects.some((id) => id === p));
   return [
     [`${label}: the projects binding listed the seeded catalog (>= 4, incl. catalog-1/2)`, listed && r.projects.length >= 4],
     [`${label}: the version-event stream opened and delivered a real commit as an event`,

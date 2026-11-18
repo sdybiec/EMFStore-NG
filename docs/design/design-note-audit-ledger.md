@@ -38136,3 +38136,64 @@ are also fixtures in the test itself, so the detection is re-proven on every run
 - None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 23 ledger entries ago.
+
+## 2026-11-18 — The version-match scan covers every browser runner, and found one real substring check
+
+The previous entry's scan held only the SPA runners to `versionWord`, and said so. It now covers every browser
+runner in `e2e/`: each `run-*.mjs`, and each `*.browser.ts` page a runner bundles into Chromium. Both lists are
+derived from the directory. It is renamed `browser-runners-use-version-word.test.ts` to match. Its floor names one
+SPA runner, one other runner and one page, so losing either kind fails rather than shrinking the scan silently.
+The shared modules are not runners and stay out: `harness.mjs`, `model-oracle.mjs`, and `spa-apps.mjs`, which
+defines the helper.
+
+**What the wider scan flagged, and what was done about each.** The probe ran the unchanged rules over every file
+first. Its output filter printed only multi-line findings, so it missed two single-finding files; the test run
+found them. In all:
+
+| Where | What | Outcome |
+|---|---|---|
+| `harness.mjs` | a directory name tested with `startsWith(prefix)` | not a runner; out of scope |
+| `run-multi-process.mjs` ×3 | `named(view).includes(leaver)`, on an array of user names | rewritten as `.some((user) => user === leaver)` |
+| `run-adapters-online.mjs` | `r.projects.includes(p)`, on a `string[]` | rewritten as `.some((id) => id === p)` |
+| `run-cors-exposure.mjs` | `(w.exposeList ?? "").includes(h)` on the raw header | **a real substring check**, tightened |
+
+The two array cases were exact membership tests already, and the rewrites are identical for strings. The scan
+cannot tell an array from a string, and a reader cannot easily tell them apart either. Writing `===` puts the
+exactness where both can see it, which beats a carve-out the scan could not check.
+
+**The CORS check was a real defect of the same class as the version matches, and the change was raised first.** It
+changes what two checks assert. "The expose list names the residency trio" and "its expose list names the one header
+it sends" searched the raw `Access-Control-Expose-Headers` string. So "X-Correlation-Id" passed against a list
+naming only "X-Correlation-Id-Extra". The second check had the same flaw with a literal argument, which the scan
+does not flag. The user chose exact tokens, case-sensitive as before. Both checks now go through
+`exposes(list, header)`, which splits on commas and compares trimmed entries with `===`. Anything it accepts, the
+old check accepted. The server's lists are clean, so nothing that passed before fails now.
+
+**Falsified, each reverted from `HEAD`:**
+
+- Scan, a non-SPA runner: `shown.includes(head)` added to `run-tags.mjs` failed exactly that file's check.
+- Scan, a page: a runtime `RegExp` added to `live-loop.browser.ts` failed exactly that file's check. My first attempt
+  used an anchor that occurred more than once in the file; the injection script refused it and the scan passed
+  against unchanged code. It was redone with a unique anchor, and only the redone run is recorded.
+- Scan, the real old code: `run-cors-exposure.mjs` restored from `01da59df` failed exactly that file's check.
+- The tightening, in Chromium: the runner's wire read of the admin port's expose list was injected to read
+  "X-Correlation-Id-Extra". The new runner failed exactly "its expose list names the one header it sends", and 14
+  passed. The previous runner, under a temporary name, passed all 15. Its only failure was the declared-count step
+  refusing that name.
+
+**Verified:**
+- the scan passes 31/31 on the current tree; `typecheck` passes;
+- in Chromium: `run-cors-exposure` 15/15, `run-adapters-online` 6/6, `run-multi-process` 22/22, the three runners
+  this change edits;
+- `web-ci` passed 19 of 19 checks, the client's tier at 42 files and 565 tests;
+- `staleArtifacts` printed `[]`.
+
+**What this cannot say.**
+- The full `browser-e2e` sweep was not run. Only the three edited runners ran in a browser; the others' sources
+  did not change, so the scan is the only new thing that reads them.
+- The case-insensitive half of the CORS question stays open by choice. A server that sent a lowercase header name
+  would fail these checks, as it did before.
+- The scan's limits from the previous entry still hold: it reads text, not code, and skips `getByRole` names.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 24 ledger entries ago.

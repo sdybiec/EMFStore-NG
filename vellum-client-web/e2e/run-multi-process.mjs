@@ -251,7 +251,7 @@ const result = await runHarness({
     const leaver = IDENTITIES[USERS - 1][0];
     await wb[USERS - 1]("presenceAnnounce", `node-u${USERS - 1}`); // (already announced; re-announce is a heartbeat)
     await wb[USERS - 1]("presenceClose");
-    presence.afterWithdraw = await views((seen) => seen.every((v) => !named(v).includes(leaver)), USERS - 1);
+    presence.afterWithdraw = await views((seen) => seen.every((v) => !named(v).some((user) => user === leaver)), USERS - 1);
     presence.leaver = leaver;
 
     // And an ABRUPT departure — the browser process itself dying, not a polite close — must do the same. Only this
@@ -261,9 +261,9 @@ const result = await runHarness({
     // on a peer that was already gone), then its whole browser is closed.
     await wb[USERS - 1]("presenceOpen", PC);
     await wb[USERS - 1]("presenceAnnounce", `node-u${USERS - 1}`);
-    presence.rejoined = await views((seen) => seen.every((v) => named(v).includes(leaver)), USERS - 1);
+    presence.rejoined = await views((seen) => seen.every((v) => named(v).some((user) => user === leaver)), USERS - 1);
     await browsers[USERS - 1].close(); // never browsers[0]: that is the harness's own, and USERS >= 2
-    presence.afterKill = await views((seen) => seen.every((v) => !named(v).includes(leaver)), USERS - 1);
+    presence.afterKill = await views((seen) => seen.every((v) => !named(v).some((user) => user === leaver)), USERS - 1);
 
     return { users: USERS, baseVersion, bases, projects, heads, serverHead, attach, branch, presence,
              identities: IDENTITIES.slice(0, USERS).map(([u]) => u) };
