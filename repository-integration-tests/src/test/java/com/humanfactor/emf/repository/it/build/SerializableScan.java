@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.it.build;
 
 import com.humanfactor.emf.repository.buildscan.ClassFile;
 import com.humanfactor.emf.repository.buildscan.CompiledOutput;
+import com.humanfactor.emf.repository.buildscan.ReactorModules;
 
 import java.io.IOException;
 import java.io.Serializable;
@@ -44,9 +45,8 @@ final class SerializableScan {
      * one place the project-specific half is written down.
      */
     static final String REBUILD = "  mvn -B -ntp install -DskipTests\n"
-            + "  mvn -DskipTests -Ptycho -f repository-rcp/pom.xml verify   (the workbench is Tycho-only and "
-            + "does NOT build in the default reactor — it is declared after this module, so a plain `mvn test` "
-            + "reaches here with the previous build's bytecode)";
+            + "  (every module these scans read is in the default reactor; the scans that read the Tycho-only "
+            + "workbench run at the end of the Tycho build, in repository-rcp/workbench-scan-tests)";
 
     enum Verdict { YES, NO, UNKNOWN }
 
@@ -92,63 +92,9 @@ final class SerializableScan {
         return out;
     }
 
-    /**
-     * The module directories the build at {@code repoRoot} declares, compiled or not.
-     *
-     * <p>{@link #modulesWithClasses} answers "what did this build compile", which is the right question when the
-     * scan's coverage is allowed to be whatever is there. {@link DisplayThreadTransportCallsTest} needs the other
-     * one — "what should be there" — because a module missing from its call graph does not shrink its answer
-     * visibly: an implementation absent from the hierarchy is an edge that is simply never drawn.
-     */
-    static List<Path> allDeclaredModules(Path repoRoot) throws IOException {
-        return reactorModules(repoRoot, repoRoot);
-    }
-
     /** The module directories the POM at {@code dir} declares outside any profile, transitively. */
     private static List<Path> reactorModules(Path repoRoot, Path dir) throws IOException {
-        List<Path> out = new ArrayList<>();
-        Path pom = dir.resolve("pom.xml");
-        if (!Files.isRegularFile(pom)) {
-            return out;
-        }
-        for (String name : declaredModules(pom)) {
-            Path module = dir.resolve(name).normalize();
-            if (Files.isDirectory(module)) {
-                out.add(module);
-                out.addAll(reactorModules(repoRoot, module)); // an aggregator carries the classes in its children
-            }
-        }
-        return out;
-    }
-
-    /**
-     * {@code /project/modules/module} only — a {@code <modules>} nested in a {@code <profile>} is not this build's.
-     *
-     * <p>Parsed rather than regexed for exactly that reason: the distinction between a module the default build
-     * compiles and one a profile compiles is structural, and a text search cannot see it.
-     */
-    private static List<String> declaredModules(Path pom) throws IOException {
-        List<String> names = new ArrayList<>();
-        try {
-            javax.xml.parsers.DocumentBuilderFactory factory =
-                    javax.xml.parsers.DocumentBuilderFactory.newInstance();
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            org.w3c.dom.Element project = factory.newDocumentBuilder().parse(pom.toFile()).getDocumentElement();
-            for (org.w3c.dom.Node child = project.getFirstChild(); child != null;
-                 child = child.getNextSibling()) {
-                if (!"modules".equals(child.getNodeName())) {
-                    continue;
-                }
-                for (org.w3c.dom.Node m = child.getFirstChild(); m != null; m = m.getNextSibling()) {
-                    if ("module".equals(m.getNodeName())) {
-                        names.add(m.getTextContent().trim());
-                    }
-                }
-            }
-        } catch (Exception unreadable) {
-            throw new IOException("cannot read the module list from " + pom, unreadable);
-        }
-        return names;
+        return ReactorModules.declared(dir);
     }
 
     SerializableScan(Path repoRoot, List<Path> modules) throws IOException {

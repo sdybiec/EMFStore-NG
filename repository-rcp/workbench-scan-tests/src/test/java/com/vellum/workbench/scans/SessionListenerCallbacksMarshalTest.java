@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.it.build;
+package com.vellum.workbench.scans;
 
 import com.humanfactor.emf.repository.buildscan.CallGraph;
 import com.humanfactor.emf.repository.buildscan.ClassFile;
@@ -17,7 +17,6 @@ import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Every {@code SessionListener} callback either leaves widgets alone or marshals onto a display before touching
@@ -101,9 +100,10 @@ class SessionListenerCallbacksMarshalTest {
     @Test
     void everySessionListenerCallbackMarshalsBeforeTouchingAWidget() throws IOException {
         List<Path> modules = declaredWorkbenchModules();
-        assumeTrue(!modules.isEmpty(), "the workbench bundles are not compiled, so there are no callbacks to "
-                + "ask this of. Run `mvn -DskipTests -Ptycho -f repository-rcp/pom.xml verify` first.");
-        CompiledOutput.requireFresh(repoRoot(), modules, SerializableScan.REBUILD);
+        assertFalse(modules.isEmpty(), "the workbench bundles are not compiled, so there are no callbacks to "
+                + "ask this of. This module runs at the end of the Tycho build, after the bundles; run the whole of "
+                + "it (`mvn -Ptycho -f repository-rcp/pom.xml verify`) rather than this module alone.");
+        WorkbenchScans.requireFresh(modules);
 
         CallGraph graph = graph(modules);
         Set<CallGraph.Ref> callbacks = callbacks(graph);
@@ -133,8 +133,8 @@ class SessionListenerCallbacksMarshalTest {
     @Test
     void everyDeclaredMarshallingHelperIsStillCalledBySomething() throws IOException {
         List<Path> modules = declaredWorkbenchModules();
-        assumeTrue(!modules.isEmpty(), "the workbench bundles are not compiled.");
-        CompiledOutput.requireFresh(repoRoot(), modules, SerializableScan.REBUILD);
+        assertFalse(modules.isEmpty(), "the workbench bundles are not compiled; run the whole Tycho build.");
+        WorkbenchScans.requireFresh(modules);
         CallGraph graph = graph(modules);
 
         List<String> unused = ours(marshals()).stream()
@@ -184,8 +184,7 @@ class SessionListenerCallbacksMarshalTest {
     }
 
     private static List<String> marshals() throws IOException {
-        Path file = Path.of("").toAbsolutePath().getFileName().toString().equals("repository-integration-tests")
-                ? MARSHALS_FILE : Path.of("repository-integration-tests").resolve(MARSHALS_FILE);
+        Path file = WorkbenchScans.resource(MARSHALS_FILE.getFileName().toString());
         return Files.readAllLines(file, StandardCharsets.UTF_8).stream().map(String::strip)
                 .filter(line -> !line.isEmpty() && !line.startsWith("#")).toList();
     }
@@ -208,7 +207,8 @@ class SessionListenerCallbacksMarshalTest {
                 // worker to prove SWT refuses it. Scanning that bundle would make this guard fail on its sibling's
                 // negative case, which is the sibling working.
                 String name = module.getFileName().toString();
-                if (!name.endsWith(".tests") && Files.isDirectory(module.resolve("target").resolve("classes"))) {
+                if (!name.endsWith(".tests") && !name.endsWith("-tests")
+                        && Files.isDirectory(module.resolve("target").resolve("classes"))) {
                     out.add(module);
                 }
             }
@@ -221,7 +221,6 @@ class SessionListenerCallbacksMarshalTest {
     }
 
     private static Path repoRoot() {
-        Path here = Path.of("").toAbsolutePath();
-        return here.getFileName().toString().equals("repository-integration-tests") ? here.getParent() : here;
+        return WorkbenchScans.repoRoot();
     }
 }

@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.humanfactor.emf.repository.buildscan.ClassFile;
+import com.humanfactor.emf.repository.buildscan.CompiledOutput;
+import com.humanfactor.emf.repository.buildscan.ReactorModules;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -99,31 +101,11 @@ class EveryCompiledClassHasTheAuxiliariesItNamesTest {
                         + FEWEST_PLAUSIBLE_OUTPUT_DIRS + "; the glob is wrong and a short list makes this check "
                         + "pass by looking at almost nothing");
 
-        int walked = 0;
-        int auxiliaries = 0;
-        TreeMap<String, TreeSet<String>> missing = new TreeMap<>();
-        for (Path output : outputs) {
-            try (Stream<Path> tree = Files.walk(output)) {
-                for (Path file : tree.filter(p -> p.getFileName().toString().endsWith(".class")).toList()) {
-                    ClassFile read = ClassFile.read(file);
-                    walked++;
-                    if (read == null) {
-                        continue;
-                    }
-                    for (String inner : read.innerClasses) {
-                        if (!inner.startsWith(read.name + "$")) {
-                            // A nested type this class merely refers to — java.util.Map$Entry and the like.
-                            // Only an auxiliary of THIS class is one this output directory owes.
-                            continue;
-                        }
-                        auxiliaries++;
-                        if (!Files.exists(output.resolve(inner + ".class"))) {
-                            missing.computeIfAbsent(relative(output), o -> new TreeSet<>()).add(inner);
-                        }
-                    }
-                }
-            }
-        }
+        CompiledOutput.MissingAuxiliaries found = CompiledOutput.missingAuxiliaries(outputs);
+        int walked = found.classFiles();
+        int auxiliaries = found.auxiliaries();
+        TreeMap<String, java.util.SortedSet<String>> missing = new TreeMap<>();
+        found.byOutput().forEach((output, names) -> missing.put(relative(output), names));
 
         assertTrue(walked >= FEWEST_PLAUSIBLE_CLASS_FILES,
                 "read only " + walked + " class files, under the floor of " + FEWEST_PLAUSIBLE_CLASS_FILES
@@ -143,22 +125,23 @@ class EveryCompiledClassHasTheAuxiliariesItNamesTest {
                         + "enum. The compiled output is PARTIAL, not wrong — `mvn install` does NOT repair it "
                         + "because the outer class is present and up to date. Only a clean build does:\n"
                         + "  mvn -B -ntp clean install -DskipTests\n"
-                        + "  mvn -B -ntp -DskipTests -Ptycho -f repository-rcp/pom.xml clean verify\n"
-                        + "(the second line is the workbench, which is Tycho-only and whose output a plain "
-                        + "clean does not reach). Missing auxiliaries, by output directory:\n  " + missing);
+                        + "Missing auxiliaries, by output directory:\n  " + missing);
     }
 
     // -------------------------------------------------------------------------------------------------------------
 
     /**
-     * Every {@code target/classes} and {@code target/test-classes} in the tree, at the two depths it uses.
+     * Every {@code target/classes} and {@code target/test-classes} in the tree, at the two depths it uses —
+     * <b>except the Tycho bundles'</b>.
      *
-     * <p>Globbed rather than read from the reactor for the reason
-     * {@code NoCompiledClassOutlivesItsSourceTest} records: {@code SerializableScan.allDeclaredModules}
-     * excludes anything declared inside a {@code <profile>}, which is every Tycho bundle.
+     * <p>Globbed rather than read from the reactor for the reason {@code NoCompiledClassOutlivesItsSourceTest}
+     * records. The Tycho bundles are left to {@code WorkbenchOutputIsCompleteTest}, which runs the same check
+     * ({@code CompiledOutput.missingAuxiliaries}) at the end of the Tycho build, after they are compiled; a
+     * default build does not produce their output and should not refuse over it.
      */
     private static List<Path> compiledOutputDirectories() throws IOException {
         Path root = repoRoot();
+        List<Path> tycho = ReactorModules.declaredInProfiles(root.resolve("repository-rcp"));
         TreeSet<Path> outputs = new TreeSet<>();
         // Depth 3 reaches `<module>/target/classes`, depth 4 `repository-rcp/<bundle>/target/classes`.
         try (Stream<Path> tree = Files.walk(root, 4)) {
@@ -168,6 +151,7 @@ class EveryCompiledClassHasTheAuxiliariesItNamesTest {
                         return name.equals("classes") || name.equals("test-classes");
                     })
                     .filter(p -> p.getParent() != null && p.getParent().getFileName().toString().equals("target"))
+                    .filter(p -> !tycho.contains(p.getParent().getParent()))
                     .forEach(outputs::add);
         }
         return new ArrayList<>(outputs);
