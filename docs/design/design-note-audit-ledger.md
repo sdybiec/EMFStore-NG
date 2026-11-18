@@ -39237,3 +39237,71 @@ not been rebuilt):
 - None of it has run on Windows, where the report came from.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 38 ledger entries ago.
+
+## 2026-11-18 — One reactor for the whole product: prototyped, not landed
+
+The second half of the user's request after the scans moved: prototype building everything, workbench included,
+in one Maven invocation. This is two prototypes, both run in throwaway worktrees against a separate local
+repository holding no Vellum artifact at all, so nothing could be satisfied by a stale jar. Nothing below is in
+the tree. What is recorded is what each one proved and what landing it would change.
+
+**What already worked, unnoticed.** `-Ptycho` at the root already builds one reactor of all 51 modules, in an
+order that is right: the plain-Maven modules first, then the target definition, the bundles, the products, the
+UI tests and, last, `workbench-scan-tests`. Tycho 4 resolves each bundle's target platform when that bundle
+builds, not when the reactor starts, so the jars the reactor has built and installed by then are what the
+target definition's Maven location finds. Two things stopped it:
+- `require-fresh-vellum-jars` runs in the `repository-rcp` aggregator's `validate`. That is before
+  `com.vellum.rcp.ui`, whose parent is that aggregator, has been built, so on an empty repository it refuses.
+- `org.eclipse.emf.examples.library.editor` is the one bundle that requires a Vellum bundle and does not carry the
+  reactor's version (it is `1.0.0-SNAPSHOT`, after the genmodel). Tycho mapped its requirement on
+  `repository-client` to Maven coordinates with **the requiring project's version**:
+  `com.humanfactor.emf:repository-client:jar:1.0.0-SNAPSHOT`, which does not exist. Giving that bundle `0.2.3`
+  (POM version, and `Bundle-Version: 0.2.3`, since a release-style POM version refuses a `.qualifier`) was enough.
+  It looks like Tycho's reactor-coordinate mapping, and it is not explained here.
+
+**Prototype A, those two edits and nothing else** (the guard skipped with `-Dmaven.antrun.skip=true`, which
+disables nothing else in the default reactor): `xvfb-run -a mvn -Ptycho clean install` from an empty repository
+built all 51 modules and passed every test, the 165-test workbench suite and the 13 scans among them, in
+**10 min 20 s**. The separate commands it replaces took 8 min 26 s plus about 4 min for the Tycho half in this
+container. The limit is in the goal: it works because `install` puts the jars where the target definition looks
+before the bundles look. `verify` would read whatever an earlier install left behind, which is the staleness this
+branch has spent a guard on, moved rather than removed.
+
+**Prototype B, the bundles read the jars from the reactor.** Four changes, 23 files:
+`pomDependencies=consider` in `target-platform-configuration`; the eight Vellum jars declared as Maven
+dependencies (all transitives excluded) in each of the 20 bundle, feature and repository POMs; the Vellum Maven
+location removed from the target definition; and the guard removed, because nothing is read from `~/.m2` any
+more. The aggregator cannot declare those dependencies once for all of them: `com.vellum.rcp.ui`'s parent is the
+aggregator, so it would be a cycle. A landed version would put them in one `pom`-packaged module that each bundle
+depends on, rather than repeat 50 lines twenty times.
+- `-Ptycho clean verify -DskipTests` built all 51 in 65 s from the empty repository.
+- `xvfb-run -a mvn -Ptycho clean verify` with tests ran 4,683 surefire tests. Exactly three failed, all design
+  checks of the mechanism B removes: `SdkJarsAreBundlesTest` (×2: the guard's list, and the target definition's
+  `missingManifest="error"` set) and the manifest row anchored on that list. The integration module precedes the
+  Tycho modules, so that failure skipped them; rerun without it, the workbench suite passed 165 of 165 and the scans
+  13 of 13, in 4 min 4 s.
+- **The local repository held no Vellum jar at any point**: only `.lastUpdated` markers, from Tycho trying the
+  declared dependencies during project setup before the reactor had built them. It logs those at warning level and
+  goes on. So every bundle, the in-process server the UI tests boot included, came from the reactor.
+
+**What landing B would change, which is the user's call and not an infrastructure fix:**
+- Two assertions in `SdkJarsAreBundlesTest` and one manifest row describe the target-definition mechanism. They
+  would be rewritten to state the new one, that the bundles' declared dependencies and the bnd-wired modules are
+  the same set. And `missingManifest="error"`'s loud failure becomes a quieter one: under `consider`, a Vellum jar
+  that lost its manifest is skipped, and the failure arrives as an unresolved import.
+- The `.target` file is also what an Eclipse IDE uses as its target platform. Without the Vellum location, a PDE
+  workspace has to get those bundles from imported projects. That is untested here.
+- The editor sample's version becomes this project's, a new surface for `-Pbump`.
+- `-f repository-rcp/pom.xml` on its own would resolve the declared dependencies from `~/.m2` again, the old
+  exposure for anyone who keeps using the partial command.
+
+**And making it the default, with no profile, is a further step with costs for every build:** the Eclipse target
+platform downloaded on first use; a JDK 21 toolchain demanded of every developer; the SWTBot tiers needing a
+display (Linux CI has `xvfb-run`; a headless developer machine does not); `release.yml`'s profile-less `deploy`
+then reaching the Tycho modules; and every gate workflow paying for p2 resolution.
+
+**What this cannot say.** Two runs of each prototype on one Linux container. Not run on Windows or macOS, not
+with an IDE, and not against a cold Tycho p2 cache: the separate local repository was a copy of one that already
+held the platform.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 39 ledger entries ago.
