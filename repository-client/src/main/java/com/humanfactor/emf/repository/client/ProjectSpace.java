@@ -90,6 +90,63 @@ public final class ProjectSpace implements EditSessionSpace {
         return project;
     }
 
+    // Where model work on this space runs; see onModelThread. Inline unless a host says otherwise.
+    private volatile java.util.function.Consumer<Runnable> modelThread = Runnable::run;
+
+    /**
+     * Sets where this space's model work runs: {@code runner} is handed each piece of it and must run it before
+     * returning, on whichever thread the host's model belongs to. Null restores running it inline, the default.
+     *
+     * <h2>Why a space needs to be told</h2>
+     * A host whose model is not thread-safe, and whose editors show it, confines it to one thread: a GUI's display
+     * thread, which is where an editor's viewers hear the model's notifications. The sync code does not know that
+     * thread, and it runs wherever its caller put it, which in a GUI is a worker, so the wait for the server does not
+     * freeze the window. So the sync code marks its model work with {@link #onModelThread} and the host says where
+     * that goes: the network stays on the worker, and only the model work hops. That is the split
+     * {@code SynchronizationController#fetchUpdate}/{@code applyUpdate} already made for one call, applied to all of
+     * them, and it is the shared-model work's slice 2b.
+     */
+    public void useModelThread(java.util.function.Consumer<Runnable> runner) {
+        this.modelThread = runner == null ? Runnable::run : runner;
+    }
+
+    /**
+     * Runs {@code work} where this space's model work runs (see {@link #useModelThread}) and returns its result. What
+     * {@code work} throws is rethrown here, on the caller's thread, as itself: a runner that wraps a failure in its own
+     * exception type, as a GUI toolkit's synchronous hop does, would otherwise turn a {@code PushConflictException}
+     * into something no caller catches.
+     *
+     * <p>Mark only model work with this, never a server call: the point is that the wait stays where the caller put it.
+     */
+    public <T> T onModelThread(java.util.function.Supplier<T> work) {
+        Object[] result = new Object[1];
+        Throwable[] failed = new Throwable[1];
+        modelThread.accept(() -> {
+            try {
+                result[0] = work.get();
+            } catch (RuntimeException | Error thrown) {
+                failed[0] = thrown;
+            }
+        });
+        if (failed[0] instanceof RuntimeException runtime) {
+            throw runtime;
+        }
+        if (failed[0] instanceof Error error) {
+            throw error;
+        }
+        @SuppressWarnings("unchecked")
+        T typed = (T) result[0];
+        return typed;
+    }
+
+    /** {@link #onModelThread} for work with no result; a name of its own so no lambda is ambiguous between the two. */
+    public void runOnModelThread(Runnable work) {
+        onModelThread(() -> {
+            work.run();
+            return null;
+        });
+    }
+
     public VersionId baseVersion() {
         return baseVersion;
     }

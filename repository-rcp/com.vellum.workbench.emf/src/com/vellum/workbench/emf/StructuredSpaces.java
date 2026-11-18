@@ -64,8 +64,27 @@ final class StructuredSpaces implements ProjectProjection {
 
     @Override
     public void opened(ProjectSpace space) {
-        if (space.project() instanceof StructuredEmfProject structured && Display.getDefault() != null) {
-            structured.confine(Display.getDefault().getThread(), StructuredSpaces::breached);
+        Display display = Display.getDefault();
+        if (space.project() instanceof StructuredEmfProject structured && display != null) {
+            structured.confine(display.getThread(), StructuredSpaces::breached);
+            space.useModelThread(work -> onDisplayThread(display, work));
+        }
+    }
+
+    /**
+     * Runs {@code work} on the display thread and waits for it: inline when already there, else a {@code syncExec}.
+     * The sync code marks its model work and keeps its round trips where they were, so a commit's wait for the
+     * server stays on its worker and only the model work hops (slice 2b; see {@code ProjectSpace#useModelThread}).
+     *
+     * <p>A {@code syncExec} waits for the display thread to run it, so it needs that thread to be pumping events, not
+     * blocked. Every worker that reaches here runs under a forking progress dialog or {@code busyCursorWhile}, both
+     * of which pump while they wait; a display thread that joined a worker without pumping would deadlock here.
+     */
+    private static void onDisplayThread(Display display, Runnable work) {
+        if (Display.getCurrent() == display) {
+            work.run();
+        } else {
+            display.syncExec(work);
         }
     }
 

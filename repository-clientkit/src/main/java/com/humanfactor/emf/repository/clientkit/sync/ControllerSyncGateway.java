@@ -188,8 +188,11 @@ public final class ControllerSyncGateway implements SyncGateway {
     @Override
     public ConflictInbox conflicts() {
         // (current project, local pending, incoming span) → the unified inbox — same inputs the SDK uses.
+        // The preview is the round trip and stays where the caller put it; the inbox is model work and goes to the
+        // model's thread (ProjectSpace#useModelThread).
         List<AbstractOperation> incoming = controller.previewUpdate().incoming();
-        return surface.inbox(projectSpace.project(), projectSpace.pendingOperations(), incoming);
+        return projectSpace.onModelThread(
+                () -> surface.inbox(projectSpace.project(), projectSpace.pendingOperations(), incoming));
     }
 
     @Override

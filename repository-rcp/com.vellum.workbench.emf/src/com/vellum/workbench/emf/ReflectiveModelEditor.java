@@ -150,8 +150,10 @@ public final class ReflectiveModelEditor extends EditorPart
         ProjectSpace space = project.open();
         EmfModelMapper mapper = new EmfModelMapper();
         ResourceSet resourceSet = mapper.newResourceSet(metamodel);
-        XMIResource resource = mapper.toResource(
-                EmfModelMapper.domainOnly(space.project()), metamodel, resourceSet, URI.createURI(resourceName));
+        // The copy reads the whole project, so it is built on the model's thread (ProjectSpace#useModelThread): inline
+        // for a neutral space, the display thread for a live one. Opening the space above stays off it.
+        XMIResource resource = space.onModelThread(() -> mapper.toResource(
+                EmfModelMapper.domainOnly(space.project()), metamodel, resourceSet, URI.createURI(resourceName)));
         return new PreparedLiveModel(projectId, space, resource);
     }
 

@@ -639,7 +639,7 @@ public final class SynchronizationController {
     }
 
     private boolean compareAgainst(VersionId at, String expected) {
-        String actual = ProjectDigest.of(baseState());
+        String actual = projectSpace.onModelThread(() -> ProjectDigest.of(baseState())); // model work: see ProjectSpace#useModelThread
         if (expected.equals(actual)) {
             report(ClientHealth::driftAgreed);
             return true;
@@ -678,8 +678,8 @@ public final class SynchronizationController {
      */
     private List<String> differencesAgainstServer(VersionId at) {
         try {
-            Project theirs = server.checkoutVersion(projectSpace.projectId(), at).project();
-            return ProjectDigest.differences(theirs, baseState(), 20);
+            Project theirs = server.checkoutVersion(projectSpace.projectId(), at).project(); // the wait, where it was
+            return projectSpace.onModelThread(() -> ProjectDigest.differences(theirs, baseState(), 20));
         } catch (RuntimeException cannotExplain) {
             return List.of("the server's state could not be fetched to explain the difference: "
                     + cannotExplain.getMessage());
@@ -703,17 +703,20 @@ public final class SynchronizationController {
                     "drift was found and the policy asked for a repair, which this endpoint cannot perform: "
                             + cannotRepair.getMessage(), report);
         }
-        Project live = projectSpace.project();
         report(ClientHealth::driftRepaired); // the only thing that clears DRIFTED — see ClientHealth.driftRepaired
-        for (ModelElementId id : live.elementIds()) {
-            live.removeElement(id);
-        }
-        for (ModelElementId id : fresh.elementIds()) {
-            live.addElement(fresh.element(id));
-        }
-        for (AbstractOperation pending : projectSpace.pendingOperations()) {
-            pending.apply(live);
-        }
+        Project rebuilt = fresh;
+        projectSpace.runOnModelThread(() -> { // the checkout above was the wait; only the rewrite hops
+            Project live = projectSpace.project();
+            for (ModelElementId id : live.elementIds()) {
+                live.removeElement(id);
+            }
+            for (ModelElementId id : rebuilt.elementIds()) {
+                live.addElement(rebuilt.element(id));
+            }
+            for (AbstractOperation pending : projectSpace.pendingOperations()) {
+                pending.apply(live);
+            }
+        });
     }
 
     /** Pushes local pending operations as a new version (spec §7.1). */
@@ -729,7 +732,8 @@ public final class SynchronizationController {
         if (preCommitValidator != null) {
             // Reject a non-conformant workspace before it is shared (ADR 0013): validate the state that would be
             // committed; keep pending on failure so the edits are not lost.
-            List<Violation> violations = preCommitValidator.validate(projectSpace.project());
+            List<Violation> violations = projectSpace.onModelThread(
+                    () -> preCommitValidator.validate(projectSpace.project()));
             if (!violations.isEmpty()) {
                 return invalid(violations);
             }
@@ -962,6 +966,12 @@ public final class SynchronizationController {
     }
 
     private void applyRaw(List<AbstractOperation> raw, ProgressSink sink) {
+        // Model work, all of it, on the model's thread (ProjectSpace#useModelThread). The listener too: it brackets
+        // a recorder, which belongs to the same thread as the model it records.
+        projectSpace.runOnModelThread(() -> applyRawHere(raw, sink));
+    }
+
+    private void applyRawHere(List<AbstractOperation> raw, ProgressSink sink) {
         applyListener.accept(raw);
         // The one place in this client where a denominator is both real and reached a step at a time: the span's
         // size is known before the loop and each operation is an observable unit. A commit knows its count too and
@@ -1052,9 +1062,12 @@ public final class SynchronizationController {
             verifyHistory(span, base, true);
             return updated(head);
         }
-        applyListener.accept(raw); // the merger applies this span itself, so applyRaw does not see it
-        MergeResult result = merger.merge(
-                projectSpace.project(), pending, Canonization.canonize(raw), raw, policy, null, null);
+        // The merge is the model work of this call, and the round trip above was its wait: only the merge hops to
+        // the model's thread (ProjectSpace#useModelThread). An interactive policy's prompt is answered there too.
+        MergeResult result = projectSpace.onModelThread(() -> {
+            applyListener.accept(raw); // the merger applies this span itself, so applyRaw does not see it
+            return merger.merge(projectSpace.project(), pending, Canonization.canonize(raw), raw, policy, null, null);
+        });
         if (result.isAborted()) {
             return conflict(head); // workspace left untouched
         }
@@ -1099,8 +1112,10 @@ public final class SynchronizationController {
         // sees the canonized view; Phase 2 applies the raw span verbatim so the rerecord reproduces head.
         List<AbstractOperation> raw = span.operations();
         List<AbstractOperation> incoming = Canonization.canonize(raw);
-        applyListener.accept(raw); // as above: applied inside the merger, not through applyRaw
-        MergeResult result = merger.merge(projectSpace.project(), pending, incoming, raw, policy, null, null);
+        MergeResult result = projectSpace.onModelThread(() -> { // as in update(policy): only the merge hops
+            applyListener.accept(raw); // as above: applied inside the merger, not through applyRaw
+            return merger.merge(projectSpace.project(), pending, incoming, raw, policy, null, null);
+        });
         // Rebase only when there was something to reconcile; ABORTED leaves the workspace untouched.
         if (result.isMerged() && !upToDate) {
             // A rebase, not a confirmed batch — see the note on the same pattern in update(policy) above.
