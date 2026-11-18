@@ -37606,3 +37606,38 @@ requires the refusal in `error`, which only the re-render carries. `forget` is e
 step towards `checkoutVersion`, and no check reads the binding between the two. And none of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 12 ledger entries ago.
+
+## 2026-11-18 — What a binding shows right after `forget`: the deleted workspace, and a `refresh` cannot change that
+
+The previous entry used `forget` only as a step towards `checkoutVersion` and said no check read the binding in
+between. A probe in the real browser read all three bindings straight after `facade.forget()`, then called their
+`refresh()`, and they agreed. Each still showed the workspace that had just been deleted: base `v1`, the committed
+title, nothing pending, no error. The `refresh` rejected with the host's `workspace not opened — call open() first`,
+because the session is gone and every engine read fails, and it left both the display and `error` exactly as they
+were.
+
+**The check pins that, and its name says what it is.** "Right after forget the binding is NOT told." It asserts the
+display after `forget` equals the committed state, that `refresh` rejects with that message, and that the display is
+unchanged by the rejection. That is the contract the bindings document: `forget` is not a binding verb, and an app
+that forgets hands the binding a new facade or `null`. It is pinned as observed, not endorsed. If `forget` becomes a
+binding verb that resets the display to empty, this check is the one that changes, and its comment says so.
+
+One check per binding, so the tier went 24 → 27. The floor, the map row, the total (260 → 263), the arithmetic in the
+same cell (183 → 186) and the `browser-total-is-what-ci-runs` falsification row moved together; the row replays red.
+
+**Falsified in the real browser, from a local commit, reverted from `HEAD`,** with two plausible regressions in a
+binding's `refresh`. Each failed only its own binding's after-forget check, and the other 25 passed:
+
+- Svelte swallowing a failed read, so a refresh after `forget` would appear to succeed;
+- React clearing the display when a read fails.
+
+**Verified:** `run-adapters-live` 27/27 in real Chromium, with the declared count in agreement. `web-ci` passed 19 of
+19 checks, its map-consistency test among them. The docs-tagged tests passed. The dists were rebuilt and
+`staleArtifacts` printed `[]`. The full `browser-e2e` workflow was not re-run: only `run-adapters-live` changed since
+its last full green run, and that tier ran here.
+
+**What this cannot say.** Whether showing a deleted workspace is acceptable is a product question, and this entry does
+not settle it. The alternative is a binding `forget` that resets to the inert state; that is a behaviour change to
+raise, not one to make in a check. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 13 ledger entries ago.

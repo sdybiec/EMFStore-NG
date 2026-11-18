@@ -22,8 +22,9 @@ import { createRoot } from "../../vellum-react-web/node_modules/react-dom/client
  * <ol>
  *   <li>checkout → edit → commit, asserting the binding tracked each step and the live head advanced;</li>
  *   <li>edit → {@code revert}, asserting the binding shows the committed state again with nothing pending;</li>
- *   <li>{@code forget} (on the facade, which the bindings deliberately do not wrap) → {@code checkoutVersion} back to
- *       the shared version, asserting the binding shows that past state;</li>
+ *   <li>{@code forget} (on the facade, which the bindings deliberately do not wrap), read straight away: the binding
+ *       is not told, so it still shows the deleted workspace, and a {@code refresh} rejects without changing that;</li>
+ *   <li>{@code checkoutVersion} back to the shared version, asserting the binding shows that past state;</li>
  *   <li>{@code checkoutVersion} again over the workspace that now exists, which the host refuses, asserting the
  *       binding surfaces the refusal and still shows the past state.</li>
  * </ol>
@@ -159,6 +160,20 @@ async function scenario(cfg: AdapterConfig, bind: (facade: WorkspaceFacade) => B
     // checkoutVersion: the host refuses it over an existing workspace, so forget first. `forget` is on the facade,
     // not the binding: the bindings leave it unwrapped because a refresh after it would read a workspace that is gone.
     await facade.forget();
+    // Read the binding straight away. It is not told about a forget, so it still holds its last read; and a refresh
+    // cannot replace that, because every engine read now fails ("workspace not opened"). Recorded as it is, so the
+    // check states the contract an app relies on: after forget, hand the binding a new facade or null.
+    await b.settle();
+    const afterForget = snapshot(b);
+    let forgetRefresh: string | null = null;
+    try {
+      await b.refresh();
+    } catch (e) {
+      forgetRefresh = String((e as Error).message ?? e);
+    }
+    await b.settle();
+    const afterForgetRefresh = snapshot(b);
+
     const checkedOut = await b.checkoutVersion(sharedVersion);
     await b.settle();
     const afterCheckoutVersion = snapshot(b);
@@ -175,7 +190,8 @@ async function scenario(cfg: AdapterConfig, bind: (facade: WorkspaceFacade) => B
 
     return {
       sharedVersion, afterCheckout, afterEdit, commit, afterCommit, head,
-      beforeRevert, afterRevert, checkedOut, afterCheckoutVersion, refusal, afterRefusal,
+      beforeRevert, afterRevert, afterForget, forgetRefresh, afterForgetRefresh,
+      checkedOut, afterCheckoutVersion, refusal, afterRefusal,
     };
   } finally {
     b.dispose();
