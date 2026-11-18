@@ -5894,6 +5894,10 @@ public final class com.humanfactor.emf.repository.clientkit.emf.ShowMore extends
   public java.lang.Object container();
   public int remaining();
 }
+public final class com.humanfactor.emf.repository.clientkit.emf.StaleEditException extends java.lang.IllegalStateException {
+  public com.humanfactor.emf.repository.operation.AbstractOperation edit();
+  public java.util.List<java.lang.String> differences();
+}
 public final class com.humanfactor.emf.repository.clientkit.emf.TimingStats {
   public com.humanfactor.emf.repository.clientkit.emf.TimingStats();
   public void record(long);

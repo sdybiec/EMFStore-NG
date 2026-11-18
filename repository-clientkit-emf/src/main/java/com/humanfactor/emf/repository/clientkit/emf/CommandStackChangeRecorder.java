@@ -68,6 +68,8 @@ import java.util.function.Supplier;
 public final class CommandStackChangeRecorder implements ChangeRecorder, CommandStackListener {
 
     private final NotificationChangeRecorder inner;
+    /** The copy (or model) recorded over; its metamodel supplies the defaults the stale-edit check needs. */
+    private final XMIResource resource;
     private final VellumCommandStack commandStack;
     private final List<AbstractOperation> commandBuffer = new ArrayList<>();
     /**
@@ -114,6 +116,7 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     }
 
     public CommandStackChangeRecorder(XMIResource resource, VellumCommandStack commandStack) {
+        this.resource = resource;
         this.inner = new NotificationChangeRecorder(resource);
         this.commandStack = Objects.requireNonNull(commandStack, "commandStack");
     }
@@ -651,7 +654,7 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     private boolean staleUndo(Entry entry) {
         ProjectSpace space = projectSpace.get();
         return entry.recorded() != null && inner.recordsOverACopy(space)
-                && StaleEdits.check(entry.recorded().reverse(), space.project()) != null;
+                && StaleEdits.check(entry.recorded().reverse(), space.project(), StaleEdits.of(resource)) != null;
     }
 
     /**
@@ -708,7 +711,7 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
             // fit the project is refused rather than allowed to overwrite what the project holds (StaleEditException).
             // Reported, never thrown, for the reason recordingFailed gives; and null, as for a command that recorded
             // nothing, so the command still gets its undo entry and Undo reverts the copy with no log to unwind.
-            StaleEditException stale = StaleEdits.check(grouped, space.project());
+            StaleEditException stale = StaleEdits.check(grouped, space.project(), StaleEdits.of(resource));
             if (stale != null) {
                 recordingFailed(stale);
                 return null;

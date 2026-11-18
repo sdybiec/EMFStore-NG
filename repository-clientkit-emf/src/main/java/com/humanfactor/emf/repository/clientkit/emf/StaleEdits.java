@@ -11,7 +11,13 @@ import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import org.eclipse.emf.ecore.EAttribute;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.xmi.XMIResource;
 
 /**
  * <b>Whether an edit recorded over a copy still fits the project it is about to be applied to.</b> See
@@ -41,6 +47,14 @@ import java.util.Set;
  * edit that both disagrees with the project <em>and</em> would change it is refused. The first version of this check
  * omitted the condition and refused both directions of that move in {@code EmfContainmentCreatesWhatItLinksTest}.
  *
+ * <h2>An attribute that was never set holds its default</h2>
+ * The project omits an attribute nobody set, while EMF reports the feature's default as the value an edit replaced.
+ * Compared literally, an edit to any unset attribute (a book's page count, an int left at 0) disagrees with the project
+ * and was refused: the second version of this check did that, and the workbench's generated-editor tests caught it.
+ * So before comparing, an attribute the project omits is taken to hold its feature's default, which only the copy's
+ * metamodel knows; each recorder supplies it ({@link Defaults}). A value the project does hold is still compared
+ * exactly, so a default never stands in for a peer's value.
+ *
  * <p>An edit whose probe throws is stale as well: an operation that cannot even be applied and reversed on the
  * project's own elements does not fit them.
  */
@@ -52,14 +66,29 @@ final class StaleEdits {
     private StaleEdits() {
     }
 
+    /** The default an unset single-valued attribute holds, in stored form; null when there is none or none known. */
+    interface Defaults {
+        Object of(ModelElementId element, String feature);
+    }
+
+    /** The defaults {@code copy}'s metamodel declares, read from the copy's own objects. */
+    static Defaults of(XMIResource copy) {
+        return (element, feature) -> {
+            EObject object = copy.getEObject(element.value());
+            EStructuralFeature declared = object == null ? null : object.eClass().getEStructuralFeature(feature);
+            return declared instanceof EAttribute attribute && !attribute.isMany()
+                    ? EmfEnums.toStorable(attribute, attribute.getDefaultValue()) : null;
+        };
+    }
+
     /** The refusal for {@code edit} against {@code project}, or null when the edit fits the project as it is. */
-    static StaleEditException check(AbstractOperation edit, Project project) {
+    static StaleEditException check(AbstractOperation edit, Project project, Defaults defaults) {
         Set<ModelElementId> mentioned = mentioned(edit);
         InMemoryProject asItIs = elementsOf(project, mentioned);
         InMemoryProject probed = elementsOf(project, mentioned);
         try {
             edit.apply(probed);
-            if (ProjectDigest.differences(asItIs, probed, 1).isEmpty()) {
+            if (sameAs(asItIs, probed, defaults, 1).isEmpty()) {
                 return null; // changes nothing here, so it overwrites nothing; see the class note
             }
             edit.reverse().apply(probed);
@@ -67,7 +96,7 @@ final class StaleEdits {
             return new StaleEditException(edit, List.of("the edit cannot be applied to the project's elements as "
                     + "they are: " + unappliable));
         }
-        List<String> differences = ProjectDigest.differences(asItIs, probed, REPORTED_DIFFERENCES);
+        List<String> differences = sameAs(asItIs, probed, defaults, REPORTED_DIFFERENCES);
         if (differences.isEmpty()) {
             return null;
         }
@@ -77,6 +106,28 @@ final class StaleEdits {
                     .replace("actual   = ", "the edit assumed  = "));
         }
         return new StaleEditException(edit, named);
+    }
+
+    /**
+     * Where {@code probed} differs from {@code asItIs}, once each attribute {@code asItIs} omits and {@code probed}
+     * holds at its default is taken as the same. Normalizes a copy of {@code probed}, never {@code probed} itself.
+     */
+    private static List<String> sameAs(InMemoryProject asItIs, InMemoryProject probed, Defaults defaults, int limit) {
+        InMemoryProject normalized = probed.copy();
+        for (ModelElementId id : normalized.elementIds()) {
+            ModelElement before = asItIs.contains(id) ? asItIs.element(id) : null;
+            if (before == null) {
+                continue;
+            }
+            ModelElement after = normalized.element(id);
+            for (Map.Entry<String, Object> attribute : List.copyOf(after.attributes().entrySet())) {
+                if (before.getAttribute(attribute.getKey()) == null
+                        && Objects.equals(attribute.getValue(), defaults.of(id, attribute.getKey()))) {
+                    after.setAttribute(attribute.getKey(), null);
+                }
+            }
+        }
+        return ProjectDigest.differences(asItIs, normalized, limit);
     }
 
     /** Every element {@code edit} names, including each element a create or delete carries, recursively. */

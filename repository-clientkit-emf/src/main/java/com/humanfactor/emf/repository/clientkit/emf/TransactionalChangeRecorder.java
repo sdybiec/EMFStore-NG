@@ -136,7 +136,7 @@ public final class TransactionalChangeRecorder implements ChangeRecorder {
             // A copy of the space's project: the transaction changed only the copy, so the space needs it too. The
             // same rule as the other two recorders; see NotificationChangeRecorder#recordsOverACopy. A stale copy's
             // batch is refused, not applied: thrown to the caller's listener, with nothing applied or recorded.
-            StaleEditException stale = StaleEdits.check(grouped, space.project());
+            StaleEditException stale = StaleEdits.check(grouped, space.project(), StaleEdits.of(resource));
             if (stale != null) {
                 throw stale;
             }
