@@ -38479,3 +38479,125 @@ routing failure is visible rather than silent, so it is recorded here and not as
 - None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 28 ledger entries ago.
+
+## 2026-11-18 — Slice 2: spaces can open as live models, and stay off, because the display thread is not their only reader
+
+Slice 2 of the shared-model work makes a workbench project space hold a `StructuredEmfProject`, the live composite
+slice 1 built, instead of a neutral project. Two parts: a seam in the client, and the workbench's use of it. Then a
+threading audit, which is why it ships switched off.
+
+**The seam.** Every live space in a workspace is built in one place: the store's `open`. A checkout, a share and a new
+local project each write a snapshot and close their space, and the node reopens it lazily. So a `ProjectProjection`
+(new, in `repository-client`) is applied there, to the snapshot's base, before the pending log is replayed, so the
+replay runs on the form the space keeps. `opened(space)` follows once the space is complete. `WorkspaceStore.open`
+gains a default overload taking a projection, `FilesystemWorkspaceStore` implements it, and
+`WorkspaceLocator`/`WorkspaceView.useProjection` set it. `AWorkspaceOpensItsSpacesThroughItsProjectionTest` pins
+both calls.
+
+**The workbench.** `WorkbenchBootstrap` installs a delegate (`WorkspaceProjections`, in the UI bundle, which knows
+no EMF). The EMF bundle's `MetamodelStartup` installs the real one, `StructuredSpaces`, as its first act. It opens a
+project as a live model when a `Model` node names a registered metamodel, and confines it to the display thread once
+open. It is **off unless `-Dvellum.structuredSpaces=true`**. Nothing reads the live models yet; editors still edit
+copies until slices 3 and 4.
+
+**Confinement.** `StructuredEmfProject.confine(owner, onBreach)` checks the thread on twelve entry points. A breach is
+recorded and logged. Under `-Dvellum.confinement=report` it is also printed with its stack, and under `strict` it is
+thrown. The report mode exists because the platform log was not a reliable place to look: a warning logged through
+the OSGi log service did not reliably reach `.log`, so an audit finding nothing there proved nothing.
+`ALiveModelIsConfinedToTheDisplayThreadTest` is the positive control: with the property on, a breach from a named
+thread must appear.
+
+**The audit: the full workbench UI suite, with live spaces on.** Four runs:
+
+| Run | Result | What it found |
+|---|---|---|
+| 1 | 157 tests: 9 failures, 39 errors | One resource set shared by every metamodel. EXTLibrary and the Gutenberg sample both declare `Library`, so `EmfTypes.resolve` rightly refused to choose, and every project failed to open. Fixed with a resource set per metamodel. |
+| 2 | 157 tests: 1 error | `AnEditorsEditsReachItsProjectSpaceTest`: the library had no writers. `EmfProject.addElement` wrote single-valued attributes and plain references and dropped feature maps, keyed maps and multi-valued attributes. Fixed: every facet is written, and a facet waiting for a target is completed when it arrives. `ALiveModelHoldsEveryKindOfFeatureTest`. |
+| 3 | 157 tests pass | No breach in `.log`, which proved nothing (above). The report mode and the positive control were added. |
+| 4 | 158 tests pass; the control fired | **358 breaches.** 250 on `ModalContext`, Eclipse's progress-dialog worker: the product. 107 on `WorkbenchTestable`: the tests' own thread, which is test hygiene. 1 is the control. |
+
+The product's off-thread accesses:
+
+| Path | Kind |
+|---|---|
+| `BlobService.uploadPending` → `FileNodes.reachableBlobHashes`, on commit | read |
+| `ConflictSurface.inbox`, via `RebasingPush`/`CommitViewModel.conflicts` and via `MergeActions.readConflicts` | read |
+| `ReflectiveModelEditor.materialize`, `OpenModelHandler.recordedMetamodelNsUri`/`recordedContentType` | read |
+| `Merger.merge` via `ControllerSyncGateway.resolveWith`: the Merge Wizard applies the merge off the display thread by design, which `MergeWizardAppliesOffTheDisplayThreadTest` enforces | **write** |
+
+**So it stays off.** The workbench keeps model work off the display thread to stay responsive, and Option C needs the
+model on the display thread. Each path above needs the split `fetchUpdate`/`applyUpdate` already has: network off the
+thread, model on it. One of them is a write that a test currently requires to be off the thread, so moving it changes
+what a check asserts. That is a decision for the user, not a fix.
+
+**The measurement found two more, and both were the waiting path.** It used a throwaway JUnit, not committed, with
+an EXTLibrary library of 20,002 elements whose `books` feature map holds 20,000 entries. Medians are of three
+repeats, and ratios are within one run:
+
+- **Open.** The first attempt had not finished after **twelve minutes**. The library is added first, so its feature
+  map waited for each of 20,000 books and was rewritten in full on every arrival, each re-add checked for a duplicate
+  against the whole map. `StructuredEmfProject.of` now builds in two passes: every object first, then every feature,
+  so nothing waits. The result is **1.9 s**, against **13 ms** for a neutral copy. What remains is EMF's own
+  duplicate check, one add per entry into one 20,000-entry map (three of three stack samples sat in
+  `BasicFeatureMap.contains`). It is quadratic in one map's size, and is recorded here, not engineered round.
+- **A subtree create**, the per-operation path (a paste, or the undo of a delete). It cannot be built in two passes
+  because the operation adds its elements one by one. 250, 500, 1,000 and 2,000 books, parent first: **37 ms, 232 ms,
+  1.3 s, 10.6 s**, which is cubic (×6–8 per doubling), against 0.1–1.2 ms neutral. A waiting feature map now inserts
+  each arrival where the intended order puts it instead of rewriting itself: **25, 21, 87, 112 ms**. Single samples,
+  but the change is about 95× at 2,000, far outside any noise this file has measured.
+- An attribute operation costs **0.70 µs** live against 0.66 µs neutral. A feature-map remove and re-add on the
+  20,000-entry map costs **110 µs** against 1.45 µs: EMF's duplicate check again, linear in the map.
+- Heap: a structured project of that model was **6.1 MB** against 9.2 MB for the neutral copy. The method was a
+  `gc`-and-subtract and is crude; read it as "not larger", not as a ratio.
+
+**And the order test found an older defect in the same mechanism.** `aCreatesListsKeepTheirOrderWhateverOrderTheirTargetsArriveIn`
+adds the library and writer first and the books last to first. The feature map passed once insertion was positional.
+The writer's `books` did not: it held them last to first, while the neutral project held them in order. Two causes:
+
+- A pending link appended its target.
+- `books` is the `eOpposite` of each book's `author`, so EMF appended each book the moment its author was written,
+  before the pending link was looked at.
+
+Arrivals are now moved to their intended index (`placeArrived`), which corrects both causes. This predates slice 2:
+any create whose targets arrive after their owners, out of order, left a live model's references in arrival order.
+
+**Falsified.** The first two were injected into uncommitted work and restored from a backup proved with `cmp`; the
+third is a manifest row, replayed:
+
+| Injection | Failed |
+|---|---|
+| a feature-map arrival appended, not inserted | the order test, on `lib.featureMaps` (`b3, b1, b2`) |
+| arrivals not moved to their intended index | the order test, on `w1.references` |
+| feature maps not written by `addElement` | `aStructuredProjectBuiltFromAProjectKeepsItsFeatureMaps` (row `live-model-keeps-feature-maps`, replayed red) |
+
+The third guards silent data loss, so it is the row. That makes **371 rows: the 93-minute budget is now full.** The
+order guard is not a row, because adding one means raising the budget, which is the user's call.
+
+**Also:**
+- The published API gains `ProjectProjection`, `WorkspaceStore.open(handle, projection)` and its implementation, two
+  `useProjection`s, and `StructuredEmfProject.confine`. It removes nothing.
+- The waiting facet list now deduplicates by identity, because a record's `equals` compared the whole entry list once
+  per entry per wait.
+
+**Verified:**
+- `clientkit-emf`: 353 tests.
+- The reactor install, and the integration module: 1526 tests, whose one failure was the API baseline, re-baselined
+  and re-run.
+- The API test against the new baseline.
+- Against a rebuilt engine bundle, the transpiled-engine workflow: 8 of 8 checks.
+- rcp-resolve, 4 of 4 checks, with the default (live spaces off) workbench UI suite at 158 tests and 1 skip. The skip
+  is the positive control, which runs only with the property on.
+- The docs pass, 132 tests.
+
+**What this cannot say.**
+- With live spaces off, the default workbench is unchanged, and the audit is the only run of the on state: four runs
+  of one suite, in one container, under xvfb. A breach on a path the suite does not drive is not in the table.
+- The audit counts accesses, not races. A read on `ModalContext` while the display thread is idle is harmless today;
+  the table says where the model is touched, not where it was corrupted.
+- The subtree-create numbers are one sample each. The 20,000-entry open is one shape, a single large feature map; a
+  model whose entries are spread over many owners would pay less of EMF's duplicate check, and that was not measured.
+- Keyed maps are still rewritten in full when a target arrives. A late key goes to the end, not to its intended
+  position. Not measured and not exercised by the order test.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 29 ledger entries ago.
