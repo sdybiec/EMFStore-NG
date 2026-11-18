@@ -38197,3 +38197,80 @@ old check accepted. The server's lists are clean, so nothing that passed before 
 - None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 24 ledger entries ago.
+
+## 2026-11-18 — Slice 0 of the shared model: what an open editor does with a remote commit, stated before changing it
+
+The report: two workbenches share a model; one commits; the other's History view shows the new version, and its
+open editor keeps the old content. The target is Option C, where the editor and the project space share one model,
+so an applied update changes what is on screen with no reload. This entry is slice 0: tests that state what should
+happen, against the real product, before anything changes.
+
+**What the workbench test found, running every assertion plainly first.** `ARemoteCommitReachesTheOpenEditorTest`
+uses an in-process server with notifications, the workbench's own `AutoUpdateService`, the editor opened as a user
+opens it, and a second client committing over HTTP. No workbench test had driven a live update before: the other
+tests' servers have no notifications, and the one sync-conflict test turns realtime off.
+
+| Editor | Project | What happened |
+|---|---|---|
+| generated EXTLibrary | clean | the space has the commit; the editor never shows it. It is not a `WorkspaceViewEditor`, so it is never asked, and it read the model once, at open |
+| reflective | clean | shows the commit by rebuilding from the space: every object is replaced and the selection is lost |
+| either | an edit of its own pending | **the update does not apply at all.** The Merge Wizard opens |
+
+The third row was not predicted, and it changes the plan. The workbench's sync gateway detects conflicts with
+`AlwaysConflictDetection`, spec section 8.3's coarse default: any incoming change against any pending one. So a
+peer's commit to a different book becomes a conflict. `TheSyncConflictOpensTheMergeWizardTest` records this for
+Sync. This is its realtime consequence: while a user has uncommitted edits, nothing arrives live. Option C does not
+reach it. A live update under pending edits also needs finer conflict detection, which is not one of the slices
+proposed.
+
+My first two runs of the pending case waited 30 seconds for an update that could not apply, with a wizard left
+open. The test now asserts the wizard plainly, wraps the update that should have applied as a known gap, cancels,
+and checks that the editor's own edit survived.
+
+**`KnownGap`, because the gate cannot hold a red test.** A test that passes today would have to assert the defect,
+which lets a fix pass silently. `KnownGap.stillOpen(gap, closedBy, assertion)` states the desired assertion
+exactly and inverts only the verdict: it passes while the assertion fails, and once it passes it fails, naming the
+gap and the work expected to close it. Four gaps are wrapped, each naming a slice or the conflict-detection change.
+Two things keep it honest:
+- every wrapped check sits on plainly asserted facts: the update reached the space and recorded nothing, or the
+  wizard opened;
+- `KnownGapTest` pins both directions, and that an exception other than an assertion failure propagates rather
+  than reading as an open gap.
+
+**The kit half.** `AnAppliedUpdateAsksTheEditorsToFollowTest` drives the production `AutoUpdateManager` over SSE
+against a real workspace. After an applied update it asks for `refreshViews` then `reloadEditors`; after a conflict,
+`openMergeWizard` then those two. **No test anywhere had called `reloadEditors`**; the name appeared only in the
+published-API listing.
+
+**One accessor, public API.** `AutoUpdateManager.isWatching`, and `AutoUpdateService.isWatching` over it. An
+`AutoUpdater` does not catch up on commits made before it subscribed, so a test playing the other client must wait
+for the watch first. The published-API baseline gains that one line and loses nothing.
+
+**Falsified.** With the manager's `reloadEditors` call deleted, both kit tests failed, naming what was asked
+instead. In the workbench test, exactly the reflective clean case failed, on its plain content check. Reverted
+from `HEAD`, and the clientkit jar reinstalled.
+
+**Infrastructure, found in passing:**
+- The generated editor has no current viewer until a viewer pane gains focus. Under xvfb, with no window manager,
+  that is order-dependent, so one run passed the selection step and the next found a null viewer. The test forces
+  the workbench shell active, as the reorder test does.
+- A run that "exited 0" with four errors was my own trailing `echo`. Maven had exited 1, and `xvfb-run` propagates
+  exit codes, which I checked directly. CI is not affected.
+
+**Verified:**
+- the new workbench class 4/4 and `KnownGapTest` 3/3, inside the full workbench UI suite of 155 tests in one JVM;
+- `rcp-resolve` passed 4 of 4 checks;
+- the integration module: 1525 tests, one failure, which was the published-API guard and is now re-baselined. The
+  guard alone was re-run (8/8), not the whole module;
+- docs-tagged tests.
+
+**What this cannot say.**
+- The known gaps are observed on this container's xvfb. Selection and focus behave differently under a real window
+  manager, and none of it has run on Windows.
+- The tests do not cover a deferred update (admission "defer"), conflict resolution through Finish, Revert, or
+  editors in a second window.
+- The kit-level contract for "a remote change reaches the editor", proposed for this slice, was not written. Its
+  only implementer today would be `EmfWorkspaceProject`, which already passes. Its first real use is slice 1's
+  composite model, so it belongs there.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 25 ledger entries ago.
