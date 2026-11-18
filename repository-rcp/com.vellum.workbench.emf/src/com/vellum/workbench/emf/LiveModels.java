@@ -9,7 +9,6 @@ import java.util.Map;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
-import org.eclipse.emf.edit.domain.IEditingDomainProvider;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 
 /**
@@ -21,7 +20,7 @@ import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
  * metamodel in one project, which a live project holds in one resource) would each install a recorder on the same
  * resource, and every edit would be recorded twice. So the recorder, the command stack it listens to, and the editing
  * domain they serve exist once per live resource, held here and counted: the first editor builds them, the last one
- * to close takes them down. Undo is shared accordingly, which is EMF's own model for several views of one domain.
+ * to close takes them down, and never unloads the model. Undo is shared accordingly, which is EMF's own model for several views of one domain.
  *
  * <p><b>Display thread only</b>, which is the thread a live model is confined to; nothing here locks.
  */
@@ -85,10 +84,8 @@ final class LiveModels {
         }
         SHARED.remove(resource);
         shared.recorder.uninstall();
-        // The domain registered itself on the live resource set, which outlives every editor: take it off again, or
-        // the next editor's domain would be the second provider on that set and EMF would hand out the first.
-        shared.editingDomain.getResourceSet().eAdapters().removeIf(adapter -> adapter instanceof IEditingDomainProvider
-                provider && provider.getEditingDomain() == shared.editingDomain);
+        // Nothing to take off the live resource set: an editing domain handed an existing resource set registers no
+        // provider on it. (A first version removed one here; TwoEditorsOfOneLiveModelRecordOnceTest found none there.)
         shared.adapterFactory.dispose();
     }
 

@@ -2689,6 +2689,7 @@ public final class com.humanfactor.emf.repository.client.ProjectSpace implements
   public com.humanfactor.emf.repository.model.Project project();
   public void useModelThread(java.util.function.Consumer<java.lang.Runnable>);
   public <T> T onModelThread(java.util.function.Supplier<T>);
+  public boolean isInModelWork();
   public void runOnModelThread(java.lang.Runnable);
   public com.humanfactor.emf.repository.version.VersionId baseVersion();
   public java.lang.String historyChain();
@@ -5915,6 +5916,7 @@ public final class com.humanfactor.emf.repository.clientkit.emf.StructuredEmfPro
   public static com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject of(com.humanfactor.emf.repository.model.Project, java.util.List<org.eclipse.emf.ecore.EPackage>);
   public void confine(java.lang.Thread, java.util.function.Consumer<java.lang.IllegalStateException>);
   public org.eclipse.emf.ecore.xmi.XMIResource resourceFor(org.eclipse.emf.ecore.EPackage);
+  public org.eclipse.emf.ecore.xmi.XMIResource resourceFor(java.lang.String);
   public java.util.Collection<org.eclipse.emf.ecore.xmi.XMIResource> resources();
   public java.util.List<com.humanfactor.emf.repository.model.ModelElementId> notInTheirModel();
   public boolean contains(com.humanfactor.emf.repository.model.ModelElementId);

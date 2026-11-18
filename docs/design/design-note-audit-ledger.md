@@ -38701,3 +38701,95 @@ replays red.
 - None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 30 ledger entries ago.
+
+## 2026-11-18 — Slice 3: the reflective editor edits the live model, and three things editing it needed
+
+With live spaces on, the reflective editor now edits the space's own resource instead of building a copy: an
+update changes the objects its tree shows, the tree hears it through the `EContentAdapter` it already had, and the
+objects and selection survive. With live spaces off (the default) it edits a copy, exactly as before.
+`StructuredEmfProject.resourceFor(nsUri)` finds the resource by namespace, because the editor resolves its metamodel
+through its own path and need not hold the same `EPackage` instance the space was built over.
+
+The editor change itself is small. What it needed was not:
+
+**1. A recorder over a live model would record what sync applies.** Until now an editor's recorder watched a copy,
+and sync applied to the space's own project, which the copy never saw, so nothing could echo. Once the editor edits the
+live model, an applied update, a merge and a revert all change the resource its recorder watches.
+`CommandStackChangeRecorder` says so plainly: edits made outside a command are still recorded. Every one of them
+would come back as the user's edit and be committed as one. `RecorderManagedController` suspends its recorder around
+such calls, and the workbench has never used it. So `ProjectSpace` now says when its own model work is running
+(`isInModelWork`, counted inside `onModelThread`), and the notification and transactional recorders drop a change
+made while it is. They drop it only over a **live** model: with the default inline runner, model work runs on its
+caller's thread and may overlap a user's edit to a copy on another thread, and dropping that would lose the edit.
+Over a live model, the work and the edits share one thread. Revert, the back-out of a refused durable write and
+`addEmptyModel` were not model work; they are now.
+
+**2. The undo history went stale without anyone saying so.** `CommandStackChangeRecorder.resume()` discards the undo
+history when a suspension ends, because undoing a command whose base has moved is a merge dressed as an undo. Work
+dropped as the space's own arrives without a suspension, so the recorder now discards the history then. It does so
+once per run of such work, not once per operation, which for a large update would have flushed the stack thousands of
+times. The next user command re-arms it.
+
+**3. Two editors of one model would record every edit twice.** A live project holds all of a metamodel's elements in
+one resource, so two `Model` nodes of one metamodel open two editors on one resource. Each editor used to own its
+editing domain, command stack and recorder. `LiveModels` now holds one of each per live resource, counted: the first
+editor builds them, the last to close takes them down, and none of them unloads the model. Undo is shared between
+those editors, which is EMF's own model for several views of one domain.
+
+`TwoEditorsOfOneLiveModelRecordOnceTest` (workbench, live spaces only) opens two `Model` nodes of EXTLibrary in one
+project. It asserts that the two editors share one domain, that an edit from either is recorded once, that the second
+still records after the first closes, and that a reopened editor builds fresh state and records once. Falsified by
+making `acquire` never find the shared entry: "the two editors of one live model do not share its editing domain".
+
+**Its first run failed on a belief of mine, not on the product.** `release` removed the editing domain's provider
+adapter from the live resource set, because I had taken it that `AdapterFactoryEditingDomain` registers one there.
+Handed an existing resource set, it registers none. The test asserted exactly one provider and found zero. The
+removal was dead code written for a hazard that does not exist, and both it and the assertion are gone.
+
+**Tests.** `ALiveModelRecordsOnlyWhatTheUserDidTest` (integration module) drives a live client whose recorder nobody
+suspends. A peer's commit is applied by a plain update, a conflicting one by a merge, and a local edit is reverted;
+after each, the pending log holds exactly the user's edits. A second method runs an edit through a command stack,
+commits it, then applies a peer's update under the stack: undo must no longer be offered.
+`ARemoteCommitReachesTheOpenEditorTest`'s reflective case asserts plainly with live spaces on that the editor keeps
+the object and the selection of a book the commit did not touch, and keeps its two known gaps in the default mode,
+where they remain true.
+
+**Falsified,** each from `HEAD`, jar reinstalled:
+
+| Injection | Failed |
+|---|---|
+| the recorder's drop of the space's own work removed | "an applied update was recorded as my edit, and would be committed as one", naming the peer's retitle |
+| the command recorder's undo discard not registered | "undo is still offered across an update applied under the command stack" |
+
+Neither is a manifest row; the budget is still full (371 of 371), and both guard silent failures.
+
+**The workbench suite with live spaces on**, which is slice 3's real test, because every reflective editor in it now
+opens on a live model: 158 tests pass. The only breach is the positive control. The reflective follow test passing in
+this mode is evidence of the live path and not merely of no regression: it asserts that the editor kept book b4's
+object across a remote commit, and an editor over a copy rebuilds and replaces every object.
+
+**Also:** the published API gains `StructuredEmfProject.resourceFor(String)` and `ProjectSpace.isInModelWork()`, and
+removes nothing.
+
+**Verified** (default mode unless said):
+- the integration module: 1529 tests, whose one failure was the API baseline, re-baselined and re-run;
+- `repository-client` 252, `repository-clientkit` 487 and `repository-clientkit-emf` 353 tests;
+- transpiled-engine, 8 of 8, against a rebuilt bundle;
+- rcp-resolve, 4 of 4, re-run after the `LiveModels` change above: 159 workbench tests and 2 skips, the control and
+  the new two-editor test, which run only with live spaces on;
+- the whole workbench suite with live spaces on: 158 tests, only the control's breach;
+- the two-editor test alone with live spaces on;
+- the docs pass.
+
+**What this cannot say.**
+- Live spaces are still off by default. This slice makes them useful for the reflective editor and for nothing else
+  yet: the generated editors still edit copies (slice 4), and `ARemoteCommitReachesTheOpenEditorTest`'s generated
+  case still holds its known gap in both modes.
+- An editor with an edit of its own still cannot take an update: `AlwaysConflictDetection` sends any incoming change
+  against any pending one to the Merge Wizard (F2, after slice 4).
+- Undo across an applied update is ended, not reconciled. That is the existing decision for suspensions, applied here
+  too, and a user who had undo before an update loses it after one, as with a copy editor's reload.
+- The audit's report mode logs and does not throw, so a breach that only matters when it throws is not ruled out.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 31 ledger entries ago.
