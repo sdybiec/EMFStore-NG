@@ -39040,3 +39040,36 @@ live model off its thread: … contains of a live model on thread 'ModalContext'
 - None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 34 ledger entries ago.
+
+## 2026-11-18 — Before the default can change: what a live space costs the display thread, and strict mode
+
+Slices 2b to 5 left two things recorded as unknown that bear directly on whether live spaces can become the default.
+Both are now measured, and nothing in the tree changed for either.
+
+**What a live space's model work costs the display thread.** Slice 2b put a live space's merge and drift digest on
+the display thread. They were timed on the 20,002-element EXTLibrary model of slice 2's measurement, with a throwaway
+JUnit that was not committed, three repeats per cell, medians compared within the run:
+
+| Work | Neutral project | Live model |
+|---|---|---|
+| `ProjectDigest.of` the whole model | 89 ms | 153 ms |
+| merge, 10 pending and 10 incoming disjoint retitles | 22.4 ms | 26.7 ms |
+| merge, 100 and 100 | 13.6 ms | 30.3 ms |
+| merge, 1,000 and 1,000 | 31.6 ms | 36.9 ms |
+
+So a merge holds the display thread for tens of milliseconds at this size, and a full digest for about a sixth of a
+second. The 10-edit neutral cell is slower than the 100-edit one, which is this file's first-of-kind cold start and
+not a property of the merge; read the table for orders of magnitude, and quote no ratio from it.
+
+**Strict mode.** The whole workbench suite ran with live spaces on and `-Dvellum.confinement=strict`, which throws a
+breach instead of logging it: 163 tests pass, and the only breach is the confinement control's own deliberate one.
+
+**What this cannot say.**
+- One model shape, a single 20,000-entry feature map, and merges of attribute edits only. A merge over containment
+  moves or deep deletes, or over a model whose size is in many owners, was not timed.
+- The digest runs only when drift detection is on. Whether the workbench turns it on is a configuration question this
+  does not answer; the number says what it costs if it is.
+- Strict mode passing is a statement about the paths the suite drives, as every audit in this series has been.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 35 ledger entries ago.
