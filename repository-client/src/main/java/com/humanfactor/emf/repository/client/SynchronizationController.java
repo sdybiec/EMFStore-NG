@@ -966,7 +966,8 @@ public final class SynchronizationController {
      * edits against it, so what will be committed is what the replica holds. The gate and the merger share one
      * detector when the gate is fine-grained (the unified-wiring constructor), so a merge of an update the gate let
      * through finds no conflict to ask about. Should it find one, it aborts, the workspace is left as it was, and the
-     * caller is told {@code CONFLICT}, exactly as if the gate had said so.
+     * caller is told {@code CONFLICT}, exactly as if the gate had said so. Otherwise the result is {@code UPDATED}, as
+     * for any update the gate let through: what was resolved is nothing, and the status says what happened, not how.
      */
     private UpdateResult integrateUnderPending(List<AbstractOperation> raw, List<AbstractOperation> pending,
                                                VersionId base, UpdateSpan span) {
@@ -983,7 +984,9 @@ public final class SynchronizationController {
         rebaseOnto(head, result);
         verifyAfterUpdate(head, span.headDigest()); // declines while edits are pending, as after any rebase
         verifyHistory(span, base, true);
-        return merged(head);
+        // UPDATED, not MERGED: no conflict was decided, the merge is only how a non-conflicting update is integrated
+        // under pending edits correctly. MERGED says a policy resolved something, and callers read it that way.
+        return updated(head);
     }
 
     /**

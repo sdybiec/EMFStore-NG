@@ -248,11 +248,17 @@ repository-integration-tests/src/test`) and compare the delta instead of trustin
 
 **Count the gate annotation, not the class names.** "How many torture classes" has four plausible answers and
 only one of them is the question: **7** gated test classes, **18** gated methods, **44** tests living in those
-classes (26 of them ungated), and **11** test classes in the `it.torture` package — the 7 plus four ungated ones
-(three `*ConvergenceTest`s and `TortureShrinkerTest`), which is also how many surefire reports that package
-produces. A `torture|convergence` grep matches 13 reports, because two more `*ConvergenceTest`s live outside the
-package; all five, and `TortureShrinkerTest`, are **not gated** and run in the ordinary sweep too. Every one of
+classes (26 of them ungated), and **13** test classes in the `it.torture` package — the 7 plus six ungated ones
+(five `*ConvergenceTest`s and `TortureShrinkerTest`), which is also how many surefire reports that package
+produces. A `torture|convergence` grep matches 15 reports, because two more `*ConvergenceTest`s live outside the
+package; all seven, and `TortureShrinkerTest`, are **not gated** and run in the ordinary sweep too. Every one of
 those proxies has been reported as the answer at least once in this repository's history.
+
+The 13 and the 15 are dated: they are the counts at the commit that added `FineGrainedGateConvergenceTest`. This
+paragraph said 11 and 13 until then, and had been wrong since slice 1 of the shared-model work added
+`StructuredEmfConvergenceTest` without touching it, which is this file's own warning about hand-maintained counts
+coming true one more time. The 7 and the 18 did not move, because neither test is gated; they are the rule, and
+the two package counts are an observation. Count before quoting either.
 
 **And `-Dtest='*TortureTest'` does not select them all.** `TortureContentionTest` ends in `ContentionTest`,
 so the obvious glob runs **six** of the seven and 38 of the 44 tests — quietly, with a green build. It cost a
