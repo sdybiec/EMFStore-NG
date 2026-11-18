@@ -227,11 +227,12 @@ describe("ci-tiers", () => {
     // The first version skipped both Tycho checks by reasoning that a developer machine has no P2 target
     // platform. The resolve runs here in 63s and the SWTBot tier passes 76 tests under xvfb-run; both were
     // skipped on nothing but that reasoning. A flag says what a check WANTS -- it never says what a machine HAS.
-    // Three since live models became the workbench's default: the resolve, the SWTBot tier, and the same tier with
+    // Four since the workbench's bytecode scans moved to the end of the Tycho reactor: the resolve, the scans
+    // (selected with -pl, so they compile nothing), the SWTBot tier, and the same tier with
     // -Dvellum.structuredSpaces=false, which keeps the off-switch tested. The count only guards the filter against
-    // matching nothing; the claim is the line after it, and it holds for all three.
+    // matching nothing; the claim is the line after it, and it holds for all four.
     const tycho = tiers.filter((t) => t.args.includes("-Ptycho"));
-    expect(tycho).toHaveLength(3);
+    expect(tycho).toHaveLength(4);
     expect(tycho.every((t) => t.requires === null)).toBe(true);
   });
 

@@ -39073,3 +39073,235 @@ breach instead of logging it: 163 tests pass, and the only breach is the confine
 - None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 35 ledger entries ago.
+
+## 2026-11-18 — Live models are the default; the off-switch is kept, and tested
+
+The user's decision, from three options offered after the measurement entry above: make live models the default,
+keep `-Dvellum.structuredSpaces=false` as the way back, and leave slice 6 (deleting the copy machinery) until the new
+default has run on Windows and in real use. The other two options were flipping and deleting at once, or leaving
+live models opt-in.
+
+**One rule, read in one place.** `WorkspaceProjections.liveSpaces()` (UI bundle) says yes unless the property is
+`false`. `StructuredSpaces.enabled()` asks it, and so does every workbench test that depends on the mode; they used
+to read `Boolean.getBoolean` themselves. Five tests and the projection each held a copy of the rule, and flipping
+the default would have meant changing six copies in step.
+
+**The workbench suite now runs twice.**
+- **Live, strict.** The test bundle's pom passes `vellum.structuredSpaces` and `vellum.confinement` through as Maven
+  properties. The defaults are live and **strict**, so a live model touched off its thread now throws in CI and fails
+  the test that did it, instead of being logged where nobody reads it. The product's own default stays log-only.
+- **The off-switch.** rcp-resolve gains a step that runs the same suite with `-Dvellum.structuredSpaces=false`. The
+  copy-editing path that the switch selects carries assertions of its own: the known gaps a copy still has, the
+  stale-edit refusal, and the wizard reached through a moved head. They run only in that mode, and a switch nothing
+  runs is a switch that stops working.
+
+That makes **55** checks across the six gate workflows. Both halves of CLAUDE.md's count paragraph moved together.
+`ci-tiers.test.ts` held the third copy of that number, as "exactly two `-Ptycho` tiers", and it failed until its
+count moved to three. Its claim, that no Tycho tier carries a skip requirement, holds for all three.
+
+**Verified:**
+- the full install; `vellum-client-web` typecheck and 565 tests, `ci-tiers.test.ts` among them; the docs pass;
+- rcp-resolve, 5 of 5. The default (live, strict) workbench run: 163 tests, none skipped, the only breach the
+  control's. The off-switch run: 163 tests, 6 skipped (the six that exist only for live models), no breach;
+- the integration module: 1530 tests, 11 of them refused by `CompiledOutput.requireFresh`. That was correct, not a
+  failure: the chain ran the module before the Tycho build that recompiles the changed workbench bundles, which is
+  the ordering CLAUDE.md warns of. The two refusing classes, `SessionListenerCallbacksMarshalTest` and
+  `DisplayThreadTransportCallsTest`, were re-run after that build: 11 of 11.
+
+**What this cannot say.**
+- Nothing has run on Windows since `8cbb13b`, and this changes the default on every platform. The Windows build is
+  the first thing owed before slice 6.
+- Real use is not a test suite. The one-kind-of-editor-per-model rule (slice 4) is a restriction users will meet,
+  and nothing here measures how often.
+- The off-switch is tested by the suite as it stands. Code written from here on is likely to be written against the
+  default, and only the second run will notice when it breaks the switch.
+- The product's confinement default is log-only. A breach that a path outside the suite reaches will be logged, not
+  thrown; the suite's strict run says nothing about such a path.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 36 ledger entries ago.
+
+## 2026-11-18 — Removing a project closes its editors
+
+Found while auditing what the default flip exposed: **Remove from Workspace left the project's editors open.** The
+removal closes the project's space on purpose, because a closed space refuses an edit rather than record it into a fork
+nobody reads (`WorkspaceView#dropNodes`). Nothing closed the editors showing that space. An editor left open showed a
+model that belonged to nothing, and its next edit was refused by a recorder whose failure, unless it is a stale edit,
+goes only to the log. The copy-editing mode had the same hole; live models make it worse, because the editor shows the
+space's own objects and the edit is in the model before the refusal. The display was then wrong as well as unrecorded.
+
+**The fix** is `EditorsOfRemovedProjects`, a workspace listener in the EMF bundle. On `PROJECT_REMOVED` it closes,
+on the display thread, every editor whose *input* names the project:
+- a reflective editor's `ReflectiveModelEditorInput`, unless it is read-only — a historical version is not the project;
+- a generated editor's `vellum:` URI, through `VellumModelUri`.
+
+It matches inputs, not parts, so an editor the workbench has not restored yet is closed too. It closes without asking
+to save, because there is nothing to save to: the space is already closed. It is installed once, from the first space
+that opens (`StructuredSpaces.opened`), the first moment this bundle can be sure the workspace exists.
+
+**Falsified before the fix existed:** `RemovingAProjectClosesItsEditorsTest` was written first and failed for both
+kinds of editor, each on its timeout: "the reflective/generated editor of a removed project is still open…". With the
+fix it passes 2 of 2.
+
+**Verified:**
+- rcp-resolve, 5 of 5, which runs the new test in both modes. The default (live, strict) workbench run: 165 tests,
+  none skipped, the only breach the control's. The off-switch run: 165 tests, 6 skipped (the six live-only tests), no
+  breach;
+- `SessionListenerCallbacksMarshalTest` and `DisplayThreadTransportCallsTest` after that build, over the new
+  listener's bytecode: 11 of 11;
+- the docs pass.
+
+**What this cannot say.**
+- Only removal is covered. Replacing a project under the same local name (an upsert) with an editor open is not
+  handled and not tested; the editor would be left on the old space.
+- The editors close without a save prompt. That is right for a removed project, and it means an editor's unsaved
+  in-memory state is discarded with it. Under live models there is no such state outside the space; in the off-switch
+  mode there can be, and it was going to be refused anyway.
+- A removal that happens before any space has opened installs nothing. No editor can be open then, so nothing is lost,
+  but the claim rests on that ordering.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 37 ledger entries ago.
+
+## 2026-11-18 — The workbench's bytecode scans move to the end of the Tycho build
+
+A Windows checkout failed a plain `mvn install` with eleven errors, every one of them `CompiledOutput.requireFresh`
+refusing in `DisplayThreadTransportCallsTest` (9) and `SessionListenerCallbacksMarshalTest` (2). They named four
+workbench sources this branch had changed. The guard was right: the default reactor compiles no bundle, so it
+reached those scans with whatever the last Tycho build had left. The user's point was the build, not the guard.
+`mvn clean install` should work without the developer knowing that the default reactor reads output only the Tycho
+reactor produces, and in which order to run the two. Of the four options offered, the user chose to move the
+scans first and then prototype a single reactor.
+
+**What moved.** Everything in the default build that reads the Tycho bundles' compiled output:
+- `DisplayThreadTransportCallsTest` and `SessionListenerCallbacksMarshalTest`, with their three inventories, now
+  live in `repository-rcp/workbench-scan-tests`. That is a plain-Maven test module, listed **last** in the `tycho`
+  profile. Nothing declares the order as a dependency (the scans read `target/classes` by path), so declaration
+  order is what puts them after the bundles, and the POM says so where it lists the module.
+- The bundles' half of the ghost and missing-auxiliary checks. `NoCompiledClassOutlivesItsSourceTest` and
+  `EveryCompiledClassHasTheAuxiliariesItNamesTest` still glob the tree, but now leave out the modules
+  `repository-rcp` lists in its profiles. `WorkbenchOutputIsCompleteTest` runs the same checks over exactly those
+  modules, at the end of the build that compiles them.
+
+**One implementation, not two.** The ghost and auxiliary logic, and module discovery from POMs, moved into
+`repository-buildscan` as `CompiledOutput.ghosts`, `CompiledOutput.missingAuxiliaries` and `ReactorModules`. Both
+builds call the same code. `published-api.txt` is re-baselined with 0 removals and 5 additions, all in
+`repository-buildscan`, which is pinned and not promised.
+
+**What changed in what is asserted, which is the part to read.**
+- Absence is now a failure, where it used to be a skip. In the default build the workbench scans ran
+  `assumeTrue(workbench compiled)` and skipped, which was honest: that build compiles no bundle. At the end of the
+  Tycho build a missing bundle means the build is wrong, so both now assert it.
+- **`SessionListenerCallbacksMarshalTest` had run in no workflow.** rcp-resolve ran
+  `-Dtest=DisplayThreadTransportCallsTest` alone, and every other gate builds no bundle, so the class's `assumeTrue`
+  skipped it everywhere CI looked. It now runs in rcp-resolve's scan step and again in both UI steps.
+- **A new refusal: a stale scan library.** Inside the Tycho reactor, `repository-buildscan` resolves from `~/.m2`.
+  An edit to the call graph that was never installed would be graded by the old one, and would pass.
+  `WorkbenchScans.requireFresh` refuses when the jar is older than `repository-buildscan/src/main`. It is checked
+  there rather than added to `require-fresh-vellum-jars`, because that list is derived from the target definition
+  (`SdkJarsAreBundlesTest`) and this library is deliberately not in it.
+- The default build's ghost and auxiliary floors (10 modules / 800 files; 20 outputs / 1500 files / 400
+  auxiliaries) still hold without the bundles. The new test's floors are 8 modules, 200 class files and 40
+  auxiliaries, against 15 / 456 / 137 measured.
+
+**CI.** rcp-resolve's scan step is now `-Ptycho … verify -pl workbench-scan-tests`. It compiles nothing, because
+the bundles were compiled by the step before, and it ran 13 tests in 8.6 s here. One check replaced another, so
+the count stays at 55. `ci-tiers.test.ts` counts four `-Ptycho` tiers, not three. Both halves of CLAUDE.md's count
+paragraph say how the 54th tier changed, and its compiled-output section now says where the scans live.
+
+**Falsified, one injection per claim** (all in one round, made after the commit and reverted, with `cmp` on the
+restored class):
+- **The user's state.** `touch LiveModels.java`, a planted `GhostProbe.class` in `com.vellum.workbench.ui`, and
+  `MoveHandler$1.class` deleted. The **previous commit's** default-build scans, run against that state, failed with
+  11 errors in the same two classes as the Windows log, plus the ghost and missing-auxiliary failures. **This
+  commit's** default-build scans passed all 28. The scan module refused with 11 freshness errors and failed both
+  completeness tests, naming the ghost and the missing class.
+- **The library.** `touch` on a `repository-buildscan` source: the scan module refused all 11 graph tests, naming
+  the installed jar.
+
+**Verified** (the user's scenario was still in place when the first gate ran: the `touch` on `LiveModels.java` had
+not been rebuilt):
+- **a root `mvn clean install`, tests included**: 4,683 tests, no failures, in 8 min 26 s. The integration module
+  ran 1,519 tests with 59 skipped. That is 11 tests and 2 skips fewer than the Windows run's 1,530 and 61, which is
+  exactly what moved: the 9 graph tests and the 2 listener tests, which used to skip there;
+- rcp-resolve, 5 of 5. The scan step ran 13 tests in 7.6 s. The default (live, strict) workbench run: 165 tests,
+  no skips, the only breach the control's. The off-switch run: 165 tests, 6 skipped, no breach. The scan module ran
+  again as the last module of both UI runs, and passed;
+- `ci-tiers.test.ts`, 19 of 19; the docs pass.
+
+**What this cannot say.**
+- The default build is not the whole product. `mvn clean install` now checks what it builds, but it does not
+  build the workbench; that is still `-Ptycho`, and the Tycho build still needs an `install` first, which its
+  jar guard enforces. Option 2 is the attempt to remove that, and it is a prototype, below.
+- The ghost walk's exclusion is the `tycho` profile's module list. A module under `repository-rcp` that is in
+  neither reactor (`emf-codegen`) stays in the default walk, as before.
+- None of it has run on Windows, where the report came from.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 38 ledger entries ago.
+
+## 2026-11-18 — One reactor for the whole product: prototyped, not landed
+
+The second half of the user's request after the scans moved: prototype building everything, workbench included,
+in one Maven invocation. This is two prototypes, both run in throwaway worktrees against a separate local
+repository holding no Vellum artifact at all, so nothing could be satisfied by a stale jar. Nothing below is in
+the tree. What is recorded is what each one proved and what landing it would change.
+
+**What already worked, unnoticed.** `-Ptycho` at the root already builds one reactor of all 51 modules, in an
+order that is right: the plain-Maven modules first, then the target definition, the bundles, the products, the
+UI tests and, last, `workbench-scan-tests`. Tycho 4 resolves each bundle's target platform when that bundle
+builds, not when the reactor starts, so the jars the reactor has built and installed by then are what the
+target definition's Maven location finds. Two things stopped it:
+- `require-fresh-vellum-jars` runs in the `repository-rcp` aggregator's `validate`. That is before
+  `com.vellum.rcp.ui`, whose parent is that aggregator, has been built, so on an empty repository it refuses.
+- `org.eclipse.emf.examples.library.editor` is the one bundle that requires a Vellum bundle and does not carry the
+  reactor's version (it is `1.0.0-SNAPSHOT`, after the genmodel). Tycho mapped its requirement on
+  `repository-client` to Maven coordinates with **the requiring project's version**:
+  `com.humanfactor.emf:repository-client:jar:1.0.0-SNAPSHOT`, which does not exist. Giving that bundle `0.2.3`
+  (POM version, and `Bundle-Version: 0.2.3`, since a release-style POM version refuses a `.qualifier`) was enough.
+  It looks like Tycho's reactor-coordinate mapping, and it is not explained here.
+
+**Prototype A, those two edits and nothing else** (the guard skipped with `-Dmaven.antrun.skip=true`, which
+disables nothing else in the default reactor): `xvfb-run -a mvn -Ptycho clean install` from an empty repository
+built all 51 modules and passed every test, the 165-test workbench suite and the 13 scans among them, in
+**10 min 20 s**. The separate commands it replaces took 8 min 26 s plus about 4 min for the Tycho half in this
+container. The limit is in the goal: it works because `install` puts the jars where the target definition looks
+before the bundles look. `verify` would read whatever an earlier install left behind, which is the staleness this
+branch has spent a guard on, moved rather than removed.
+
+**Prototype B, the bundles read the jars from the reactor.** Four changes, 23 files:
+`pomDependencies=consider` in `target-platform-configuration`; the eight Vellum jars declared as Maven
+dependencies (all transitives excluded) in each of the 20 bundle, feature and repository POMs; the Vellum Maven
+location removed from the target definition; and the guard removed, because nothing is read from `~/.m2` any
+more. The aggregator cannot declare those dependencies once for all of them: `com.vellum.rcp.ui`'s parent is the
+aggregator, so it would be a cycle. A landed version would put them in one `pom`-packaged module that each bundle
+depends on, rather than repeat 50 lines twenty times.
+- `-Ptycho clean verify -DskipTests` built all 51 in 65 s from the empty repository.
+- `xvfb-run -a mvn -Ptycho clean verify` with tests ran 4,683 surefire tests. Exactly three failed, all design
+  checks of the mechanism B removes: `SdkJarsAreBundlesTest` (×2: the guard's list, and the target definition's
+  `missingManifest="error"` set) and the manifest row anchored on that list. The integration module precedes the
+  Tycho modules, so that failure skipped them; rerun without it, the workbench suite passed 165 of 165 and the scans
+  13 of 13, in 4 min 4 s.
+- **The local repository held no Vellum jar at any point**: only `.lastUpdated` markers, from Tycho trying the
+  declared dependencies during project setup before the reactor had built them. It logs those at warning level and
+  goes on. So every bundle, the in-process server the UI tests boot included, came from the reactor.
+
+**What landing B would change, which is the user's call and not an infrastructure fix:**
+- Two assertions in `SdkJarsAreBundlesTest` and one manifest row describe the target-definition mechanism. They
+  would be rewritten to state the new one, that the bundles' declared dependencies and the bnd-wired modules are
+  the same set. And `missingManifest="error"`'s loud failure becomes a quieter one: under `consider`, a Vellum jar
+  that lost its manifest is skipped, and the failure arrives as an unresolved import.
+- The `.target` file is also what an Eclipse IDE uses as its target platform. Without the Vellum location, a PDE
+  workspace has to get those bundles from imported projects. That is untested here.
+- The editor sample's version becomes this project's, a new surface for `-Pbump`.
+- `-f repository-rcp/pom.xml` on its own would resolve the declared dependencies from `~/.m2` again, the old
+  exposure for anyone who keeps using the partial command.
+
+**And making it the default, with no profile, is a further step with costs for every build:** the Eclipse target
+platform downloaded on first use; a JDK 21 toolchain demanded of every developer; the SWTBot tiers needing a
+display (Linux CI has `xvfb-run`; a headless developer machine does not); `release.yml`'s profile-less `deploy`
+then reaching the Tycho modules; and every gate workflow paying for p2 resolution.
+
+**What this cannot say.** Two runs of each prototype on one Linux container. Not run on Windows or macOS, not
+with an IDE, and not against a cold Tycho p2 cache: the separate local repository was a copy of one that already
+held the platform.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 39 ledger entries ago.

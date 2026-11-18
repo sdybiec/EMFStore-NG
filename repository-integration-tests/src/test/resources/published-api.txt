@@ -166,6 +166,29 @@ public final class com.humanfactor.emf.repository.buildscan.ClassFile$Method ext
 public final class com.humanfactor.emf.repository.buildscan.CompiledOutput {
   public static void requireFresh(java.nio.file.Path, java.util.List<java.nio.file.Path>, java.lang.String) throws java.io.IOException;
   public static java.util.List<java.lang.String> stale(java.nio.file.Path, java.util.List<java.nio.file.Path>) throws java.io.IOException;
+  public static com.humanfactor.emf.repository.buildscan.CompiledOutput$Ghosts ghosts(java.util.List<java.nio.file.Path>) throws java.io.IOException;
+  public static com.humanfactor.emf.repository.buildscan.CompiledOutput$MissingAuxiliaries missingAuxiliaries(java.util.List<java.nio.file.Path>) throws java.io.IOException;
+}
+public final class com.humanfactor.emf.repository.buildscan.CompiledOutput$Ghosts extends java.lang.Record {
+  public com.humanfactor.emf.repository.buildscan.CompiledOutput$Ghosts(int, java.util.SortedMap<java.nio.file.Path, java.util.SortedSet<java.lang.String>>);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public int classFiles();
+  public java.util.SortedMap<java.nio.file.Path, java.util.SortedSet<java.lang.String>> byModule();
+}
+public final class com.humanfactor.emf.repository.buildscan.CompiledOutput$MissingAuxiliaries extends java.lang.Record {
+  public com.humanfactor.emf.repository.buildscan.CompiledOutput$MissingAuxiliaries(int, int, java.util.SortedMap<java.nio.file.Path, java.util.SortedSet<java.lang.String>>);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public int classFiles();
+  public int auxiliaries();
+  public java.util.SortedMap<java.nio.file.Path, java.util.SortedSet<java.lang.String>> byOutput();
+}
+public final class com.humanfactor.emf.repository.buildscan.ReactorModules {
+  public static java.util.List<java.nio.file.Path> declared(java.nio.file.Path) throws java.io.IOException;
+  public static java.util.List<java.nio.file.Path> declaredInProfiles(java.nio.file.Path) throws java.io.IOException;
 }
 public final class com.humanfactor.emf.repository.buildscan.rcp.DisplayThreadRule {
   public static com.humanfactor.emf.repository.buildscan.rcp.DisplayThreadRule over(com.humanfactor.emf.repository.buildscan.rcp.DisplayThreadRule$Config) throws java.io.IOException;

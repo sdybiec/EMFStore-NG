@@ -68,6 +68,7 @@ final class StructuredSpaces implements ProjectProjection {
 
     @Override
     public void opened(ProjectSpace space) {
+        EditorsOfRemovedProjects.ensureInstalled(); // in either mode: a removed project's editors close with it
         Display display = Display.getDefault();
         if (space.project() instanceof StructuredEmfProject structured && display != null) {
             structured.confine(display.getThread(), StructuredSpaces::breached);

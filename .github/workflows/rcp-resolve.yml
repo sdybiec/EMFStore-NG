@@ -105,16 +105,26 @@ jobs:
         run: mvn -B -e -ntp -DskipTests -Ptycho -f repository-rcp/pom.xml verify
 
       # The workbench is the half of this project that runs on the SWT display thread, and the only
-      # place its compiled output exists is after the step above — which is why this check lives here
-      # and not in the ordinary gate, where it probes for the bundles and skips. It reads bytecode
-      # rather than source because the chains it is about cross four modules through an interface
-      # dispatch: the attachment download that froze the workbench for the life of the feature went
+      # place its compiled output exists is after the step above. It reads bytecode rather than source
+      # because the chains it is about cross four modules through an interface dispatch: the attachment
+      # download that froze the workbench for the life of the feature went
       # OpenAttachmentHandler → BlobService.open → BlobTransport.getBlob → the wire, with nothing on
       # the calling line to say so, and the source-level guard in the ordinary gate cannot see past the
       # first hop. Seconds, against the 139 s below, and a different defect from a test failure.
-      - name: Display-thread transport calls (bytecode call graph over the workbench)
+      #
+      # THE SCANS NOW LIVE AT THE END OF THE TYCHO REACTOR (repository-rcp/workbench-scan-tests), so this
+      # step selects that one module and compiles nothing: the bundles it reads were compiled above.
+      # They used to live in repository-integration-tests and run here with -pl/-Dtest; in the ordinary
+      # gate they skipped, and on a developer's plain `mvn clean install` they refused over whatever the
+      # last Tycho build had left behind, which is how a correct Windows checkout came to fail eleven of
+      # them. The module also runs the ghost and missing-auxiliary checks over the bundles, which the
+      # ordinary gate's copies of those checks now leave out for the same reason, and
+      # SessionListenerCallbacksMarshalTest, which ran in no workflow at all while it lived in a module
+      # whose gate never built what it reads. The two UI steps below run it again, as the last module of
+      # their reactor; it costs seconds, and this step is what keeps its failure on a red step of its own.
+      - name: Workbench bytecode scans (display-thread call graph, listener marshalling, ghosts)
         if: ${{ !cancelled() }}
-        run: mvn -B -e -ntp -pl repository-integration-tests test -Dtest=DisplayThreadTransportCallsTest
+        run: mvn -B -e -ntp -Ptycho -f repository-rcp/pom.xml verify -pl workbench-scan-tests
 
       # SWTBot drives a real workbench in a forked product launch, so it needs a display. xvfb-run
       # supplies one. (ubuntu-latest ships xvfb, but installing it explicitly keeps the dependency

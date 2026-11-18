@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-rcp</artifactId>
+    <version>0.2.3</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>workbench-scan-tests</artifactId>
+  <!--
+    THE SCANS THAT READ THE WORKBENCH'S BYTECODE, at the end of the Tycho build that produces it.
+
+    A plain-Maven test module, not a bundle: it reads compiled output by path and runs on the JUnit platform like
+    any other Maven test, so it needs no OSGi runtime and no display. It is listed LAST in repository-rcp's `tycho`
+    profile, and that position is the point. Nothing here declares a Maven dependency on the bundles it reads -
+    the scans walk target/classes, not a classpath - so Maven orders it by declaration, after every bundle.
+
+    These scans lived in repository-integration-tests until the commit that added this module. That module is in the
+    DEFAULT reactor, which compiles no bundle, so a plain `mvn clean install` reached them with whatever the last
+    Tycho build had left: after any pull that moved a workbench source they refused, correctly, and the default
+    build failed over output it does not produce. Moving them here means each build checks only what it builds.
+
+    What this module reads that the Tycho build does NOT compile - the client tiers in the default reactor - comes
+    from an earlier `mvn install`, which the Tycho build already demands (repository-rcp's
+    require-fresh-vellum-jars). The scans refuse stale output there too, and refuse a stale copy of the scan
+    library itself, which this reactor resolves from the local repository (WorkbenchScans.requireFresh).
+  -->
+  <packaging>jar</packaging>
+
+  <name>Vellum Workbench (bytecode scans)</name>
+
+  <properties>
+    <!-- Tests only: nothing to publish. The module is in the tycho profile alone, which release.yml never
+         activates, so this is belt and braces rather than the thing keeping it out of a repository. -->
+    <maven.deploy.skip>true</maven.deploy.skip>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-buildscan</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

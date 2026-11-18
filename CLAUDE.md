@@ -166,7 +166,15 @@ It exists because the prose version failed on somebody else's machine. A full-re
 month-old workbench bytecode and reported **49 unacknowledged entry points**, naming handlers the inventory
 itself records as gone. The reactor summary was the diagnosis: `repository-rcp` is declared **after**
 `repository-integration-tests` in the root POM, and the workbench is Tycho-only, so a default-reactor run
-reaches those scans with whatever the last `-Ptycho verify` left behind.
+reached those scans with whatever the last `-Ptycho verify` left behind.
+
+**The scans that read workbench bytecode no longer run in the default build.** The guard turned a wrong answer
+into a refusal, and a Windows checkout then refused eleven times on a plain `mvn install` — correct, and still a
+build whose right use depended on knowing the order of two others. `DisplayThreadTransportCallsTest`,
+`SessionListenerCallbacksMarshalTest` and the bundles' half of the ghost and missing-auxiliary checks now live in
+`repository-rcp/workbench-scan-tests`, the **last** module of the Tycho reactor, after the bundles they read.
+So `mvn clean install` checks only what it builds, and `mvn -Ptycho -f repository-rcp/pom.xml verify` checks
+the workbench. On their own, after a Tycho compile: `… verify -pl workbench-scan-tests`, about nine seconds.
 
 **The guard is narrower than its name.** It compares a module's classes against *its own* sources, so it does
 **not** catch a module that is stale relative to a **dependency's** sources. That is a real and separate
@@ -189,7 +197,9 @@ again, smaller and faster:** the commit that added `run-declaration.mjs` moved t
 "treat the 51" standing two lines below, so for one commit this paragraph disagreed with itself about its own
 subject. Change both halves or neither. The 53rd was `run-cors-exposure.mjs` and the 54th is a Maven tier
 rather than an `.mjs` runner — `DisplayThreadTransportCallsTest`, added to `rcp-resolve` because the workbench
-bytecode it reads exists only after that workflow's Tycho compile; both halves moved with each. The 55th is a
+bytecode it reads exists only after that workflow's Tycho compile; both halves moved with each. That tier now
+runs the whole `workbench-scan-tests` module with `-pl` instead of one class with `-Dtest`, which replaced a check
+rather than adding one, so neither half moved. The 55th is a
 second run of the workbench suite with `-Dvellum.structuredSpaces=false`, the switch kept when live models became the
 default, because a switch nothing runs stops working. The
 anchor is a commit reference rather than a hash because the count changes *in* the commit that adds a

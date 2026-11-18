@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.it.build;
+package com.vellum.workbench.scans;
 
 import com.humanfactor.emf.repository.buildscan.CallGraph;
 import com.humanfactor.emf.repository.buildscan.ClassFile;
@@ -20,7 +20,6 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Which workbench entry points can still reach the network from the SWT display thread, counted rather than
@@ -188,8 +187,7 @@ class DisplayThreadTransportCallsTest {
                 "these modules declare Java and have not been compiled, so their classes are absent from the "
                         + "graph — and absence is invisible here rather than loud: an implementation missing from "
                         + "the hierarchy is an edge that is never drawn, so the inventory comes out SHORTER and "
-                        + "says nothing. Run `mvn -B -ntp install -DskipTests` and, for the workbench bundles, "
-                        + "`mvn -DskipTests -Ptycho -f repository-rcp/pom.xml verify`:\n  "
+                        + "says nothing. Rebuild:\n" + WorkbenchScans.REBUILD + "\n  "
                         + String.join("\n  ", uncompiled));
         assertTrue(graph.classFilesRead() >= FEWEST_PLAUSIBLE_CLASS_FILES,
                 "read only " + graph.classFilesRead() + " class files, under the floor of "
@@ -377,13 +375,13 @@ class DisplayThreadTransportCallsTest {
     private DisplayThreadRule rule(boolean credited, boolean linkingStores) throws IOException {
         List<Path> modules = declaredJavaModules();
         List<Path> roots = compiledOutputOf(modules);
-        assumeTrue(roots.stream().anyMatch(r -> r.toString().contains("com.vellum.workbench.ui")),
-                "the workbench bundles are not compiled (" + Path.of("repository-rcp").toAbsolutePath()
+        assertTrue(roots.stream().anyMatch(r -> r.toString().contains("com.vellum.workbench.ui")),
+                "the workbench bundles are not compiled (" + repoRoot().resolve("repository-rcp")
                         + "/com.vellum.workbench.*/target/classes is absent), so there is nothing to ask this of. "
-                        + "The workbench is Tycho-only and does not build in the default reactor: run "
-                        + "`mvn -DskipTests -Ptycho -f repository-rcp/pom.xml verify` first, which is what the "
-                        + "rcp-resolve workflow does before this check.");
-        CompiledOutput.requireFresh(repoRoot(), modules, SerializableScan.REBUILD);
+                        + "This module runs at the end of the Tycho build, after the bundles; run the whole of it "
+                        + "(`mvn -Ptycho -f repository-rcp/pom.xml verify`) rather than this module alone. It "
+                        + "used to skip here, when it lived in the default build, which compiles no bundle.");
+        WorkbenchScans.requireFresh(modules);
         return DisplayThreadRule.over(new DisplayThreadRule.Config(roots, OURS, DISPLAY_SIDE,
                 credited ? DisplayThreadRule.publicStaticsOf(roots, UTILITIES) : Set.of(),
                 new TreeSet<>(lines(detachedFile())), BLOCKING_OWNER, BLOCKING_CALL, linkingStores));
@@ -402,9 +400,9 @@ class DisplayThreadTransportCallsTest {
      * The modules whose compiled output this graph needs — <em>declared</em>, not discovered.
      *
      * <p>Walking the filesystem for {@code target/classes} is the obvious version and it is wrong twice over,
-     * which {@link SerializableScan}'s note already records for its own scan: {@code target/classes} outlives the
-     * build that made it, so a profile-only module built once on this machine joins the graph for good. And
-     * silence is the wrong default here in a way it is not there — a module absent from a <em>hierarchy</em> does
+     * which {@code SerializableScan}'s note in {@code repository-integration-tests} already records for its own
+     * scan: {@code target/classes} outlives the build that made it, so a profile-only module built once on this
+     * machine joins the graph for good. And silence is the wrong default here in a way it is not there — a module absent from a <em>hierarchy</em> does
      * not make the answer visibly smaller, it makes an edge that is never drawn. The merge wizard's path runs
      * through the Hessian transport; with that module missing the wizard reads as clean and nothing says so.
      *
@@ -416,8 +414,8 @@ class DisplayThreadTransportCallsTest {
      */
     private static List<Path> declaredJavaModules() throws IOException {
         Path root = repoRoot();
-        List<Path> modules = new ArrayList<>(SerializableScan.allDeclaredModules(root));
-        modules.addAll(modulesOf(root.resolve("repository-rcp")));
+        List<Path> modules = new ArrayList<>(WorkbenchScans.defaultReactor());
+        modules.addAll(WorkbenchScans.tychoModules());
         List<Path> wanted = new ArrayList<>();
         for (Path module : modules) {
             String name = module.getFileName().toString();
@@ -426,31 +424,6 @@ class DisplayThreadTransportCallsTest {
             }
         }
         return wanted;
-    }
-
-    /** Every {@code <module>} the POM in {@code dir} names, wherever it sits — profiles included. */
-    private static List<Path> modulesOf(Path dir) throws IOException {
-        Path pom = dir.resolve("pom.xml");
-        if (!Files.isRegularFile(pom)) {
-            return List.of();
-        }
-        List<Path> modules = new ArrayList<>();
-        try {
-            javax.xml.parsers.DocumentBuilderFactory factory =
-                    javax.xml.parsers.DocumentBuilderFactory.newInstance();
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            org.w3c.dom.NodeList named = factory.newDocumentBuilder().parse(pom.toFile())
-                    .getElementsByTagName("module");
-            for (int i = 0; i < named.getLength(); i++) {
-                Path module = dir.resolve(named.item(i).getTextContent().strip()).normalize();
-                if (Files.isDirectory(module)) {
-                    modules.add(module);
-                }
-            }
-        } catch (Exception unreadable) {
-            throw new IOException("cannot read the modules of " + pom, unreadable);
-        }
-        return modules;
     }
 
     /**
@@ -770,21 +743,10 @@ class DisplayThreadTransportCallsTest {
     }
 
     private static Path resource(String name) {
-        return repoRoot().resolve("repository-integration-tests").resolve("src").resolve("test")
-                .resolve("resources").resolve(name);
+        return WorkbenchScans.resource(name);
     }
 
-    /**
-     * The repository root, the way the rest of this package finds it.
-     *
-     * <p>The checks in {@code it/docs} walk up looking for {@code docs/design/README.md}, and copying that here
-     * was a mistake {@code DocReadingTestsAreTaggedTest} caught within the hour: naming a {@code docs/} path is
-     * what makes a test a document reader, and a document reader has to carry {@code @Tag("docs")} so the fast
-     * documents-only pass runs it. This reads no document — it reads bytecode — so the needle has to go, not the
-     * tag. {@link SerialVersionUidPinnedTest} beside it already resolves the root without one.
-     */
     private static Path repoRoot() {
-        Path here = Path.of("").toAbsolutePath();
-        return here.getFileName().toString().equals("repository-integration-tests") ? here.getParent() : here;
+        return WorkbenchScans.repoRoot();
     }
 }

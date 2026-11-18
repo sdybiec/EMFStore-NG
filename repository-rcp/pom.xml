@@ -105,6 +105,11 @@
              test that bundle's package-private members without widening them. Launches no product and needs no
              display. See its own pom for the four alternatives that are closed. -->
         <module>com.vellum.workbench.app.tests</module>
+        <!-- LAST, and that is load-bearing: the scans that read every bundle's compiled output, which used to run
+             in the default reactor where none of it is built. Nothing declares the order as a dependency - the
+             scans read target/classes by path - so declaration order is what puts them after the bundles. See
+             its own pom. -->
+        <module>workbench-scan-tests</module>
       </modules>
 
       <build>
