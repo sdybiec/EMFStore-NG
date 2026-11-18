@@ -2687,6 +2687,9 @@ public final class com.humanfactor.emf.repository.client.ProjectSpace implements
   public com.humanfactor.emf.repository.client.ProjectSpace(java.lang.String, com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.version.VersionId);
   public java.lang.String projectId();
   public com.humanfactor.emf.repository.model.Project project();
+  public void useModelThread(java.util.function.Consumer<java.lang.Runnable>);
+  public <T> T onModelThread(java.util.function.Supplier<T>);
+  public void runOnModelThread(java.lang.Runnable);
   public com.humanfactor.emf.repository.version.VersionId baseVersion();
   public java.lang.String historyChain();
   public void setHistoryChain(java.lang.String);

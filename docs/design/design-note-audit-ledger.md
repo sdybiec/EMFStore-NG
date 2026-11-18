@@ -38601,3 +38601,103 @@ order guard is not a row, because adding one means raising the budget, which is 
 - None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 29 ledger entries ago.
+
+## 2026-11-18 — Slice 2b: sync does its model work on the model's thread, and the audit comes back clean
+
+Slice 2's audit found the product touching a live space off the display thread 250 times: reads in commit, the
+conflict inbox and Open Model, and one write, the Merge Wizard's merge. The entry above raised the merge as a decision,
+because `MergeWizardAppliesOffTheDisplayThreadTest` requires it to run off the display thread. **It turned out not to
+be one.** That test stubs the gateway and asserts that `resolveWith`, the round trip, is called off the display
+thread. Splitting *inside* the controller keeps that true: the wait stays on the worker, and only the merge hops. No
+assertion changed in this slice.
+
+**The mechanism.** `ProjectSpace.useModelThread(runner)` says where a space's model work runs; it is inline by
+default. `onModelThread(supplier)` and `runOnModelThread(runnable)` run work there and rethrow on the caller whatever
+it threw, as itself. Without that, SWT's `syncExec` would wrap a `PushConflictException` in an `SWTException` that no
+caller catches. The sync code marks its model work, and its round trips stay where the caller put them:
+
+| Where | What hops |
+|---|---|
+| `SynchronizationController` | the pre-commit validation, the applied span (with its listener), both merges, the drift digest, the explanation's diff, the model half of a repair |
+| `ControllerSyncGateway.conflicts`, `WorkspaceSdk.conflicts` | the inbox, after the round trip that fetches the incoming span |
+| `ProjectSpaceFileNodeStore` | every method, including the blob-hash scan a commit's upload makes |
+| the workbench's Open Model | the node reads and the copy `materialize` builds |
+
+`StructuredSpaces` installs a runner on a live space that runs work inline on the display thread and otherwise uses
+`syncExec`. With live spaces off, the default, every runner is inline and nothing moves.
+
+**Why `syncExec` cannot deadlock here, and the limit of that argument.** It waits for the display thread to run the
+work, so the display thread has to be pumping events. Every worker that reaches a hop in the suite runs under a forking
+progress dialog or `busyCursorWhile`, and both pump while they wait. A display thread that joined a worker *without*
+pumping would deadlock. Nothing in the suite does, and nothing here proves that nothing ever will.
+
+**The audit, again, with live spaces on and report mode:**
+
+| Run | Tests | Product breaches | Test-thread | Control |
+|---|---|---|---|---|
+| 4 (before) | 158 pass | 250 | 107 | 1 |
+| 5 (the sync code hops) | 158 pass | **0** | 95 | 1 |
+| 6 (the test helpers hop) | 158 pass | **0** | **0** | 1 |
+
+The 95 came from eleven helpers in ten test classes that read a space from SWTBot's thread. They now go through
+`WorkbenchBotTest.onItsModelThread`, which is the product's own hop and so is inline for a neutral space.
+
+**`ModelWorkRunsOnTheModelThreadTest`** holds the split below the workbench. Each client's live project is confined to
+a single-thread executor that plays the display thread, and the server is a proxy that records any call made from a
+model thread. The test drives a validated commit, a conflicting plain update, the inbox, a merging update, a clean
+update with thorough drift checking, and a resolve. It fails on any breach or on any call from a model thread, and it
+refuses to pass vacuously (no server calls, or no hops).
+
+**Falsified,** each reverted from `HEAD` with its jar reinstalled:
+
+| Injection | Failed |
+|---|---|
+| the merge in `update(policy)` not hopped | breaches on `model-b` |
+| the applied span not hopped | breaches on `model-a` |
+| the pre-commit validation not hopped | breaches on both |
+| the gateway's round trip moved inside its hop | "waited for the server on the model's thread": `update on model-b` |
+
+The fourth was first run against a stale `repository-client` jar left by the third injection, because only the module
+under injection had been rebuilt. It failed on the third injection's breach instead of its own. Re-run against clean
+jars, it failed for its own reason. It is recorded here because "it went red" was true both times and only one of
+those runs was evidence.
+
+None of these are manifest rows. The manifest is at 371 of 371 in the 93-minute budget, and a row means raising it,
+which is the user's call. The race these guard is silent, so they are candidates for one.
+
+**`EmfDrivenConvergenceTest` compares the project now, not only the resource** (the user's decision). Each client's
+`EmfProject`, the index sync reads, is compared with head beside its resource. Falsified with slice 1's index defect
+(the recorder not telling the project about a create): the resource comparison passed and the new one failed with
+`client a's project, which sync reads, did not converge to head (the id sets differ)`, missing `na`, a's own create.
+Before this change, this test could not see that defect, which is why slice 1 found it elsewhere.
+
+**Also:** the published API gains `ProjectSpace.useModelThread`, `onModelThread` and `runOnModelThread`, and removes
+nothing.
+
+**Also re-anchored:** manifest row `sync-gateway-reaches-the-containment-seam`. Its anchor was the inbox line this
+slice moved inside the hop. The injection is unchanged in meaning (a bare surface in place of the configured one) and
+replays red.
+
+**Verified:**
+- the full reactor install;
+- `repository-client` 252, `repository-clientkit` 487 and `repository-clientkit-emf` 353 tests;
+- the integration module: 1527 tests, whose two failures were the API baseline and the moved manifest anchor, both
+  answered here and re-run;
+- against a rebuilt engine bundle (`ProjectSpace` is transpiled), the transpiled-engine workflow, 8 of 8;
+- rcp-resolve, 4 of 4, with the default workbench UI suite at 158 tests and 1 skip (the positive control);
+- the docs pass.
+
+**What this cannot say.**
+- Live spaces are still off by default. Nothing reads them until an editor has something to show (slices 3 and 4), so
+  the clean audit is a precondition for turning them on, not a reason to.
+- The audit covers what the suite drives. A path it does not drive and that touches a space off the display thread is
+  not in the table: the auto-update's background thread in a long session, the share and checkout dialogs' less common
+  branches, and shutdown.
+- No hop's cost on the display thread was measured. The merge and the drift digest now run there for a live space, and
+  on a large model either one is a freeze that used to be a progress dialog. Slice 2's measurement put an attribute
+  apply at under a microsecond; a merge of thousands of operations, or a whole-model digest, was not timed.
+- Report mode was the audit's setting. Strict mode, which throws, was not run, so a breach that only matters when it
+  throws is not ruled out by this.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 30 ledger entries ago.
