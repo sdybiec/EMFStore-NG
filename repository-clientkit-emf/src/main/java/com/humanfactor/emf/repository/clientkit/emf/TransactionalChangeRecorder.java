@@ -141,6 +141,8 @@ public final class TransactionalChangeRecorder implements ChangeRecorder {
                 throw stale;
             }
             grouped.apply(space.project());
+        } else {
+            EmfProject.observeWriteThrough(space, grouped); // see NotificationChangeRecorder#record
         }
         space.record(grouped);
     }

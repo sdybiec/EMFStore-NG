@@ -152,6 +152,8 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
                     throw stale;
                 }
                 operation.apply(space.project());
+            } else {
+                EmfProject.observeWriteThrough(space, operation); // the model already holds it; the index may not
             }
             space.record(operation);
         }

@@ -81,7 +81,61 @@ public final class EmfProject implements Project {
      */
     static boolean writesThrough(com.humanfactor.emf.repository.client.ProjectSpace space,
                                  org.eclipse.emf.ecore.resource.Resource watched) {
-        return space.project() instanceof EmfProject project && project.isBackedBy(watched);
+        Project project = space.project();
+        return project instanceof EmfProject emf && emf.isBackedBy(watched)
+                || project instanceof StructuredEmfProject structured && structured.isBackedBy(watched);
+    }
+
+    /**
+     * Brings this project's index up to date with a create or delete that was made on the model itself and
+     * recorded, not applied. See {@link #observeWriteThrough}.
+     */
+    void observeRecorded(com.humanfactor.emf.repository.operation.AbstractOperation recorded) {
+        if (recorded instanceof com.humanfactor.emf.repository.operation.CreateDeleteOperation createDelete) {
+            for (ModelElement carried : createDelete.elements()) {
+                ModelElementId id = carried.id();
+                if (createDelete.isDelete()) {
+                    if (byId.remove(id) != null) {
+                        structuralVersion++; // EMF already removed the object; only the index still had it
+                    }
+                } else if (!byId.containsKey(id)) {
+                    EObject eo = resource.getEObject(id.value());
+                    if (eo != null) {
+                        byId.put(id, eo);
+                        structuralVersion++;
+                    }
+                }
+            }
+        }
+        for (com.humanfactor.emf.repository.operation.AbstractOperation sub : recorded.subOperations()) {
+            observeRecorded(sub);
+        }
+    }
+
+    /**
+     * Tells a write-through project about an edit a recorder recorded without applying, because the model it watches
+     * already is the project.
+     *
+     * <h2>Why recording alone left the project behind</h2>
+     * For an attribute or a reference, the model's change is the project's change and nothing more is owed. A
+     * create or a delete is different: this project keeps an index from id to object, built when it is constructed
+     * and maintained by its own {@link #addElement} and {@link #removeElement}. An object a user created in the
+     * model was therefore in the resource and not in the project, and one a user deleted stayed in the project. A
+     * remote edit to the new object then found nothing and was dropped without a trace. Found by slice 1 of the
+     * shared-model work; {@code AWriteThroughProjectSeesWhatTheModelGainsAndLosesTest} pins it.
+     *
+     * <p>Fixed here, from what the recorder recorded, and not by watching the resource: whether an object leaving
+     * its container was deleted or is about to be attached elsewhere is exactly the decision the recorder makes, and
+     * a second copy of that decision in an adapter could disagree with it.
+     */
+    static void observeWriteThrough(com.humanfactor.emf.repository.client.ProjectSpace space,
+                                    com.humanfactor.emf.repository.operation.AbstractOperation recorded) {
+        Project project = space.project();
+        if (project instanceof EmfProject emf) {
+            emf.observeRecorded(recorded);
+        } else if (project instanceof StructuredEmfProject structured) {
+            structured.observeRecorded(recorded);
+        }
     }
 
     @Override

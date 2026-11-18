@@ -621,6 +621,10 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
                 // The EMF undo reverted the copy; the space's project still holds the edit until it is reversed here.
                 // Over a write-through model the EMF undo already reverted the project, and that is all there is.
                 entry.recorded().reverse().apply(space.project());
+            } else if (entry.recorded() != null) {
+                // Over a write-through model the EMF undo already reverted it; an undone create or delete still
+                // has to reach the project's index (EmfProject#observeWriteThrough).
+                EmfProject.observeWriteThrough(space, entry.recorded().reverse());
             }
             commandBuffer.clear(); // the inverses got the model back; they are not an edit to record
             redoable.push(entry);
@@ -717,6 +721,8 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
                 return null;
             }
             grouped.apply(space.project());
+        } else {
+            EmfProject.observeWriteThrough(space, grouped); // see NotificationChangeRecorder#record
         }
         space.record(grouped);
         return grouped;
