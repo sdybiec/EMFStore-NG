@@ -160,7 +160,8 @@ public final class ADraggedReorderSurvivesCommitAndCheckoutTest extends Workbenc
         // 6. What the author sees, from their own project space and from a reopened editor.
         assertEquals("the author's project space does not hold the order it committed, so anything rebuilt from it "
                 + "shows the reorder undone — the reported defect",
-                reordered, stockIn(workspace.project(projectId).orElseThrow().open().project()));
+                reordered, onItsModelThread(workspace.project(projectId).orElseThrow().open(),
+                        ADraggedReorderSurvivesCommitAndCheckoutTest::stockIn));
         closeEditorsWithoutSaving();
         List<String> reopened = onUiThread((Result<List<String>>) () -> stockIn(open(projectId)));
         assertEquals("the author's reopened editor must show the order the author committed", reordered, reopened);

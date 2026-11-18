@@ -129,8 +129,19 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
 
     // ---- recording -------------------------------------------------------------
 
+    /** Told each time the space's own work is dropped; package-private, for the command recorder's undo history. */
+    private Runnable ownWorkDropped;
+
+    void onOwnWorkDropped(Runnable hook) {
+        this.ownWorkDropped = hook;
+    }
+
     private void record(AbstractOperation operation) {
-        if (isSuspended()) {
+        boolean ownWork = !isSuspended() && isTheSpacesOwnWork();
+        if (ownWork && ownWorkDropped != null) {
+            ownWorkDropped.run();
+        }
+        if (isSuspended() || ownWork) {
             // Applying an incoming remote update — don't re-record it as a local edit. Counted on the way out,
             // because "dropped" and "was never going to be recorded" are different facts and only one of them
             // used to be observable.
@@ -147,11 +158,13 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
             if (recordsOverACopy(space)) {
                 // A copy may be stale: refuse an edit that does not fit the project rather than overwrite what it
                 // holds. Thrown to whoever made the edit; nothing is applied or recorded. See StaleEditException.
-                StaleEditException stale = StaleEdits.check(operation, space.project());
+                StaleEditException stale = StaleEdits.check(operation, space.project(), StaleEdits.of(resource));
                 if (stale != null) {
                     throw stale;
                 }
                 operation.apply(space.project());
+            } else {
+                EmfProject.observeWriteThrough(space, operation); // the model already holds it; the index may not
             }
             space.record(operation);
         }
@@ -182,5 +195,18 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
      */
     boolean recordsOverACopy(ProjectSpace space) {
         return !EmfProject.writesThrough(space, resource);
+    }
+
+    /**
+     * Whether this change is the space's own model work (an applied update, a merge, a revert) arriving on a live
+     * model this recorder watches: dropped as if suspended. See {@link ProjectSpace#isInModelWork}, and why a
+     * recorder over a copy never asks.
+     */
+    private boolean isTheSpacesOwnWork() {
+        if (projectSpace == null) {
+            return false; // a recorder with a sink and no space: nothing to ask
+        }
+        ProjectSpace space = projectSpace.get();
+        return space != null && space.isInModelWork() && !recordsOverACopy(space);
     }
 }

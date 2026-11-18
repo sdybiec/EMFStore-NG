@@ -90,6 +90,9 @@ public final class WorkbenchBootstrap {
     public void start() {
         if (enabled.contains(Capability.WORKSPACE)) {
             WorkspaceView model = WorkspaceView.atRoot(instanceAreaRoot());
+            // Whatever projection is installed when each space opens (WorkspaceProjections): the EMF bundle's, once
+            // it has started; neutral before that.
+            model.useProjection(com.vellum.workbench.ui.session.WorkspaceProjections.delegate());
             model.restore();
             WorkbenchSession.setWorkspaceView(model);
         }

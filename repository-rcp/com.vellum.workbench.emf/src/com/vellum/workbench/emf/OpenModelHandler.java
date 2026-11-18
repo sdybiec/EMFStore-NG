@@ -110,8 +110,9 @@ public final class OpenModelHandler extends AbstractHandler {
             monitor.beginTask("Opening " + modelName + "…", IProgressMonitor.UNKNOWN);
             try {
                 ProjectSpace space = entry.project().open(); // the snapshot read — off the UI thread
-                String recorded = recordedMetamodelNsUri(space, entry);
-                ContentType schema = recordedContentType(space, entry);
+                // Reads of the model, so on its thread (ProjectSpace#useModelThread); the open above stays here.
+                String recorded = space.onModelThread(() -> recordedMetamodelNsUri(space, entry));
+                ContentType schema = space.onModelThread(() -> recordedContentType(space, entry));
                 EPackage metamodel = recorded == null
                         ? null : new RegistryMetamodelResolver().resolve(recorded).orElse(null);
                 box[0] = metamodel != null

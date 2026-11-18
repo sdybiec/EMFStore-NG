@@ -53,6 +53,7 @@ class AStaleEditIsRefusedTest {
     private static final EReference WRITERS;
     private static final EReference NOTES;
     private static final EAttribute NAME;
+    private static final EAttribute AGE;
 
     static {
         EcoreFactory f = EcoreFactory.eINSTANCE;
@@ -66,6 +67,10 @@ class AStaleEditIsRefusedTest {
         NAME.setName("name");
         NAME.setEType(EcorePackage.Literals.ESTRING);
         writer.getEStructuralFeatures().add(NAME);
+        AGE = f.createEAttribute();
+        AGE.setName("age");
+        AGE.setEType(EcorePackage.Literals.EINT); // never set in the seed: the project omits it, EMF reports 0
+        writer.getEStructuralFeatures().add(AGE);
         EClass note = f.createEClass();
         note.setName("Note");
         NOTES = f.createEReference();
@@ -194,6 +199,39 @@ class AStaleEditIsRefusedTest {
         assertTrue(!copy.space.project().contains(id("w3")), "the delete reached the project");
         assertTrue(!copy.space.project().contains(id("n3")), "with the note it contained");
         assertEquals("the peer's name", copy.spaceName("w2"));
+    }
+
+    /**
+     * An attribute that was never set is absent from the project, while EMF reports its default as the value an edit
+     * replaced. Taken literally that is a mismatch, and the first version of the check refused this edit: the
+     * workbench's generated-editor tests caught it, on a book's unset page count. Absent and the feature's default are
+     * the same value, and this must record.
+     */
+    @Test
+    void anEditToAnAttributeThatWasNeverSetIsNotStale() {
+        Copy copy = new Copy();
+        List<RuntimeException> reported = new ArrayList<>();
+        copy.commandRecorder(reported);
+        copy.remotelyRename("w2", "Writer2", "the peer's name");
+
+        copy.execute(SetCommand.create(copy.domain, copy.writer("w3"), AGE, 40));
+
+        assertEquals(List.of(), reported, "an unset attribute's default was taken for a stale value");
+        assertEquals(40, copy.space.project().element(id("w3")).getAttribute("age"));
+    }
+
+    /** But a value the project does hold is compared exactly: the default never stands in for a peer's value. */
+    @Test
+    void anEditOverARemoteValueForAnAttributeTheCopyLeftUnsetIsRefused() {
+        Copy copy = new Copy();
+        List<RuntimeException> reported = new ArrayList<>();
+        copy.commandRecorder(reported);
+        new AttributeOperation(id("w3"), "age", null, 30).apply(copy.space.project());
+
+        copy.execute(SetCommand.create(copy.domain, copy.writer("w3"), AGE, 40));
+
+        assertInstanceOf(StaleEditException.class, single(reported));
+        assertEquals(30, copy.space.project().element(id("w3")).getAttribute("age"), "the peer's age is kept");
     }
 
     // --- the notification and transactional recorders: thrown to whoever made the edit ----------------------------

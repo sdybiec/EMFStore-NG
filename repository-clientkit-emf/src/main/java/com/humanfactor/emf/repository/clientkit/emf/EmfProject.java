@@ -1,6 +1,8 @@
 package com.humanfactor.emf.repository.clientkit.emf;
 
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
@@ -53,9 +55,30 @@ public final class EmfProject implements Project {
     // so this tracks exactly the mutations that would change a consumer's index of the id set.
     private long structuralVersion;
 
-    /** A link recorded on {@code owner}'s {@code feature} that is waiting for its target to be added. */
-    private record PendingLink(ModelElementId owner, String feature) {
+    /**
+     * A link recorded on {@code owner}'s {@code feature} that is waiting for its target to be added, with the whole
+     * list the feature is meant to hold, so the target goes where that order puts it and not at the end.
+     */
+    private record PendingLink(ModelElementId owner, String feature, List<ModelElementId> intended) {
     }
+
+    /**
+     * A feature map or keyed map on {@code owner} whose entries name an element not added yet, with the whole content
+     * it is meant to hold.
+     *
+     * <p>A keyed map is rewritten in full when a target arrives. A feature map is not: each arriving target's entries
+     * are inserted where the intended order puts them among those already {@code written}, because a feature map
+     * interleaves its members and appending each late arrival would not keep that order. It used to be rewritten in
+     * full too, and that made a subtree create cubic: each of a parent-first subtree's children re-added every entry
+     * of the parent's map, each add checking the whole map for a duplicate, so 2,000 books took 10.6 s against the
+     * neutral project's 1.2 ms (slice 2's measurement).
+     */
+    private record PendingFacet(ModelElementId owner, String feature, List<FeatureMapEntry> entries,
+                                Map<Object, MapValue> map, java.util.BitSet written) {
+    }
+
+    /** Facets waiting for the id they are keyed by; see {@link PendingFacet}. */
+    private final Map<ModelElementId, List<PendingFacet>> facetsWaitingFor = new LinkedHashMap<>();
 
     public EmfProject(XMIResource resource, EPackage metamodel) {
         this.resource = resource;
@@ -81,7 +104,61 @@ public final class EmfProject implements Project {
      */
     static boolean writesThrough(com.humanfactor.emf.repository.client.ProjectSpace space,
                                  org.eclipse.emf.ecore.resource.Resource watched) {
-        return space.project() instanceof EmfProject project && project.isBackedBy(watched);
+        Project project = space.project();
+        return project instanceof EmfProject emf && emf.isBackedBy(watched)
+                || project instanceof StructuredEmfProject structured && structured.isBackedBy(watched);
+    }
+
+    /**
+     * Brings this project's index up to date with a create or delete that was made on the model itself and
+     * recorded, not applied. See {@link #observeWriteThrough}.
+     */
+    void observeRecorded(com.humanfactor.emf.repository.operation.AbstractOperation recorded) {
+        if (recorded instanceof com.humanfactor.emf.repository.operation.CreateDeleteOperation createDelete) {
+            for (ModelElement carried : createDelete.elements()) {
+                ModelElementId id = carried.id();
+                if (createDelete.isDelete()) {
+                    if (byId.remove(id) != null) {
+                        structuralVersion++; // EMF already removed the object; only the index still had it
+                    }
+                } else if (!byId.containsKey(id)) {
+                    EObject eo = resource.getEObject(id.value());
+                    if (eo != null) {
+                        byId.put(id, eo);
+                        structuralVersion++;
+                    }
+                }
+            }
+        }
+        for (com.humanfactor.emf.repository.operation.AbstractOperation sub : recorded.subOperations()) {
+            observeRecorded(sub);
+        }
+    }
+
+    /**
+     * Tells a write-through project about an edit a recorder recorded without applying, because the model it watches
+     * already is the project.
+     *
+     * <h2>Why recording alone left the project behind</h2>
+     * For an attribute or a reference, the model's change is the project's change and nothing more is owed. A
+     * create or a delete is different: this project keeps an index from id to object, built when it is constructed
+     * and maintained by its own {@link #addElement} and {@link #removeElement}. An object a user created in the
+     * model was therefore in the resource and not in the project, and one a user deleted stayed in the project. A
+     * remote edit to the new object then found nothing and was dropped without a trace. Found by slice 1 of the
+     * shared-model work; {@code AWriteThroughProjectSeesWhatTheModelGainsAndLosesTest} pins it.
+     *
+     * <p>Fixed here, from what the recorder recorded, and not by watching the resource: whether an object leaving
+     * its container was deleted or is about to be attached elsewhere is exactly the decision the recorder makes, and
+     * a second copy of that decision in an adapter could disagree with it.
+     */
+    static void observeWriteThrough(com.humanfactor.emf.repository.client.ProjectSpace space,
+                                    com.humanfactor.emf.repository.operation.AbstractOperation recorded) {
+        Project project = space.project();
+        if (project instanceof EmfProject emf) {
+            emf.observeRecorded(recorded);
+        } else if (project instanceof StructuredEmfProject structured) {
+            structured.observeRecorded(recorded);
+        }
     }
 
     @Override
@@ -95,8 +172,17 @@ public final class EmfProject implements Project {
         return eo == null ? null : new EmfModelElement(eo, this);
     }
 
-    @Override
-    public void addElement(ModelElement element) {
+    /**
+     * Creates {@code element}'s object, featureless, if this project does not hold it yet; a root until a containment
+     * reference re-parents it. {@link #addElement} then writes its features.
+     *
+     * <p>Separate so a bulk build can create every object before writing any feature ({@link StructuredEmfProject#of}).
+     * Element by element, an owner written before its targets waits for each of them, and a waiting feature map is
+     * rewritten in full as each arrives: opening a library whose feature map held 20,000 books had not finished
+     * after twelve minutes, every rewrite re-adding every entry through a list that checks each add for a duplicate.
+     * With every target present first, nothing waits and each feature is written once.
+     */
+    EObject reserve(ModelElement element) {
         EObject eo = byId.get(element.id());
         if (eo == null) {
             EClass eClass = EmfTypes.resolve(resource.getResourceSet(), metamodel, element.type());
@@ -110,6 +196,12 @@ public final class EmfProject implements Project {
             structuralVersion++; // a new id joined the project
             resource.getContents().add(eo); // a root until a containment reference re-parents it
         }
+        return eo;
+    }
+
+    @Override
+    public void addElement(ModelElement element) {
+        EObject eo = reserve(element);
         for (Map.Entry<String, Object> attr : element.attributes().entrySet()) {
             EStructuralFeature f = eo.eClass().getEStructuralFeature(attr.getKey());
             if (f instanceof EAttribute && !f.isMany()) {
@@ -118,16 +210,110 @@ public final class EmfProject implements Project {
         }
         for (Map.Entry<String, List<ModelElementId>> ref : element.allReferences().entrySet()) {
             List<ModelElementId> live = new EmfModelElement(eo, this).references(ref.getKey());
-            for (ModelElementId target : ref.getValue()) {
+            List<ModelElementId> intended = List.copyOf(ref.getValue());
+            for (ModelElementId target : intended) {
                 if (byId.containsKey(target)) {
                     live.add(target);
                 } else {
                     waitingFor.computeIfAbsent(target, waiting -> new ArrayList<>())
-                            .add(new PendingLink(element.id(), ref.getKey()));
+                            .add(new PendingLink(element.id(), ref.getKey(), intended));
                 }
             }
         }
+        // The facets addElement used to drop. A feature map, a keyed map and a multi-valued attribute were simply
+        // not written, so a live model built or extended element by element lost them: the generated EXTLibrary
+        // editor showed a library with no writers, which live in its feature map (ALiveModelHoldsEveryKindOfFeatureTest).
+        for (Map.Entry<String, List<FeatureMapEntry>> map : element.allFeatureMaps().entrySet()) {
+            writeFacet(new PendingFacet(element.id(), map.getKey(), List.copyOf(map.getValue()), null,
+                    new java.util.BitSet()));
+        }
+        for (Map.Entry<String, Map<Object, MapValue>> map : element.allMaps().entrySet()) {
+            writeFacet(new PendingFacet(element.id(), map.getKey(), null, new LinkedHashMap<>(map.getValue()), null));
+        }
+        for (Map.Entry<String, List<Object>> values : element.allMultiAttributes().entrySet()) {
+            List<Object> live = new EmfModelElement(eo, this).attributeValues(values.getKey());
+            for (int i = live.size() - 1; i >= 0; i--) {
+                live.remove(i);
+            }
+            live.addAll(values.getValue());
+        }
         wireWhatWasWaitingFor(element.id());
+    }
+
+    /**
+     * Writes {@code facet}'s whole intended content onto its owner: every entry whose target is here, in order, and a
+     * wait registered for each target that is not, so the facet is written again when it arrives.
+     */
+    private void writeFacet(PendingFacet facet) {
+        EObject owner = byId.get(facet.owner());
+        if (owner == null) {
+            return; // the owner has since been removed; its facets went with it
+        }
+        EmfModelElement view = new EmfModelElement(owner, this);
+        if (facet.entries() != null) {
+            List<FeatureMapEntry> live = view.featureMap(facet.feature());
+            for (int i = live.size() - 1; i >= 0; i--) {
+                live.remove(i);
+            }
+            facet.written().clear();
+            for (int i = 0; i < facet.entries().size(); i++) {
+                FeatureMapEntry entry = facet.entries().get(i);
+                if (entry.isReference() && !byId.containsKey(entry.value().reference())) {
+                    waitFor(entry.value().reference(), facet);
+                } else {
+                    live.add(entry);
+                    facet.written().set(i);
+                }
+            }
+        } else {
+            Map<Object, MapValue> live = view.mapValues(facet.feature());
+            for (Object key : new ArrayList<>(live.keySet())) {
+                if (!facet.map().containsKey(key)) {
+                    live.remove(key);
+                }
+            }
+            for (Map.Entry<Object, MapValue> entry : facet.map().entrySet()) {
+                MapValue value = entry.getValue();
+                if (value.reference() != null && !byId.containsKey(value.reference())) {
+                    waitFor(value.reference(), facet);
+                } else {
+                    live.put(entry.getKey(), value);
+                }
+            }
+        }
+    }
+
+    /**
+     * Inserts the entries of {@code facet} that name {@code arrived}, each where the intended order puts it among the
+     * entries already written. Clamped to the live map's end, in case something else has edited it since.
+     */
+    private void insertArrived(PendingFacet facet, ModelElementId arrived) {
+        EObject owner = byId.get(facet.owner());
+        if (owner == null) {
+            return; // the owner has since been removed; its facets went with it
+        }
+        List<FeatureMapEntry> live = new EmfModelElement(owner, this).featureMap(facet.feature());
+        int before = 0; // how many intended entries ahead of i are already written
+        for (int i = 0; i < facet.entries().size(); i++) {
+            FeatureMapEntry entry = facet.entries().get(i);
+            if (!facet.written().get(i) && entry.isReference() && arrived.equals(entry.value().reference())) {
+                live.add(Math.min(before, live.size()), entry);
+                facet.written().set(i);
+            }
+            if (facet.written().get(i)) {
+                before++;
+            }
+        }
+    }
+
+    private void waitFor(ModelElementId target, PendingFacet facet) {
+        List<PendingFacet> waiting = facetsWaitingFor.computeIfAbsent(target, id -> new ArrayList<>());
+        for (PendingFacet already : waiting) {
+            if (already == facet) {
+                return; // by identity: a record's equals compares the whole entry list, once per entry per wait
+            }
+        }
+        waiting.add(facet);
     }
 
     /**
@@ -141,6 +327,16 @@ public final class EmfProject implements Project {
      * having wired the same edge in the meantime — is the no-op it is anywhere else.
      */
     private void wireWhatWasWaitingFor(ModelElementId arrived) {
+        List<PendingFacet> facets = facetsWaitingFor.remove(arrived);
+        if (facets != null) {
+            for (PendingFacet facet : facets) {
+                if (facet.entries() != null) {
+                    insertArrived(facet, arrived);
+                } else {
+                    writeFacet(facet); // a keyed map: the whole intended content again, now with this target in it
+                }
+            }
+        }
         List<PendingLink> waiting = waitingFor.remove(arrived);
         if (waiting == null) {
             return;
@@ -154,6 +350,42 @@ public final class EmfProject implements Project {
             if (!live.contains(arrived)) {
                 live.add(arrived);
             }
+            placeArrived(owner, link, arrived);
+        }
+    }
+
+    /**
+     * Moves {@code arrived} to where {@code link}'s intended order puts it among the targets already present.
+     *
+     * <p>Appending is not enough, and nor is inserting at the right place, because the arrival may already have
+     * written this list: a target whose own reference has this one as its {@code eOpposite} (a book's author, the
+     * writer's books) is added to it by EMF the moment its own side is written, at the end, before this link is
+     * looked at. So a writer whose books arrived last to first held them last to first, while the neutral project
+     * held them in order. A move puts it right whichever way it got there. A single-valued reference has no order.
+     */
+    @SuppressWarnings("unchecked")
+    private void placeArrived(EObject owner, PendingLink link, ModelElementId arrived) {
+        EStructuralFeature f = owner.eClass().getEStructuralFeature(link.feature());
+        if (!(f instanceof EReference reference) || !reference.isMany()) {
+            return;
+        }
+        EList<EObject> list = (EList<EObject>) owner.eGet(reference);
+        int at = list.indexOf(byId.get(arrived));
+        if (at < 0) {
+            return;
+        }
+        int before = 0;
+        for (ModelElementId id : link.intended()) {
+            if (id.equals(arrived)) {
+                break;
+            }
+            if (byId.containsKey(id)) {
+                before++;
+            }
+        }
+        int to = Math.min(before, list.size() - 1);
+        if (to != at) {
+            list.move(to, at);
         }
     }
 
@@ -162,6 +394,7 @@ public final class EmfProject implements Project {
         // Anything still waiting for this id is waiting for something that is not coming. Dropping the wait with
         // the element keeps a removed-then-re-added id from wiring links the operations between them undid.
         waitingFor.remove(id);
+        facetsWaitingFor.remove(id);
         EObject eo = byId.remove(id);
         if (eo != null) {
             structuralVersion++;

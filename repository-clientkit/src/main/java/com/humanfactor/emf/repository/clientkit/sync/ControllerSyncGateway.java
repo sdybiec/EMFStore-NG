@@ -9,6 +9,8 @@ import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
 import com.humanfactor.emf.repository.client.workspace.ConflictSurface;
+import com.humanfactor.emf.repository.conflict.ConflictDetector;
+import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
 import com.humanfactor.emf.repository.model.ContainmentPolicy;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
@@ -64,9 +66,28 @@ public final class ControllerSyncGateway implements SyncGateway {
     public ControllerSyncGateway(RepositoryEndpoint endpoint, ProjectSpace projectSpace, HistorySource history) {
         this.history = Objects.requireNonNull(history, "history");
         this.projectSpace = Objects.requireNonNull(projectSpace, "projectSpace");
-        this.controller = new SynchronizationController(
-                Objects.requireNonNull(endpoint, "endpoint"), projectSpace);
+        this.controller = controllerFor(Objects.requireNonNull(endpoint, "endpoint"), projectSpace);
         this.projectId = projectSpace.projectId();
+    }
+
+    /**
+     * The controller this gateway syncs through, and the update gate it uses.
+     *
+     * <p>{@code AlwaysConflictDetection} by default: any incoming change against any pending one is a conflict, so an
+     * update never lands under a user's edits but always through a merge the user sees. For a space whose editors
+     * show its project itself ({@link ProjectSpace#showsLive}), the fine-grained gate instead, with the merger on one
+     * reservation-backed detector through the unified-wiring constructor so the two agree: an update that touches
+     * nothing pending is integrated under the pending edits, by a merge that re-records them
+     * ({@code SynchronizationController#integrateUnderPending}), and the editors show it as it lands. That is the
+     * shared-model work's F2; its proof is {@code FineGrainedGateConvergenceTest}.
+     */
+    private static SynchronizationController controllerFor(RepositoryEndpoint endpoint, ProjectSpace projectSpace) {
+        if (!projectSpace.showsLive()) {
+            return new SynchronizationController(endpoint, projectSpace);
+        }
+        return new SynchronizationController(endpoint, projectSpace, Branch.DEFAULT,
+                ConflictDetector.reservationBacked(FeatureConflictPolicy.defaults()),
+                "client-" + java.util.UUID.randomUUID());
     }
 
     /**
@@ -188,8 +209,11 @@ public final class ControllerSyncGateway implements SyncGateway {
     @Override
     public ConflictInbox conflicts() {
         // (current project, local pending, incoming span) → the unified inbox — same inputs the SDK uses.
+        // The preview is the round trip and stays where the caller put it; the inbox is model work and goes to the
+        // model's thread (ProjectSpace#useModelThread).
         List<AbstractOperation> incoming = controller.previewUpdate().incoming();
-        return surface.inbox(projectSpace.project(), projectSpace.pendingOperations(), incoming);
+        return projectSpace.onModelThread(
+                () -> surface.inbox(projectSpace.project(), projectSpace.pendingOperations(), incoming));
     }
 
     @Override

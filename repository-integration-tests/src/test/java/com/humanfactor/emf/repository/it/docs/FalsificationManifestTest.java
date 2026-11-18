@@ -616,7 +616,28 @@ class FalsificationManifestTest {
                             + "manifest is 364. The previous entry made a virtue of leaving none and then had "
                             + "to be argued against twice in one day -- once by a row that did not deserve it "
                             + "and once by this one. Three rows of headroom is not a licence; the next row "
-                            + "still argues, and now it argues about the claim rather than about rounding."));
+                            + "still argues, and now it argues about the claim rather than about rounding."),
+            new Budget(93, "2026-11-18",
+                    "reached at 370 rows, three over, and argued down to one before a minute was bought. "
+                            + "WHAT THE MINUTE BUYS is stale-edit-refused. An editor that edits a copy of its "
+                            + "project, which every generated editor does, recorded the user's edit against the "
+                            + "copy's old value after a remote commit had changed the project. The edit overwrote "
+                            + "the peer's change, the commit sent the overwrite to the server, and nobody was "
+                            + "told. Measured end to end in the workbench, and closed by a check that refuses an "
+                            + "edit which does not fit the project. Delete that check and the lost update comes "
+                            + "back with no symptom anywhere: the commit dialog succeeds, both models are "
+                            + "self-consistent, and the peer's change is simply gone. That is the silent-failure "
+                            + "criterion in its plainest form, so retiring a proven row to fund it would have "
+                            + "been the move the message calls illegitimate. "
+                            + "WHAT WAS NOT BOUGHT, DELIBERATELY. Two more rows were written, replayed red and "
+                            + "then left in the ledger: stale-edit-unset-is-default and stale-edit-copies-carried. "
+                            + "Each guards against the check refusing a VALID edit, an unset attribute's default "
+                            + "or a deleted subtree's children read as disagreement. That failure is loud: the "
+                            + "user is shown an 'Edit not recorded' warning, and the workbench's generated-editor "
+                            + "tests fail, which is how the first of the two was found. A row earns its seconds "
+                            + "when the failure is silent, and these are not. "
+                            + "THREE ROWS OF SLACK, as the entry above argued for: 93 minutes admits 371 at "
+                            + "15.01 s, and the manifest is 368."));
 
     /**
      * A full replay stays inside the budget.

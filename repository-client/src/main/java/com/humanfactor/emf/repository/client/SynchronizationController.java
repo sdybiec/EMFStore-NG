@@ -27,6 +27,7 @@ import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.validate.ModelValidator;
 import com.humanfactor.emf.repository.validate.Violation;
+import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeResult;
@@ -639,7 +640,7 @@ public final class SynchronizationController {
     }
 
     private boolean compareAgainst(VersionId at, String expected) {
-        String actual = ProjectDigest.of(baseState());
+        String actual = projectSpace.onModelThread(() -> ProjectDigest.of(baseState())); // model work: see ProjectSpace#useModelThread
         if (expected.equals(actual)) {
             report(ClientHealth::driftAgreed);
             return true;
@@ -678,8 +679,8 @@ public final class SynchronizationController {
      */
     private List<String> differencesAgainstServer(VersionId at) {
         try {
-            Project theirs = server.checkoutVersion(projectSpace.projectId(), at).project();
-            return ProjectDigest.differences(theirs, baseState(), 20);
+            Project theirs = server.checkoutVersion(projectSpace.projectId(), at).project(); // the wait, where it was
+            return projectSpace.onModelThread(() -> ProjectDigest.differences(theirs, baseState(), 20));
         } catch (RuntimeException cannotExplain) {
             return List.of("the server's state could not be fetched to explain the difference: "
                     + cannotExplain.getMessage());
@@ -703,17 +704,20 @@ public final class SynchronizationController {
                     "drift was found and the policy asked for a repair, which this endpoint cannot perform: "
                             + cannotRepair.getMessage(), report);
         }
-        Project live = projectSpace.project();
         report(ClientHealth::driftRepaired); // the only thing that clears DRIFTED — see ClientHealth.driftRepaired
-        for (ModelElementId id : live.elementIds()) {
-            live.removeElement(id);
-        }
-        for (ModelElementId id : fresh.elementIds()) {
-            live.addElement(fresh.element(id));
-        }
-        for (AbstractOperation pending : projectSpace.pendingOperations()) {
-            pending.apply(live);
-        }
+        Project rebuilt = fresh;
+        projectSpace.runOnModelThread(() -> { // the checkout above was the wait; only the rewrite hops
+            Project live = projectSpace.project();
+            for (ModelElementId id : live.elementIds()) {
+                live.removeElement(id);
+            }
+            for (ModelElementId id : rebuilt.elementIds()) {
+                live.addElement(rebuilt.element(id));
+            }
+            for (AbstractOperation pending : projectSpace.pendingOperations()) {
+                pending.apply(live);
+            }
+        });
     }
 
     /** Pushes local pending operations as a new version (spec §7.1). */
@@ -729,7 +733,8 @@ public final class SynchronizationController {
         if (preCommitValidator != null) {
             // Reject a non-conformant workspace before it is shared (ADR 0013): validate the state that would be
             // committed; keep pending on failure so the edits are not lost.
-            List<Violation> violations = preCommitValidator.validate(projectSpace.project());
+            List<Violation> violations = projectSpace.onModelThread(
+                    () -> preCommitValidator.validate(projectSpace.project()));
             if (!violations.isEmpty()) {
                 return invalid(violations);
             }
@@ -928,6 +933,9 @@ public final class SynchronizationController {
         if (!pending.isEmpty() && conflictDetection.hasConflict(Canonization.canonize(raw), pending)) {
             return conflict(head); // hard conflicts → interactive merge (Phase 5)
         }
+        if (!pending.isEmpty()) {
+            return integrateUnderPending(raw, pending, base, span);
+        }
         applyRaw(raw, sink);
         report(h -> h.updateApplied(raw.size()));
         projectSpace.setBaseVersion(head);
@@ -938,6 +946,46 @@ public final class SynchronizationController {
         // the one that must not be the expensive one; `verifyNoDrift()` remains public for callers who want it.
         verifyAfterUpdate(head, span.headDigest());
         verifyHistory(span, base, true);
+        return updated(head);
+    }
+
+    /**
+     * Integrates an update the gate let through while edits are pending: by merging it, never by applying it raw.
+     *
+     * <h2>Why not raw, when the gate says nothing conflicts</h2>
+     * Raw, the replica becomes base + pending + incoming, while the server, once the pending edits commit, holds base
+     * + incoming + pending, with the pending edits replayed by the indices they recorded against the old base. The two
+     * are the same state only if every pending operation commutes with every incoming one, and "does not conflict" is
+     * a weaker claim than "commutes". Two inserts into one ordered collection at different entries do not conflict,
+     * which is right, and do not commute, because each moves the other's index. The shared-model work's F1 found it on
+     * its first seed: a fine-grained gate, an update applied under pending edits, and a replica whose feature-map
+     * entries and map keys stood in a different order from the server's. With {@code AlwaysConflictDetection}, the
+     * default gate, this method was never reached with edits pending, which is why nothing saw it before.
+     *
+     * <p>The merge is the operation that handles exactly this: it applies the incoming span and re-records the pending
+     * edits against it, so what will be committed is what the replica holds. The gate and the merger share one
+     * detector when the gate is fine-grained (the unified-wiring constructor), so a merge of an update the gate let
+     * through finds no conflict to ask about. Should it find one, it aborts, the workspace is left as it was, and the
+     * caller is told {@code CONFLICT}, exactly as if the gate had said so. Otherwise the result is {@code UPDATED}, as
+     * for any update the gate let through: what was resolved is nothing, and the status says what happened, not how.
+     */
+    private UpdateResult integrateUnderPending(List<AbstractOperation> raw, List<AbstractOperation> pending,
+                                               VersionId base, UpdateSpan span) {
+        VersionId head = span.head();
+        MergeResult result = projectSpace.onModelThread(() -> {
+            applyListener.accept(raw); // the merger applies this span itself, so applyRaw does not see it
+            return merger.merge(projectSpace.project(), pending, Canonization.canonize(raw), raw,
+                    new AbortOnHardConflictPolicy(), null, null);
+        });
+        if (result.isAborted()) {
+            return conflict(head); // the merger graded a conflict the gate did not: nothing was touched
+        }
+        report(h -> h.updateApplied(raw.size()));
+        rebaseOnto(head, result);
+        verifyAfterUpdate(head, span.headDigest()); // declines while edits are pending, as after any rebase
+        verifyHistory(span, base, true);
+        // UPDATED, not MERGED: no conflict was decided, the merge is only how a non-conflicting update is integrated
+        // under pending edits correctly. MERGED says a policy resolved something, and callers read it that way.
         return updated(head);
     }
 
@@ -962,6 +1010,12 @@ public final class SynchronizationController {
     }
 
     private void applyRaw(List<AbstractOperation> raw, ProgressSink sink) {
+        // Model work, all of it, on the model's thread (ProjectSpace#useModelThread). The listener too: it brackets
+        // a recorder, which belongs to the same thread as the model it records.
+        projectSpace.runOnModelThread(() -> applyRawHere(raw, sink));
+    }
+
+    private void applyRawHere(List<AbstractOperation> raw, ProgressSink sink) {
         applyListener.accept(raw);
         // The one place in this client where a denominator is both real and reached a step at a time: the span's
         // size is known before the loop and each operation is an observable unit. A commit knows its count too and
@@ -1052,9 +1106,12 @@ public final class SynchronizationController {
             verifyHistory(span, base, true);
             return updated(head);
         }
-        applyListener.accept(raw); // the merger applies this span itself, so applyRaw does not see it
-        MergeResult result = merger.merge(
-                projectSpace.project(), pending, Canonization.canonize(raw), raw, policy, null, null);
+        // The merge is the model work of this call, and the round trip above was its wait: only the merge hops to
+        // the model's thread (ProjectSpace#useModelThread). An interactive policy's prompt is answered there too.
+        MergeResult result = projectSpace.onModelThread(() -> {
+            applyListener.accept(raw); // the merger applies this span itself, so applyRaw does not see it
+            return merger.merge(projectSpace.project(), pending, Canonization.canonize(raw), raw, policy, null, null);
+        });
         if (result.isAborted()) {
             return conflict(head); // workspace left untouched
         }
@@ -1099,8 +1156,10 @@ public final class SynchronizationController {
         // sees the canonized view; Phase 2 applies the raw span verbatim so the rerecord reproduces head.
         List<AbstractOperation> raw = span.operations();
         List<AbstractOperation> incoming = Canonization.canonize(raw);
-        applyListener.accept(raw); // as above: applied inside the merger, not through applyRaw
-        MergeResult result = merger.merge(projectSpace.project(), pending, incoming, raw, policy, null, null);
+        MergeResult result = projectSpace.onModelThread(() -> { // as in update(policy): only the merge hops
+            applyListener.accept(raw); // as above: applied inside the merger, not through applyRaw
+            return merger.merge(projectSpace.project(), pending, incoming, raw, policy, null, null);
+        });
         // Rebase only when there was something to reconcile; ABORTED leaves the workspace untouched.
         if (result.isMerged() && !upToDate) {
             // A rebase, not a confirmed batch — see the note on the same pattern in update(policy) above.

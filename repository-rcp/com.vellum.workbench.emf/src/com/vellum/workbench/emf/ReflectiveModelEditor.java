@@ -10,6 +10,7 @@ import com.humanfactor.emf.repository.clientkit.emf.ModelExtent;
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.VellumCommandStack;
 import com.humanfactor.emf.repository.clientkit.emf.ShowMore;
+import com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -65,6 +66,13 @@ import org.eclipse.ui.views.properties.PropertySheetPage;
  * {@code AutoUpdateService} can re-materialize it after a remote commit advances its {@code ProjectSpace} — the
  * editor and the auto-updater share the same cached space, so {@link #reload()} rebuilds the EMF resource from the
  * merged state. Read-only historical editors do not track the workspace and ignore the call.
+ *
+ * <p><b>On a live space it edits the model itself</b> (the shared-model work's slice 3; {@code StructuredSpaces}). The
+ * resource is the space's own, so there is no copy to build or rebuild: an applied update changes the objects the
+ * tree shows, the tree hears it, and the objects and selection survive. The recorder writes through, and drops what
+ * the space applies itself ({@code ProjectSpace#isInModelWork}), so an update is not recorded as an edit. Its editing
+ * domain, command stack and recorder are shared with any other editor of that model ({@link LiveModels}), and closing
+ * the editor never unloads the model, which belongs to the space.
  */
 public final class ReflectiveModelEditor extends EditorPart
         implements WorkspaceViewEditor, IEditingDomainProvider, IMenuListener {
@@ -82,6 +90,7 @@ public final class ReflectiveModelEditor extends EditorPart
     private EPackage metamodel;                 // resolved once in init(); reused by reload()
     private ProjectSpace space;                 // the live checked-out space (null in read-only mode)
     private CommandStackChangeRecorder recorder; // installed on the current resource (null in read-only mode)
+    private boolean live;                       // editing the space's live model itself, not a copy (slice 3)
 
     @Override
     public void init(IEditorSite site, IEditorInput input) throws PartInitException {
@@ -150,9 +159,25 @@ public final class ReflectiveModelEditor extends EditorPart
         ProjectSpace space = project.open();
         EmfModelMapper mapper = new EmfModelMapper();
         ResourceSet resourceSet = mapper.newResourceSet(metamodel);
-        XMIResource resource = mapper.toResource(
-                EmfModelMapper.domainOnly(space.project()), metamodel, resourceSet, URI.createURI(resourceName));
+        // A live space's own resource when it has one (slice 3), else a copy. Either reads the model, so on its thread
+        // (ProjectSpace#useModelThread): inline for a neutral space, the display thread for a live one. Opening the
+        // space above stays off it.
+        XMIResource resource = space.onModelThread(() -> {
+            XMIResource liveModel = liveResourceOf(space, metamodel);
+            return liveModel != null ? liveModel : mapper.toResource(
+                    EmfModelMapper.domainOnly(space.project()), metamodel, resourceSet, URI.createURI(resourceName));
+        });
         return new PreparedLiveModel(projectId, space, resource);
+    }
+
+    /**
+     * The space's own live resource for {@code metamodel}, or null when the space is neutral (live spaces are off) or
+     * holds nothing of that metamodel yet. The editor then edits it directly: no copy, no reload after an update, and
+     * an update shows in the open tree because it changes the very objects the tree shows. Call on the model's thread.
+     */
+    private static XMIResource liveResourceOf(ProjectSpace space, EPackage metamodel) {
+        return space.project() instanceof StructuredEmfProject structured
+                ? structured.resourceFor(metamodel.getNsURI()) : null;
     }
 
     /**
@@ -160,6 +185,11 @@ public final class ReflectiveModelEditor extends EditorPart
      * by {@link #reload()} after a realtime auto-update advances the space, and by the {@link #initLive} fallback.
      */
     private void buildLiveResource(String resourceName) {
+        XMIResource liveModel = liveResourceOf(space, metamodel);
+        if (liveModel != null) {
+            wireLiveResource(liveModel);
+            return;
+        }
         EmfModelMapper mapper = new EmfModelMapper();
         ResourceSet resourceSet = mapper.newResourceSet(metamodel);
         wireLiveResource(mapper.toResource(
@@ -187,6 +217,16 @@ public final class ReflectiveModelEditor extends EditorPart
      */
     private void wireLiveResource(XMIResource built) {
         resource = built;
+        live = LiveModels.isLive(space, built);
+        if (live) {
+            // The space's own model: its editing domain, command stack and recorder are shared by every editor showing
+            // it, and outlive this one (LiveModels). The recorder writes through, recording without applying again.
+            LiveModels.Shared shared = LiveModels.acquire(built, space, newAdapterFactory());
+            adapterFactory = shared.adapterFactory;
+            editingDomain = shared.editingDomain;
+            recorder = shared.recorder;
+            return;
+        }
         adapterFactory = newAdapterFactory();
         // VellumCommandStack rather than BasicCommandStack: a plain stack notifies listeners at the end of
         // EVERY execute, nested ones included, so a command that runs another command through the stack announces a
@@ -315,6 +355,9 @@ public final class ReflectiveModelEditor extends EditorPart
      * viewer with no pending edits refreshes to the merged state.
      */
     private void reload() {
+        if (live) {
+            return; // the update changed the objects this tree shows, and the tree heard it: nothing to rebuild
+        }
         if (readOnly || viewer == null || viewer.getControl().isDisposed() || space.hasPendingOperations()) {
             return;
         }
@@ -449,11 +492,15 @@ public final class ReflectiveModelEditor extends EditorPart
 
     @Override
     public void dispose() {
-        if (recorder != null) {
-            recorder.uninstall(); // detach the content adapter from the resource
-        }
-        if (adapterFactory instanceof IDisposable disposable) {
-            disposable.dispose();
+        if (live) {
+            LiveModels.release(resource); // shared with any other editor of this model; never unloads it
+        } else {
+            if (recorder != null) {
+                recorder.uninstall(); // detach the content adapter from the resource
+            }
+            if (adapterFactory instanceof IDisposable disposable) {
+                disposable.dispose();
+            }
         }
         super.dispose();
     }

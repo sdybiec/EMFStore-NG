@@ -32,12 +32,18 @@ public final class ProjectSpaceFileNodeStore implements FileNodeStore {
 
     @Override
     public Attachment addFile(String folderPath, String name, String blobHash, long size, String contentType) {
-        ModelElementId id = directory.createFile(folderPath, name, blobHash, size, contentType);
-        return new Attachment(id, name, directory.pathOf(id), blobHash, size, contentType);
+        return space.onModelThread(() -> {
+            ModelElementId id = directory.createFile(folderPath, name, blobHash, size, contentType);
+            return new Attachment(id, name, directory.pathOf(id), blobHash, size, contentType);
+        });
     }
 
     @Override
     public void replace(ModelElementId id, String newBlobHash, long newSize) {
+        space.runOnModelThread(() -> replaceHere(id, newBlobHash, newSize));
+    }
+
+    private void replaceHere(ModelElementId id, String newBlobHash, long newSize) {
         directory.setBlobHash(id, newBlobHash); // applies + records the blobHash change
         long oldSize = longAttr(space.project().element(id), FileNodes.SIZE);
         if (oldSize != newSize) {
@@ -51,11 +57,16 @@ public final class ProjectSpaceFileNodeStore implements FileNodeStore {
 
     @Override
     public void remove(ModelElementId id) {
-        directory.delete(id, FolderDeletePolicy.REQUIRE_EMPTY); // a File has no children; the policy never applies
+        // A File has no children; the policy never applies.
+        space.runOnModelThread(() -> directory.delete(id, FolderDeletePolicy.REQUIRE_EMPTY));
     }
 
     @Override
     public List<Attachment> list(String folderPath) {
+        return space.onModelThread(() -> listHere(folderPath));
+    }
+
+    private List<Attachment> listHere(String folderPath) {
         List<Attachment> out = new ArrayList<>();
         for (DirNode node : directory.list(folderPath)) {
             if (node.kind() == NodeKind.FILE) {
@@ -67,7 +78,9 @@ public final class ProjectSpaceFileNodeStore implements FileNodeStore {
 
     @Override
     public Set<String> referencedHashes() {
-        return FileNodes.reachableBlobHashes(space.project());
+        // On the model's thread (ProjectSpace#useModelThread): a commit's blob upload asks this from its worker,
+        // and it walks the whole project. The upload itself stays on the worker.
+        return space.onModelThread(() -> FileNodes.reachableBlobHashes(space.project()));
     }
 
     private Attachment read(DirNode node) {

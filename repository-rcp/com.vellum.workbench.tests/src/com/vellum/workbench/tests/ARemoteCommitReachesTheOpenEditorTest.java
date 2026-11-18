@@ -65,6 +65,7 @@ import org.eclipse.ui.PlatformUI;
 import org.junit.After;
 import org.junit.Assume;
 import org.junit.Before;
+import org.eclipse.swtbot.swt.finder.widgets.SWTBotTable;
 import org.junit.Test;
 
 /**
@@ -169,6 +170,14 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
     public void theGeneratedEditorFollowsARemoteCommit() {
         Followed seen = followOnACleanProject(Editor.GENERATED);
         assertTheSpaceFollowed(seen);
+        if (LIVE_SPACES) {
+            // Live spaces (slice 4): the generated editor holds the space's own model, lent to its resource set, so
+            // the update changed the objects it shows. Asserted plainly in this mode; the gap below stays open in the
+            // default one, where it still edits a copy read once at load.
+            assertTheEditorShowsThePeersCommit(seen);
+            assertTheEditorKeptItsObjects(seen);
+            return;
+        }
         // Never asked: the generated editor is not a WorkspaceViewEditor, and it read the model once, at load.
         KnownGap.stillOpen("the generated editor shows a remote commit", "slice 4 (generated editors write through)",
                 () -> assertTheEditorShowsThePeersCommit(seen));
@@ -180,6 +189,13 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
         Followed seen = followOnACleanProject(Editor.REFLECTIVE);
         assertTheSpaceFollowed(seen);
         assertTheEditorShowsThePeersCommit(seen);
+        if (LIVE_SPACES) {
+            // Live spaces (slice 3): the editor shows the space's own model, which the update changed in place, so
+            // the objects and the selection it had are still there. Asserted plainly in this mode; the gaps below
+            // stay open in the default one, where the editor still edits a copy.
+            assertTheEditorKeptItsObjects(seen);
+            return;
+        }
         // It follows by rebuilding its model from the space, so every object it showed is replaced.
         KnownGap.stillOpen("the reflective editor keeps the objects it showed across a remote commit",
                 "slice 3 (the reflective editor writes through)",
@@ -223,6 +239,26 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
 
         VersionId peerVersion = commitAsThePeer(opened.projectId());
 
+        if (LIVE_SPACES) {
+            // F2: a live space's gateways use the fine-grained gate, so a commit that touches nothing the editor edited
+            // is integrated under its edit, by a merge that re-records it, and no wizard opens. The editor shows both.
+            awaitUntil(() -> peerVersion.equals(onUiThread((Result<VersionId>) opened.space()::baseVersion)),
+                    () -> "the peer's commit was not applied under the editor's own edit; the base is still "
+                            + onUiThread((Result<VersionId>) opened.space()::baseVersion).value());
+            eventually(() -> PEER_TITLE.equals(onUiThread((Result<String>) () -> titleShown(opened.editor(), "b2"))),
+                    FOLLOW_MILLIS);
+            onUiThread((VoidResult) () -> {
+                assertEquals("the editor does not show the peer's commit", PEER_TITLE, titleShown(opened.editor(), "b2"));
+                assertEquals("the editor lost its own edit", OWN_TITLE, titleShown(opened.editor(), "b3"));
+                assertEquals("the editor's own edit is not exactly what is pending", 1,
+                        opened.space().pendingOperations().size());
+                assertSame("the editor replaced the object for book b4", opened.b4(), shown(opened.editor(), "b4"));
+            });
+            assertTrue("a Merge Wizard opened for a commit that touched nothing the editor edited",
+                    java.util.Arrays.stream(bot.shells()).noneMatch(shell -> shell.getText().startsWith("Merge — ")));
+            return;
+        }
+
         SWTBotShell wizard = bot.shell("Merge — " + opened.projectId());
         KnownGap.stillOpen("a remote commit touching nothing the editor edited applies while it has an edit of its "
                 + "own", "conflict detection finer than AlwaysConflictDetection",
@@ -241,6 +277,82 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
         });
     }
 
+    // --- a real conflict, resolved in the wizard, with the editor open on the live model (slice 5) --------------
+
+    @Test
+    public void aConflictResolvedKeepingTheirsIsShownInTheOpenReflectiveEditor() {
+        resolveAConflictWithTheEditorOpen(Editor.REFLECTIVE, false);
+    }
+
+    @Test
+    public void aConflictResolvedKeepingMineIsShownInTheOpenGeneratedEditor() {
+        resolveAConflictWithTheEditorOpen(Editor.GENERATED, true);
+    }
+
+    /**
+     * The editor retitles b2, the peer retitles b2 too, and the auto-update offers the Merge Wizard, which the user
+     * finishes keeping one side. With live spaces on, the merge is applied to the model the editor shows, on the display
+     * thread (slice 2b), with its recorder dropping what the merge applies (slice 3): so the editor shows the chosen
+     * title on the <em>same</em> object, keeps book b4's object, records nothing of the merge as an edit of its own,
+     * and no longer offers to undo a command whose base the merge moved.
+     *
+     * <p>What is pending afterwards is what the choice says: keeping theirs leaves nothing; keeping mine leaves my edit,
+     * re-recorded on the new base, uncommitted, because the auto-update path merges and does not commit.
+     *
+     * <p>Live spaces only: with them off the editor shows a copy, and how a copy follows a merge is the machinery slice 6
+     * is to delete, not what this slice is about.
+     */
+    private void resolveAConflictWithTheEditorOpen(Editor kind, boolean keepMine) {
+        Assume.assumeTrue("live models are off", LIVE_SPACES);
+        Opened opened = open(kind, true);
+        int breachesBefore = com.vellum.workbench.ui.session.WorkspaceProjections.breaches().size();
+        EObject b2 = onUiThread((Result<EObject>) () -> shown(opened.editor(), "b2"));
+        onUiThread((VoidResult) () -> {
+            EditingDomain domain = ((IEditingDomainProvider) opened.editor()).getEditingDomain();
+            domain.getCommandStack().execute(SetCommand.create(domain, b2, EXTLibraryPackage.Literals.BOOK__TITLE,
+                    OWN_TITLE));
+        });
+        assertEquals("the editor's own edit did not reach the pending list", 1,
+                (int) onUiThread((Result<Integer>) () -> opened.space().pendingOperations().size()));
+
+        VersionId peerVersion = commitAsThePeer(opened.projectId()); // retitles b2: a real conflict
+
+        SWTBotShell wizard = bot.shell("Merge — " + opened.projectId());
+        wizard.activate();
+        SWTBotTable rows = wizard.bot().table();
+        assertEquals("the same title edited on both sides should be exactly one row", 1, rows.rowCount());
+        rows.select(0);
+        wizard.bot().button(keepMine ? "Keep Mine" : "Keep Theirs").click();
+        wizard.bot().button("Finish").click();
+        // Wait for the wizard to close: SWTBot's click returns before performFinish does (it spins a nested modal
+        // loop), and a test that runs on while it is still open races it to the end, then its teardown tries to close
+        // a wizard mid-operation, which asks a question nobody answers. MergeWizardAppliesOffTheDisplayThreadTest
+        // records the same race; this test hung on it once before waiting.
+        bot.waitUntil(org.eclipse.swtbot.swt.finder.waits.Conditions.shellCloses(wizard), PATIENCE_MILLIS);
+
+        awaitUntil(() -> peerVersion.equals(onUiThread((Result<VersionId>) opened.space()::baseVersion)),
+                () -> "the merge did not take the space to the peer's version");
+        String chosen = keepMine ? OWN_TITLE : PEER_TITLE;
+        eventually(() -> chosen.equals(onUiThread((Result<String>) () -> titleShown(opened.editor(), "b2"))),
+                FOLLOW_MILLIS);
+        onUiThread((VoidResult) () -> {
+            assertEquals("the editor does not show the side the user kept", chosen, titleShown(opened.editor(), "b2"));
+            assertSame("the merge replaced the object for b2, the book it changed", b2, shown(opened.editor(), "b2"));
+            assertSame("the merge replaced the object for b4, a book it did not touch", opened.b4(),
+                    shown(opened.editor(), "b4"));
+            assertEquals("what is pending after the merge is not what keeping " + (keepMine ? "mine" : "theirs")
+                            + " leaves: " + opened.space().pendingOperations(), keepMine ? 1 : 0,
+                    opened.space().pendingOperations().size());
+            assertTrue("undo is still offered for a command whose base the merge moved",
+                    !((IEditingDomainProvider) opened.editor()).getEditingDomain().getCommandStack().canUndo());
+        });
+        // Every step of the way (reading the conflicts, describing them, merging, applying) touched the live model
+        // only on its thread. Report mode logs a breach and carries on, so this is the line that makes one fail here.
+        java.util.List<IllegalStateException> breaches = com.vellum.workbench.ui.session.WorkspaceProjections.breaches();
+        assertEquals("the conflict's path touched the live model off its thread: "
+                        + breaches.subList(breachesBefore, breaches.size()), breachesBefore, breaches.size());
+    }
+
     // --- an edit made after a remote commit: does it overwrite what its author never saw? ---------------------
 
     /**
@@ -254,6 +366,15 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
     @Test
     public void anEditInTheGeneratedEditorDoesNotSilentlyOverwriteARemoteCommit() {
         Overwrote seen = editOverARemoteCommit(Editor.GENERATED);
+        if (LIVE_SPACES) {
+            // Live spaces (slice 4): the editor followed, so it edits what the project holds and its edit fits, as
+            // the reflective editor's does. A refusal here would be a false one.
+            assertTrue("an edit in a generated editor on the live model was refused as stale", seen.recorded());
+            assertTrue("a warning was shown for an edit that was recorded", !seen.refusalShown());
+            assertTheEditReplacedWhatTheSpaceHeld(seen);
+            assertNoRemoteChangeIsLostUnseen(seen);
+            return;
+        }
         assertEquals("the peer's commit was not in the project space when the user edited", PEER_TITLE,
                 seen.spaceB2BeforeTheEdit());
         assertTrue("the edit made against the stale editor was recorded instead of refused", !seen.recorded());
@@ -363,6 +484,9 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
     }
 
     // --- the scenario -----------------------------------------------------------------------------------------
+
+    /** Whether project spaces open as live models in this run: the default, off with -Dvellum.structuredSpaces=false. */
+    private static final boolean LIVE_SPACES = com.vellum.workbench.ui.session.WorkspaceProjections.liveSpaces();
 
     private enum Editor { GENERATED, REFLECTIVE }
 

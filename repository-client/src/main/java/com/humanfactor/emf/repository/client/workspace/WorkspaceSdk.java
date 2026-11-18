@@ -269,7 +269,8 @@ public final class WorkspaceSdk implements AutoCloseable {
     /** The unified conflict inbox for a project space against the server head (spec §8.2). */
     public ConflictInbox conflicts(String localName) {
         ProjectSpace ps = use(localName);
-        return new ConflictSurface().inbox(ps.project(), ps.pendingOperations(), fetchIncoming(localName, ps));
+        List<AbstractOperation> incoming = fetchIncoming(localName, ps); // the round trip, before the hop
+        return ps.onModelThread(() -> new ConflictSurface().inbox(ps.project(), ps.pendingOperations(), incoming));
     }
 
     /** A speculative merge preview — mutates nothing (spec §8.5). */

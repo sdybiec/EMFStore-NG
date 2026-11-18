@@ -277,7 +277,7 @@ public final class NativeGesturesOnTheHistoryTreeTest extends WorkbenchBotTest {
         onUiThread((VoidResult) () -> ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
 
         ProjectSpace space = workspace.project(projectId).orElseThrow().open();
-        ModelElementId library = elementOfType(space.project(), "Library");
+        ModelElementId library = onItsModelThread(space, p -> elementOfType(p, "Library"));
         SyncGateway sync = new ControllerSyncGateway(session.client(), space);
         String[] names = {projectId + " Library", "Renamed once", "Renamed twice"};
         for (int i = 1; i < names.length; i++) {

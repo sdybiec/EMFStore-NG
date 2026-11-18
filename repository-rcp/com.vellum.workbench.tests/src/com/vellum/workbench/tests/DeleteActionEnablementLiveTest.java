@@ -110,7 +110,8 @@ public class DeleteActionEnablementLiveTest extends WorkbenchBotTest {
         Project project = mapper.toStructuredProject(resource, MODEL_NAME, EXTLibraryPackage.eNS_URI);
         workspace.createLocal(projectId, projectId, project);
         // Add a folder node at the root so the project carries both a MODEL and a FOLDER before the tree first expands.
-        workspace.project(projectId).orElseThrow().directory().createFolder("/", FOLDER_NAME);
+        var node = workspace.project(projectId).orElseThrow();
+        node.open().runOnModelThread(() -> node.directory().createFolder("/", FOLDER_NAME)); // see onItsModelThread
     }
 
     private static String uniqueProjectId(WorkspaceView workspace, String base) {

@@ -178,9 +178,10 @@ not `verify`.**
 ## Running the checks
 
 CI is **6 gate workflows** (`release.yml` is a seventh file and is not a gate), and the number of checks in them
-is whatever `--list` says — **54 at the commit that added `DisplayThreadTransportCallsTest` to `rcp-resolve`**,
-from 53, from 52 at `6a5c2490`, from 51, from 50 for most of this branch's life. Do not maintain a
-list of them by hand; it was wrong in both directions when it was hand-maintained. Treat the 54 as a dated
+is whatever `--list` says — **55 at the commit that made live models the default and added their off-switch run to
+`rcp-resolve`**, from 54 at the commit that added `DisplayThreadTransportCallsTest` to it, from 53, from 52 at
+`6a5c2490`, from 51, from 50 for most of this branch's life. Do not maintain a
+list of them by hand; it was wrong in both directions when it was hand-maintained. Treat the 55 as a dated
 observation and `--list` as the authority, for the same reason the torture totals below are dated: this
 paragraph said 50 while the tree held 51, because a tier was added (`run-parity-conformance.mjs`, in `8d9fe69`)
 and the sentence warning against hand-maintained lists was itself a hand-maintained count. **It then did it
@@ -188,7 +189,9 @@ again, smaller and faster:** the commit that added `run-declaration.mjs` moved t
 "treat the 51" standing two lines below, so for one commit this paragraph disagreed with itself about its own
 subject. Change both halves or neither. The 53rd was `run-cors-exposure.mjs` and the 54th is a Maven tier
 rather than an `.mjs` runner — `DisplayThreadTransportCallsTest`, added to `rcp-resolve` because the workbench
-bytecode it reads exists only after that workflow's Tycho compile; both halves moved with each. The
+bytecode it reads exists only after that workflow's Tycho compile; both halves moved with each. The 55th is a
+second run of the workbench suite with `-Dvellum.structuredSpaces=false`, the switch kept when live models became the
+default, because a switch nothing runs stops working. The
 anchor is a commit reference rather than a hash because the count changes *in* the commit that adds a
 tier, so a hash written here would always name the state before the change it describes. The workflow count is the stable half
 — a new *workflow* is a change to what the gate is, a new check inside one is Tuesday.
@@ -248,11 +251,17 @@ repository-integration-tests/src/test`) and compare the delta instead of trustin
 
 **Count the gate annotation, not the class names.** "How many torture classes" has four plausible answers and
 only one of them is the question: **7** gated test classes, **18** gated methods, **44** tests living in those
-classes (26 of them ungated), and **11** test classes in the `it.torture` package — the 7 plus four ungated ones
-(three `*ConvergenceTest`s and `TortureShrinkerTest`), which is also how many surefire reports that package
-produces. A `torture|convergence` grep matches 13 reports, because two more `*ConvergenceTest`s live outside the
-package; all five, and `TortureShrinkerTest`, are **not gated** and run in the ordinary sweep too. Every one of
+classes (26 of them ungated), and **13** test classes in the `it.torture` package — the 7 plus six ungated ones
+(five `*ConvergenceTest`s and `TortureShrinkerTest`), which is also how many surefire reports that package
+produces. A `torture|convergence` grep matches 15 reports, because two more `*ConvergenceTest`s live outside the
+package; all seven, and `TortureShrinkerTest`, are **not gated** and run in the ordinary sweep too. Every one of
 those proxies has been reported as the answer at least once in this repository's history.
+
+The 13 and the 15 are dated: they are the counts at the commit that added `FineGrainedGateConvergenceTest`. This
+paragraph said 11 and 13 until then, and had been wrong since slice 1 of the shared-model work added
+`StructuredEmfConvergenceTest` without touching it, which is this file's own warning about hand-maintained counts
+coming true one more time. The 7 and the 18 did not move, because neither test is gated; they are the rule, and
+the two package counts are an observation. Count before quoting either.
 
 **And `-Dtest='*TortureTest'` does not select them all.** `TortureContentionTest` ends in `ContentionTest`,
 so the obvious glob runs **six** of the seven and 38 of the 44 tests — quietly, with a green build. It cost a

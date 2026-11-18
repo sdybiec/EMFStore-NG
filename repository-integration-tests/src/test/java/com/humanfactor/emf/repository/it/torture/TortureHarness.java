@@ -185,7 +185,7 @@ final class TortureHarness {
         for (int i = 0; i < spec.clients(); i++) {
             Path dir = durabilityRoot == null ? null : Files.createDirectories(durabilityRoot.resolve("c" + i));
             actors.add(ClientActor.checkout("c" + i, PROJECT_ID, lying(spec, backendFor.apply(i), i), i,
-                    spec.clients(), spec.adversarial(), dir));
+                    spec.clients(), spec.adversarial(), dir, spec.fineGrainedGate()));
         }
         return new Bootstrap(oracle, baseVersion, actors);
     }
@@ -243,7 +243,12 @@ final class TortureHarness {
         for (Step step : LogicalScheduler.plan(spec)) {
             ClientActor actor = actors.get(step.actor());
             switch (step.action()) {
-                case EDIT -> actor.edit(spec.editsPerRound(), step.editSeed());
+                case EDIT -> {
+                    actor.edit(spec.editsPerRound(), step.editSeed());
+                    if (spec.fineGrainedGate()) {
+                        actor.autoUpdate(); // a workbench's auto-update, between the user's edits
+                    }
+                }
                 case SYNC -> actor.sync(new LogMessage(actor.name(), Instant.ofEpochSecond(clock++), "round sync"));
                 // Crash + restart: replace the actor with one recovered from its durable pending log.
                 case CRASH -> actors.set(step.actor(), actor.crashAndRecover());
@@ -310,6 +315,7 @@ final class TortureHarness {
         // is safe here (the concurrency tier uses a thread-safe backend instead).
         RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
         ClientActor.resetOppositeDecisions(); // the tally is per run, not per JVM
+        ClientActor.resetAutoUpdateTallies();
         Bootstrap boot = bootstrap(spec, durabilityRoot, service,
                 p -> service.share(PROJECT_ID, p, SEED_LOG).id(),
                 i -> Backend.forService(service));

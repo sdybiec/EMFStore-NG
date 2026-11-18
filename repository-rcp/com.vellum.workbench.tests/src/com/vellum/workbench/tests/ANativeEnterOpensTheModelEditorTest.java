@@ -6,7 +6,7 @@ import static org.junit.Assert.assertNotNull;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.model.Project;
-import com.vellum.workbench.emf.VellumLiveResource;
+import com.vellum.workbench.emf.VellumModelUri;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.function.BooleanSupplier;
 import org.eclipse.emf.common.util.URI;
@@ -55,7 +55,7 @@ import org.junit.Test;
  * {@code OpenModelScenarioTest}'s own note records it: every project these tests provision contains a model
  * called "Extended Library", so finding the node by label alone opened <em>another project's</em> model, and the
  * failure surfaced several steps later as an empty change package pointing at the wrong layer. The node here is
- * found under its own project's row, and the editor is matched by the {@link VellumLiveResource} whose project
+ * found under its own project's row, and the editor is matched by the {@code vellum:} resource whose project
  * id is this test's — not by "an editor became active", which any editor satisfies.
  *
  * <p>Requires a display ({@code xvfb-run}); skipped, not failed, when the workspace is not loaded or the
@@ -167,11 +167,13 @@ public final class ANativeEnterOpensTheModelEditorTest extends WorkbenchBotTest 
         });
     }
 
-    private static VellumLiveResource liveResource(EditingDomain domain, String projectId) {
+    private static Resource liveResource(EditingDomain domain, String projectId) {
         for (Resource resource : domain.getResourceSet().getResources()) {
-            if (resource instanceof VellumLiveResource live && live.space() != null
-                    && projectId.equals(live.space().projectId()) && !live.getContents().isEmpty()) {
-                return live;
+            // By its vellum: URI, so a lent live model (slice 4) is recognised as well as a copy (VellumLiveResource).
+            if (VellumModelUri.SCHEME.equals(resource.getURI().scheme())
+                    && projectId.equals(VellumModelUri.parse(resource.getURI()).projectId())
+                    && !resource.getContents().isEmpty()) {
+                return resource;
             }
         }
         return null;

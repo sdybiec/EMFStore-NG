@@ -19,6 +19,15 @@
   -->
   <packaging>eclipse-test-plugin</packaging>
 
+  <properties>
+    <!-- Live models are the product's default; -Dvellum.structuredSpaces=false runs this suite in the off-switch's
+         mode, which rcp-resolve also runs, so both modes stay tested. Strict confinement here, not in the product:
+         a live model touched off its thread throws, so a breach fails the test that caused it instead of being
+         logged where nobody reads it. -->
+    <vellum.structuredSpaces>true</vellum.structuredSpaces>
+    <vellum.confinement>strict</vellum.confinement>
+  </properties>
+
   <name>Vellum Workbench (UI tests)</name>
 
   <build>
@@ -72,7 +81,7 @@
             <include>**/*Test.java</include>
           </includes>
           <!-- SWT/GTK needs a windowing system; on headless CI wrap the build in xvfb-run. -->
-          <argLine>-Xmx1024m</argLine>
+          <argLine>-Xmx1024m -Dvellum.structuredSpaces=${vellum.structuredSpaces} -Dvellum.confinement=${vellum.confinement}</argLine>
         </configuration>
       </plugin>
     </plugins>

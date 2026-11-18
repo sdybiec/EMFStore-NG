@@ -28,6 +28,9 @@ public final class MetamodelStartup implements IStartup {
     @Override
     public void earlyStartup() {
         MetamodelRegistry registry = WorkbenchMetamodels.registry();
+        // First, so spaces opened from now on can hold live models (StructuredSpaces; off unless enabled). It reads the
+        // registry as each space opens, so the metamodels restored below are seen without installing it again.
+        com.vellum.workbench.ui.session.WorkspaceProjections.install(new StructuredSpaces(registry));
 
         try {
             // Teach EMF the vellum: scheme, so a generated EMF editor opened on a vellum: URI loads a checked-out

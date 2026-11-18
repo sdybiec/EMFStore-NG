@@ -120,6 +120,17 @@ public abstract class WorkbenchBotTest {
         return result;
     }
 
+    /**
+     * Reads {@code space}'s project on the thread its model belongs to: inline for a neutral space, the display thread
+     * for a live one (the shared-model work's slice 2b; {@code ProjectSpace#useModelThread}). A test runs on SWTBot's
+     * own thread, so a helper that reads a live space directly is the race the product no longer makes, and the
+     * threading audit counted 95 breaches from this bundle's helpers before they went through here.
+     */
+    protected static <T> T onItsModelThread(com.humanfactor.emf.repository.client.ProjectSpace space,
+            java.util.function.Function<com.humanfactor.emf.repository.model.Project, T> read) {
+        return space.onModelThread(() -> read.apply(space.project()));
+    }
+
     @BeforeClass
     public static void openBot() {
         bot = new SWTWorkbenchBot();

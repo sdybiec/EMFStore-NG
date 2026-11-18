@@ -69,6 +69,11 @@ public final class ModelEditorOpener {
     public IEditorPart open(IWorkbenchPage page, String projectId, String modelName, String nsUri,
             PreparedLiveModel prepared, ContentType schema) throws PartInitException {
         EditorSelection selection = selector.select(editorContentTypeIds(nsUri, schema));
+        // A live model is edited in one kind of editor at a time (LiveModels): say so before opening, not after.
+        String refused = LiveModels.refusal(projectId, nsUri, !selection.isReflective());
+        if (refused != null) {
+            throw new PartInitException(refused);
+        }
         if (selection.isReflective()) {
             // Through openOrReport, like openReflective: an init failure here would otherwise come back as an
             // error tab and a normal return. The generated-editor branch below cannot have the same check,
@@ -100,6 +105,11 @@ public final class ModelEditorOpener {
      * model, which is wrong for a point-in-time viewer.
      */
     public IEditorPart openReflective(IWorkbenchPage page, ReflectiveModelEditorInput input) throws PartInitException {
+        String refused = input.isReadOnly() ? null
+                : LiveModels.refusal(input.projectId(), input.metamodelNsUri(), false);
+        if (refused != null) {
+            throw new PartInitException(refused);
+        }
         return openOrReport(page, input, REFLECTIVE_EDITOR_ID);
     }
 
@@ -177,7 +187,10 @@ public final class ModelEditorOpener {
         if (domain == null || domain.getResourceSet() == null) {
             return;
         }
-        for (Resource resource : domain.getResourceSet().getResources()) {
+        for (Resource resource : List.copyOf(domain.getResourceSet().getResources())) {
+            if (LiveModels.bindLent(resource, editor.getSite().getId(), domain.getCommandStack())) {
+                continue; // the space's live model, lent to this editor (slice 4)
+            }
             if (resource instanceof VellumLiveResource live) {
                 live.bindCommandStack(editor.getSite().getId(), domain.getCommandStack());
             }

@@ -106,7 +106,7 @@ public class HistoryBranchGraphLiveTest extends WorkbenchBotTest {
         // 2. Seed a real branch-and-merge on the server: commit on trunk, fork a `feature` branch, commit on each,
         //    then merge the feature branch back into trunk — the DAG now has two lanes and a merge edge.
         ProjectSpace space = workspace.project(projectId).orElseThrow().open();
-        ModelElementId libraryId = elementOfType(space.project(), "Library");
+        ModelElementId libraryId = onItsModelThread(space, p -> elementOfType(p, "Library"));
         assertNotNull("the shared model has a Library element", libraryId);
         LogMessage log = new LogMessage("alice", Instant.EPOCH, "seed");
         Version trunk1 = service.commit(projectId, "trunk", rename(libraryId, "Fixed Orders for March", log), log);

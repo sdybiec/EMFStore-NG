@@ -132,15 +132,20 @@ public final class TransactionalChangeRecorder implements ChangeRecorder {
         }
         AbstractOperation grouped = net.size() == 1 ? net.get(0) : new CompositeOperation(List.copyOf(net));
         ProjectSpace space = projectSpace.get();
+        if (space.isInModelWork() && EmfProject.writesThrough(space, resource)) {
+            return; // the space's own work on a live model, not an edit: see ProjectSpace#isInModelWork
+        }
         if (!EmfProject.writesThrough(space, resource)) {
             // A copy of the space's project: the transaction changed only the copy, so the space needs it too. The
             // same rule as the other two recorders; see NotificationChangeRecorder#recordsOverACopy. A stale copy's
             // batch is refused, not applied: thrown to the caller's listener, with nothing applied or recorded.
-            StaleEditException stale = StaleEdits.check(grouped, space.project());
+            StaleEditException stale = StaleEdits.check(grouped, space.project(), StaleEdits.of(resource));
             if (stale != null) {
                 throw stale;
             }
             grouped.apply(space.project());
+        } else {
+            EmfProject.observeWriteThrough(space, grouped); // see NotificationChangeRecorder#record
         }
         space.record(grouped);
     }

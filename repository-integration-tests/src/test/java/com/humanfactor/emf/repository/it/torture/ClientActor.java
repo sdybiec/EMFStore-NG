@@ -148,6 +148,7 @@ final class ClientActor {
     private final Backend backend;
     private final String projectId;
     private final Path durabilityDir; // null unless the crash/restart axis is on
+    private final boolean fineGrainedGate; // ScenarioSpec#withFineGrainedGate: the gate and merger a live workbench uses
 
     private final ProjectSpace space;
     private final PowerLossLog log; // null unless durability is on; disarmed except during a power-cut step
@@ -163,9 +164,11 @@ final class ClientActor {
     private int lostAnswers;
 
     private ClientActor(String name, int index, int count, boolean adversarial, Backend backend,
-                        String projectId, Path durabilityDir, ProjectSpace space, PowerLossLog log,
-                        SynchronizationController controller, ApiChangeRecorder recorder, EditGenerator generator) {
+                        String projectId, Path durabilityDir, boolean fineGrainedGate, ProjectSpace space,
+                        PowerLossLog log, SynchronizationController controller, ApiChangeRecorder recorder,
+                        EditGenerator generator) {
         this.name = name;
+        this.fineGrainedGate = fineGrainedGate;
         this.index = index;
         this.count = count;
         this.adversarial = adversarial;
@@ -181,7 +184,7 @@ final class ClientActor {
 
     /** Checks the project out into a fresh local {@link ProjectSpace} and installs a neutral recorder + generator. */
     static ClientActor checkout(String name, String projectId, Backend backend, int index, int count,
-                                boolean adversarial, Path durabilityDir) {
+                                boolean adversarial, Path durabilityDir, boolean fineGrainedGate) {
         CheckoutResult co = backend.checkout(projectId);
         ProjectSpace space = new ProjectSpace(projectId, co.project(), co.version());
         PowerLossLog log = null;
@@ -191,20 +194,13 @@ final class ClientActor {
             log = PowerLossLog.overFilesystem(durabilityDir, true);
             space.enableDurability(log);
         }
-        // Default wiring: AlwaysConflictDetection — every concurrent commit forces the rebase/merge path, which is
-        // the conservative torture choice. A later ScenarioSpec knob can swap in FineGrainedConflictDetection.
-        // The opposite dimension, on the merger only: this controller's gate is AlwaysConflictDetection, which
-        // blocks on any contention at all, so it can never wave through what the merger would stop — the
-        // precondition withMergeOpposites enforces. EditGenerator.SINGLE_VALUED_OPPOSITES is the same
-        // declaration the generator mints its claims under.
-        SynchronizationController controller = new SynchronizationController(backend.endpoint(), space)
-                .withMergeOpposites(EditGenerator.SINGLE_VALUED_OPPOSITES);
+        SynchronizationController controller = controllerFor(backend, space, name, fineGrainedGate);
         // The same containment declaration the generator edits under, so a delete cascades exactly as far as
         // the model says it owns. EditGenerator.CONTAINMENT is the single definition both sides read.
         ApiChangeRecorder recorder = new ApiChangeRecorder(EditGenerator.CONTAINMENT);
         recorder.install(space);
         EditGenerator generator = new EditGenerator(space, recorder, name, index, count, adversarial);
-        return new ClientActor(name, index, count, adversarial, backend, projectId, durabilityDir,
+        return new ClientActor(name, index, count, adversarial, backend, projectId, durabilityDir, fineGrainedGate,
                 space, log, controller, recorder, generator);
     }
 
@@ -359,12 +355,14 @@ final class ClientActor {
         ProjectSpace recovered = ProjectSpace.recover(freshLog, baseState);
         ApiChangeRecorder newRecorder = new ApiChangeRecorder(EditGenerator.CONTAINMENT);
         newRecorder.install(recovered);
-        SynchronizationController newController = new SynchronizationController(backend.endpoint(), recovered);
+        // Through the one factory, which a restart used to bypass: it built a bare controller, so an actor that had
+        // crashed merged without the opposite overlay its checkout installed, for the rest of the run.
+        SynchronizationController newController = controllerFor(backend, recovered, name, fineGrainedGate);
         EditGenerator newGenerator = new EditGenerator(recovered, newRecorder, name, index, count, adversarial);
         newGenerator.counts().putAll(generator.counts()); // preserve catalog coverage across the restart
         newGenerator.resumeCreatedIdsFrom(generator);    // …and the created-id mark, which the checkout understates
         ClientActor resumed = new ClientActor(name, index, count, adversarial, backend, projectId, durabilityDir,
-                recovered, freshLog, newController, newRecorder, newGenerator);
+                fineGrainedGate, recovered, freshLog, newController, newRecorder, newGenerator);
         resumed.commits = commits;
         resumed.rebases = rebases;
         resumed.recoveries = newRecoveries;
@@ -466,6 +464,73 @@ final class ClientActor {
             }
         }
         return CommitResult.Status.REJECTED; // lost the race this round — carry pending forward, no failure
+    }
+
+    /**
+     * The controller an actor syncs through, built in one place for a checkout and a restart alike.
+     *
+     * <p><b>Default: {@code AlwaysConflictDetection}</b>, the conservative torture choice: every concurrent commit
+     * forces the rebase/merge path. The opposite dimension goes on the merger only, which that gate allows because
+     * it blocks on any contention at all and so can never wave through what the merger would stop — the
+     * precondition {@code withMergeOpposites} enforces. {@code EditGenerator.SINGLE_VALUED_OPPOSITES} is the
+     * declaration the generator mints its claims under.
+     *
+     * <p><b>With the fine-grained gate</b> (the gate a live workbench uses): one reservation-backed detector, over the
+     * same opposites, drives both the gate and the merger, through the unified-wiring constructor, so the two cannot
+     * disagree about what is a conflict.
+     */
+    private static SynchronizationController controllerFor(Backend backend, ProjectSpace space, String name,
+                                                           boolean fineGrainedGate) {
+        if (!fineGrainedGate) {
+            return new SynchronizationController(backend.endpoint(), space)
+                    .withMergeOpposites(EditGenerator.SINGLE_VALUED_OPPOSITES);
+        }
+        return new SynchronizationController(backend.endpoint(), space,
+                com.humanfactor.emf.repository.version.Branch.DEFAULT,
+                com.humanfactor.emf.repository.conflict.ConflictDetector.reservationBacked(
+                        com.humanfactor.emf.repository.conflict.FeatureConflictPolicy.defaults(),
+                        EditGenerator.SINGLE_VALUED_OPPOSITES),
+                "torture-" + name);
+    }
+
+    private static final java.util.concurrent.atomic.AtomicInteger APPLIED_UNDER_PENDING =
+            new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.atomic.AtomicInteger GATED_TO_MERGE =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * What a workbench's auto-update does when a version lands: a plain update, which the gate lets through when
+     * nothing incoming touches what this actor has pending, so the span is applied <em>under</em> its pending edits;
+     * and the merge only when the gate reports a conflict, as the Merge Wizard would. The first of those is the path
+     * the fine-grained gate exists for, and the one no other step of this harness takes: every other update here
+     * either merges or runs with nothing pending.
+     */
+    void autoUpdate() {
+        boolean dirty = space.hasPendingOperations();
+        UpdateResult result = controller.update();
+        if ((result.status() == UpdateResult.Status.UPDATED || result.status() == UpdateResult.Status.MERGED) && dirty) {
+            APPLIED_UNDER_PENDING.incrementAndGet();
+        } else if (result.status() == UpdateResult.Status.CONFLICT) {
+            GATED_TO_MERGE.incrementAndGet();
+            controller.update(REBASE_POLICY);
+            rebases++;
+        }
+    }
+
+    /** Updates this JVM's actors applied under pending edits, since the last reset; see {@link #autoUpdate}. */
+    static int appliedUnderPending() {
+        return APPLIED_UNDER_PENDING.get();
+    }
+
+    /** Auto-updates the gate sent to a merge, since the last reset. */
+    static int gatedToMerge() {
+        return GATED_TO_MERGE.get();
+    }
+
+    /** Zeroes the auto-update tallies, with {@link #resetOppositeDecisions}, so one scenario's are not another's. */
+    static void resetAutoUpdateTallies() {
+        APPLIED_UNDER_PENDING.set(0);
+        GATED_TO_MERGE.set(0);
     }
 
     /** Pulls forward to the current head; used in the final drain, where pending is already empty. */

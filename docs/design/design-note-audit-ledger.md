@@ -38332,3 +38332,744 @@ this class, `KnownGapTest`'s three and the reorder test among them.
 - It ran under xvfb on this container, and none of it on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 26 ledger entries ago.
+
+## 2026-11-18 — The lost update is refused: an edit that does not fit its project is not recorded
+
+The previous entry confirmed a lost update. An edit in an editor that never showed a remote commit (every
+generated editor) overwrote the peer's change, and the commit sent the overwrite to the server with nobody told.
+The user asked for the stale edit to be refused. This entry covers three commits: `7b247a08`, `235885be` and this
+one.
+
+**Where, and how.** All three EMF recorders, where they record over a copy, now check each edit against the project
+before applying it. An edit that does not fit is refused: nothing is applied and nothing is recorded. The check
+(`StaleEdits`) uses no per-type rules. Every operation owes a cancellation contract (apply, then reverse, restores
+the state it was recorded against), so the edit and its reverse are applied to scratch copies of the elements it
+mentions, and the result is compared with those elements as they were. Three refinements, each forced by a failure:
+- **Elements a create or delete carries are copied too.** Otherwise reversing an in-sync subtree delete
+  re-creates children the scratch never had. The first test of this deleted a childless writer and stayed green
+  with the guard removed; it now deletes a writer holding a note.
+- **An edit that changes nothing is never refused.** The per-notification recorder describes a single-valued
+  containment move as two overlapping operations, and the first version refused both directions of it. Found by
+  `EmfContainmentCreatesWhatItLinksTest`.
+- **An attribute the project omits holds its feature's default.** EMF reports an unset attribute's default as the
+  value an edit replaced, while the project omits it, so every edit to an unset attribute disagreed. `7b247a08`
+  shipped with that false refusal. The full workbench suite found it the same day, in `GeneratedEditorOpenTest`
+  and `GeneratedEditorCommandStackTest` (a book's unset page count), and `235885be` fixed it. A value the project
+  does hold is still compared exactly.
+
+**How a refusal reaches the user.**
+- The notification and transactional recorders throw a `StaleEditException` to their caller.
+- The command recorder must never throw at its stack, so it reports to its recording-failure sink and records
+  nothing. Undo still reverts the copy.
+- The workbench now installs that sink, which it never had: a stale edit opens an "Edit not recorded" warning, and
+  any other recording failure goes to the platform log instead of being counted and seen by nobody.
+
+**The workbench test's gap closed, and said so.** On the first run after the fix, `KnownGap` failed with "Known gap
+closed" on the lost-update check, as designed. The check is now plain. The reflective editor, which follows, still
+records its in-sync edit with no warning.
+
+**The manifest, and its budget.** Three rows were written and replayed red: `stale-edit-refused`,
+`stale-edit-unset-is-default` and `stale-edit-copies-carried`. Together they took a full replay to 93 minutes
+against a 92-minute ceiling. The user chose to raise the ceiling one minute for `stale-edit-refused` alone, because
+its failure is silent: delete the check and the lost update returns with no symptom. The other two guard against
+refusing a valid edit, which is loud, since the user sees a warning and the workbench's tests fail. They were
+removed from the manifest, and their falsifications are recorded here instead:
+
+| Injection, replayed by the tool | Failed | Message |
+|---|---|---|
+| `StaleEdits`: no default normalization (`&& false`) | `anEditToAnAttributeThatWasNeverSetIsNotStale` | "an unset attribute's default was taken for a stale value" |
+| `StaleEdits`: carried elements not copied | `deletingAnElementThatMatchesTheProjectRecords` | a `StaleEditException` where none was expected |
+
+The `undo-kept-entry-not-popped` row's anchor moved with the stale-undo condition and was replayed red. The
+readiness checklist's row count moves to 368. The published API gains `StaleEditException` and loses nothing.
+
+**Verified, at `235885be`:**
+- `clientkit-emf` 338 tests, and the SWT SDK editor module;
+- `rcp-resolve` passed 4 of 4 checks, with the full workbench UI suite at 157 tests and no failures;
+- the integration module: 1525 tests with two failures, both the manifest guards this entry answers;
+- the budget and row-count guards were re-run after this change, along with the docs-tagged tests.
+
+**What this cannot say.**
+- The refusal leaves the editor's copy showing the refused value until Undo or a reopen. It is correct but
+  unfriendly. Slice 4 (generated editors write through) removes the stale copy that makes it necessary.
+- The probe refuses a stale reorder even where applying it would have kept the peer's change. That is deliberate
+  and stated in the test, but it means more warnings than strictly needed.
+- Several refusals in a row each open their own warning.
+- It ran under xvfb on this container. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 27 ledger entries ago.
+
+## 2026-11-18 — Slice 1: a whole workbench project as one write-through model, and a defect it found in EmfProject
+
+The plan for Option C, where the editor and the project space share one model, put slice 1 first. It tests the
+riskiest assumption cheaply, in the kit, before anything is built on it: can a workbench project, Vellum's structure
+plus its EMF models, live as one model that an operation edits in place, and still be exactly the project?
+
+**Yes.** `StructuredEmfProject` holds the reserved structure in a neutral store, and each metamodel's domain elements
+in a live `EmfProject`, one resource per metamodel. The evidence:
+- **Equivalence, step by step.** A sequence of 20-odd operations, recorded the way the workbench records them
+  (directory facade, neutral recorder, the New Model action) over two metamodels, was replayed onto a neutral project
+  and onto the composite. Their canonical forms are equal after every operation, then after every reverse, ending at
+  the base.
+- **The convergence harness.** `StructuredEmfConvergenceTest` is `EmfDrivenConvergenceTest`'s harness with
+  structured clients. Two clients make EMF and structure edits and one conflicting retitle, then commit, rebase and
+  drain through the real service. Both equal head by value, and referential integrity, serial replay and history
+  reversal hold. The assertion Option C exists for: each client's live `EObject`s show the other's edits, on the
+  same objects, with nothing rebuilt.
+
+**Decisions, each stated in the class:**
+- **Routing is by type, decided at add.** Structure nodes are added before they are linked, and a model's root before
+  its `Model` node, so the container chain `domainOnly` relies on does not exist yet. Reserved type names go to the
+  neutral store. A domain class named `Model`, `Folder`, `ProjectStructure` or `File` therefore lives outside its
+  model's resource. The project stays exact, and `notInTheirModel()` reports such elements.
+- **A metamodel claims a type only if the class's package is that metamodel or reachable from it.** The first version
+  took the first metamodel `EmfTypes.resolve` answered for. That falls back to the shared registry, so the library
+  claimed the map's `Area`. The project stayed exact, but an editor of the library would have shown the map.
+- **One resource per metamodel, and no references between metamodels.** Each `EmfProject` resolves references only
+  among its own elements.
+- **The recorders recognize the composite as write-through.** Otherwise every edit would be applied twice.
+
+**The defect slice 1 found, in `EmfProject` itself.** On a write-through `EmfProject`, a recorder records an edit
+and does not apply it. The project's id-to-object index was built at construction and maintained only by its own
+`addElement` and `removeElement`. So an object the user created in the model was in the resource and not in the
+project, and a deleted one stayed. A remote edit to the new object found nothing and was dropped without a trace.
+
+The convergence run showed it: client A's project lacked the book A had created, while head had it.
+`EmfDrivenConvergenceTest` could not see it, because it compares head with the resource, read back through the
+mapper, and never with the project. The kit's write-through `EmfWorkspaceProject` presumably had the same exposure,
+since it records the same way; that was not tested directly.
+
+The fix is in the recorders, which are where a create is told from an attach and a delete from a move. On a
+write-through project they now report the creates and deletes they record (`EmfProject.observeWriteThrough`),
+including an undone one. `AWriteThroughProjectSeesWhatTheModelGainsAndLosesTest` pins it.
+
+**Falsified, each reverted from `HEAD`:**
+
+| Injection | Failed |
+|---|---|
+| recorded creates not reported to the project | both pinning tests; the convergence test ("the id sets differ") |
+| the composite not recognized as write-through | the recorder test ("a structured project's resource is not write-through") |
+| the first metamodel to resolve a type claims it | the routing test ("the map model has no resource") |
+
+The first two guard silent failures, so they are manifest rows, replayed red: `write-through-indexes-recorded-creates`
+and `structured-project-is-write-through`. That makes 370 rows, inside the 93-minute budget with one row to spare. The
+routing failure is visible rather than silent, so it is recorded here and not as a row.
+
+**Also:**
+- The published API gains `StructuredEmfProject` and loses nothing.
+- The convergence test's rebase loop declares its retry policy, as `RebaseLoopsWaitTest` requires and the template
+  does.
+
+**Verified:**
+- `clientkit-emf` 345 tests, and the SWT SDK editor module;
+- `rcp-resolve` passed 4 of 4 checks, with the full workbench UI suite at 157 tests: the recorder change reaches the
+  real editors and broke nothing;
+- the integration module: 1526 tests with two failures, the retry-policy note and the API baseline, both answered
+  here and re-run.
+
+**What this cannot say.**
+- Nothing in the workbench uses the composite yet. Spaces still open neutral, and editors still edit copies. That is
+  slices 2 to 4.
+- Not measured: the composite's memory and open time on a large model. The EXTLibrary sample's feature map was not
+  exercised; `LiveEmfProjection`'s notes put a feature-map edit at about 93 µs.
+- Not exercised: partial (partitioned) checkouts, and references between metamodels, which are unsupported.
+- `EmfDrivenConvergenceTest` still compares head with the resource and not the project. Making it compare the
+  project too would have caught the index defect, but it changes what an existing check asserts, so it is raised
+  rather than done.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 28 ledger entries ago.
+
+## 2026-11-18 — Slice 2: spaces can open as live models, and stay off, because the display thread is not their only reader
+
+Slice 2 of the shared-model work makes a workbench project space hold a `StructuredEmfProject`, the live composite
+slice 1 built, instead of a neutral project. Two parts: a seam in the client, and the workbench's use of it. Then a
+threading audit, which is why it ships switched off.
+
+**The seam.** Every live space in a workspace is built in one place: the store's `open`. A checkout, a share and a new
+local project each write a snapshot and close their space, and the node reopens it lazily. So a `ProjectProjection`
+(new, in `repository-client`) is applied there, to the snapshot's base, before the pending log is replayed, so the
+replay runs on the form the space keeps. `opened(space)` follows once the space is complete. `WorkspaceStore.open`
+gains a default overload taking a projection, `FilesystemWorkspaceStore` implements it, and
+`WorkspaceLocator`/`WorkspaceView.useProjection` set it. `AWorkspaceOpensItsSpacesThroughItsProjectionTest` pins
+both calls.
+
+**The workbench.** `WorkbenchBootstrap` installs a delegate (`WorkspaceProjections`, in the UI bundle, which knows
+no EMF). The EMF bundle's `MetamodelStartup` installs the real one, `StructuredSpaces`, as its first act. It opens a
+project as a live model when a `Model` node names a registered metamodel, and confines it to the display thread once
+open. It is **off unless `-Dvellum.structuredSpaces=true`**. Nothing reads the live models yet; editors still edit
+copies until slices 3 and 4.
+
+**Confinement.** `StructuredEmfProject.confine(owner, onBreach)` checks the thread on twelve entry points. A breach is
+recorded and logged. Under `-Dvellum.confinement=report` it is also printed with its stack, and under `strict` it is
+thrown. The report mode exists because the platform log was not a reliable place to look: a warning logged through
+the OSGi log service did not reliably reach `.log`, so an audit finding nothing there proved nothing.
+`ALiveModelIsConfinedToTheDisplayThreadTest` is the positive control: with the property on, a breach from a named
+thread must appear.
+
+**The audit: the full workbench UI suite, with live spaces on.** Four runs:
+
+| Run | Result | What it found |
+|---|---|---|
+| 1 | 157 tests: 9 failures, 39 errors | One resource set shared by every metamodel. EXTLibrary and the Gutenberg sample both declare `Library`, so `EmfTypes.resolve` rightly refused to choose, and every project failed to open. Fixed with a resource set per metamodel. |
+| 2 | 157 tests: 1 error | `AnEditorsEditsReachItsProjectSpaceTest`: the library had no writers. `EmfProject.addElement` wrote single-valued attributes and plain references and dropped feature maps, keyed maps and multi-valued attributes. Fixed: every facet is written, and a facet waiting for a target is completed when it arrives. `ALiveModelHoldsEveryKindOfFeatureTest`. |
+| 3 | 157 tests pass | No breach in `.log`, which proved nothing (above). The report mode and the positive control were added. |
+| 4 | 158 tests pass; the control fired | **358 breaches.** 250 on `ModalContext`, Eclipse's progress-dialog worker: the product. 107 on `WorkbenchTestable`: the tests' own thread, which is test hygiene. 1 is the control. |
+
+The product's off-thread accesses:
+
+| Path | Kind |
+|---|---|
+| `BlobService.uploadPending` → `FileNodes.reachableBlobHashes`, on commit | read |
+| `ConflictSurface.inbox`, via `RebasingPush`/`CommitViewModel.conflicts` and via `MergeActions.readConflicts` | read |
+| `ReflectiveModelEditor.materialize`, `OpenModelHandler.recordedMetamodelNsUri`/`recordedContentType` | read |
+| `Merger.merge` via `ControllerSyncGateway.resolveWith`: the Merge Wizard applies the merge off the display thread by design, which `MergeWizardAppliesOffTheDisplayThreadTest` enforces | **write** |
+
+**So it stays off.** The workbench keeps model work off the display thread to stay responsive, and Option C needs the
+model on the display thread. Each path above needs the split `fetchUpdate`/`applyUpdate` already has: network off the
+thread, model on it. One of them is a write that a test currently requires to be off the thread, so moving it changes
+what a check asserts. That is a decision for the user, not a fix.
+
+**The measurement found two more, and both were the waiting path.** It used a throwaway JUnit, not committed, with
+an EXTLibrary library of 20,002 elements whose `books` feature map holds 20,000 entries. Medians are of three
+repeats, and ratios are within one run:
+
+- **Open.** The first attempt had not finished after **twelve minutes**. The library is added first, so its feature
+  map waited for each of 20,000 books and was rewritten in full on every arrival, each re-add checked for a duplicate
+  against the whole map. `StructuredEmfProject.of` now builds in two passes: every object first, then every feature,
+  so nothing waits. The result is **1.9 s**, against **13 ms** for a neutral copy. What remains is EMF's own
+  duplicate check, one add per entry into one 20,000-entry map (three of three stack samples sat in
+  `BasicFeatureMap.contains`). It is quadratic in one map's size, and is recorded here, not engineered round.
+- **A subtree create**, the per-operation path (a paste, or the undo of a delete). It cannot be built in two passes
+  because the operation adds its elements one by one. 250, 500, 1,000 and 2,000 books, parent first: **37 ms, 232 ms,
+  1.3 s, 10.6 s**, which is cubic (×6–8 per doubling), against 0.1–1.2 ms neutral. A waiting feature map now inserts
+  each arrival where the intended order puts it instead of rewriting itself: **25, 21, 87, 112 ms**. Single samples,
+  but the change is about 95× at 2,000, far outside any noise this file has measured.
+- An attribute operation costs **0.70 µs** live against 0.66 µs neutral. A feature-map remove and re-add on the
+  20,000-entry map costs **110 µs** against 1.45 µs: EMF's duplicate check again, linear in the map.
+- Heap: a structured project of that model was **6.1 MB** against 9.2 MB for the neutral copy. The method was a
+  `gc`-and-subtract and is crude; read it as "not larger", not as a ratio.
+
+**And the order test found an older defect in the same mechanism.** `aCreatesListsKeepTheirOrderWhateverOrderTheirTargetsArriveIn`
+adds the library and writer first and the books last to first. The feature map passed once insertion was positional.
+The writer's `books` did not: it held them last to first, while the neutral project held them in order. Two causes:
+
+- A pending link appended its target.
+- `books` is the `eOpposite` of each book's `author`, so EMF appended each book the moment its author was written,
+  before the pending link was looked at.
+
+Arrivals are now moved to their intended index (`placeArrived`), which corrects both causes. This predates slice 2:
+any create whose targets arrive after their owners, out of order, left a live model's references in arrival order.
+
+**Falsified.** The first two were injected into uncommitted work and restored from a backup proved with `cmp`; the
+third is a manifest row, replayed:
+
+| Injection | Failed |
+|---|---|
+| a feature-map arrival appended, not inserted | the order test, on `lib.featureMaps` (`b3, b1, b2`) |
+| arrivals not moved to their intended index | the order test, on `w1.references` |
+| feature maps not written by `addElement` | `aStructuredProjectBuiltFromAProjectKeepsItsFeatureMaps` (row `live-model-keeps-feature-maps`, replayed red) |
+
+The third guards silent data loss, so it is the row. That makes **371 rows: the 93-minute budget is now full.** The
+order guard is not a row, because adding one means raising the budget, which is the user's call.
+
+**Also:**
+- The published API gains `ProjectProjection`, `WorkspaceStore.open(handle, projection)` and its implementation, two
+  `useProjection`s, and `StructuredEmfProject.confine`. It removes nothing.
+- The waiting facet list now deduplicates by identity, because a record's `equals` compared the whole entry list once
+  per entry per wait.
+
+**Verified:**
+- `clientkit-emf`: 353 tests.
+- The reactor install, and the integration module: 1526 tests, whose one failure was the API baseline, re-baselined
+  and re-run.
+- The API test against the new baseline.
+- Against a rebuilt engine bundle, the transpiled-engine workflow: 8 of 8 checks.
+- rcp-resolve, 4 of 4 checks, with the default (live spaces off) workbench UI suite at 158 tests and 1 skip. The skip
+  is the positive control, which runs only with the property on.
+- The docs pass, 132 tests.
+
+**What this cannot say.**
+- With live spaces off, the default workbench is unchanged, and the audit is the only run of the on state: four runs
+  of one suite, in one container, under xvfb. A breach on a path the suite does not drive is not in the table.
+- The audit counts accesses, not races. A read on `ModalContext` while the display thread is idle is harmless today;
+  the table says where the model is touched, not where it was corrupted.
+- The subtree-create numbers are one sample each. The 20,000-entry open is one shape, a single large feature map; a
+  model whose entries are spread over many owners would pay less of EMF's duplicate check, and that was not measured.
+- Keyed maps are still rewritten in full when a target arrives. A late key goes to the end, not to its intended
+  position. Not measured and not exercised by the order test.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 29 ledger entries ago.
+
+## 2026-11-18 — Slice 2b: sync does its model work on the model's thread, and the audit comes back clean
+
+Slice 2's audit found the product touching a live space off the display thread 250 times: reads in commit, the
+conflict inbox and Open Model, and one write, the Merge Wizard's merge. The entry above raised the merge as a decision,
+because `MergeWizardAppliesOffTheDisplayThreadTest` requires it to run off the display thread. **It turned out not to
+be one.** That test stubs the gateway and asserts that `resolveWith`, the round trip, is called off the display
+thread. Splitting *inside* the controller keeps that true: the wait stays on the worker, and only the merge hops. No
+assertion changed in this slice.
+
+**The mechanism.** `ProjectSpace.useModelThread(runner)` says where a space's model work runs; it is inline by
+default. `onModelThread(supplier)` and `runOnModelThread(runnable)` run work there and rethrow on the caller whatever
+it threw, as itself. Without that, SWT's `syncExec` would wrap a `PushConflictException` in an `SWTException` that no
+caller catches. The sync code marks its model work, and its round trips stay where the caller put them:
+
+| Where | What hops |
+|---|---|
+| `SynchronizationController` | the pre-commit validation, the applied span (with its listener), both merges, the drift digest, the explanation's diff, the model half of a repair |
+| `ControllerSyncGateway.conflicts`, `WorkspaceSdk.conflicts` | the inbox, after the round trip that fetches the incoming span |
+| `ProjectSpaceFileNodeStore` | every method, including the blob-hash scan a commit's upload makes |
+| the workbench's Open Model | the node reads and the copy `materialize` builds |
+
+`StructuredSpaces` installs a runner on a live space that runs work inline on the display thread and otherwise uses
+`syncExec`. With live spaces off, the default, every runner is inline and nothing moves.
+
+**Why `syncExec` cannot deadlock here, and the limit of that argument.** It waits for the display thread to run the
+work, so the display thread has to be pumping events. Every worker that reaches a hop in the suite runs under a forking
+progress dialog or `busyCursorWhile`, and both pump while they wait. A display thread that joined a worker *without*
+pumping would deadlock. Nothing in the suite does, and nothing here proves that nothing ever will.
+
+**The audit, again, with live spaces on and report mode:**
+
+| Run | Tests | Product breaches | Test-thread | Control |
+|---|---|---|---|---|
+| 4 (before) | 158 pass | 250 | 107 | 1 |
+| 5 (the sync code hops) | 158 pass | **0** | 95 | 1 |
+| 6 (the test helpers hop) | 158 pass | **0** | **0** | 1 |
+
+The 95 came from eleven helpers in ten test classes that read a space from SWTBot's thread. They now go through
+`WorkbenchBotTest.onItsModelThread`, which is the product's own hop and so is inline for a neutral space.
+
+**`ModelWorkRunsOnTheModelThreadTest`** holds the split below the workbench. Each client's live project is confined to
+a single-thread executor that plays the display thread, and the server is a proxy that records any call made from a
+model thread. The test drives a validated commit, a conflicting plain update, the inbox, a merging update, a clean
+update with thorough drift checking, and a resolve. It fails on any breach or on any call from a model thread, and it
+refuses to pass vacuously (no server calls, or no hops).
+
+**Falsified,** each reverted from `HEAD` with its jar reinstalled:
+
+| Injection | Failed |
+|---|---|
+| the merge in `update(policy)` not hopped | breaches on `model-b` |
+| the applied span not hopped | breaches on `model-a` |
+| the pre-commit validation not hopped | breaches on both |
+| the gateway's round trip moved inside its hop | "waited for the server on the model's thread": `update on model-b` |
+
+The fourth was first run against a stale `repository-client` jar left by the third injection, because only the module
+under injection had been rebuilt. It failed on the third injection's breach instead of its own. Re-run against clean
+jars, it failed for its own reason. It is recorded here because "it went red" was true both times and only one of
+those runs was evidence.
+
+None of these are manifest rows. The manifest is at 371 of 371 in the 93-minute budget, and a row means raising it,
+which is the user's call. The race these guard is silent, so they are candidates for one.
+
+**`EmfDrivenConvergenceTest` compares the project now, not only the resource** (the user's decision). Each client's
+`EmfProject`, the index sync reads, is compared with head beside its resource. Falsified with slice 1's index defect
+(the recorder not telling the project about a create): the resource comparison passed and the new one failed with
+`client a's project, which sync reads, did not converge to head (the id sets differ)`, missing `na`, a's own create.
+Before this change, this test could not see that defect, which is why slice 1 found it elsewhere.
+
+**Also:** the published API gains `ProjectSpace.useModelThread`, `onModelThread` and `runOnModelThread`, and removes
+nothing.
+
+**Also re-anchored:** manifest row `sync-gateway-reaches-the-containment-seam`. Its anchor was the inbox line this
+slice moved inside the hop. The injection is unchanged in meaning (a bare surface in place of the configured one) and
+replays red.
+
+**Verified:**
+- the full reactor install;
+- `repository-client` 252, `repository-clientkit` 487 and `repository-clientkit-emf` 353 tests;
+- the integration module: 1527 tests, whose two failures were the API baseline and the moved manifest anchor, both
+  answered here and re-run;
+- against a rebuilt engine bundle (`ProjectSpace` is transpiled), the transpiled-engine workflow, 8 of 8;
+- rcp-resolve, 4 of 4, with the default workbench UI suite at 158 tests and 1 skip (the positive control);
+- the docs pass.
+
+**What this cannot say.**
+- Live spaces are still off by default. Nothing reads them until an editor has something to show (slices 3 and 4), so
+  the clean audit is a precondition for turning them on, not a reason to.
+- The audit covers what the suite drives. A path it does not drive and that touches a space off the display thread is
+  not in the table: the auto-update's background thread in a long session, the share and checkout dialogs' less common
+  branches, and shutdown.
+- No hop's cost on the display thread was measured. The merge and the drift digest now run there for a live space, and
+  on a large model either one is a freeze that used to be a progress dialog. Slice 2's measurement put an attribute
+  apply at under a microsecond; a merge of thousands of operations, or a whole-model digest, was not timed.
+- Report mode was the audit's setting. Strict mode, which throws, was not run, so a breach that only matters when it
+  throws is not ruled out by this.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 30 ledger entries ago.
+
+## 2026-11-18 — Slice 3: the reflective editor edits the live model, and three things editing it needed
+
+With live spaces on, the reflective editor now edits the space's own resource instead of building a copy: an
+update changes the objects its tree shows, the tree hears it through the `EContentAdapter` it already had, and the
+objects and selection survive. With live spaces off (the default) it edits a copy, exactly as before.
+`StructuredEmfProject.resourceFor(nsUri)` finds the resource by namespace, because the editor resolves its metamodel
+through its own path and need not hold the same `EPackage` instance the space was built over.
+
+The editor change itself is small. What it needed was not:
+
+**1. A recorder over a live model would record what sync applies.** Until now an editor's recorder watched a copy,
+and sync applied to the space's own project, which the copy never saw, so nothing could echo. Once the editor edits the
+live model, an applied update, a merge and a revert all change the resource its recorder watches.
+`CommandStackChangeRecorder` says so plainly: edits made outside a command are still recorded. Every one of them
+would come back as the user's edit and be committed as one. `RecorderManagedController` suspends its recorder around
+such calls, and the workbench has never used it. So `ProjectSpace` now says when its own model work is running
+(`isInModelWork`, counted inside `onModelThread`), and the notification and transactional recorders drop a change
+made while it is. They drop it only over a **live** model: with the default inline runner, model work runs on its
+caller's thread and may overlap a user's edit to a copy on another thread, and dropping that would lose the edit.
+Over a live model, the work and the edits share one thread. Revert, the back-out of a refused durable write and
+`addEmptyModel` were not model work; they are now.
+
+**2. The undo history went stale without anyone saying so.** `CommandStackChangeRecorder.resume()` discards the undo
+history when a suspension ends, because undoing a command whose base has moved is a merge dressed as an undo. Work
+dropped as the space's own arrives without a suspension, so the recorder now discards the history then. It does so
+once per run of such work, not once per operation, which for a large update would have flushed the stack thousands of
+times. The next user command re-arms it.
+
+**3. Two editors of one model would record every edit twice.** A live project holds all of a metamodel's elements in
+one resource, so two `Model` nodes of one metamodel open two editors on one resource. Each editor used to own its
+editing domain, command stack and recorder. `LiveModels` now holds one of each per live resource, counted: the first
+editor builds them, the last to close takes them down, and none of them unloads the model. Undo is shared between
+those editors, which is EMF's own model for several views of one domain.
+
+`TwoEditorsOfOneLiveModelRecordOnceTest` (workbench, live spaces only) opens two `Model` nodes of EXTLibrary in one
+project. It asserts that the two editors share one domain, that an edit from either is recorded once, that the second
+still records after the first closes, and that a reopened editor builds fresh state and records once. Falsified by
+making `acquire` never find the shared entry: "the two editors of one live model do not share its editing domain".
+
+**Its first run failed on a belief of mine, not on the product.** `release` removed the editing domain's provider
+adapter from the live resource set, because I had taken it that `AdapterFactoryEditingDomain` registers one there.
+Handed an existing resource set, it registers none. The test asserted exactly one provider and found zero. The
+removal was dead code written for a hazard that does not exist, and both it and the assertion are gone.
+
+**Tests.** `ALiveModelRecordsOnlyWhatTheUserDidTest` (integration module) drives a live client whose recorder nobody
+suspends. A peer's commit is applied by a plain update, a conflicting one by a merge, and a local edit is reverted;
+after each, the pending log holds exactly the user's edits. A second method runs an edit through a command stack,
+commits it, then applies a peer's update under the stack: undo must no longer be offered.
+`ARemoteCommitReachesTheOpenEditorTest`'s reflective case asserts plainly with live spaces on that the editor keeps
+the object and the selection of a book the commit did not touch, and keeps its two known gaps in the default mode,
+where they remain true.
+
+**Falsified,** each from `HEAD`, jar reinstalled:
+
+| Injection | Failed |
+|---|---|
+| the recorder's drop of the space's own work removed | "an applied update was recorded as my edit, and would be committed as one", naming the peer's retitle |
+| the command recorder's undo discard not registered | "undo is still offered across an update applied under the command stack" |
+
+Neither is a manifest row; the budget is still full (371 of 371), and both guard silent failures.
+
+**The workbench suite with live spaces on**, which is slice 3's real test, because every reflective editor in it now
+opens on a live model: 158 tests pass. The only breach is the positive control. The reflective follow test passing in
+this mode is evidence of the live path and not merely of no regression: it asserts that the editor kept book b4's
+object across a remote commit, and an editor over a copy rebuilds and replaces every object.
+
+**Also:** the published API gains `StructuredEmfProject.resourceFor(String)` and `ProjectSpace.isInModelWork()`, and
+removes nothing.
+
+**Verified** (default mode unless said):
+- the integration module: 1529 tests, whose one failure was the API baseline, re-baselined and re-run;
+- `repository-client` 252, `repository-clientkit` 487 and `repository-clientkit-emf` 353 tests;
+- transpiled-engine, 8 of 8, against a rebuilt bundle;
+- rcp-resolve, 4 of 4, re-run after the `LiveModels` change above: 159 workbench tests and 2 skips, the control and
+  the new two-editor test, which run only with live spaces on;
+- the whole workbench suite with live spaces on: 158 tests, only the control's breach;
+- the two-editor test alone with live spaces on;
+- the docs pass.
+
+**What this cannot say.**
+- Live spaces are still off by default. This slice makes them useful for the reflective editor and for nothing else
+  yet: the generated editors still edit copies (slice 4), and `ARemoteCommitReachesTheOpenEditorTest`'s generated
+  case still holds its known gap in both modes.
+- An editor with an edit of its own still cannot take an update: `AlwaysConflictDetection` sends any incoming change
+  against any pending one to the Merge Wizard (F2, after slice 4).
+- Undo across an applied update is ended, not reconciled. That is the existing decision for suspensions, applied here
+  too, and a user who had undo before an update loses it after one, as with a copy editor's reload.
+- The audit's report mode logs and does not throw, so a breach that only matters when it throws is not ruled out.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 31 ledger entries ago.
+
+## 2026-11-18 — Slice 4: a generated editor borrows the live model, and the two kinds of editor take turns
+
+A generated editor builds its own resource set and its own command stack in `initializeEditingDomain`, and loads its
+model with `getResource(vellum:…)`. Two EMF rules meet there. A resource belongs to exactly one resource set, so the
+live resource cannot be in the project's set and the editor's at once. And a second command stack on one live model
+means a second recorder and every edit recorded twice. The user chose, from three options, to **lend** the live
+resource; the others were to mirror updates onto a copy, or to leave generated editors on copies.
+
+**How lending works.** A `Resource.Factory` is handed only a URI, and `ResourceSetImpl` adds whatever it returns to
+the set that asked. So the `vellum:` factory now returns the space's live resource when there is one, and EMF does the
+move:
+- **On loan.** `LiveModels.lend` sets the resource's URI to the `vellum:` URI the editor asked for and records where it
+  came from. It installs a notification recorder at once, so an editor that nothing else binds still records.
+  `ModelEditorOpener` upgrades that recorder to the editor's own `VellumCommandStack` (`bindLent`), with the same
+  refusal of any other stack that a copy gets.
+- **Going home.** A part listener on the active page returns the resource to its home set and URI when the editor
+  holding it closes, however that editor was opened. The workbench can restore a generated editor from its persisted
+  `URIEditorInput`, which goes through nothing of ours but the factory.
+
+A space that is not live still gets a copy, exactly as before.
+
+`EmfTypes.resolve` consults only a set's *local* package registry, on top of the preferred metamodel, and a generated
+editor's set registers nothing locally. So nothing is copied into it. Copying the home set's registrations would have
+been the obvious move, and it could reintroduce slice 2's `Library` collision.
+
+**One kind of editor per live model at a time.** `LiveModels` holds either the reflective editors' shared state or
+one generated editor's loan, never both. The opener refuses the other kind before opening, with a message naming the
+editor to close: `PartInitException` from an `init` would have become the platform's error page. The factory and
+`acquire` refuse too, as a backstop.
+
+**Tests** (workbench, live spaces only):
+- `AGeneratedEditorBorrowsTheLiveModelTest`. A generated editor holds the space's own resource, in its own set, under
+  the `vellum:` URI, and an edit is recorded once and reaches the model. The reflective editor is refused with a
+  reason. Closing sends the resource home under its own URI, and it is still the space's resource. The reflective editor
+  then opens and records once, the generated one is refused in turn, and it opens again once the reflective one closes.
+- `ARemoteCommitReachesTheOpenEditorTest`, generated cases, with live spaces on. The editor shows a peer's commit and
+  keeps its objects; its known gap closes in this mode and stays open in the default one. Its edit over that commit is
+  recorded, not refused as stale, because it no longer is stale. The default mode still asserts the refusal, which is
+  still right for a copy.
+
+**The first whole-suite run with live spaces on found four errors, and one real gap behind them.** Three tests
+recognised a generated editor's model by `instanceof VellumLiveResource`, the copy class: `OpenModelScenarioTest` (two)
+and `ANativeEnterOpensTheModelEditorTest`. The editor had opened; the helper reported "no live model" because a lent
+model is the space's own `XMIResourceImpl`. They now recognise a model by its `vellum:` URI, which a copy and a loan
+both carry. The fourth, `UnsupportedStackIsRefusedTest`, cast the factory's result to the copy class, and that one
+showed the gap. In live mode its throwaway resource set had *borrowed* the live model through the factory, and no
+editor would ever close to return it. Such a loan would refuse every later open of that model for the rest of the
+session. The same is true of a generated editor the workbench restores before any page is active, which this entry
+had at first listed only as a limitation. So **a loan is healed before it refuses anything**: if no open editor's
+resource set holds the lent resource, it goes home first. `AGeneratedEditorBorrowsTheLiveModelTest` now starts with
+exactly such a stray borrower, and the generated editor must still open. The test about the copy's refusal builds
+the copy directly, so it tests the copy in both modes.
+
+**Falsified,** each from `HEAD`:
+
+| Injection | Failed |
+|---|---|
+| the factory never lends | three tests: "the generated editor does not hold the space's live resource"; "the open editor does not show the peer's commit" (shows `b2`); "an edit in a generated editor on the live model was refused as stale" |
+| the loan never returned on close | "closing the generated editor did not send the live resource home" |
+| no healing of a loan whose holder is gone | the generated editor refused after the stray borrower: "This model is already open in another generated editor" |
+
+Neither is a manifest row: both need a Tycho build, which the budget note sends to the ledger anyway.
+
+**Verified:**
+- with live spaces on, the five affected classes (11 tests), then the whole workbench suite after the fixes above:
+  160 tests pass, and the only breach is the control's;
+- the default rcp-resolve, 4 of 4: 160 workbench tests and 3 skips, the three tests that run only with live spaces
+  on (the control, the two-editor test, and the borrowing test);
+- nothing outside the workbench bundles changed, so slice 3's kit, integration and engine results stand for this code.
+
+**What this cannot say.**
+- **A lent model outlives a closed space.** If the workspace drops and rebuilds a `ProjectSpace` while an editor is
+  open, the editor keeps a live model that the new space no longer holds. This is true of slice 3's reflective editor
+  as well, and no test drives it.
+- **A generated editor restored at start-up with no active page** has nowhere to register its close listener. Healing
+  takes its loan back at the next open of that model after it closes, not when it closes, so until then the model sits
+  in a closed editor's resource set. Nothing reads it there, and the space still holds the same objects.
+- **Undo while a model is lent is the generated editor's stack's undo**, with the recorder discarding history under
+  applied updates as slice 3 made it. Not driven here.
+- **The one-kind rule is a restriction users will see**: a model cannot be open in both kinds of editor at once while
+  live spaces are on.
+- Live spaces stay off by default. The editor half of Option C is now complete; F2 (finer conflict detection, so an
+  editor with its own edits can take an update) and slices 5–6 remain.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 32 ledger entries ago.
+
+## 2026-11-18 — F1 and F2: the finer update gate, proven in the harness, found a divergence, then switched on for live spaces
+
+The workbench's gateways use `AlwaysConflictDetection`: any incoming change against any pending one is a
+conflict. That is why an editor with an edit of its own could not take an update, even one touching a different
+book; slice 0's test wrapped that as a known gap. The plan put the finer gate in two steps: F1 proves it in the kit,
+and F2 switches the workbench, after slice 4.
+
+**F1: the harness had never driven it.** The controller's unified-wiring constructor (one `ConflictDetector` for the
+gate and the merger) and `FineGrainedConflictDetection` were unit-tested: the gate and the merger agree.
+`ClientActor`, however, uses the coarse default, and every update it makes either merges or runs with nothing
+pending. So the path the finer gate exists for, an update applied under pending edits, had never run concurrently.
+`ScenarioSpec.withFineGrainedGate` adds it. The gate and the merger share one reservation-backed detector over the
+generator's opposites, and every edit step is followed by the auto-update a workbench makes: a plain update, and the
+merge only when the gate says conflict. `FineGrainedGateConvergenceTest` runs five seeds of it in the ordinary sweep.
+The harness's oracle checks what it checks for every scenario: replicas equal head, head referentially consistent,
+serial replay reproduces head, and history reverses to base. The test refuses to pass vacuously, unless some update
+was integrated under pending edits and some was sent to a merge.
+
+**Its first seed diverged.** `c1 did not converge to the server head`: a feature map's entries and a map's keys stood
+in a different order on the replica than on the server. `applyUpdate`, given an update the gate let through, applied
+it **raw**, under the pending edits:
+- **The replica** held base + pending + incoming.
+- **The server**, once the pending edits committed, held base + incoming + pending, the pending edits replayed by the
+  indices they had recorded against the old base.
+
+Those are one state only if every pending operation commutes with every incoming one, and "does not conflict" is the
+weaker claim. Two inserts into one ordered collection, at different entries, rightly do not conflict, and do not
+commute, because each moves the other's index. With the default gate this branch was unreachable with edits pending;
+it is reachable by any caller of the `ConflictDetector` constructor.
+
+**The fix** is `integrateUnderPending`: such an update is integrated by the merge, which applies the incoming span and
+re-records the pending edits against it, so what will be committed is what the replica holds. The gate and the merger
+share one detector, so the merge finds nothing to ask about. If it ever does, it aborts, the workspace is untouched,
+and the caller is told `CONFLICT`, as if the gate had said so. All five seeds then converge. Per seed, updates
+integrated under pending edits and updates the gate sent to a merge were: 1: 40 and 4; 7: 36 and 8; 42: 33 and 7;
+1009: 34 and 5; 65537: 39 and 6. The unfixed run is this test's falsification.
+
+**The status stayed `UPDATED`, and four tests are why.** The fix first returned `MERGED`, since a merge is what ran.
+The integration module then failed four tests that assert `UPDATED` for exactly this case: `FineGrainedSyncTest`,
+`ConflictResolutionSyncTest`, `OfflineReconnectSyncTest` and `SynchronizationControllerTest`'s net-zero span.
+Changing those assertions would have been a decision to raise. `UPDATED` is in any case the more accurate statement:
+no conflict was decided, and the merge is how a non-conflicting update is integrated correctly, not something a
+policy resolved. So the result is `UPDATED`, and the four tests' remaining assertions, about state, now run against
+the fix and pass. Those four were the existing record that an update the gate let through applies with edits
+pending. None of them caught the ordering defect, because none inserts into one ordered collection on both sides.
+
+**In passing,** `ClientActor.restart` built a bare controller, so an actor that crashed merged for the rest of its run
+without the opposite overlay its checkout installed. Both paths now go through one factory, which is also where the
+new gate is chosen.
+
+**F2.** `ProjectSpace.markShownLive()`/`showsLive()` say that the editors show the space's project itself.
+`StructuredSpaces` marks a live space, and `ControllerSyncGateway` then builds its controller with the fine-grained
+gate; any other space keeps the coarse default, unchanged. The reason it is tied to live spaces and not on everywhere:
+an editor over a copy does not reload while it has pending edits. An update integrated under them would be invisible
+to it, and the edit that next touched the updated feature would be refused as stale. That is safe but baffling, where
+today the user is shown a wizard. With live spaces on, the editor sees the update as it lands.
+
+`ARemoteCommitReachesTheOpenEditorTest`'s own-edit cases now assert, with live spaces on, that the peer's commit is
+applied under the editor's own edit with no Merge Wizard. The editor shows both, its one edit is still exactly what is
+pending, and book b4 is the same object. In the default mode they still assert the wizard. Falsified by keeping the
+coarse gate for live spaces: both cases fail, "the peer's commit was not applied under the editor's own edit; the base
+is still v0".
+
+**The whole live suite then found three tests whose setup F2 had made impossible.** Three tests of
+`TheSyncConflictOpensTheMergeWizardTest` (dismissing the wizard, finishing it, and a head moving while it is open)
+reached the wizard through a moved head with nothing contended. That is the cheapest way to open it under the coarse
+gate, and under the fine one it is not a conflict at all, so with live spaces on there was no wizard to find. Their
+subject is the wizard, not the gate, so in that mode they now reach it through one real collision and resolve the row
+before Finish; their assertions are unchanged. The default mode keeps its fixture. A new test,
+`aMovedHeadWithNothingContendedSyncsWithoutAWizardOnALiveSpace`, asserts F2's claim through Sync: the sync lands, no
+wizard opens, and my edit is on the server.
+
+I edited that test while the chain's live suite was still running, against this file's rule. That run had already
+compiled and was executing, so it could not have picked the edit up, and it reported the three errors above as
+expected. The class was then run on its own with live spaces on, and the default rcp-resolve after it.
+
+**Also:**
+- The published API gains `ProjectSpace.markShownLive()` and `showsLive()`, and removes nothing.
+- CLAUDE.md's torture section counted 11 test classes in `it.torture` and 13 `torture|convergence` reports. Both had
+  been wrong since slice 1's `StructuredEmfConvergenceTest` and both move again with this test; they now read 13 and
+  15, dated, with the 7 gated classes and 18 gated methods unchanged.
+
+**Verified:**
+- the full reactor install; the integration module, 1530 tests with no failures once the status and the API baseline
+  were answered;
+- `repository-client` 252, `repository-clientkit` 487, `repository-clientkit-emf` 353;
+- transpiled-engine 8 of 8, against a rebuilt bundle (`ProjectSpace` is transpiled);
+- the whole workbench suite with live spaces on: 160 tests, the only failures the three wizard tests above, and the
+  only breach the control's. That class alone after its fix: 8 of 8;
+- the default rcp-resolve after the fix: 4 of 4, 161 tests and 4 skips, the four live-only tests;
+- the docs pass.
+
+**What this cannot say.**
+- Five seeds of the default scenario, with four clients, are not the gated soaks. The finer gate has not run under
+  the torture tiers' crash, power-cut, node-death or lost-answer axes, which the knob composes with and nothing yet
+  turns on together.
+- Only the default `FeatureConflictPolicy` and the generator's opposites were exercised. A keyed or custom policy
+  under the finer gate is what `ReservationBackedSyncGateTest` grades and not what this drives.
+- An update integrated under pending edits is now a merge every time. For a large pending log that is more work than a
+  raw apply was. Its cost on the display thread, where a live space's merge runs, was not measured.
+- In the workbench, only the clean and own-edit cases were driven. Two editors whose edits really conflict still go
+  to the Merge Wizard (slice 5's subject), and nothing here drives that with live spaces on.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 33 ledger entries ago.
+
+## 2026-11-18 — Slice 5: a real conflict, resolved in the wizard, with an editor open on the live model
+
+Slices 3 and 4 put both kinds of editor on the live model and F2 let an update land under an editor's own edits. What
+was left of the conflict path is the case where an update *cannot* land: the editor and a peer edit the same thing,
+the auto-update offers the Merge Wizard, and the user chooses a side while the editor is open. No test had driven
+that with live spaces on. `TheSyncConflictOpensTheMergeWizardTest` covers the wizard through Sync with no editor open,
+and under F2 the own-edit cases of `ARemoteCommitReachesTheOpenEditorTest` stopped reaching the wizard at all.
+
+**Two tests added to `ARemoteCommitReachesTheOpenEditorTest`, with live spaces only**: the reflective editor keeping
+theirs, and the generated editor keeping mine. The editor retitles b2, the peer retitles b2, and the auto-update's
+wizard has exactly one row; the user picks a side and finishes. Afterwards:
+- the editor shows the side kept, on the **same** b2 object, and b4's object is untouched;
+- what is pending is what the choice leaves: nothing for theirs; for mine, my edit re-recorded on the new base and
+  uncommitted, since the auto-update path merges and does not commit;
+- undo is no longer offered for a command whose base the merge moved;
+- and no breach was recorded on the way. Report mode only logs, so this assertion is what makes a breach fail here.
+
+**The first run found a product breach, and a race of the test's own.**
+
+- **The breach.** `MergeActions.readConflicts` ran `describe(sync.conflicts(), space)` on its worker. Slice 2b hopped
+  the inbox's computation inside `conflicts()`, but not the row descriptions built from it, which read the project.
+  The old argument for the worker was that the modal dialog is the lock on editing. That holds against the user and
+  not against a live model's own readers: its editors repaint from it while the dialog is up. Now the round trip
+  stays on the worker and the descriptions are built on the model's thread. Earlier audits could not have seen it:
+  with F2 the auto-update conflict path is reached only by a real conflict, and these are the first tests to make one
+  with live spaces on.
+- **The race.** SWTBot's `click()` on Finish returns before `performFinish` does, because Finish spins a nested
+  modal loop. The test ran on, and its teardown closed the wizard mid-operation. The wizard answered with a "close
+  anyway?" question nobody would click, and the run hung until it was killed. `MergeWizardAppliesOffTheDisplayThreadTest`
+  already records this race; the test now waits for the wizard to close after Finish, as that one does.
+
+**Falsified:** with `readConflicts` describing on the worker again, both tests fail, "the conflict's path touched the
+live model off its thread: … contains of a live model on thread 'ModalContext'".
+
+**Verified** (only RCP bundles changed; the kit, integration and engine results of F1/F2 stand):
+- the class alone with live spaces on: 8 of 8, no breach;
+- the default rcp-resolve, 4 of 4, including `DisplayThreadTransportCallsTest`'s bytecode scan over the changed
+  `readConflicts`: 163 workbench tests and 6 skips, the six live-only tests;
+- the whole workbench suite with live spaces on: 163 tests pass, and the only breach is the control's;
+- the docs pass.
+
+**What this cannot say.**
+- Only the auto-update's wizard was driven with an editor open. A conflict reached through Sync with an editor open
+  goes through `SyncHandler` and `MergeActions.describe`, over an inbox the push carried, and is not driven.
+- One row, one choice per test. Several rows, the bulk buttons, and a dismissed wizard with an editor open are covered
+  without an editor (`TheSyncConflictOpensTheMergeWizardTest`) and not with one.
+- The merge runs on the display thread for a live space, inside the wizard's modal loop. How long it holds that thread
+  on a large model is the unmeasured cost already listed against slice 2b.
+- Live spaces are still off by default. With slice 5, every path the plan named for Option C has been driven with
+  them on; what remains is slice 6 (deleting the copy machinery), which depends on turning them on.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 34 ledger entries ago.
+
+## 2026-11-18 — Before the default can change: what a live space costs the display thread, and strict mode
+
+Slices 2b to 5 left two things recorded as unknown that bear directly on whether live spaces can become the default.
+Both are now measured, and nothing in the tree changed for either.
+
+**What a live space's model work costs the display thread.** Slice 2b put a live space's merge and drift digest on
+the display thread. They were timed on the 20,002-element EXTLibrary model of slice 2's measurement, with a throwaway
+JUnit that was not committed, three repeats per cell, medians compared within the run:
+
+| Work | Neutral project | Live model |
+|---|---|---|
+| `ProjectDigest.of` the whole model | 89 ms | 153 ms |
+| merge, 10 pending and 10 incoming disjoint retitles | 22.4 ms | 26.7 ms |
+| merge, 100 and 100 | 13.6 ms | 30.3 ms |
+| merge, 1,000 and 1,000 | 31.6 ms | 36.9 ms |
+
+So a merge holds the display thread for tens of milliseconds at this size, and a full digest for about a sixth of a
+second. The 10-edit neutral cell is slower than the 100-edit one, which is this file's first-of-kind cold start and
+not a property of the merge; read the table for orders of magnitude, and quote no ratio from it.
+
+**Strict mode.** The whole workbench suite ran with live spaces on and `-Dvellum.confinement=strict`, which throws a
+breach instead of logging it: 163 tests pass, and the only breach is the confinement control's own deliberate one.
+
+**What this cannot say.**
+- One model shape, a single 20,000-entry feature map, and merges of attribute edits only. A merge over containment
+  moves or deep deletes, or over a model whose size is in many owners, was not timed.
+- The digest runs only when drift detection is on. Whether the workbench turns it on is a configuration question this
+  does not answer; the number says what it costs if it is.
+- Strict mode passing is a statement about the paths the suite drives, as every audit in this series has been.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 35 ledger entries ago.

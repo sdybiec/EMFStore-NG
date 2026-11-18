@@ -38,6 +38,15 @@ public interface WorkspaceStore {
     ProjectSpace open(ProjectSpaceHandle handle);
 
     /**
+     * {@link #open(ProjectSpaceHandle)}, with the snapshot's base passed through {@code projection} before the pending
+     * log is replayed onto it (see {@link ProjectProjection}). The default ignores the projection, which is right for
+     * a store that never decodes a snapshot of its own; a store that does overrides this.
+     */
+    default ProjectSpace open(ProjectSpaceHandle handle, ProjectProjection projection) {
+        return open(handle);
+    }
+
+    /**
      * Enable crash-recoverable durability (header + pending log) for a freshly-materialized {@code space} at the
      * project's slot, before its base snapshot is written (spec §5.2, §14.2). The store owns the backing medium, so it
      * — not the portable {@link WorkspaceLocator} — is where the opaque slot key becomes a concrete location. A store

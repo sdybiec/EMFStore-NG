@@ -44,46 +44,46 @@ package com.humanfactor.emf.repository.it.torture;
 public record ScenarioSpec(int clients, int rounds, int editsPerRound, int books,
                            double syncProbability, long seed, boolean adversarial, double crashProbability,
                            double powerCutProbability, double nodeDeathProbability,
-                           double lostAnswerProbability) {
+                           double lostAnswerProbability, boolean fineGrainedGate) {
 
     /** A small, fast, CI-friendly default: 4 users, 12 rounds, frequent-but-not-always sync, non-adversarial. */
     public static ScenarioSpec defaults() {
-        return new ScenarioSpec(4, 12, 6, 40, 0.6, 42L, false, 0.0, 0.0, 0.0, 0.0);
+        return new ScenarioSpec(4, 12, 6, 40, 0.6, 42L, false, 0.0, 0.0, 0.0, 0.0, false);
     }
 
     public ScenarioSpec withSeed(long newSeed) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, newSeed, adversarial,
-                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability, fineGrainedGate);
     }
 
     public ScenarioSpec withClients(int newClients) {
         return new ScenarioSpec(newClients, rounds, editsPerRound, books, syncProbability, seed, adversarial,
-                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability, fineGrainedGate);
     }
 
     public ScenarioSpec withRounds(int newRounds) {
         return new ScenarioSpec(clients, newRounds, editsPerRound, books, syncProbability, seed, adversarial,
-                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability, fineGrainedGate);
     }
 
     public ScenarioSpec withEditsPerRound(int newEditsPerRound) {
         return new ScenarioSpec(clients, rounds, newEditsPerRound, books, syncProbability, seed, adversarial,
-                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability, fineGrainedGate);
     }
 
     public ScenarioSpec withSyncProbability(double newSyncProbability) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, newSyncProbability, seed, adversarial,
-                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability, fineGrainedGate);
     }
 
     public ScenarioSpec withAdversarial(boolean newAdversarial) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, seed, newAdversarial,
-                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability, fineGrainedGate);
     }
 
     public ScenarioSpec withCrashProbability(double newCrashProbability) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, seed, adversarial,
-                newCrashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability);
+                newCrashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability, fineGrainedGate);
     }
 
     /**
@@ -95,7 +95,7 @@ public record ScenarioSpec(int clients, int rounds, int editsPerRound, int books
      */
     public ScenarioSpec withPowerCutProbability(double newPowerCutProbability) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, seed, adversarial,
-                crashProbability, newPowerCutProbability, nodeDeathProbability, lostAnswerProbability);
+                crashProbability, newPowerCutProbability, nodeDeathProbability, lostAnswerProbability, fineGrainedGate);
     }
 
     /**
@@ -107,7 +107,7 @@ public record ScenarioSpec(int clients, int rounds, int editsPerRound, int books
      */
     public ScenarioSpec withNodeDeathProbability(double newNodeDeathProbability) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, seed, adversarial,
-                crashProbability, powerCutProbability, newNodeDeathProbability, lostAnswerProbability);
+                crashProbability, powerCutProbability, newNodeDeathProbability, lostAnswerProbability, fineGrainedGate);
     }
 
     /**
@@ -117,8 +117,20 @@ public record ScenarioSpec(int clients, int rounds, int editsPerRound, int books
      * works on every tier including the in-process one. Half its faults land after the server has committed, which
      * is the case the idempotency token exists for and the one a client cannot tell from the harmless half.
      */
+    /**
+     * The update gate a workbench uses once its editors show the live model (the shared-model work's F1/F2): the
+     * fine-grained gate and the merger driven by one reservation-backed detector, so an incoming change that touches
+     * nothing an actor has pending is applied under its pending edits instead of forcing a merge. With it, every edit
+     * step is followed by the auto-update a workbench makes ({@code ClientActor#autoUpdate}): a plain update, and the
+     * merge only when the gate reports a conflict. Off by default, which keeps every existing scenario's gate.
+     */
+    public ScenarioSpec withFineGrainedGate(boolean newFineGrainedGate) {
+        return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, seed, adversarial,
+                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability, newFineGrainedGate);
+    }
+
     public ScenarioSpec withLostAnswerProbability(double newLostAnswerProbability) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, seed, adversarial,
-                crashProbability, powerCutProbability, nodeDeathProbability, newLostAnswerProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability, newLostAnswerProbability, fineGrainedGate);
     }
 }

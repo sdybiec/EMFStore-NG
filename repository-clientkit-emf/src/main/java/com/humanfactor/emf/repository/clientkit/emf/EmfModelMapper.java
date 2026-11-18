@@ -439,7 +439,9 @@ public final class EmfModelMapper {
         ModelElementId rootId = ModelElementId.create();
         ModelElement rootElement = toModelElement(rootObject, eo -> rootId);
         CreateDeleteOperation create = new CreateDeleteOperation(rootElement, false);
-        create.apply(space.project());
+        // Applied and recorded explicitly, so marked as model work: a recorder over a live model would otherwise
+        // record the create a second time (ProjectSpace#isInModelWork).
+        space.runOnModelThread(() -> create.apply(space.project()));
         space.record(create);
         DirectoryFacade directory = new DirectoryFacade(space);
         ModelElementId modelNode = directory.createModel(folderPath, name, rootId);
@@ -449,7 +451,7 @@ public final class EmfModelMapper {
         for (AttributeOperation stamp : List.of(
                 new AttributeOperation(modelNode, Structure.METAMODEL_NS_URI, null, contentType.identifier()),
                 new AttributeOperation(modelNode, Structure.CONTENT_TYPE, null, contentType.format()))) {
-            stamp.apply(space.project());
+            space.runOnModelThread(() -> stamp.apply(space.project()));
             space.record(stamp);
         }
         return modelNode;

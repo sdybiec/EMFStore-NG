@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.vellum.workbench.emf.VellumLiveResource;
+import com.vellum.workbench.emf.VellumModelUri;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.resource.Resource;
@@ -185,7 +186,8 @@ public class OpenModelScenarioTest extends WorkbenchBotTest {
      * pending change package several steps later, pointing at the wrong layer. Waiting for the editor showing the
      * project this test provisioned is both what the test meant and what makes the wrong editor say so.
      *
-     * <p>A model is identified by its {@link VellumLiveResource}'s project id, with a materialized model required —
+     * <p>A model is identified by the project id in its {@code vellum:} URI, which a copy ({@link VellumLiveResource})
+     * and a lent live model (slice 4) both carry, with a materialized model required —
      * which also rules out an error page (no live resource, so never a match), the check the old code made
      * separately.
      */
@@ -231,19 +233,21 @@ public class OpenModelScenarioTest extends WorkbenchBotTest {
     }
 
     /** The editor's live resource for {@code projectId}, materialized — or null when it is showing something else. */
-    private static VellumLiveResource liveResource(EditingDomain domain, String projectId) {
+    private static Resource liveResource(EditingDomain domain, String projectId) {
         for (Resource resource : domain.getResourceSet().getResources()) {
-            if (resource instanceof VellumLiveResource live && live.space() != null
-                    && projectId.equals(live.space().projectId()) && !live.getContents().isEmpty()) {
-                return live;
+            // By its vellum: URI, so a lent live model (slice 4) is recognised as well as a copy (VellumLiveResource).
+            if (VellumModelUri.SCHEME.equals(resource.getURI().scheme())
+                    && projectId.equals(VellumModelUri.parse(resource.getURI()).projectId())
+                    && !resource.getContents().isEmpty()) {
+                return resource;
             }
         }
         return null;
     }
 
     /** As {@link #liveResource}, but for a caller that has already established the editor is the right one. */
-    private static VellumLiveResource liveResourceOf(EditingDomain domain, String projectId) {
-        VellumLiveResource live = liveResource(domain, projectId);
+    private static Resource liveResourceOf(EditingDomain domain, String projectId) {
+        Resource live = liveResource(domain, projectId);
         if (live == null) {
             throw new AssertionError("the editor no longer shows project '" + projectId + "'");
         }
@@ -256,8 +260,8 @@ public class OpenModelScenarioTest extends WorkbenchBotTest {
             return "not a model editor";
         }
         for (Resource resource : provider.getEditingDomain().getResourceSet().getResources()) {
-            if (resource instanceof VellumLiveResource live && live.space() != null) {
-                return "project " + live.space().projectId();
+            if (VellumModelUri.SCHEME.equals(resource.getURI().scheme())) {
+                return "project " + VellumModelUri.parse(resource.getURI()).projectId();
             }
         }
         return "no live model";

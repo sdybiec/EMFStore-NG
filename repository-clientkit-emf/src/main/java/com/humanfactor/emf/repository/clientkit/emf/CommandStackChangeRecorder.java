@@ -68,6 +68,8 @@ import java.util.function.Supplier;
 public final class CommandStackChangeRecorder implements ChangeRecorder, CommandStackListener {
 
     private final NotificationChangeRecorder inner;
+    /** The copy (or model) recorded over; its metamodel supplies the defaults the stale-edit check needs. */
+    private final XMIResource resource;
     private final VellumCommandStack commandStack;
     private final List<AbstractOperation> commandBuffer = new ArrayList<>();
     /**
@@ -114,8 +116,27 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     }
 
     public CommandStackChangeRecorder(XMIResource resource, VellumCommandStack commandStack) {
+        this.resource = resource;
         this.inner = new NotificationChangeRecorder(resource);
         this.commandStack = Objects.requireNonNull(commandStack, "commandStack");
+        inner.onOwnWorkDropped(this::theSpaceChangedTheModelUnderTheStack);
+    }
+
+    // Whether the undo history has been discarded since the last user command began; see the method below.
+    private boolean undoDiscardedSinceLastCommand;
+
+    /**
+     * The space's own work (an applied update, a merge, a revert) changed the live model this recorder watches, and
+     * was dropped rather than recorded (see {@code ProjectSpace#isInModelWork}). It is the case {@link #resume}
+     * discards the undo history for, arriving without a suspension, so the history is discarded here too: once per
+     * run of such work, not once per operation it applied, which for a large update would flush the stack thousands
+     * of times. The next user command re-arms it.
+     */
+    private void theSpaceChangedTheModelUnderTheStack() {
+        if (!undoDiscardedSinceLastCommand) {
+            undoDiscardedSinceLastCommand = true;
+            discardUndoHistory();
+        }
     }
 
     @Override
@@ -159,6 +180,7 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
 
         @Override
         public void commandStarted(Command command, Kind kind) {
+            undoDiscardedSinceLastCommand = false; // a user command: the next change made under the stack discards again
             guarded(() -> flush(null)); // whatever is buffered predates this command and belongs to no command
         }
 
@@ -618,6 +640,10 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
                 // The EMF undo reverted the copy; the space's project still holds the edit until it is reversed here.
                 // Over a write-through model the EMF undo already reverted the project, and that is all there is.
                 entry.recorded().reverse().apply(space.project());
+            } else if (entry.recorded() != null) {
+                // Over a write-through model the EMF undo already reverted it; an undone create or delete still
+                // has to reach the project's index (EmfProject#observeWriteThrough).
+                EmfProject.observeWriteThrough(space, entry.recorded().reverse());
             }
             commandBuffer.clear(); // the inverses got the model back; they are not an edit to record
             redoable.push(entry);
@@ -651,7 +677,7 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     private boolean staleUndo(Entry entry) {
         ProjectSpace space = projectSpace.get();
         return entry.recorded() != null && inner.recordsOverACopy(space)
-                && StaleEdits.check(entry.recorded().reverse(), space.project()) != null;
+                && StaleEdits.check(entry.recorded().reverse(), space.project(), StaleEdits.of(resource)) != null;
     }
 
     /**
@@ -708,12 +734,14 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
             // fit the project is refused rather than allowed to overwrite what the project holds (StaleEditException).
             // Reported, never thrown, for the reason recordingFailed gives; and null, as for a command that recorded
             // nothing, so the command still gets its undo entry and Undo reverts the copy with no log to unwind.
-            StaleEditException stale = StaleEdits.check(grouped, space.project());
+            StaleEditException stale = StaleEdits.check(grouped, space.project(), StaleEdits.of(resource));
             if (stale != null) {
                 recordingFailed(stale);
                 return null;
             }
             grouped.apply(space.project());
+        } else {
+            EmfProject.observeWriteThrough(space, grouped); // see NotificationChangeRecorder#record
         }
         space.record(grouped);
         return grouped;

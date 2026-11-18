@@ -44,6 +44,13 @@ import org.junit.jupiter.api.Test;
  * concurrent merges. The write-through {@link EmfProject} keeps the recorded model and the pending list in lock-step;
  * the recorder is suspended while an {@code update()} applies an incoming span so those mutations are not echoed back
  * as new local edits.
+ *
+ * <p><b>Each client is compared twice: its resource and its project.</b> The resource is what the user edits; the
+ * project is what sync reads, through the {@link EmfProject}'s own index of ids. They are meant to be one thing seen
+ * two ways, and this test compared only the first, so a project whose index had fallen behind its resource converged
+ * here while the sync code read a project that did not hold the user's new objects. Slice 1 of the shared-model work
+ * found exactly that (a create made in the model, recorded and not indexed: {@code EmfProject#observeWriteThrough}),
+ * in a different test, because this one could not see it.
  */
 class EmfDrivenConvergenceTest {
 
@@ -198,7 +205,11 @@ class EmfDrivenConvergenceTest {
 
         Project head = service.checkout(PROJECT).project();
         ConvergenceOracle.assertEqualByValue(head, a.mappedState(mapper), "client a's EMF model did not converge to head");
+        ConvergenceOracle.assertEqualByValue(head, a.project,
+                "client a's project, which sync reads, did not converge to head");
         ConvergenceOracle.assertEqualByValue(head, b.mappedState(mapper), "client b's EMF model did not converge to head");
+        ConvergenceOracle.assertEqualByValue(head, b.project,
+                "client b's project, which sync reads, did not converge to head");
         assertTrue(head.contains(ModelElementId.fromString("na")), "a's created node reached head");
         assertTrue(head.contains(ModelElementId.fromString("nb")), "b's created node reached head");
 
@@ -244,7 +255,11 @@ class EmfDrivenConvergenceTest {
 
         Project head = service.checkout(PROJECT).project();
         ConvergenceOracle.assertEqualByValue(head, a.mappedState(mapper), "client a's EMF model did not converge to head");
+        ConvergenceOracle.assertEqualByValue(head, a.project,
+                "client a's project, which sync reads, did not converge to head");
         ConvergenceOracle.assertEqualByValue(head, b.mappedState(mapper), "client b's EMF model did not converge to head");
+        ConvergenceOracle.assertEqualByValue(head, b.project,
+                "client b's project, which sync reads, did not converge to head");
         ConvergenceOracle.assertReferentiallyConsistent(head);
         ConvergenceOracle.assertSerialReplayReproducesHead(service, PROJECT, baseVersion.id(), head);
         ConvergenceOracle.assertHistoryReversesToBase(service, PROJECT, baseVersion.id());
@@ -292,7 +307,11 @@ class EmfDrivenConvergenceTest {
 
         Project head = service.checkout(PROJECT).project();
         ConvergenceOracle.assertEqualByValue(head, a.mappedState(mapper), "client a's EMF model did not converge to head");
+        ConvergenceOracle.assertEqualByValue(head, a.project,
+                "client a's project, which sync reads, did not converge to head");
         ConvergenceOracle.assertEqualByValue(head, b.mappedState(mapper), "client b's EMF model did not converge to head");
+        ConvergenceOracle.assertEqualByValue(head, b.project,
+                "client b's project, which sync reads, did not converge to head");
         assertEquals(3, head.element(ModelElementId.fromString("n0")).references("manyRef").size(),
                 "n0.manyRef is the set-union {n1, n2, n3} — the shared n2 appears once, no duplicate");
         ConvergenceOracle.assertReferentiallyConsistent(head);

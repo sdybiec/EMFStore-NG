@@ -90,6 +90,100 @@ public final class ProjectSpace implements EditSessionSpace {
         return project;
     }
 
+    // Where model work on this space runs; see onModelThread. Inline unless a host says otherwise.
+    private volatile java.util.function.Consumer<Runnable> modelThread = Runnable::run;
+    // How deep in onModelThread work this space is: read by a recorder over a live model; see isInModelWork.
+    private int modelWork;
+    // Whether the editors showing this space show its project itself; see showsLive.
+    private volatile boolean showsLive;
+
+    /**
+     * Says that the editors showing this space show its project itself, not a copy: an update applied to the project is
+     * applied to what they show. Set by a host that opens spaces as live models (the shared-model work's slices 3 and
+     * 4), and read by whoever chooses an update gate (F2): an editor that sees an update as it lands can take one under
+     * its own pending edits, so a gate that lets non-conflicting updates through is worth having; an editor of a copy
+     * would not see it, and is better served by the coarse gate that sends every such update to a merge it can see.
+     */
+    public void markShownLive() {
+        this.showsLive = true;
+    }
+
+    /** Whether {@link #markShownLive} has been called. False by default. */
+    public boolean showsLive() {
+        return showsLive;
+    }
+
+    /**
+     * Sets where this space's model work runs: {@code runner} is handed each piece of it and must run it before
+     * returning, on whichever thread the host's model belongs to. Null restores running it inline, the default.
+     *
+     * <h2>Why a space needs to be told</h2>
+     * A host whose model is not thread-safe, and whose editors show it, confines it to one thread: a GUI's display
+     * thread, which is where an editor's viewers hear the model's notifications. The sync code does not know that
+     * thread, and it runs wherever its caller put it, which in a GUI is a worker, so the wait for the server does not
+     * freeze the window. So the sync code marks its model work with {@link #onModelThread} and the host says where
+     * that goes: the network stays on the worker, and only the model work hops. That is the split
+     * {@code SynchronizationController#fetchUpdate}/{@code applyUpdate} already made for one call, applied to all of
+     * them, and it is the shared-model work's slice 2b.
+     */
+    public void useModelThread(java.util.function.Consumer<Runnable> runner) {
+        this.modelThread = runner == null ? Runnable::run : runner;
+    }
+
+    /**
+     * Runs {@code work} where this space's model work runs (see {@link #useModelThread}) and returns its result. What
+     * {@code work} throws is rethrown here, on the caller's thread, as itself: a runner that wraps a failure in its own
+     * exception type, as a GUI toolkit's synchronous hop does, would otherwise turn a {@code PushConflictException}
+     * into something no caller catches.
+     *
+     * <p>Mark only model work with this, never a server call: the point is that the wait stays where the caller put it.
+     */
+    public <T> T onModelThread(java.util.function.Supplier<T> work) {
+        Object[] result = new Object[1];
+        Throwable[] failed = new Throwable[1];
+        modelThread.accept(() -> {
+            modelWork++;
+            try {
+                result[0] = work.get();
+            } catch (RuntimeException | Error thrown) {
+                failed[0] = thrown;
+            } finally {
+                modelWork--;
+            }
+        });
+        if (failed[0] instanceof RuntimeException runtime) {
+            throw runtime;
+        }
+        if (failed[0] instanceof Error error) {
+            throw error;
+        }
+        @SuppressWarnings("unchecked")
+        T typed = (T) result[0];
+        return typed;
+    }
+
+    /**
+     * Whether {@link #onModelThread} work is running on this space now. Such work is the sync code's own (an applied
+     * update, a merge, a revert) or an edit that records itself, never a user's edit, so a recorder over a <b>live</b>
+     * model, which sees the work as changes to the model it watches, must not record it: that is the echo
+     * {@code suspend} exists for, and every caller that applies to a live model would otherwise have to remember it.
+     *
+     * <p>Only meaningful on the model's thread, and only for a live model: there, model work and the user's edits
+     * share that one thread and cannot overlap. With the default inline runner, work runs on its caller's thread and
+     * may overlap an edit to a <em>copy</em> on another one, which is why a recorder over a copy does not ask.
+     */
+    public boolean isInModelWork() {
+        return modelWork > 0;
+    }
+
+    /** {@link #onModelThread} for work with no result; a name of its own so no lambda is ambiguous between the two. */
+    public void runOnModelThread(Runnable work) {
+        onModelThread(() -> {
+            work.run();
+            return null;
+        });
+    }
+
     public VersionId baseVersion() {
         return baseVersion;
     }
@@ -203,7 +297,7 @@ public final class ProjectSpace implements EditSessionSpace {
     private void unrecord(AbstractOperation operation, RuntimeException cause) {
         pending.remove(pending.size() - 1);
         try {
-            operation.reverse().apply(project);
+            runOnModelThread(() -> operation.reverse().apply(project)); // model work: not a user's edit to record
         } catch (RuntimeException reversalFailed) {
             cause.addSuppressed(reversalFailed);
         }
@@ -522,9 +616,12 @@ public final class ProjectSpace implements EditSessionSpace {
      */
     public void revert() {
         requireOpen("revert");
-        for (int i = pending.size() - 1; i >= 0; i--) {
-            pending.get(i).reverse().apply(project);
-        }
+        // Model work (see isInModelWork): a recorder over a live model must not record the undoing as new edits.
+        runOnModelThread(() -> {
+            for (int i = pending.size() - 1; i >= 0; i--) {
+                pending.get(i).reverse().apply(project);
+            }
+        });
         clearPending();
         clearCommitToken();
     }
