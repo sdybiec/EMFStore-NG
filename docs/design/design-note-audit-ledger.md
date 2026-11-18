@@ -37743,3 +37743,47 @@ two branches of one project share a catalog entry; that is unchanged. Forget all
 `facadeFor` change, but no browser tier drives them. None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 15 ledger entries ago.
+
+## 2026-11-18 — Forget all and Reset, in a real browser, over an open project and a closed one
+
+The previous entry fixed Forget all and Reset with the same two changes as Forget: the open project forgotten
+through its binding first, and the admin's `facadeFor` on each workspace's own branch. It could only say that no
+browser tier drove them. `run-spa-server-ui.mjs` now does.
+
+**Two projects, both with an edit pending, one open.** A second project, `spa-second-project`, is seeded beside the
+first; its name must not contain the first's, because Playwright matches accessible names by substring. For each
+action the scenario:
+
+1. opens the second project and records an edit;
+2. opens the first, which closes the second's editor and releases its worker, and records an edit there too;
+3. clicks the action and its confirmation;
+4. checks that the editor closed and the panel reads "No projects are stored locally.";
+5. reopens both projects. Each must be a fresh checkout at its server head, with its committed value and nothing
+   pending.
+
+That exercises both paths: the open project goes through the editor's binding, the closed one through the admin on
+its own branch. There are three checks per action, so the tier went 6 → 12. The floor, the map row, the live-browser
+total (265 → 271), the arithmetic beside it and the `browser-total-is-what-ci-runs` falsification row moved together;
+the row replays red.
+
+**Falsified in the real browser, from a local commit, reverted from `HEAD`.**
+
+- **F1,** the admin back on branch `"main"`: the closed project's check failed for **both** actions, and the other 10
+  passed. Reset was expected to mask it, because Reset also wipes the IndexedDB snapshots. It did not: the closed
+  project's pending edit came back after Reset too. That expectation is recorded as wrong rather than dropped.
+- **F2,** the open project left to the admin: its worker was refused (`already open in another tab or worker (its
+  durable log is single-writer)`), and the open project's two checks failed for both actions. The closed project's
+  checks still passed, 8 in all.
+
+Together these show each check reaches exactly one of the two halves of the fix. The runner rebuilds the SPA from
+source, so its `dist` was rebuilt afterwards from the clean tree, and a grep found no injected text.
+
+**Verified:** `run-spa-server-ui` 12/12 in real Chromium. `web-ci` passed 19 of 19 checks through the runner,
+including the map-consistency test. `staleArtifacts` printed `[]`. The docs-tagged tests passed. The full
+`browser-e2e` workflow was not re-run: only this tier changed since its last full green run, and it ran here.
+
+**What this cannot say.** Only the React example is driven. Reset's `signOut` option is not exercised; the app does
+not pass it. Nothing reads OPFS directly. "Gone" is judged by what a reopen shows, which is what a user sees but not
+an audit of storage: a leftover log the engine never replays would pass. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 16 ledger entries ago.

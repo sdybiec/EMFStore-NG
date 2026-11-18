@@ -81,6 +81,11 @@ const server = await startServer({
 const seed = VellumClient.open(server.serverUrl);
 await seed.login("e2e", "e2epass");
 const shared = await seed.endpoint.share(PROJECT, BASE, { author: "e2e", timestamp: null, message: "init" });
+// A second project for Forget all and Reset, so each forgets one project open in the editor (through its binding) and
+// one stored but closed (through the admin, on its own branch). Its name must not contain PROJECT's: Playwright
+// matches accessible names by substring, so "spa-server-ui-2" would also match PROJECT's buttons.
+const SECOND = "spa-second-project";
+const sharedSecond = await seed.endpoint.share(SECOND, BASE, { author: "e2e", timestamp: null, message: "init" });
 console.log(`server ${server.serverUrl} serving UI + API (one origin)\nseeded ${PROJECT}@${shared.version}`);
 
 
@@ -147,9 +152,70 @@ try {
   await page.waitForTimeout(1000); // a recovered workspace would show its pending badge with the first render
   result.reopenedHeading = await page.locator(".editor h3").innerText().catch(() => null);
   result.reopenedValue = await page.getByLabel("New value").inputValue().catch(() => null);
+
+  // ---- Forget all, and Reset: each over two stored projects with an edit pending in both, one open, one closed. ----
+  const open = async (name) => {
+    await page.getByRole("button", { name }).first().click({ timeout: 15000 });
+    await page.getByText(/base .*(trunk|v)/i).waitFor({ timeout: 60000 });
+  };
+  const recordPending = async (value) => {
+    await page.getByLabel("New value").fill(value);
+    await page.getByRole("button", { name: /record edit/i }).click();
+    await page.getByText(/\d+ pending/).waitFor({ timeout: 15000 });
+  };
+  /** Opens `name` after the action and reads what the editor shows; a real forget leaves nothing local to recover. */
+  const reopen = async (name) => {
+    await open(name);
+    await page.waitForTimeout(1000); // a recovered workspace would show its pending badge with the first render
+    return {
+      heading: await page.locator(".editor h3").innerText().catch(() => null),
+      value: await page.getByLabel("New value").inputValue().catch(() => null),
+    };
+  };
+  /** SECOND gets an edit and is then closed by opening PROJECT, which gets one too and stays open for the action. */
+  const twoPending = async (tag) => {
+    await open(SECOND);
+    await recordPending(`second-${tag}`);
+    await open(PROJECT); // closes SECOND's editor, whose worker releases the workspace
+    await recordPending(`first-${tag}`);
+  };
+  const runAction = async (button, confirm) => {
+    await page.getByRole("button", { name: button, exact: true }).click({ timeout: 15000 });
+    await page.getByRole("button", { name: confirm }).click({ timeout: 15000 });
+    return {
+      closed: await page.locator(".editor").waitFor({ state: "detached", timeout: 30000 }).then(() => true, () => false),
+      emptied: await page.getByText("No projects are stored locally.").waitFor({ timeout: 30000 }).then(() => true, () => false),
+    };
+  };
+  for (const [key, button, confirm] of [
+    ["forgetAll", "Forget all", "Confirm — forget all"],
+    ["reset", "Reset…", "Confirm — factory reset"],
+  ]) {
+    await twoPending(key);
+    const after = await runAction(button, confirm);
+    result[key] = { ...after, first: await reopen(PROJECT), second: await reopen(SECOND) };
+  }
 } finally {
   await browser.close();
   server.kill();
+}
+
+/**
+ * Three checks per action. After it, the editor has closed and nothing is stored locally; then each project, reopened,
+ * is a fresh checkout at its server head with nothing pending: PROJECT was open in the editor (forgotten through its
+ * binding), SECOND was stored but closed (forgotten by the admin, on its own branch). Both had an edit pending.
+ */
+function actionChecks(label, r) {
+  const fresh = (read, head, value) =>
+    typeof read?.heading === "string" && new RegExp(`base\\s+${head}\\b`).test(read.heading)
+      && !/pending/.test(read.heading) && read.value === value;
+  return [
+    [`${label}: the editor closed and nothing is stored locally`, r?.closed === true && r?.emptied === true],
+    [`${label}: the project that was OPEN in the editor reopens fresh at the server head, its pending edit gone`,
+      fresh(r?.first, result.head, "edited-via-server-ui")],
+    [`${label}: the project that was stored but closed reopens fresh at its server head, its pending edit gone`,
+      fresh(r?.second, sharedSecond.version, "orig")],
+  ];
 }
 
 const checks = [
@@ -163,16 +229,18 @@ const checks = [
   ["the forgotten workspace is really gone: re-opening checks out fresh at the server head with nothing pending (the edit pending before Forget does not come back)",
     typeof result.reopenedHeading === "string" && new RegExp(`base\\s+${result.head}\\b`).test(result.reopenedHeading)
       && !/pending/.test(result.reopenedHeading) && result.reopenedValue === "edited-via-server-ui"],
+  ...actionChecks("Forget all", result.forgetAll),
+  ...actionChecks("Reset", result.reset),
 ];
 console.log("\n=== assertions ===");
 // A count nobody reads is not a check. Proven necessary: truncating this list to a single entry left this
 // runner printing `1/1 checks pass` and exiting 0, with the success text below still claiming everything the
 // exercise covers. MINIMUM is the count this exercise had when the floor was written — adding checks never
 // trips it, losing them does. Raise it deliberately; never lower it to match a loss.
-const MINIMUM = 6; // raised from 4 when the two forget checks were added
+const MINIMUM = 12; // 4 → 6 for Forget on the open project; 6 → 12 for Forget all and Reset
 let exitCode = 0;
 if (checks.length < MINIMUM) {
-  console.log(`\nFAILED: only ${checks.length} check(s) were assembled; this exercise has 6. A shorter list\n` + "reports a shorter green, which is indistinguishable from a pass to anything reading the exit code.");
+  console.log(`\nFAILED: only ${checks.length} check(s) were assembled; this exercise has 12. A shorter list\n` + "reports a shorter green, which is indistinguishable from a pass to anything reading the exit code.");
   exitCode = 1;
 }
 for (const [name, ok] of checks) {
@@ -185,7 +253,8 @@ console.log(
     ? `\nserver-serves-UI exercise: ${checks.length}/${checks.length} checks pass — the real Vellum server served the built\n` +
         "SPA (index + assets + engine bundles) at / off its own origin, the app booted the offline engine same-origin and\n" +
         "drove a real edit → commit that advanced the live head, the 'also here' presence WebSocket connected (Jetty), and\n" +
-        "Forget on the open project really deleted its workspace — the packaged-desktop model, without file:// ✓"
+        "Forget, Forget all and Reset really deleted the workspaces, open and closed — the packaged-desktop model, without\n" +
+        "file:// ✓"
     : "\nFAILED",
 );
 // The map publishes this tier's count; this is where the number that was published gets compared with the
