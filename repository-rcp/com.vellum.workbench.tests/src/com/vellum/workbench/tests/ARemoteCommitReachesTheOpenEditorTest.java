@@ -238,6 +238,26 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
 
         VersionId peerVersion = commitAsThePeer(opened.projectId());
 
+        if (LIVE_SPACES) {
+            // F2: a live space's gateways use the fine-grained gate, so a commit that touches nothing the editor edited
+            // is integrated under its edit, by a merge that re-records it, and no wizard opens. The editor shows both.
+            awaitUntil(() -> peerVersion.equals(onUiThread((Result<VersionId>) opened.space()::baseVersion)),
+                    () -> "the peer's commit was not applied under the editor's own edit; the base is still "
+                            + onUiThread((Result<VersionId>) opened.space()::baseVersion).value());
+            eventually(() -> PEER_TITLE.equals(onUiThread((Result<String>) () -> titleShown(opened.editor(), "b2"))),
+                    FOLLOW_MILLIS);
+            onUiThread((VoidResult) () -> {
+                assertEquals("the editor does not show the peer's commit", PEER_TITLE, titleShown(opened.editor(), "b2"));
+                assertEquals("the editor lost its own edit", OWN_TITLE, titleShown(opened.editor(), "b3"));
+                assertEquals("the editor's own edit is not exactly what is pending", 1,
+                        opened.space().pendingOperations().size());
+                assertSame("the editor replaced the object for book b4", opened.b4(), shown(opened.editor(), "b4"));
+            });
+            assertTrue("a Merge Wizard opened for a commit that touched nothing the editor edited",
+                    java.util.Arrays.stream(bot.shells()).noneMatch(shell -> shell.getText().startsWith("Merge — ")));
+            return;
+        }
+
         SWTBotShell wizard = bot.shell("Merge — " + opened.projectId());
         KnownGap.stillOpen("a remote commit touching nothing the editor edited applies while it has an edit of its "
                 + "own", "conflict detection finer than AlwaysConflictDetection",

@@ -27,6 +27,7 @@ import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.validate.ModelValidator;
 import com.humanfactor.emf.repository.validate.Violation;
+import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeResult;
@@ -932,6 +933,9 @@ public final class SynchronizationController {
         if (!pending.isEmpty() && conflictDetection.hasConflict(Canonization.canonize(raw), pending)) {
             return conflict(head); // hard conflicts → interactive merge (Phase 5)
         }
+        if (!pending.isEmpty()) {
+            return integrateUnderPending(raw, pending, base, span);
+        }
         applyRaw(raw, sink);
         report(h -> h.updateApplied(raw.size()));
         projectSpace.setBaseVersion(head);
@@ -943,6 +947,43 @@ public final class SynchronizationController {
         verifyAfterUpdate(head, span.headDigest());
         verifyHistory(span, base, true);
         return updated(head);
+    }
+
+    /**
+     * Integrates an update the gate let through while edits are pending: by merging it, never by applying it raw.
+     *
+     * <h2>Why not raw, when the gate says nothing conflicts</h2>
+     * Raw, the replica becomes base + pending + incoming, while the server, once the pending edits commit, holds base
+     * + incoming + pending, with the pending edits replayed by the indices they recorded against the old base. The two
+     * are the same state only if every pending operation commutes with every incoming one, and "does not conflict" is
+     * a weaker claim than "commutes". Two inserts into one ordered collection at different entries do not conflict,
+     * which is right, and do not commute, because each moves the other's index. The shared-model work's F1 found it on
+     * its first seed: a fine-grained gate, an update applied under pending edits, and a replica whose feature-map
+     * entries and map keys stood in a different order from the server's. With {@code AlwaysConflictDetection}, the
+     * default gate, this method was never reached with edits pending, which is why nothing saw it before.
+     *
+     * <p>The merge is the operation that handles exactly this: it applies the incoming span and re-records the pending
+     * edits against it, so what will be committed is what the replica holds. The gate and the merger share one
+     * detector when the gate is fine-grained (the unified-wiring constructor), so a merge of an update the gate let
+     * through finds no conflict to ask about. Should it find one, it aborts, the workspace is left as it was, and the
+     * caller is told {@code CONFLICT}, exactly as if the gate had said so.
+     */
+    private UpdateResult integrateUnderPending(List<AbstractOperation> raw, List<AbstractOperation> pending,
+                                               VersionId base, UpdateSpan span) {
+        VersionId head = span.head();
+        MergeResult result = projectSpace.onModelThread(() -> {
+            applyListener.accept(raw); // the merger applies this span itself, so applyRaw does not see it
+            return merger.merge(projectSpace.project(), pending, Canonization.canonize(raw), raw,
+                    new AbortOnHardConflictPolicy(), null, null);
+        });
+        if (result.isAborted()) {
+            return conflict(head); // the merger graded a conflict the gate did not: nothing was touched
+        }
+        report(h -> h.updateApplied(raw.size()));
+        rebaseOnto(head, result);
+        verifyAfterUpdate(head, span.headDigest()); // declines while edits are pending, as after any rebase
+        verifyHistory(span, base, true);
+        return merged(head);
     }
 
     /**

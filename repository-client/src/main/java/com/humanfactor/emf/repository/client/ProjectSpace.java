@@ -94,6 +94,24 @@ public final class ProjectSpace implements EditSessionSpace {
     private volatile java.util.function.Consumer<Runnable> modelThread = Runnable::run;
     // How deep in onModelThread work this space is: read by a recorder over a live model; see isInModelWork.
     private int modelWork;
+    // Whether the editors showing this space show its project itself; see showsLive.
+    private volatile boolean showsLive;
+
+    /**
+     * Says that the editors showing this space show its project itself, not a copy: an update applied to the project is
+     * applied to what they show. Set by a host that opens spaces as live models (the shared-model work's slices 3 and
+     * 4), and read by whoever chooses an update gate (F2): an editor that sees an update as it lands can take one under
+     * its own pending edits, so a gate that lets non-conflicting updates through is worth having; an editor of a copy
+     * would not see it, and is better served by the coarse gate that sends every such update to a merge it can see.
+     */
+    public void markShownLive() {
+        this.showsLive = true;
+    }
+
+    /** Whether {@link #markShownLive} has been called. False by default. */
+    public boolean showsLive() {
+        return showsLive;
+    }
 
     /**
      * Sets where this space's model work runs: {@code runner} is handed each piece of it and must run it before

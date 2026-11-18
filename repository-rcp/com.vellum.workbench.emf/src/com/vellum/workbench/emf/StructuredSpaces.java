@@ -73,6 +73,7 @@ final class StructuredSpaces implements ProjectProjection {
         if (space.project() instanceof StructuredEmfProject structured && display != null) {
             structured.confine(display.getThread(), StructuredSpaces::breached);
             space.useModelThread(work -> onDisplayThread(display, work));
+            space.markShownLive(); // its editors show the live model, so its gateways use the finer gate (F2)
         }
     }
 
