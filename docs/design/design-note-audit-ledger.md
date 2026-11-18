@@ -37988,3 +37988,47 @@ a search of `e2e/` for unbounded version patterns found no others, but a search 
 for. None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 20 ledger entries ago.
+
+## 2026-11-18 — Every SPA tier's version match is bounded on both sides, by one shared helper
+
+**A correction to the previous entry first.** It said the other SPA tiers "already bounded their version matches
+(`\b` in server-UI and conflict)". That was true only of the right-hand side of two checks:
+
+- the server-UI tier's `fresh` read was `base\s+${head}\b`, with "base" unbounded on the left, so "database v1" or
+  "rebase v1" passed for v1. `head` was also unescaped;
+- the conflict tier's wait for B's heading, `"base\\s+" + aHead`, had no bound after the version at all. Its check
+  (`at`) did have one, so a "v11" heading could end the wait early but not pass the check.
+
+Each tier had written its own version match and each left a different side open. The two-client tier's `versionWord`
+now lives in `e2e/spa-apps.mjs`, which all three runners already import. It bounds the prefix on the left and the
+version on both sides, escapes both, and matches nothing for a version that is not a string. That last case is the
+scenario that failed before reading a head; it previously became the literal text "undefined". All five version
+matches in the three runners go through it, and the two local copies of `escapeRegExp` are gone.
+
+**Checked as patterns, then in the browser.** Eleven sample strings, including "database v1", "rebase v1",
+"base v11", "Head v12" and an undefined version, all matched as intended. In the browser, from a local commit, the
+Svelte editor's heading was injected to read "· database <version>":
+
+- the new server-UI runner failed exactly Svelte's five "reopens fresh at the server head" checks, and the other 31
+  passed;
+- the previous runner, restored from the parent commit under a temporary name, passed all 36 checks. Its only
+  failure was the declared-count step refusing the temporary name.
+
+The injection was reverted from `HEAD`, the temporary runner deleted, and the Svelte `dist` rebuilt from the clean
+tree.
+
+**Verified:**
+- server-UI 36/36, conflict 42/42 and two-client 21/21 in real Chromium, all three apps;
+- `staleArtifacts` printed `[]`;
+- no count moved, so the map is unchanged.
+
+**What this cannot say.**
+- The conflict wait's new right bound was not falsified. The check after it was already bounded, so the only
+  observable difference is when the wait ends, not what the tier reports.
+- No app renders "database" or "v11" in these scenarios today; the injections simulate the defect class.
+- The search behind this entry covered `new RegExp`, `includes` and literal `latest|base|Head` patterns in `e2e/`.
+  The previous entry's search missed the conflict wait because it looked only for patterns with a `\b`, and this
+  one will equally miss any shape it was not written for.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 21 ledger entries ago.

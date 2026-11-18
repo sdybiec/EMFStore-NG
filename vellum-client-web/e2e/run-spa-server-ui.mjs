@@ -19,7 +19,7 @@
  */
 import { chromium } from "playwright";
 import { resolveHeadlessShell, startServer } from "./harness.mjs";
-import { forEachApp, prepareApps } from "./spa-apps.mjs";
+import { forEachApp, prepareApps, versionWord } from "./spa-apps.mjs";
 import { VellumClient } from "../dist/index.js";
 import { assertDeclaredCount } from "../declared-count.mjs";
 
@@ -185,7 +185,7 @@ try {
 
 /** An editor read that is a fresh checkout at `head`: that base, nothing pending, and the committed `value`. */
 const fresh = (read, head, value) =>
-  typeof read?.heading === "string" && new RegExp(`base\\s+${head}\\b`).test(read.heading)
+  typeof read?.heading === "string" && versionWord(head, "base").test(read.heading)
     && !/pending/.test(read.heading) && read.value === value;
 
 /** One app's twelve checks: the same-origin edit loop, Forget on the open project, then Forget all and Reset. */

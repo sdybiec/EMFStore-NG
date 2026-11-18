@@ -77,6 +77,20 @@ export function prepareApps({ noEngine = "skip" } = {}) {
   return APPS;
 }
 
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * `version` as a whole word, optionally after `prefix` ("latest", "base"), with the prefix a whole word too: for `v1`,
+ * not "base v11", not "database v1". Shared by every SPA tier that reads a version off the page, because each tier
+ * wrote its own and each left a different side open: the two-client tier matched substrings, the server-UI tier left
+ * "base" unbounded on the left, and the conflict tier's wait had no bound after the version. A version that is not a
+ * string (a scenario that failed before reading one) matches nothing.
+ */
+export function versionWord(version, prefix = "") {
+  if (typeof version !== "string") return /(?!)/;
+  return new RegExp((prefix ? `\\b${escapeRegExp(prefix)}\\s+` : "\\b") + escapeRegExp(version) + "\\b");
+}
+
 /**
  * Runs `scenario(app)` for each app in turn and returns `{ [label]: result }`. One app's failure is recorded as
  * `{ error }` rather than thrown, so the other apps still run and every check still prints.

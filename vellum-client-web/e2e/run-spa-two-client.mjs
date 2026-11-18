@@ -21,7 +21,7 @@
  */
 import { chromium } from "playwright";
 import { resolveHeadlessShell, startServer } from "./harness.mjs";
-import { forEachApp, prepareApps } from "./spa-apps.mjs";
+import { forEachApp, prepareApps, versionWord } from "./spa-apps.mjs";
 import { VellumClient } from "../dist/index.js";
 import { assertDeclaredCount } from "../declared-count.mjs";
 
@@ -42,15 +42,6 @@ const BASE = {
 };
 const PROJECT = "spa-two-client";
 const BRANCH = "trunk"; // the server's default branch (Branch.DEFAULT), where a shared project lands
-const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/**
- * `version` as a whole word, optionally after `prefix` ("latest", "base"): `v1` must not match `v10` or `v11`. Every
- * version match here was a bare substring until the conflict tier found Vue's editor heading reading "base v01
- * pending", a version run into the next word, which a `base\s+v0` match accepts. This tier's matches would have
- * accepted it the same way.
- */
-const versionWord = (version, prefix = "") =>
-  new RegExp((prefix ? `\\b${prefix}\\s+` : "\\b") + escapeRegExp(version) + "\\b");
 
 /** One app's scenario: a fresh server serving that app; client A commits, client B must follow without a reload. */
 async function runApp(browser, app) {

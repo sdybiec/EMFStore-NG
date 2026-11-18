@@ -26,7 +26,7 @@
  */
 import { chromium } from "playwright";
 import { resolveHeadlessShell, startServer } from "./harness.mjs";
-import { forEachApp, prepareApps } from "./spa-apps.mjs";
+import { forEachApp, prepareApps, versionWord } from "./spa-apps.mjs";
 import { VellumClient } from "../dist/index.js";
 import { assertDeclaredCount } from "../declared-count.mjs";
 
@@ -48,7 +48,6 @@ const BASE = {
 const PROJECT = "spa-conflict";
 const BRANCH = "trunk"; // the server's default branch (Branch.DEFAULT), where a shared project lands
 const A_VALUE = "conflict-A";
-const escapeRegExp = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const B_VALUE = "conflict-B";
 
 /** Records an edit into the offline editor's pending log (does not commit): fill "New value", click "Record edit". */
@@ -132,7 +131,7 @@ async function runPath(browser, app, path) {
     // Choose the path rather than race it. Pulled: wait until B's editor shows A's version, its own edit still pending.
     // Stale: give an event the time it would need to arrive, so a pull that should not happen has the chance to.
     if (path === "pulled") {
-      await b.page.locator(".editor h3").getByText(new RegExp("base\\s+" + escapeRegExp(result.aHead)))
+      await b.page.locator(".editor h3").getByText(versionWord(result.aHead, "base"))
         .waitFor({ timeout: 30000 }).catch(() => undefined);
     } else {
       await b.page.waitForTimeout(3000);
@@ -172,7 +171,7 @@ try {
 
 /** Whether an editor heading shows `base <version>` with exactly one edit pending. */
 const at = (heading, version) =>
-  typeof heading === "string" && new RegExp(`base\\s+${escapeRegExp(version ?? "?")}\\b`).test(heading) && /\b1 pending\b/.test(heading);
+  typeof heading === "string" && versionWord(version, "base").test(heading) && /\b1 pending\b/.test(heading);
 const ok = (status) => status >= 200 && status < 300;
 
 /** One path's seven checks: the five the tier always had, and two that say which path B took. */
