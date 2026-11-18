@@ -38880,3 +38880,109 @@ Neither is a manifest row: both need a Tycho build, which the budget note sends 
 - None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 32 ledger entries ago.
+
+## 2026-11-18 — F1 and F2: the finer update gate, proven in the harness, found a divergence, then switched on for live spaces
+
+The workbench's gateways use `AlwaysConflictDetection`: any incoming change against any pending one is a
+conflict. That is why an editor with an edit of its own could not take an update, even one touching a different
+book; slice 0's test wrapped that as a known gap. The plan put the finer gate in two steps: F1 proves it in the kit,
+and F2 switches the workbench, after slice 4.
+
+**F1: the harness had never driven it.** The controller's unified-wiring constructor (one `ConflictDetector` for the
+gate and the merger) and `FineGrainedConflictDetection` were unit-tested: the gate and the merger agree.
+`ClientActor`, however, uses the coarse default, and every update it makes either merges or runs with nothing
+pending. So the path the finer gate exists for, an update applied under pending edits, had never run concurrently.
+`ScenarioSpec.withFineGrainedGate` adds it. The gate and the merger share one reservation-backed detector over the
+generator's opposites, and every edit step is followed by the auto-update a workbench makes: a plain update, and the
+merge only when the gate says conflict. `FineGrainedGateConvergenceTest` runs five seeds of it in the ordinary sweep.
+The harness's oracle checks what it checks for every scenario: replicas equal head, head referentially consistent,
+serial replay reproduces head, and history reverses to base. The test refuses to pass vacuously, unless some update
+was integrated under pending edits and some was sent to a merge.
+
+**Its first seed diverged.** `c1 did not converge to the server head`: a feature map's entries and a map's keys stood
+in a different order on the replica than on the server. `applyUpdate`, given an update the gate let through, applied
+it **raw**, under the pending edits:
+- **The replica** held base + pending + incoming.
+- **The server**, once the pending edits committed, held base + incoming + pending, the pending edits replayed by the
+  indices they had recorded against the old base.
+
+Those are one state only if every pending operation commutes with every incoming one, and "does not conflict" is the
+weaker claim. Two inserts into one ordered collection, at different entries, rightly do not conflict, and do not
+commute, because each moves the other's index. With the default gate this branch was unreachable with edits pending;
+it is reachable by any caller of the `ConflictDetector` constructor.
+
+**The fix** is `integrateUnderPending`: such an update is integrated by the merge, which applies the incoming span and
+re-records the pending edits against it, so what will be committed is what the replica holds. The gate and the merger
+share one detector, so the merge finds nothing to ask about. If it ever does, it aborts, the workspace is untouched,
+and the caller is told `CONFLICT`, as if the gate had said so. All five seeds then converge. Per seed, updates
+integrated under pending edits and updates the gate sent to a merge were: 1: 40 and 4; 7: 36 and 8; 42: 33 and 7;
+1009: 34 and 5; 65537: 39 and 6. The unfixed run is this test's falsification.
+
+**The status stayed `UPDATED`, and four tests are why.** The fix first returned `MERGED`, since a merge is what ran.
+The integration module then failed four tests that assert `UPDATED` for exactly this case: `FineGrainedSyncTest`,
+`ConflictResolutionSyncTest`, `OfflineReconnectSyncTest` and `SynchronizationControllerTest`'s net-zero span.
+Changing those assertions would have been a decision to raise. `UPDATED` is in any case the more accurate statement:
+no conflict was decided, and the merge is how a non-conflicting update is integrated correctly, not something a
+policy resolved. So the result is `UPDATED`, and the four tests' remaining assertions, about state, now run against
+the fix and pass. Those four were the existing record that an update the gate let through applies with edits
+pending. None of them caught the ordering defect, because none inserts into one ordered collection on both sides.
+
+**In passing,** `ClientActor.restart` built a bare controller, so an actor that crashed merged for the rest of its run
+without the opposite overlay its checkout installed. Both paths now go through one factory, which is also where the
+new gate is chosen.
+
+**F2.** `ProjectSpace.markShownLive()`/`showsLive()` say that the editors show the space's project itself.
+`StructuredSpaces` marks a live space, and `ControllerSyncGateway` then builds its controller with the fine-grained
+gate; any other space keeps the coarse default, unchanged. The reason it is tied to live spaces and not on everywhere:
+an editor over a copy does not reload while it has pending edits. An update integrated under them would be invisible
+to it, and the edit that next touched the updated feature would be refused as stale. That is safe but baffling, where
+today the user is shown a wizard. With live spaces on, the editor sees the update as it lands.
+
+`ARemoteCommitReachesTheOpenEditorTest`'s own-edit cases now assert, with live spaces on, that the peer's commit is
+applied under the editor's own edit with no Merge Wizard. The editor shows both, its one edit is still exactly what is
+pending, and book b4 is the same object. In the default mode they still assert the wizard. Falsified by keeping the
+coarse gate for live spaces: both cases fail, "the peer's commit was not applied under the editor's own edit; the base
+is still v0".
+
+**The whole live suite then found three tests whose setup F2 had made impossible.** Three tests of
+`TheSyncConflictOpensTheMergeWizardTest` (dismissing the wizard, finishing it, and a head moving while it is open)
+reached the wizard through a moved head with nothing contended. That is the cheapest way to open it under the coarse
+gate, and under the fine one it is not a conflict at all, so with live spaces on there was no wizard to find. Their
+subject is the wizard, not the gate, so in that mode they now reach it through one real collision and resolve the row
+before Finish; their assertions are unchanged. The default mode keeps its fixture. A new test,
+`aMovedHeadWithNothingContendedSyncsWithoutAWizardOnALiveSpace`, asserts F2's claim through Sync: the sync lands, no
+wizard opens, and my edit is on the server.
+
+I edited that test while the chain's live suite was still running, against this file's rule. That run had already
+compiled and was executing, so it could not have picked the edit up, and it reported the three errors above as
+expected. The class was then run on its own with live spaces on, and the default rcp-resolve after it.
+
+**Also:**
+- The published API gains `ProjectSpace.markShownLive()` and `showsLive()`, and removes nothing.
+- CLAUDE.md's torture section counted 11 test classes in `it.torture` and 13 `torture|convergence` reports. Both had
+  been wrong since slice 1's `StructuredEmfConvergenceTest` and both move again with this test; they now read 13 and
+  15, dated, with the 7 gated classes and 18 gated methods unchanged.
+
+**Verified:**
+- the full reactor install; the integration module, 1530 tests with no failures once the status and the API baseline
+  were answered;
+- `repository-client` 252, `repository-clientkit` 487, `repository-clientkit-emf` 353;
+- transpiled-engine 8 of 8, against a rebuilt bundle (`ProjectSpace` is transpiled);
+- the whole workbench suite with live spaces on: 160 tests, the only failures the three wizard tests above, and the
+  only breach the control's. That class alone after its fix: 8 of 8;
+- the default rcp-resolve after the fix: 4 of 4, 161 tests and 4 skips, the four live-only tests;
+- the docs pass.
+
+**What this cannot say.**
+- Five seeds of the default scenario, with four clients, are not the gated soaks. The finer gate has not run under
+  the torture tiers' crash, power-cut, node-death or lost-answer axes, which the knob composes with and nothing yet
+  turns on together.
+- Only the default `FeatureConflictPolicy` and the generator's opposites were exercised. A keyed or custom policy
+  under the finer gate is what `ReservationBackedSyncGateTest` grades and not what this drives.
+- An update integrated under pending edits is now a merge every time. For a large pending log that is more work than a
+  raw apply was. Its cost on the display thread, where a live space's merge runs, was not measured.
+- In the workbench, only the clean and own-edit cases were driven. Two editors whose edits really conflict still go
+  to the Merge Wizard (slice 5's subject), and nothing here drives that with live spaces on.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 33 ledger entries ago.

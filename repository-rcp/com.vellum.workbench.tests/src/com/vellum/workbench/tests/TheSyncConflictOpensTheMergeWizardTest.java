@@ -175,6 +175,29 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
     }
 
     /**
+     * F2's claim through Sync, with live spaces on: a head moved by a commit that touches nothing pending is not a
+     * conflict, so the sync rebases onto it and lands, with no wizard. In the default mode the coarse gate sends
+     * exactly this to the wizard, which {@link #aMovedHeadOpensTheWizardAndDismissingItCommitsNothing} asserts.
+     */
+    @Test
+    public void aMovedHeadWithNothingContendedSyncsWithoutAWizardOnALiveSpace() {
+        Assume.assumeTrue("live models are off", LIVE_SPACES);
+        Fixture fixture = sharedProject("sync-moved-head-live", 0);
+
+        openTheSyncDialogAndAccept(fixture, "landed over a moved head");
+
+        SWTBotShell done = bot.shell("Sync");
+        done.activate();
+        done.bot().button("OK").click();
+        bot.waitUntil(until(() -> !fixture.workspace.project(fixture.projectId).orElseThrow().open()
+                        .hasPendingOperations(),
+                "the sync over a moved head with nothing contended did not land"));
+        assertTrue("a Merge Wizard opened for a moved head with nothing contended",
+                java.util.Arrays.stream(bot.shells()).noneMatch(shell -> shell.getText().startsWith("Merge — ")));
+        assertEquals("my edit did not land", MY_VALUE, onTheServer(fixture, fixture.targets.get(0)));
+    }
+
+    /**
      * The other half: finishing the merge lands the message the user typed in the Sync dialog, with no second
      * Sync and no second prompt for a message.
      */
@@ -186,6 +209,7 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
 
         SWTBotShell wizard = bot.shell("Merge — " + fixture.projectId);
         wizard.activate();
+        resolveTheRowsALiveSpaceHas(wizard);
         wizard.bot().button("Finish").click();
 
         // SyncHandler's success dialog, which is the point: the same invocation that hit the conflict reports a
@@ -240,6 +264,7 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
         // like. A third version lands before the merge is applied and before the re-attempt commits.
         landAnotherPeerVersion(fixture);
 
+        resolveTheRowsALiveSpaceHas(wizard);
         wizard.bot().button("Finish").click();
 
         SWTBotShell done = bot.shell("Sync");
@@ -494,9 +519,27 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
                 .commit(new LogMessage("alice", Instant.now(), "the peer landed again"));
     }
 
-    /** A moved head and nothing else: the peer edits a different element, so there is no semantic collision. */
+    /**
+     * A moved head and nothing else: the peer edits a different element, so there is no semantic collision.
+     *
+     * <p><b>With live spaces on, one genuine collision instead.</b> Their gateways use the fine-grained gate (F2), under
+     * which a moved head with nothing contended is not a conflict at all: the sync rebases and lands, with no wizard
+     * ({@link #aMovedHeadWithNothingContendedSyncsWithoutAWizardOnALiveSpace}). The tests that use this fixture are about
+     * the wizard (dismissing it, finishing it, a head moving while it is open), so in that mode they reach it the only
+     * way it can now be reached, and resolve the row before Finish ({@link #resolveTheRowsALiveSpaceHas}).
+     */
     private Fixture sharedProjectWithAPendingChangeAndAMovedHead(String baseName) {
-        return sharedProject(baseName, 0);
+        return sharedProject(baseName, LIVE_SPACES ? 1 : 0);
+    }
+
+    /** Whether project spaces open as live models in this run ({@code -Dvellum.structuredSpaces=true}). */
+    private static final boolean LIVE_SPACES = Boolean.getBoolean("vellum.structuredSpaces");
+
+    /** With live spaces on, the moved-head fixture has a row; resolving it keeps Finish's claim the same. */
+    private static void resolveTheRowsALiveSpaceHas(SWTBotShell wizard) {
+        if (LIVE_SPACES) {
+            wizard.bot().button("Keep All Mine").click();
+        }
     }
 
     /** One genuine collision: the peer edits the <em>same</em> element and the <em>same</em> attribute. */
