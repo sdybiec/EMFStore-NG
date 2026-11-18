@@ -37951,3 +37951,40 @@ arrived later than 3 s. The two-client tier's `base\s+v1` regex still has no wor
 "base v11"; that is noted, not fixed here. None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 19 ledger entries ago.
+
+## 2026-11-18 — The two-client tier matches versions as whole words
+
+The previous entry noted, without fixing it, that `run-spa-two-client.mjs` matched B's editor heading with `base\s+v1`
+and no word boundary, so "base v11" satisfied it. All four of its version matches were substrings:
+
+- History's "latest <head>";
+- the wait on the Head field;
+- B's editor heading;
+- the check that the Head field shows A's version, which used `String.includes`.
+
+They now go through one helper, `versionWord(version, prefix?)`. It bounds the version on both sides and the prefix
+on the left. The class of defect it guards against is real: the conflict tier had just found Vue's editor heading
+reading "base v01 pending", a version run into the next word.
+
+**Checked as patterns, then in the browser.** Against sample strings, the old matching accepted "base v11 pending",
+"latest v10" and "Head v12" as `v1`; the helper rejects all three and still accepts "base v1", "base v1 1 pending",
+"latest v1 by e2e" and "Head v1". In the browser, from a local commit, the Svelte editor's heading was injected to
+run its version into a trailing "1", reading "base v11" for v1:
+
+- the fixed runner failed exactly Svelte's offline-editor check, and 20 passed;
+- the previous runner, restored from the parent commit under a temporary name and run against the same injection,
+  passed all 21 checks. Its only failure was its declared-count step refusing the temporary file name, which the map
+  does not list.
+
+The temporary runner was deleted, the injection reverted from `HEAD`, and the Svelte app's `dist` rebuilt from the
+clean tree, with no injected text left in it.
+
+**Verified:** `run-spa-two-client` 21/21 in real Chromium, all three apps. `web-ci` passed 19 of 19 checks through
+the runner. `staleArtifacts` printed `[]`. The docs-tagged tests passed. No count moved, so the map, the total and
+the falsification row are unchanged.
+
+**What this cannot say.** The other SPA tiers already bounded their version matches (`\b` in server-UI and conflict);
+a search of `e2e/` for unbounded version patterns found no others, but a search only finds the shapes it was written
+for. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 20 ledger entries ago.
