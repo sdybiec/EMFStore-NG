@@ -38793,3 +38793,90 @@ removes nothing.
 - None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 31 ledger entries ago.
+
+## 2026-11-18 — Slice 4: a generated editor borrows the live model, and the two kinds of editor take turns
+
+A generated editor builds its own resource set and its own command stack in `initializeEditingDomain`, and loads its
+model with `getResource(vellum:…)`. Two EMF rules meet there. A resource belongs to exactly one resource set, so the
+live resource cannot be in the project's set and the editor's at once. And a second command stack on one live model
+means a second recorder and every edit recorded twice. The user chose, from three options, to **lend** the live
+resource; the others were to mirror updates onto a copy, or to leave generated editors on copies.
+
+**How lending works.** A `Resource.Factory` is handed only a URI, and `ResourceSetImpl` adds whatever it returns to
+the set that asked. So the `vellum:` factory now returns the space's live resource when there is one, and EMF does the
+move:
+- **On loan.** `LiveModels.lend` sets the resource's URI to the `vellum:` URI the editor asked for and records where it
+  came from. It installs a notification recorder at once, so an editor that nothing else binds still records.
+  `ModelEditorOpener` upgrades that recorder to the editor's own `VellumCommandStack` (`bindLent`), with the same
+  refusal of any other stack that a copy gets.
+- **Going home.** A part listener on the active page returns the resource to its home set and URI when the editor
+  holding it closes, however that editor was opened. The workbench can restore a generated editor from its persisted
+  `URIEditorInput`, which goes through nothing of ours but the factory.
+
+A space that is not live still gets a copy, exactly as before.
+
+`EmfTypes.resolve` consults only a set's *local* package registry, on top of the preferred metamodel, and a generated
+editor's set registers nothing locally. So nothing is copied into it. Copying the home set's registrations would have
+been the obvious move, and it could reintroduce slice 2's `Library` collision.
+
+**One kind of editor per live model at a time.** `LiveModels` holds either the reflective editors' shared state or
+one generated editor's loan, never both. The opener refuses the other kind before opening, with a message naming the
+editor to close: `PartInitException` from an `init` would have become the platform's error page. The factory and
+`acquire` refuse too, as a backstop.
+
+**Tests** (workbench, live spaces only):
+- `AGeneratedEditorBorrowsTheLiveModelTest`. A generated editor holds the space's own resource, in its own set, under
+  the `vellum:` URI, and an edit is recorded once and reaches the model. The reflective editor is refused with a
+  reason. Closing sends the resource home under its own URI, and it is still the space's resource. The reflective editor
+  then opens and records once, the generated one is refused in turn, and it opens again once the reflective one closes.
+- `ARemoteCommitReachesTheOpenEditorTest`, generated cases, with live spaces on. The editor shows a peer's commit and
+  keeps its objects; its known gap closes in this mode and stays open in the default one. Its edit over that commit is
+  recorded, not refused as stale, because it no longer is stale. The default mode still asserts the refusal, which is
+  still right for a copy.
+
+**The first whole-suite run with live spaces on found four errors, and one real gap behind them.** Three tests
+recognised a generated editor's model by `instanceof VellumLiveResource`, the copy class: `OpenModelScenarioTest` (two)
+and `ANativeEnterOpensTheModelEditorTest`. The editor had opened; the helper reported "no live model" because a lent
+model is the space's own `XMIResourceImpl`. They now recognise a model by its `vellum:` URI, which a copy and a loan
+both carry. The fourth, `UnsupportedStackIsRefusedTest`, cast the factory's result to the copy class, and that one
+showed the gap. In live mode its throwaway resource set had *borrowed* the live model through the factory, and no
+editor would ever close to return it. Such a loan would refuse every later open of that model for the rest of the
+session. The same is true of a generated editor the workbench restores before any page is active, which this entry
+had at first listed only as a limitation. So **a loan is healed before it refuses anything**: if no open editor's
+resource set holds the lent resource, it goes home first. `AGeneratedEditorBorrowsTheLiveModelTest` now starts with
+exactly such a stray borrower, and the generated editor must still open. The test about the copy's refusal builds
+the copy directly, so it tests the copy in both modes.
+
+**Falsified,** each from `HEAD`:
+
+| Injection | Failed |
+|---|---|
+| the factory never lends | three tests: "the generated editor does not hold the space's live resource"; "the open editor does not show the peer's commit" (shows `b2`); "an edit in a generated editor on the live model was refused as stale" |
+| the loan never returned on close | "closing the generated editor did not send the live resource home" |
+| no healing of a loan whose holder is gone | the generated editor refused after the stray borrower: "This model is already open in another generated editor" |
+
+Neither is a manifest row: both need a Tycho build, which the budget note sends to the ledger anyway.
+
+**Verified:**
+- with live spaces on, the five affected classes (11 tests), then the whole workbench suite after the fixes above:
+  160 tests pass, and the only breach is the control's;
+- the default rcp-resolve, 4 of 4: 160 workbench tests and 3 skips, the three tests that run only with live spaces
+  on (the control, the two-editor test, and the borrowing test);
+- nothing outside the workbench bundles changed, so slice 3's kit, integration and engine results stand for this code.
+
+**What this cannot say.**
+- **A lent model outlives a closed space.** If the workspace drops and rebuilds a `ProjectSpace` while an editor is
+  open, the editor keeps a live model that the new space no longer holds. This is true of slice 3's reflective editor
+  as well, and no test drives it.
+- **A generated editor restored at start-up with no active page** has nowhere to register its close listener. Healing
+  takes its loan back at the next open of that model after it closes, not when it closes, so until then the model sits
+  in a closed editor's resource set. Nothing reads it there, and the space still holds the same objects.
+- **Undo while a model is lent is the generated editor's stack's undo**, with the recorder discarding history under
+  applied updates as slice 3 made it. Not driven here.
+- **The one-kind rule is a restriction users will see**: a model cannot be open in both kinds of editor at once while
+  live spaces are on.
+- Live spaces stay off by default. The editor half of Option C is now complete; F2 (finer conflict detection, so an
+  editor with its own edits can take an update) and slices 5–6 remain.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 32 ledger entries ago.
