@@ -65,6 +65,7 @@ import org.eclipse.ui.PlatformUI;
 import org.junit.After;
 import org.junit.Assume;
 import org.junit.Before;
+import org.eclipse.swtbot.swt.finder.widgets.SWTBotTable;
 import org.junit.Test;
 
 /**
@@ -274,6 +275,82 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
             assertEquals("the editor shows a commit that was not merged", "b2", titleShown(opened.editor(), "b2"));
             assertSame("the editor replaced the object for book b4", opened.b4(), shown(opened.editor(), "b4"));
         });
+    }
+
+    // --- a real conflict, resolved in the wizard, with the editor open on the live model (slice 5) --------------
+
+    @Test
+    public void aConflictResolvedKeepingTheirsIsShownInTheOpenReflectiveEditor() {
+        resolveAConflictWithTheEditorOpen(Editor.REFLECTIVE, false);
+    }
+
+    @Test
+    public void aConflictResolvedKeepingMineIsShownInTheOpenGeneratedEditor() {
+        resolveAConflictWithTheEditorOpen(Editor.GENERATED, true);
+    }
+
+    /**
+     * The editor retitles b2, the peer retitles b2 too, and the auto-update offers the Merge Wizard, which the user
+     * finishes keeping one side. With live spaces on, the merge is applied to the model the editor shows, on the display
+     * thread (slice 2b), with its recorder dropping what the merge applies (slice 3): so the editor shows the chosen
+     * title on the <em>same</em> object, keeps book b4's object, records nothing of the merge as an edit of its own,
+     * and no longer offers to undo a command whose base the merge moved.
+     *
+     * <p>What is pending afterwards is what the choice says: keeping theirs leaves nothing; keeping mine leaves my edit,
+     * re-recorded on the new base, uncommitted, because the auto-update path merges and does not commit.
+     *
+     * <p>Live spaces only: with them off the editor shows a copy, and how a copy follows a merge is the machinery slice 6
+     * is to delete, not what this slice is about.
+     */
+    private void resolveAConflictWithTheEditorOpen(Editor kind, boolean keepMine) {
+        Assume.assumeTrue("live models are off", LIVE_SPACES);
+        Opened opened = open(kind, true);
+        int breachesBefore = com.vellum.workbench.ui.session.WorkspaceProjections.breaches().size();
+        EObject b2 = onUiThread((Result<EObject>) () -> shown(opened.editor(), "b2"));
+        onUiThread((VoidResult) () -> {
+            EditingDomain domain = ((IEditingDomainProvider) opened.editor()).getEditingDomain();
+            domain.getCommandStack().execute(SetCommand.create(domain, b2, EXTLibraryPackage.Literals.BOOK__TITLE,
+                    OWN_TITLE));
+        });
+        assertEquals("the editor's own edit did not reach the pending list", 1,
+                (int) onUiThread((Result<Integer>) () -> opened.space().pendingOperations().size()));
+
+        VersionId peerVersion = commitAsThePeer(opened.projectId()); // retitles b2: a real conflict
+
+        SWTBotShell wizard = bot.shell("Merge — " + opened.projectId());
+        wizard.activate();
+        SWTBotTable rows = wizard.bot().table();
+        assertEquals("the same title edited on both sides should be exactly one row", 1, rows.rowCount());
+        rows.select(0);
+        wizard.bot().button(keepMine ? "Keep Mine" : "Keep Theirs").click();
+        wizard.bot().button("Finish").click();
+        // Wait for the wizard to close: SWTBot's click returns before performFinish does (it spins a nested modal
+        // loop), and a test that runs on while it is still open races it to the end, then its teardown tries to close
+        // a wizard mid-operation, which asks a question nobody answers. MergeWizardAppliesOffTheDisplayThreadTest
+        // records the same race; this test hung on it once before waiting.
+        bot.waitUntil(org.eclipse.swtbot.swt.finder.waits.Conditions.shellCloses(wizard), PATIENCE_MILLIS);
+
+        awaitUntil(() -> peerVersion.equals(onUiThread((Result<VersionId>) opened.space()::baseVersion)),
+                () -> "the merge did not take the space to the peer's version");
+        String chosen = keepMine ? OWN_TITLE : PEER_TITLE;
+        eventually(() -> chosen.equals(onUiThread((Result<String>) () -> titleShown(opened.editor(), "b2"))),
+                FOLLOW_MILLIS);
+        onUiThread((VoidResult) () -> {
+            assertEquals("the editor does not show the side the user kept", chosen, titleShown(opened.editor(), "b2"));
+            assertSame("the merge replaced the object for b2, the book it changed", b2, shown(opened.editor(), "b2"));
+            assertSame("the merge replaced the object for b4, a book it did not touch", opened.b4(),
+                    shown(opened.editor(), "b4"));
+            assertEquals("what is pending after the merge is not what keeping " + (keepMine ? "mine" : "theirs")
+                            + " leaves: " + opened.space().pendingOperations(), keepMine ? 1 : 0,
+                    opened.space().pendingOperations().size());
+            assertTrue("undo is still offered for a command whose base the merge moved",
+                    !((IEditingDomainProvider) opened.editor()).getEditingDomain().getCommandStack().canUndo());
+        });
+        // Every step of the way (reading the conflicts, describing them, merging, applying) touched the live model
+        // only on its thread. Report mode logs a breach and carries on, so this is the line that makes one fail here.
+        java.util.List<IllegalStateException> breaches = com.vellum.workbench.ui.session.WorkspaceProjections.breaches();
+        assertEquals("the conflict's path touched the live model off its thread: "
+                        + breaches.subList(breachesBefore, breaches.size()), breachesBefore, breaches.size());
     }
 
     // --- an edit made after a remote commit: does it overwrite what its author never saw? ---------------------

@@ -24,11 +24,13 @@ import org.eclipse.swt.widgets.Shell;
  * while the entry stayed true for a different one, which is the hazard of writing down a cause instead of
  * reading the chain the guard prints.
  *
- * <h2>What crosses, and why it is safe</h2>
- * {@code space.project()} crosses to the worker with the read, because building the row descriptions is model
- * work rather than a widget call. It is safe from a concurrent edit for the reason {@link ShareActions} records
- * for its whole-project encode: <b>the modal dialog is the lock on editing.</b> The wizard then opens on the
- * display thread, where a modal dialog belongs.
+ * <h2>What crosses, and what does not</h2>
+ * Only the round trip crosses to the worker. The row descriptions, which read the project, are built on the
+ * model's thread ({@code ProjectSpace#onModelThread}): inline for a copy, the display thread for a live model. They
+ * used to be built on the worker too, on the ground {@link ShareActions} gives for its whole-project encode, that
+ * <b>the modal dialog is the lock on editing</b>. That holds against the user's edits and not against a live model's
+ * own readers: its editors repaint from it while the dialog is up. The wizard then opens on the display thread,
+ * where a modal dialog belongs.
  *
  * <p>Failures are <b>not</b> handled here, because the two callers want different things from one: the
  * auto-update reaction returns {@code false} and leaves the project badged, while the Update action reports to
@@ -52,7 +54,11 @@ public final class MergeActions {
      *                          whether that is a dialog or a badge
      */
     public static MergeSession readConflicts(Shell shell, String taskName, SyncGateway sync, ProjectSpace space) {
-        return BackgroundWork.run(shell, taskName, () -> describe(sync.conflicts(), space));
+        // The round trip on the worker; the rows, which read the model, on the model's thread. They were built on the
+        // worker too, under the modal-dialog-is-the-lock argument above, which holds for a copy and not for a live
+        // model: its editors repaint from it while the dialog is up. Slice 5's conflict test found it as a breach.
+        ConflictInbox inbox = BackgroundWork.run(shell, taskName, sync::conflicts);
+        return space.onModelThread(() -> describe(inbox, space));
     }
 
     /**
