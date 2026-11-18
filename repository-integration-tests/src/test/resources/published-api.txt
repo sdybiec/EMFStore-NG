@@ -5898,6 +5898,21 @@ public final class com.humanfactor.emf.repository.clientkit.emf.StaleEditExcepti
   public com.humanfactor.emf.repository.operation.AbstractOperation edit();
   public java.util.List<java.lang.String> differences();
 }
+public final class com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject implements com.humanfactor.emf.repository.model.Project {
+  public com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject(java.util.List<org.eclipse.emf.ecore.EPackage>);
+  public static com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject of(com.humanfactor.emf.repository.model.Project, java.util.List<org.eclipse.emf.ecore.EPackage>);
+  public org.eclipse.emf.ecore.xmi.XMIResource resourceFor(org.eclipse.emf.ecore.EPackage);
+  public java.util.Collection<org.eclipse.emf.ecore.xmi.XMIResource> resources();
+  public java.util.List<com.humanfactor.emf.repository.model.ModelElementId> notInTheirModel();
+  public boolean contains(com.humanfactor.emf.repository.model.ModelElementId);
+  public com.humanfactor.emf.repository.model.ModelElement element(com.humanfactor.emf.repository.model.ModelElementId);
+  public com.humanfactor.emf.repository.model.ModelElement elementForReading(com.humanfactor.emf.repository.model.ModelElementId);
+  public void addElement(com.humanfactor.emf.repository.model.ModelElement);
+  public void removeElement(com.humanfactor.emf.repository.model.ModelElementId);
+  public java.lang.Iterable<com.humanfactor.emf.repository.model.ModelElementId> elementIds();
+  public long structuralVersion();
+  public com.humanfactor.emf.repository.model.Project copy();
+}
 public final class com.humanfactor.emf.repository.clientkit.emf.TimingStats {
   public com.humanfactor.emf.repository.clientkit.emf.TimingStats();
   public void record(long);

@@ -140,6 +140,9 @@ class StructuredEmfConvergenceTest {
 
         /** Commit, rebasing onto head on rejection, as {@link EmfDrivenConvergenceTest} does. */
         void syncWithRebase() {
+            // RETRY-POLICY: none, for the reason EmfDrivenConvergenceTest gives. The clients sync one after another on
+            // this thread, so head cannot move while the loop runs: a rejection is answered by one rebase and the
+            // retry lands. The cap is a stuck-detector, not a retry budget, which is why exhausting it throws.
             for (int attempt = 0; attempt < 16; attempt++) {
                 CommitResult result = controller.commit(LOG);
                 if (result.status() == CommitResult.Status.COMMITTED

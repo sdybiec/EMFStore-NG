@@ -38398,3 +38398,84 @@ readiness checklist's row count moves to 368. The published API gains `StaleEdit
 - It ran under xvfb on this container. None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 27 ledger entries ago.
+
+## 2026-11-18 — Slice 1: a whole workbench project as one write-through model, and a defect it found in EmfProject
+
+The plan for Option C, where the editor and the project space share one model, put slice 1 first. It tests the
+riskiest assumption cheaply, in the kit, before anything is built on it: can a workbench project, Vellum's structure
+plus its EMF models, live as one model that an operation edits in place, and still be exactly the project?
+
+**Yes.** `StructuredEmfProject` holds the reserved structure in a neutral store, and each metamodel's domain elements
+in a live `EmfProject`, one resource per metamodel. The evidence:
+- **Equivalence, step by step.** A sequence of 20-odd operations, recorded the way the workbench records them
+  (directory facade, neutral recorder, the New Model action) over two metamodels, was replayed onto a neutral project
+  and onto the composite. Their canonical forms are equal after every operation, then after every reverse, ending at
+  the base.
+- **The convergence harness.** `StructuredEmfConvergenceTest` is `EmfDrivenConvergenceTest`'s harness with
+  structured clients. Two clients make EMF and structure edits and one conflicting retitle, then commit, rebase and
+  drain through the real service. Both equal head by value, and referential integrity, serial replay and history
+  reversal hold. The assertion Option C exists for: each client's live `EObject`s show the other's edits, on the
+  same objects, with nothing rebuilt.
+
+**Decisions, each stated in the class:**
+- **Routing is by type, decided at add.** Structure nodes are added before they are linked, and a model's root before
+  its `Model` node, so the container chain `domainOnly` relies on does not exist yet. Reserved type names go to the
+  neutral store. A domain class named `Model`, `Folder`, `ProjectStructure` or `File` therefore lives outside its
+  model's resource. The project stays exact, and `notInTheirModel()` reports such elements.
+- **A metamodel claims a type only if the class's package is that metamodel or reachable from it.** The first version
+  took the first metamodel `EmfTypes.resolve` answered for. That falls back to the shared registry, so the library
+  claimed the map's `Area`. The project stayed exact, but an editor of the library would have shown the map.
+- **One resource per metamodel, and no references between metamodels.** Each `EmfProject` resolves references only
+  among its own elements.
+- **The recorders recognize the composite as write-through.** Otherwise every edit would be applied twice.
+
+**The defect slice 1 found, in `EmfProject` itself.** On a write-through `EmfProject`, a recorder records an edit
+and does not apply it. The project's id-to-object index was built at construction and maintained only by its own
+`addElement` and `removeElement`. So an object the user created in the model was in the resource and not in the
+project, and a deleted one stayed. A remote edit to the new object found nothing and was dropped without a trace.
+
+The convergence run showed it: client A's project lacked the book A had created, while head had it.
+`EmfDrivenConvergenceTest` could not see it, because it compares head with the resource, read back through the
+mapper, and never with the project. The kit's write-through `EmfWorkspaceProject` presumably had the same exposure,
+since it records the same way; that was not tested directly.
+
+The fix is in the recorders, which are where a create is told from an attach and a delete from a move. On a
+write-through project they now report the creates and deletes they record (`EmfProject.observeWriteThrough`),
+including an undone one. `AWriteThroughProjectSeesWhatTheModelGainsAndLosesTest` pins it.
+
+**Falsified, each reverted from `HEAD`:**
+
+| Injection | Failed |
+|---|---|
+| recorded creates not reported to the project | both pinning tests; the convergence test ("the id sets differ") |
+| the composite not recognized as write-through | the recorder test ("a structured project's resource is not write-through") |
+| the first metamodel to resolve a type claims it | the routing test ("the map model has no resource") |
+
+The first two guard silent failures, so they are manifest rows, replayed red: `write-through-indexes-recorded-creates`
+and `structured-project-is-write-through`. That makes 370 rows, inside the 93-minute budget with one row to spare. The
+routing failure is visible rather than silent, so it is recorded here and not as a row.
+
+**Also:**
+- The published API gains `StructuredEmfProject` and loses nothing.
+- The convergence test's rebase loop declares its retry policy, as `RebaseLoopsWaitTest` requires and the template
+  does.
+
+**Verified:**
+- `clientkit-emf` 345 tests, and the SWT SDK editor module;
+- `rcp-resolve` passed 4 of 4 checks, with the full workbench UI suite at 157 tests: the recorder change reaches the
+  real editors and broke nothing;
+- the integration module: 1526 tests with two failures, the retry-policy note and the API baseline, both answered
+  here and re-run.
+
+**What this cannot say.**
+- Nothing in the workbench uses the composite yet. Spaces still open neutral, and editors still edit copies. That is
+  slices 2 to 4.
+- Not measured: the composite's memory and open time on a large model. The EXTLibrary sample's feature map was not
+  exercised; `LiveEmfProjection`'s notes put a feature-map edit at about 93 µs.
+- Not exercised: partial (partitioned) checkouts, and references between metamodels, which are unsupported.
+- `EmfDrivenConvergenceTest` still compares head with the resource and not the project. Making it compare the
+  project too would have caught the index defect, but it changes what an existing check asserts, so it is raised
+  rather than done.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 28 ledger entries ago.
