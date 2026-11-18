@@ -38986,3 +38986,57 @@ expected. The class was then run on its own with live spaces on, and the default
 - None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 33 ledger entries ago.
+
+## 2026-11-18 — Slice 5: a real conflict, resolved in the wizard, with an editor open on the live model
+
+Slices 3 and 4 put both kinds of editor on the live model and F2 let an update land under an editor's own edits. What
+was left of the conflict path is the case where an update *cannot* land: the editor and a peer edit the same thing,
+the auto-update offers the Merge Wizard, and the user chooses a side while the editor is open. No test had driven
+that with live spaces on. `TheSyncConflictOpensTheMergeWizardTest` covers the wizard through Sync with no editor open,
+and under F2 the own-edit cases of `ARemoteCommitReachesTheOpenEditorTest` stopped reaching the wizard at all.
+
+**Two tests added to `ARemoteCommitReachesTheOpenEditorTest`, with live spaces only**: the reflective editor keeping
+theirs, and the generated editor keeping mine. The editor retitles b2, the peer retitles b2, and the auto-update's
+wizard has exactly one row; the user picks a side and finishes. Afterwards:
+- the editor shows the side kept, on the **same** b2 object, and b4's object is untouched;
+- what is pending is what the choice leaves: nothing for theirs; for mine, my edit re-recorded on the new base and
+  uncommitted, since the auto-update path merges and does not commit;
+- undo is no longer offered for a command whose base the merge moved;
+- and no breach was recorded on the way. Report mode only logs, so this assertion is what makes a breach fail here.
+
+**The first run found a product breach, and a race of the test's own.**
+
+- **The breach.** `MergeActions.readConflicts` ran `describe(sync.conflicts(), space)` on its worker. Slice 2b hopped
+  the inbox's computation inside `conflicts()`, but not the row descriptions built from it, which read the project.
+  The old argument for the worker was that the modal dialog is the lock on editing. That holds against the user and
+  not against a live model's own readers: its editors repaint from it while the dialog is up. Now the round trip
+  stays on the worker and the descriptions are built on the model's thread. Earlier audits could not have seen it:
+  with F2 the auto-update conflict path is reached only by a real conflict, and these are the first tests to make one
+  with live spaces on.
+- **The race.** SWTBot's `click()` on Finish returns before `performFinish` does, because Finish spins a nested
+  modal loop. The test ran on, and its teardown closed the wizard mid-operation. The wizard answered with a "close
+  anyway?" question nobody would click, and the run hung until it was killed. `MergeWizardAppliesOffTheDisplayThreadTest`
+  already records this race; the test now waits for the wizard to close after Finish, as that one does.
+
+**Falsified:** with `readConflicts` describing on the worker again, both tests fail, "the conflict's path touched the
+live model off its thread: … contains of a live model on thread 'ModalContext'".
+
+**Verified** (only RCP bundles changed; the kit, integration and engine results of F1/F2 stand):
+- the class alone with live spaces on: 8 of 8, no breach;
+- the default rcp-resolve, 4 of 4, including `DisplayThreadTransportCallsTest`'s bytecode scan over the changed
+  `readConflicts`: 163 workbench tests and 6 skips, the six live-only tests;
+- the whole workbench suite with live spaces on: 163 tests pass, and the only breach is the control's;
+- the docs pass.
+
+**What this cannot say.**
+- Only the auto-update's wizard was driven with an editor open. A conflict reached through Sync with an editor open
+  goes through `SyncHandler` and `MergeActions.describe`, over an inbox the push carried, and is not driven.
+- One row, one choice per test. Several rows, the bulk buttons, and a dismissed wizard with an editor open are covered
+  without an editor (`TheSyncConflictOpensTheMergeWizardTest`) and not with one.
+- The merge runs on the display thread for a live space, inside the wizard's modal loop. How long it holds that thread
+  on a large model is the unmeasured cost already listed against slice 2b.
+- Live spaces are still off by default. With slice 5, every path the plan named for Option C has been driven with
+  them on; what remains is slice 6 (deleting the copy machinery), which depends on turning them on.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 34 ledger entries ago.
