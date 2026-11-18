@@ -2,7 +2,14 @@ package com.vellum.workbench.emf;
 
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder.UndoAfterDivergence;
+import com.humanfactor.emf.repository.clientkit.emf.StaleEditException;
+import com.vellum.workbench.ui.logging.PlatformLog;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
+import org.eclipse.jface.dialogs.MessageDialog;
+import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Shell;
+import org.eclipse.ui.IWorkbenchWindow;
+import org.eclipse.ui.PlatformUI;
 
 /**
  * Applies the workbench's editing preferences to a freshly built change recorder.
@@ -21,6 +28,11 @@ import com.vellum.workbench.ui.preferences.VellumPreferences;
  */
 final class RecorderSettings {
 
+    /** The title of the warning a refused stale edit raises; a test waits for it by this name. */
+    static final String EDIT_NOT_RECORDED = "Edit not recorded";
+
+    private static final PlatformLog LOG = PlatformLog.forClass(RecorderSettings.class); // ADR 0010
+
     private RecorderSettings() {
     }
 
@@ -35,7 +47,43 @@ final class RecorderSettings {
      */
     static CommandStackChangeRecorder configured(CommandStackChangeRecorder recorder) {
         recorder.undoAfterDivergence(undoAfterDivergence());
+        recorder.onRecordingFailure(RecorderSettings::recordingFailed);
         return recorder;
+    }
+
+    /**
+     * Tells the user when an edit was not recorded, which the recorder cannot: it may neither throw at its command
+     * stack nor show a dialog, so this sink is the only way the news reaches anyone. Until it was installed, the
+     * workbench left it unset, and a failed durable write was counted and seen by nobody.
+     *
+     * <p><b>A stale edit gets a warning the user cannot miss.</b> An editor that never showed a remote commit, the
+     * generated editor today, records the user's next edit against what it showed, and that edit used to overwrite
+     * the remote change on the server with nobody told. The recorder now refuses it; this says so, and how to see
+     * the model as it is. Opened asynchronously because the sink runs inside the command stack's own notification,
+     * where a modal loop would re-enter it.
+     *
+     * <p>Any other failure, a pending log that cannot be written for one, goes to the platform log with its cause.
+     * That is less than a dialog, and it is more than the nothing it replaces.
+     */
+    private static void recordingFailed(RuntimeException failure) {
+        if (failure instanceof StaleEditException stale) {
+            LOG.warn("an edit made against a stale view of the model was refused: " + stale.getMessage());
+            Display display = Display.getDefault();
+            display.asyncExec(() -> MessageDialog.openWarning(shell(display), EDIT_NOT_RECORDED,
+                    "This editor was showing an older version of the model: another commit has changed what you "
+                            + "just edited since the editor last showed it. Your edit was not recorded and will not "
+                            + "be committed, so the other change is kept.\n\n"
+                            + "Close and reopen the editor to see the model as it is now.\n\n"
+                            + String.join("\n", stale.differences())));
+            return;
+        }
+        LOG.warn("an edit could not be recorded, so it will not be committed", failure);
+    }
+
+    private static Shell shell(Display display) {
+        IWorkbenchWindow window = PlatformUI.isWorkbenchRunning()
+                ? PlatformUI.getWorkbench().getActiveWorkbenchWindow() : null;
+        return window != null ? window.getShell() : display.getActiveShell();
     }
 
     /** The configured mode, or {@link UndoAfterDivergence#DISCARD_HISTORY} when the stored value is not one we know. */

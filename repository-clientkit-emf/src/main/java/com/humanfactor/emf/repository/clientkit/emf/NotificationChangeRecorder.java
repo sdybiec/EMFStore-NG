@@ -145,6 +145,12 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
         } else {
             ProjectSpace space = projectSpace.get();
             if (recordsOverACopy(space)) {
+                // A copy may be stale: refuse an edit that does not fit the project rather than overwrite what it
+                // holds. Thrown to whoever made the edit; nothing is applied or recorded. See StaleEditException.
+                StaleEditException stale = StaleEdits.check(operation, space.project());
+                if (stale != null) {
+                    throw stale;
+                }
                 operation.apply(space.project());
             }
             space.record(operation);

@@ -99,13 +99,14 @@ import org.junit.Test;
  * change against any pending one), so the auto-update offers the Merge Wizard even though the peer touched another
  * book. That is upstream of every editor, and of the shared-model work: no editor change reaches it.
  *
- * <h2>An edit made over a remote commit the editor never showed: a lost update</h2>
- * The peer retitles b2 and the update applies. This workbench's user then retitles b2 in the editor and commits
- * through the real Commit dialog. In the generated editor, which never showed the peer's title, the edit is recorded
- * against the stale copy: the value it replaced reads "b2", while the space held the peer's title. Applying an
- * attribute operation does not check the value it replaces, so the space takes the user's title, the commit goes
- * through with no warning, and <b>the server loses the peer's change without anyone having seen it</b>. The
- * reflective editor, which follows, is the control: its user sees the peer's title and overwrites it knowingly.
+ * <h2>An edit made over a remote commit the editor never showed: a lost update, now refused</h2>
+ * The peer retitles b2 and the update applies. This workbench's user then retitles b2 in the editor. In the
+ * generated editor, which never showed the peer's title, that edit was recorded against the stale copy (it replaced
+ * "b2" while the space held the peer's title), an attribute operation does not check the value it replaces, and the
+ * commit went through with no warning: <b>the server lost the peer's change without anyone having seen it</b>. The
+ * recorder now refuses an edit that does not fit the project ({@code StaleEditException}), and the workbench says
+ * so in an "Edit not recorded" warning; the server keeps the peer's title. The reflective editor, which follows, is
+ * the control: its edit fits, is recorded without a warning, and overwrites the peer's title knowingly.
  *
  * <h2>What is asserted plainly, and what is a known gap</h2>
  * Plainly, because it holds today and everything else stands on it: the update reached the project space and
@@ -115,8 +116,8 @@ import org.junit.Test;
  * passes while it fails and fails once it passes. Which assertions are wrapped is observed, not predicted: the test
  * was first run with every assertion plain, and the wrapped ones are the ones that failed. Four gaps, each naming
  * the work expected to close it: the generated editor's content, the reflective editor's objects and its selection,
- * and the update that should apply despite an unrelated pending edit. Then two for the lost update, which is a
- * data-loss defect and not a missing feature: the stale record, and the change lost unseen.
+ * and the update that should apply despite an unrelated pending edit. The lost update was a fifth until the
+ * stale-edit refusal closed it, and the wrapper announced that on the first run after, as it is meant to.
  */
 public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTest {
 
@@ -242,9 +243,12 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
 
     // --- an edit made after a remote commit: does it overwrite what its author never saw? ---------------------
 
-    /** What an edit made over a remote commit recorded, and what the server held once it was committed. */
-    private record Overwrote(String spaceB2BeforeTheEdit, boolean editorShowedThePeersTitle, Object recordedOldValue,
-                             String headB2) {
+    /**
+     * What an edit made over a remote commit did: whether it was recorded (and against what) or refused with a
+     * warning, and what the server held afterwards. {@code recordedOldValue} is null when the edit was refused.
+     */
+    private record Overwrote(String spaceB2BeforeTheEdit, boolean editorShowedThePeersTitle, boolean recorded,
+                             Object recordedOldValue, boolean refusalShown, String headB2) {
     }
 
     @Test
@@ -252,25 +256,26 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
         Overwrote seen = editOverARemoteCommit(Editor.GENERATED);
         assertEquals("the peer's commit was not in the project space when the user edited", PEER_TITLE,
                 seen.spaceB2BeforeTheEdit());
-        KnownGap.stillOpen("an edit in the generated editor records the value the project space held",
-                "slice 4 (generated editors write through)", () -> assertTheEditReplacedWhatTheSpaceHeld(seen));
-        // A DATA-LOSS DEFECT, observed, not a missing feature: the peer's title is gone from the server and nobody
-        // was told. Wrapped only so the gate stays green while it is fixed; see the class note.
-        KnownGap.stillOpen("a commit from the generated editor does not remove a remote change its author never saw",
-                "slice 4, or a recorder that refuses an edit made against a stale value",
-                () -> assertNoRemoteChangeIsLostUnseen(seen));
+        assertTrue("the edit made against the stale editor was recorded instead of refused", !seen.recorded());
+        assertTrue("the edit was refused without the user being told", seen.refusalShown());
+        // This was the data-loss defect, wrapped as a known gap until the stale-edit refusal closed it.
+        assertNoRemoteChangeIsLostUnseen(seen);
     }
 
     @Test
     public void anEditInTheReflectiveEditorDoesNotSilentlyOverwriteARemoteCommit() {
         Overwrote seen = editOverARemoteCommit(Editor.REFLECTIVE);
+        // An editor that followed edits what the project holds, so its edit fits and must not be refused.
+        assertTrue("an edit in an editor that followed the remote commit was refused as stale", seen.recorded());
+        assertTrue("a warning was shown for an edit that was recorded", !seen.refusalShown());
         assertTheEditReplacedWhatTheSpaceHeld(seen);
         assertNoRemoteChangeIsLostUnseen(seen);
     }
 
     /**
-     * The peer retitles b2 and the update applies; then this workbench's user retitles b2 in the editor, and commits
-     * through the real Commit dialog.
+     * The peer retitles b2 and the update applies; then this workbench's user retitles b2 in the editor. A recorded
+     * edit is committed through the real Commit dialog; a refused one is acknowledged at its warning, and there is
+     * nothing to commit.
      */
     private Overwrote editOverARemoteCommit(Editor kind) {
         Opened opened = open(kind, false);
@@ -287,13 +292,21 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
             domain.getCommandStack().execute(SetCommand.create(domain, shown(opened.editor(), "b2"),
                     EXTLibraryPackage.Literals.BOOK__TITLE, USER_TITLE));
         });
-        Object recordedOld = onUiThread((Result<Object>) () -> recordedOldValue(opened.space(), "b2", USER_TITLE));
-
-        commitThroughTheDialog(opened.projectId(), "Retitled b2");
-        awaitUntil(() -> onUiThread((Result<Boolean>) () -> !opened.space().hasPendingOperations()),
-                () -> "the user's edit was not committed: operations are still pending");
+        boolean recorded = onUiThread((Result<Boolean>) () -> opened.space().hasPendingOperations());
+        Object recordedOld = null;
+        boolean refusalShown = false;
+        if (recorded) {
+            recordedOld = onUiThread((Result<Object>) () -> recordedOldValue(opened.space(), "b2", USER_TITLE));
+            commitThroughTheDialog(opened.projectId(), "Retitled b2");
+            awaitUntil(() -> onUiThread((Result<Boolean>) () -> !opened.space().hasPendingOperations()),
+                    () -> "the user's edit was not committed: operations are still pending");
+        } else {
+            SWTBotShell warning = bot.shell("Edit not recorded"); // RecorderSettings.EDIT_NOT_RECORDED
+            refusalShown = true;
+            warning.bot().button("OK").click();
+        }
         String head = titleIn(service.checkout(opened.projectId()).project(), "b2");
-        return new Overwrote(spaceBefore, showed, recordedOld, head);
+        return new Overwrote(spaceBefore, showed, recorded, recordedOld, refusalShown, head);
     }
 
     /** The ground: the peer's title really was in the space when the user edited. Then what the edit recorded. */
