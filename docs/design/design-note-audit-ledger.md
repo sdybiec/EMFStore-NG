@@ -38032,3 +38032,52 @@ tree.
 - None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 21 ledger entries ago.
+
+## 2026-11-18 — `versionWord` has a unit test, and each of its parts has been watched fail
+
+The previous entry moved `versionWord` into `e2e/spa-apps.mjs` and made all three SPA tiers read versions through
+it. That makes it a single point of failure the browser tiers cannot see. A regression in it loosens every tier at
+once, and every tier still passes, because the apps render well-formed headings today. The previous two entries
+proved the bounds by injecting malformed headings into an app; that is a one-off. Nothing ran it again.
+
+`vellum-client-web/test/version-word.test.ts` now does. It imports the helper the same way
+`stale-artifacts.test.ts` imports the harness: a dynamic `import` under `@ts-expect-error`. It runs in the client's
+own `test` tier, so in `web-ci`. Its six tests cover:
+
+- the shapes the apps render, including React's "base v1 1 pending";
+- the near-misses each tier once accepted: "base v11", Vue's "base v01 pending" for v0, "latest v10", "Head v12",
+  "database v1", "rebase v1";
+- versions run into the word before them, with and without a prefix;
+- literal matching of both version and prefix;
+- a missing version matching nothing, including the text "undefined".
+
+**Falsified, six ways, each reverted from `HEAD`.** Each injection failed exactly the one test written for it, and
+the other five passed:
+
+| Injected into `versionWord` | The test that failed |
+|---|---|
+| no `\b` after the version | rejects a longer version |
+| no `\b` before the prefix | rejects a longer prefix word |
+| no `\b` before a bare version | rejects a version run into the word before it |
+| prefix not escaped | matches literally |
+| version not escaped | matches literally |
+| `String(version)` instead of the non-string guard | matches nothing for a non-string |
+
+My first attempt at four of those six injected nothing: shell quoting doubled the backslashes, the anchor did not
+match, and the test passed against unchanged code. The script asserted that the anchor occurred once and said so,
+but the test ran anyway. Those four were redone from a script file with exact strings; the table records only the
+redone runs.
+
+**Not in the falsification manifest.** Its replay tool runs Maven subjects only, and every row is in a Java
+module. A vitest row would mean extending the tool, which is a separate decision. Until then these falsifications
+are this entry, like the client's other vitest falsifications.
+
+**Verified:** the new file passes 6/6; `typecheck` passes with it included. `web-ci` passed 19 of 19 checks, the
+client's own tier at 41 files and 534 tests.
+
+**What this cannot say.**
+- It tests the helper, not that the tiers call it. A tier that went back to a hand-written `RegExp` would pass
+  here. Only a search finds that, and today all five version matches in the three runners use the helper.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 22 ledger entries ago.
