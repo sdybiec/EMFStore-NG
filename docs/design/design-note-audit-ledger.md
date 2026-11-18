@@ -39119,3 +39119,45 @@ count moved to three. Its claim, that no Tycho tier carries a skip requirement, 
   thrown; the suite's strict run says nothing about such a path.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 36 ledger entries ago.
+
+## 2026-11-18 — Removing a project closes its editors
+
+Found while auditing what the default flip exposed: **Remove from Workspace left the project's editors open.** The
+removal closes the project's space on purpose, because a closed space refuses an edit rather than record it into a fork
+nobody reads (`WorkspaceView#dropNodes`). Nothing closed the editors showing that space. An editor left open showed a
+model that belonged to nothing, and its next edit was refused by a recorder whose failure, unless it is a stale edit,
+goes only to the log. The copy-editing mode had the same hole; live models make it worse, because the editor shows the
+space's own objects and the edit is in the model before the refusal. The display was then wrong as well as unrecorded.
+
+**The fix** is `EditorsOfRemovedProjects`, a workspace listener in the EMF bundle. On `PROJECT_REMOVED` it closes,
+on the display thread, every editor whose *input* names the project:
+- a reflective editor's `ReflectiveModelEditorInput`, unless it is read-only — a historical version is not the project;
+- a generated editor's `vellum:` URI, through `VellumModelUri`.
+
+It matches inputs, not parts, so an editor the workbench has not restored yet is closed too. It closes without asking
+to save, because there is nothing to save to: the space is already closed. It is installed once, from the first space
+that opens (`StructuredSpaces.opened`), the first moment this bundle can be sure the workspace exists.
+
+**Falsified before the fix existed:** `RemovingAProjectClosesItsEditorsTest` was written first and failed for both
+kinds of editor, each on its timeout: "the reflective/generated editor of a removed project is still open…". With the
+fix it passes 2 of 2.
+
+**Verified:**
+- rcp-resolve, 5 of 5, which runs the new test in both modes. The default (live, strict) workbench run: 165 tests,
+  none skipped, the only breach the control's. The off-switch run: 165 tests, 6 skipped (the six live-only tests), no
+  breach;
+- `SessionListenerCallbacksMarshalTest` and `DisplayThreadTransportCallsTest` after that build, over the new
+  listener's bytecode: 11 of 11;
+- the docs pass.
+
+**What this cannot say.**
+- Only removal is covered. Replacing a project under the same local name (an upsert) with an editor open is not
+  handled and not tested; the editor would be left on the old space.
+- The editors close without a save prompt. That is right for a removed project, and it means an editor's unsaved
+  in-memory state is discarded with it. Under live models there is no such state outside the space; in the off-switch
+  mode there can be, and it was going to be refused anyway.
+- A removal that happens before any space has opened installs nothing. No editor can be open then, so nothing is lost,
+  but the claim rests on that ordering.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 37 ledger entries ago.
