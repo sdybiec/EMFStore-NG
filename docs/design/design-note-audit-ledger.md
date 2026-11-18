@@ -37787,3 +37787,51 @@ not pass it. Nothing reads OPFS directly. "Gone" is judged by what a reopen show
 an audit of storage: a leftover log the engine never replays would pass. None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 16 ledger entries ago.
+
+## 2026-11-18 — The Svelte and Vue example apps get a real-browser tier: the server-UI scenario, run three times
+
+The Svelte and Vue example apps had no real-browser tier at all; their forget routing, fixed two entries ago, was held
+by panel-level unit tests only. Rather than add a CI tier, `run-spa-server-ui.mjs` now runs its whole scenario
+against each of the three apps. Each app gets its own build, its own fresh server serving that build through
+`VELLUM_UI_DIR`, and its own browser context, so no app sees another's OPFS or IndexedDB. The scenario is:
+
+- the same-origin login, edit and commit;
+- presence;
+- Forget on the open project;
+- Forget all and Reset over an open and a closed project, each with an edit pending.
+
+The workflow and the gate's tier count are unchanged.
+
+**The apps differ in labels, so the scenario takes them as data.** The React app confirms with "Confirm — …" and
+calls its reset "Reset…". The Svelte and Vue ports confirm with "Really forget all N?" and "Really factory-reset?",
+and call it "Factory reset". Only React prints "No projects are stored locally." when the catalog is empty, so
+"nothing stored" is now judged the same way in all three: no catalog row's `Forget <project>` button remains. One
+app's failure is recorded rather than thrown, so the other two apps' checks still print.
+
+**Counts.** Twelve checks per app, so the tier went 12 → 36. The floor, the map's row (renamed "React, Svelte, Vue
+apps"), the live-browser total (271 → 295), the arithmetic beside it and the `browser-total-is-what-ci-runs`
+falsification row moved together; the row replays red. Two pieces of map prose became false and were corrected. The
+SPA list said "the example app". The live-server sentence called the binding tiers "the only real-browser coverage
+the Svelte and Vue adapters have", and the apps now drive those adapters too.
+
+**Falsified in the real browser, from a local commit, reverted from `HEAD`, both injections in one run.**
+
+- **F1,** the Svelte app's admin back on branch `"main"`: only Svelte's two closed-project checks failed, for Forget
+  all and Reset.
+- **F2,** no registration in the Vue app's `EditPanel`: only Vue's six open-project checks failed. Those are the
+  Forget, the reopen after it, and the open-project half of Forget all and Reset, all refused by the single-writer
+  lock.
+
+React's twelve passed throughout; 28 passed in all. The runner rebuilds the apps from source, so all three `dist`s
+were rebuilt afterwards from the clean tree, and a grep found no injected text.
+
+**Verified:** `run-spa-server-ui` 36/36 in real Chromium. `web-ci` passed 19 of 19 checks through the runner, the
+map-consistency test among them. `staleArtifacts` printed `[]`. The docs-tagged tests passed. The full `browser-e2e`
+workflow was not re-run: only this tier changed since its last full green run, and it ran here. The tier now builds
+and serves three apps, so its wall time roughly triples; that was not measured against a baseline.
+
+**What this cannot say.** The other SPA tiers (offline editor, two-client SSE, conflict, presence) still drive only
+the React app. The remote-commit auto-update fixed in the Svelte and Vue panels three entries ago is covered for
+them by unit tests only. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 17 ledger entries ago.
