@@ -38081,3 +38081,58 @@ client's own tier at 41 files and 534 tests.
 - None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 22 ledger entries ago.
+
+## 2026-11-18 — A scan holds the SPA runners to `versionWord`
+
+The previous entry's "cannot say" was that `version-word.test.ts` tests the helper, not that the runners call it.
+`vellum-client-web/test/spa-runners-use-version-word.test.ts` closes that.
+
+**What it forbids, and why those three.** A runtime value can reach a page-text match in three ways. Every
+hand-written version match in these runners' history was one of them:
+
+- a pattern built at runtime (`new RegExp(…)`);
+- a Playwright text locator given a non-literal (`getByText(head)`, a substring match by default; also `getByLabel`,
+  `getByPlaceholder`, `getByTitle`, `getByAltText` and `hasText:`);
+- a string search for a non-literal (`includes`, `indexOf`, `startsWith`, `endsWith`, `search`, `match` and their
+  kin).
+
+The scan forbids all three in every `e2e/run-spa-*.mjs`, a list it derives rather than states. It also forbids a
+runner defining its own `versionWord`, and requires any runner that calls it to import it from `./spa-apps.mjs`.
+Comments are blanked first, so prose about a pattern is not read as one. The rule is deliberately broader than
+"version matches", because a scan cannot tell a version from any other runtime string. A runner that needs another
+non-literal match is a reason to widen the rule on purpose.
+
+**The first run fired on real code, and that widened the rule once.** The server-UI runner finds the Forget button
+with `` getByTitle(`Forget ${PROJECT}`) ``. It is not a defect: `PROJECT` is `const PROJECT = "spa-server-ui"`, and
+the other project in that scenario, "spa-second-project", does not contain the first as a substring. But it
+showed the rule was wrong about what counts as literal. A template whose every interpolation is a module constant
+that the same file defines as a string literal is now allowed. A runtime constant (`const APPS = prepareApps()`) is
+not, nor is any other variable, nor a constant the file does not define. Fixtures pin all four cases.
+
+**Falsified against the real history, not only fixtures.** Each runner's pre-fix source was put back in place from
+git and the scan run, one at a time, each reverted from `HEAD`:
+
+| Restored | The scan flagged |
+|---|---|
+| two-client before `e2e4a2f6` | the two `new RegExp` waits, `getByText(head)`, `bHeadAfter.includes(result.head)` |
+| two-client at `e2e4a2f6` | its own `versionWord`, and the `new RegExp` inside it |
+| conflict before `2d2a430c` | the wait's `new RegExp`, and the `at` check's |
+| server-UI before `2d2a430c` | the `fresh` check's `new RegExp` |
+| conflict importing `versionWord` from another module | the import assertion |
+
+Each time, only the restored runner's check failed, and the other seven tests passed. The nine historical lines
+are also fixtures in the test itself, so the detection is re-proven on every run, not just here.
+
+**Verified:** the scan passes 8/8 on the current runners; `typecheck` passes with it included. `web-ci` passed 19 of
+19 checks, the client's tier at 42 files and 542 tests. `staleArtifacts` printed `[]`.
+
+**What this cannot say.**
+- It is a text scan, not a parser. A match assembled somewhere it does not look is invisible to it: a pattern
+  built in a helper module the runners import, a `getByRole(…, { name: head })`, a version compared through a
+  variable holding a function. `getByRole` names are left out on purpose. Every one today is a project name or a
+  button label, and including them would have meant a second carve-out written before any case needed it.
+- It covers the SPA runners only. The other browser runners in `e2e/` are not held to it.
+- Its falsifications are in this entry, not the manifest, for the reason the previous entry gives.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 23 ledger entries ago.
