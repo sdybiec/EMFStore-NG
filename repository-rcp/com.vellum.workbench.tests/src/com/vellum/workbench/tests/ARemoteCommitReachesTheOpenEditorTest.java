@@ -169,6 +169,14 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
     public void theGeneratedEditorFollowsARemoteCommit() {
         Followed seen = followOnACleanProject(Editor.GENERATED);
         assertTheSpaceFollowed(seen);
+        if (LIVE_SPACES) {
+            // Live spaces (slice 4): the generated editor holds the space's own model, lent to its resource set, so
+            // the update changed the objects it shows. Asserted plainly in this mode; the gap below stays open in the
+            // default one, where it still edits a copy read once at load.
+            assertTheEditorShowsThePeersCommit(seen);
+            assertTheEditorKeptItsObjects(seen);
+            return;
+        }
         // Never asked: the generated editor is not a WorkspaceViewEditor, and it read the model once, at load.
         KnownGap.stillOpen("the generated editor shows a remote commit", "slice 4 (generated editors write through)",
                 () -> assertTheEditorShowsThePeersCommit(seen));
@@ -180,7 +188,7 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
         Followed seen = followOnACleanProject(Editor.REFLECTIVE);
         assertTheSpaceFollowed(seen);
         assertTheEditorShowsThePeersCommit(seen);
-        if (Boolean.getBoolean("vellum.structuredSpaces")) {
+        if (LIVE_SPACES) {
             // Live spaces (slice 3): the editor shows the space's own model, which the update changed in place, so
             // the objects and the selection it had are still there. Asserted plainly in this mode; the gaps below
             // stay open in the default one, where the editor still edits a copy.
@@ -261,6 +269,15 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
     @Test
     public void anEditInTheGeneratedEditorDoesNotSilentlyOverwriteARemoteCommit() {
         Overwrote seen = editOverARemoteCommit(Editor.GENERATED);
+        if (LIVE_SPACES) {
+            // Live spaces (slice 4): the editor followed, so it edits what the project holds and its edit fits, as
+            // the reflective editor's does. A refusal here would be a false one.
+            assertTrue("an edit in a generated editor on the live model was refused as stale", seen.recorded());
+            assertTrue("a warning was shown for an edit that was recorded", !seen.refusalShown());
+            assertTheEditReplacedWhatTheSpaceHeld(seen);
+            assertNoRemoteChangeIsLostUnseen(seen);
+            return;
+        }
         assertEquals("the peer's commit was not in the project space when the user edited", PEER_TITLE,
                 seen.spaceB2BeforeTheEdit());
         assertTrue("the edit made against the stale editor was recorded instead of refused", !seen.recorded());
@@ -370,6 +387,9 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
     }
 
     // --- the scenario -----------------------------------------------------------------------------------------
+
+    /** Whether project spaces open as live models in this run ({@code -Dvellum.structuredSpaces=true}). */
+    private static final boolean LIVE_SPACES = Boolean.getBoolean("vellum.structuredSpaces");
 
     private enum Editor { GENERATED, REFLECTIVE }
 
