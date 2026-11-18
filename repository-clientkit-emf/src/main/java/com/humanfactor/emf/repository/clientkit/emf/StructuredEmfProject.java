@@ -60,8 +60,12 @@ import java.util.Set;
  * from one metamodel's element to another's is not supported: each {@link EmfProject} resolves references only among
  * its own elements, so such an edge would wait for a target that never arrives there.
  *
- * <h2>Threading</h2>
+ * <h2>Threading, and how it is enforced</h2>
  * Not synchronized, like {@link EmfProject}: an EMF model is read and written on one thread, the host's writer loop.
+ * A neutral project never had that rule stated, and a host's background work reads spaces freely: a commit job, a
+ * snapshot write, a drift digest. Each of those is a race once the project is a live model the writer loop edits.
+ * So after {@link #confine}, every access from another thread is reported to the host as a breach. Building a
+ * project and replaying a pending log onto it happen before that, often on a background opener, and are not checked.
  */
 public final class StructuredEmfProject implements Project {
 
@@ -69,7 +73,6 @@ public final class StructuredEmfProject implements Project {
     private static final Set<String> RESERVED_TYPES = Set.of("ProjectStructure", "Folder", "Model", FileNodes.TYPE);
 
     private final List<EPackage> metamodels;
-    private final ResourceSet resourceSet;
     private final InMemoryProject structure = new InMemoryProject();
     private final Map<EPackage, EmfProject> models = new LinkedHashMap<>();
     private final Map<EPackage, XMIResource> resources = new LinkedHashMap<>();
@@ -77,34 +80,81 @@ public final class StructuredEmfProject implements Project {
     private final Map<ModelElementId, Project> where = new HashMap<>();
     /** Bumped when this composite creates a part, so a new part's own counter starting at zero cannot go unnoticed. */
     private long parts;
+    /** The one thread allowed to read or write this project once {@link #confine confined}; null until then. */
+    private volatile Thread owner;
+    private volatile java.util.function.Consumer<IllegalStateException> onBreach;
 
     /**
      * An empty structured project whose domain elements are routed among {@code metamodels}, first match first.
-     * Each metamodel's resource is created on its first element, in one resource set shared by all of them.
+     * Each metamodel's resource is created on its first element, in a resource set of its own.
+     *
+     * <p><b>Why a resource set each.</b> The first version shared one, holding every metamodel. The workbench
+     * registers two that both declare a class named {@code Library}, and {@link EmfTypes#resolve} looks through the
+     * resource set's registry and rightly refuses to choose between two packages declaring one simple name. So every
+     * project opened with both registered failed: the threading audit for slice 2 found it in 39 workbench tests.
+     * With a resource set each, a model sees only its own metamodel and what that reaches, which is all a model may
+     * reference here anyway.
      */
     public StructuredEmfProject(List<EPackage> metamodels) {
         this.metamodels = List.copyOf(metamodels);
-        this.resourceSet = new EmfModelMapper().newResourceSet(this.metamodels.toArray(EPackage[]::new));
     }
 
-    /** {@code project}'s state, as a structured project over {@code metamodels}. {@code project} is only read. */
+    /**
+     * {@code project}'s state, as a structured project over {@code metamodels}. {@code project} is only read.
+     *
+     * <p>Two passes: every domain object is created first, then every element's features are written, so no feature
+     * waits for a target that has not been built yet (see {@link EmfProject#reserve} for what waiting cost).
+     */
     public static StructuredEmfProject of(Project project, List<EPackage> metamodels) {
         StructuredEmfProject structured = new StructuredEmfProject(metamodels);
+        List<ModelElement> elements = new ArrayList<>();
         for (ModelElementId id : project.elementIds()) {
-            structured.addElement(project.elementForReading(id).deepCopy());
+            ModelElement element = project.elementForReading(id).deepCopy();
+            elements.add(element);
+            Project part = structured.partFor(element);
+            structured.where.put(element.id(), part);
+            if (part instanceof EmfProject model) {
+                model.reserve(element);
+            }
+        }
+        for (ModelElement element : elements) {
+            structured.addElement(element);
         }
         return structured;
+    }
+
+    /**
+     * From now on, only {@code owner} may read or write this project; any other thread's access is handed to
+     * {@code onBreach}, which may log it, record it or throw it. Called by a host once the space is complete and
+     * about to be published (see {@code ProjectProjection#opened}). The access still proceeds after a handler that
+     * returns: what to do about a breach is the host's decision, not this class's.
+     */
+    public void confine(Thread owner, java.util.function.Consumer<IllegalStateException> onBreach) {
+        this.onBreach = Objects.requireNonNull(onBreach, "onBreach");
+        this.owner = Objects.requireNonNull(owner, "owner");
+    }
+
+    /** Reports an access from a thread other than the owner, once confined. */
+    private void owned(String access) {
+        Thread confinedTo = owner;
+        if (confinedTo != null && Thread.currentThread() != confinedTo) {
+            onBreach.accept(new IllegalStateException(access + " of a live model on thread '"
+                    + Thread.currentThread().getName() + "', not on '" + confinedTo.getName()
+                    + "', the one thread allowed to touch it"));
+        }
     }
 
     // --- what an editor needs -----------------------------------------------------------------------------------
 
     /** The live resource holding {@code metamodel}'s domain elements, or null when the project has none yet. */
     public XMIResource resourceFor(EPackage metamodel) {
+        owned("resourceFor");
         return resources.get(metamodel);
     }
 
     /** Every live model resource, one per metamodel that has elements. */
     public Collection<XMIResource> resources() {
+        owned("resources");
         return List.copyOf(resources.values());
     }
 
@@ -123,6 +173,7 @@ public final class StructuredEmfProject implements Project {
      * reported so that an editor showing the resource can say what it cannot show.
      */
     public List<ModelElementId> notInTheirModel() {
+        owned("notInTheirModel");
         List<ModelElementId> outside = new ArrayList<>();
         for (ModelElementId id : structure.elementIds()) {
             ModelElement element = structure.elementForReading(id);
@@ -138,6 +189,7 @@ public final class StructuredEmfProject implements Project {
      * date, and the routing follows. See {@link EmfProject#observeWriteThrough}.
      */
     void observeRecorded(com.humanfactor.emf.repository.operation.AbstractOperation recorded) {
+        owned("a recorded edit");
         for (EmfProject model : models.values()) {
             model.observeRecorded(recorded);
         }
@@ -165,24 +217,28 @@ public final class StructuredEmfProject implements Project {
 
     @Override
     public boolean contains(ModelElementId id) {
+        owned("contains");
         Project part = where.get(id);
         return part != null && part.contains(id);
     }
 
     @Override
     public ModelElement element(ModelElementId id) {
+        owned("element");
         Project part = where.get(id);
         return part == null ? null : part.element(id);
     }
 
     @Override
     public ModelElement elementForReading(ModelElementId id) {
+        owned("elementForReading");
         Project part = where.get(id);
         return part == null ? null : part.elementForReading(id);
     }
 
     @Override
     public void addElement(ModelElement element) {
+        owned("addElement");
         Project part = where.get(element.id());
         if (part == null || !part.contains(element.id())) {
             part = partFor(element);
@@ -193,6 +249,7 @@ public final class StructuredEmfProject implements Project {
 
     @Override
     public void removeElement(ModelElementId id) {
+        owned("removeElement");
         Project part = where.remove(id);
         if (part != null) {
             part.removeElement(id);
@@ -201,6 +258,7 @@ public final class StructuredEmfProject implements Project {
 
     @Override
     public Iterable<ModelElementId> elementIds() {
+        owned("elementIds");
         List<ModelElementId> ids = new ArrayList<>();
         structure.elementIds().forEach(ids::add);
         for (EmfProject model : models.values()) {
@@ -212,6 +270,7 @@ public final class StructuredEmfProject implements Project {
     /** The parts' counters summed, plus one for each part created: monotonic, since every term is. */
     @Override
     public long structuralVersion() {
+        owned("structuralVersion");
         long version = structure.structuralVersion() + parts;
         for (EmfProject model : models.values()) {
             version += model.structuralVersion();
@@ -221,6 +280,7 @@ public final class StructuredEmfProject implements Project {
 
     @Override
     public Project copy() {
+        owned("copy");
         InMemoryProject snapshot = new InMemoryProject();
         for (ModelElementId id : elementIds()) {
             snapshot.addElement(elementForReading(id).deepCopy());
@@ -239,19 +299,23 @@ public final class StructuredEmfProject implements Project {
     }
 
     /**
-     * The registered metamodel whose own packages declare {@code type}: the class's package is the metamodel or one
+     * The first registered metamodel whose own packages declare {@code type}: the metamodel itself, or a package
      * reachable from it (an external type a reference leads to). Null when none does.
      *
-     * <p>Not simply the first metamodel {@link EmfTypes#resolve} answers for: that falls back to the resource set's
-     * registry, which holds every metamodel here, so the first one asked would claim every type. The first version
-     * of this did exactly that, and put the map's {@code Area} in the library's resource. The project stayed exact
-     * (a resource holds any class the set resolves), and an editor of the library would have shown the map.
+     * <p>Asked without any registry, so each metamodel answers only for itself. Two earlier versions did otherwise.
+     * One took the first metamodel that answered through a shared registry, which claimed every type for the first
+     * metamodel asked; the next let the registry make two metamodels declaring one name an error. A name two
+     * packages declare <em>within</em> one metamodel's reach is genuinely ambiguous, and that metamodel is skipped,
+     * so the element stays in the neutral store, exact, rather than failing the open.
      */
     private EPackage metamodelOf(String type) {
         for (EPackage metamodel : metamodels) {
-            org.eclipse.emf.ecore.EClass declared = EmfTypes.resolve(resourceSet, metamodel, type);
-            if (declared != null && EmfTypes.reachable(metamodel).contains(declared.getEPackage())) {
-                return metamodel;
+            try {
+                if (EmfTypes.resolve(null, metamodel, type) != null) {
+                    return metamodel;
+                }
+            } catch (IllegalArgumentException ambiguousWithinThisMetamodel) {
+                // skipped: see above
             }
         }
         return null;
@@ -260,7 +324,8 @@ public final class StructuredEmfProject implements Project {
     private EmfProject modelOf(EPackage metamodel) {
         EmfProject model = models.get(metamodel);
         if (model == null) {
-            XMIResource resource = (XMIResource) resourceSet.createResource(
+            ResourceSet ownSet = new EmfModelMapper().newResourceSet(metamodel);
+            XMIResource resource = (XMIResource) ownSet.createResource(
                     URI.createURI("vellum-structured:/" + Objects.requireNonNull(metamodel.getNsURI(), "nsURI")));
             model = new EmfProject(resource, metamodel);
             models.put(metamodel, model);

@@ -176,6 +176,67 @@ class StructuredEmfProjectTest {
                 "and the project must still be exact");
     }
 
+    /**
+     * Two registered metamodels that both declare a class named {@code Library}, as the workbench's EXTLibrary sample
+     * and Gutenberg library do. The first version failed every open in that case: the slice 2 audit found it in 39
+     * workbench tests. The project's own metamodel is listed first and wins; the other one has no say.
+     */
+    @Test
+    void twoMetamodelsDeclaringOneClassNameDoNotFailTheOpen() {
+        EPackage other = pkg("other", "http://example.org/structured/another-library");
+        EClass otherLibrary = eClass(other, "Library");
+        attribute(otherLibrary, "name", EcorePackage.Literals.ESTRING);
+        Project base = seededBase();
+
+        StructuredEmfProject structured = StructuredEmfProject.of(base, List.of(LIBRARY, MAP, other));
+
+        assertEquals(LIBRARY_CLASS, structured.resourceFor(LIBRARY).getEObject("lib").eClass(),
+                "the project's own metamodel, listed first, did not win the shared class name");
+        assertNull(structured.resourceFor(other), "the other metamodel claimed an element");
+        assertEquals(ProjectDigest.canonicalForm(base), ProjectDigest.canonicalForm(structured));
+    }
+
+    // --- confinement ----------------------------------------------------------------------------------------
+
+    /**
+     * Once confined, a read from any other thread is reported: a live model is edited on one thread, and a
+     * background read of it races with that. Reads, not only writes, because the races a host actually has are
+     * reads: a snapshot written, a digest computed, a commit job walking the project.
+     */
+    @Test
+    void onceConfinedAnAccessFromAnotherThreadIsReported() throws Exception {
+        StructuredEmfProject structured = StructuredEmfProject.of(seededBase(), List.of(LIBRARY, MAP));
+        List<IllegalStateException> breaches = new java.util.concurrent.CopyOnWriteArrayList<>();
+        structured.confine(Thread.currentThread(), breaches::add);
+
+        structured.element(ModelElementId.fromString("b1"));
+        structured.copy();
+        assertTrue(breaches.isEmpty(), "the owner's own access was reported: " + breaches);
+
+        Thread other = new Thread(() -> structured.copy(), "a background snapshot");
+        other.start();
+        other.join();
+
+        assertTrue(!breaches.isEmpty(), "a copy taken on another thread was not reported");
+        String message = breaches.get(0).getMessage();
+        assertTrue(message.contains("copy") && message.contains("a background snapshot"),
+                "the breach must say what was accessed and on which thread: " + message);
+    }
+
+    /** Building a project and replaying onto it happen before a host confines it, often off its writer loop. */
+    @Test
+    void beforeItIsConfinedAnyThreadMayBuildIt() throws Exception {
+        StructuredEmfProject[] built = new StructuredEmfProject[1];
+        Thread opener = new Thread(() -> built[0] = StructuredEmfProject.of(seededBase(), List.of(LIBRARY, MAP)),
+                "an opener");
+        opener.start();
+        opener.join();
+        List<IllegalStateException> breaches = new ArrayList<>();
+        built[0].confine(Thread.currentThread(), breaches::add);
+        built[0].contains(ModelElementId.fromString("lib"));
+        assertTrue(breaches.isEmpty(), "the owner's first access after a hand-over was reported: " + breaches);
+    }
+
     // --- the sequence ---------------------------------------------------------------------------------------
 
     /**

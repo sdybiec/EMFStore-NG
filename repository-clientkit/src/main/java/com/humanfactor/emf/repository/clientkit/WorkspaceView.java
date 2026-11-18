@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.clientkit;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.workspace.ProjectProjection;
 import com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle;
 import com.humanfactor.emf.repository.client.workspace.ServerInfo;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
@@ -45,6 +46,14 @@ public final class WorkspaceView {
     /** Build a model rooted at a managed store under {@code root} (the Eclipse instance area — drill-down §8). */
     public static WorkspaceView atRoot(Path root) {
         return new WorkspaceView(WorkspaceLocator.atRoot(root));
+    }
+
+    /**
+     * Sets what project spaces opened from now on hold, for a host that keeps a space's state in a form of its own
+     * (a live EMF model); see {@link ProjectProjection}. Spaces already open are not affected.
+     */
+    public void useProjection(ProjectProjection projection) {
+        locator.useProjection(projection);
     }
 
     // --- lifecycle ---

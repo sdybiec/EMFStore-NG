@@ -215,9 +215,14 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
     }
 
     @Override public ProjectSpace open(ProjectSpaceHandle handle) {
+        return open(handle, ProjectProjection.NEUTRAL);
+    }
+
+    @Override public ProjectSpace open(ProjectSpaceHandle handle, ProjectProjection projection) {
         Project base = readSnapshot(handle.stateKey()).orElseThrow(() -> new IllegalStateException(
                 "no state.snap for " + handle.localName() + "; an offline open requires a materialized "
                         + "snapshot (check the project out online first)"));
-        return ProjectSpace.recover(Path.of(handle.stateKey()), base); // replays pending.log onto the base
+        // Projected before the replay, so the pending log replays onto the form the space keeps (ProjectProjection).
+        return ProjectSpace.recover(Path.of(handle.stateKey()), projection.project(base));
     }
 }

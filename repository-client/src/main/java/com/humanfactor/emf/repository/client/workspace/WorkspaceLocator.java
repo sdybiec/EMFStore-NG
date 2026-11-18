@@ -13,8 +13,17 @@ import java.util.List;
 public final class WorkspaceLocator {
 
     private final WorkspaceStore store;
+    private volatile ProjectProjection projection = ProjectProjection.NEUTRAL;
 
     public WorkspaceLocator(WorkspaceStore store) { this.store = store; }
+
+    /**
+     * Sets what spaces opened from now on hold (see {@link ProjectProjection}); null restores the neutral projection.
+     * A space already open keeps the project it opened with.
+     */
+    public void useProjection(ProjectProjection projection) {
+        this.projection = projection == null ? ProjectProjection.NEUTRAL : projection;
+    }
 
     public static WorkspaceLocator atRoot(Path root) {
         return new WorkspaceLocator(new FilesystemWorkspaceStore(root));
@@ -29,8 +38,16 @@ public final class WorkspaceLocator {
     /** Reload the registry from disk after a crash (spec §5.3). */
     public Workspace recover() { return store.load(); }
 
-    /** Materialize a handle offline: base snapshot + replayed pending (spec §5.3). */
-    public ProjectSpace open(ProjectSpaceHandle handle) { return store.open(handle); }
+    /**
+     * Materialize a handle offline: base snapshot + replayed pending (spec §5.3), through the current projection, which
+     * is told once the space is complete.
+     */
+    public ProjectSpace open(ProjectSpaceHandle handle) {
+        ProjectProjection current = projection; // one projection per open, even if it is replaced meanwhile
+        ProjectSpace space = store.open(handle, current);
+        current.opened(space);
+        return space;
+    }
 
     /** Mints the opaque key for one replica's slot under the managed store (spec §5.1). */
     public String projectSlot(String projectId, String localName) {
