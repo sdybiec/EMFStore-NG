@@ -37641,3 +37641,42 @@ not settle it. The alternative is a binding `forget` that resets to the inert st
 raise, not one to make in a check. None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 13 ledger entries ago.
+
+## 2026-11-18 — `forget` is a binding verb, and it empties the display
+
+The previous entry pinned what a binding showed after `facade.forget()`: the deleted workspace, which no `refresh`
+could change, because every engine read now fails. That was raised as a product question, and the answer was to make
+`forget` a binding verb that resets the display. All three bindings have it: `useWorkspace` in React and Vue, and
+`workspaceStore` in Svelte.
+
+**It does not go through `run()`, on purpose.** Every other verb refreshes afterwards, and a refresh after a forget
+can only fail, which would turn a successful forget into a rejected verb. That was the original reason it stayed off
+the bindings. On success it resets `project`, `pending`, `hasPending` and `baseVersion` to the inert state. On failure
+it sets `error`, re-reads best-effort and rethrows, like the other verbs. `busy` is set for the duration.
+
+**A read in flight can no longer repaint the deleted workspace.** Reads do not take the engine's write lock, so a
+`refresh` started before the forget can resolve after the reset. The reset therefore bumps the generation counter that
+React and Vue already used to drop reads for a replaced facade. Svelte had no such counter and gained one; its reset
+applies whether or not anyone is subscribed, because a re-read on the next subscribe would only fail.
+
+**Tests.** Three in each binding's suite: the reset; a failed forget keeping the display and setting `error`; and a
+read held open across the forget, released after it, that must not repaint. In the real browser, the after-forget
+check in `run-adapters-live` flipped from "NOT told: still shows the deleted workspace" to "forget through the binding
+empties the display, and a refresh after it rejects without repainting". The scenario now forgets through each
+binding. The tier stays at 27 checks, so no count moved.
+
+**Falsified from a local commit, each reverted from `HEAD`.**
+
+- With React's reset removed, in the real browser, only React's after-forget check failed; 26 passed.
+- With the generation bump removed from all three bindings, only the late-read unit test failed, in each suite. That
+  is the only test that can see the guard.
+
+**Verified:** React 20, Svelte 22 and Vue 22 tests, all three typecheck. `run-adapters-live` 27/27 in real Chromium.
+The dists were rebuilt and `staleArtifacts` printed `[]`. Through the runner, `web-ci` passed 19 of 19 checks and
+`browser-e2e` 17 of 17, nothing skipped. The READMEs list `forget` and say how it differs.
+
+**What this cannot say.** The late-read guard is proven only in the unit suites, where the test can hold a read open.
+No browser tier can reproduce that interleaving on demand. `facade.forget()` called directly still leaves a binding
+showing the deleted workspace; the bindings cannot observe a call they do not make. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 14 ledger entries ago.

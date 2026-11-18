@@ -40,6 +40,12 @@ export interface UseWorkspaceResult<P = unknown> {
   /** Opens the local workspace at a past `version` (refused if one already exists here), then refreshes. */
   checkoutVersion: (version: string) => Promise<{ version: string }>;
   /**
+   * Deletes the local workspace (pending log and snapshot) and resets the display to empty: no project, nothing
+   * pending, no base version. Unlike every other verb it does not refresh afterwards, because there is nothing left to
+   * read. A later `checkout`/`checkoutVersion` opens a workspace again. On failure the display is re-read and kept.
+   */
+  forget: () => Promise<void>;
+  /**
    * Re-reads the working state from the engine. It does **not** pull a remote commit: for auto-update from a
    * version event, call {@link UseWorkspaceResult.update}.
    */
@@ -50,7 +56,7 @@ export interface UseWorkspaceResult<P = unknown> {
  * Binds a {@link WorkspaceFacade} — the offline engine's per-project editing surface, running in a Web Worker (ADR 0015
  * phase 4) — to React state. It exposes the working state (`project` / `pending` / `hasPending` / `baseVersion`)
  * reactively and the SDK edit verbs (`edit` / `update` / `commit` / `commitWithRebase` / `sync` / `resolve` /
- * `mergeFrom` / `revert` / `checkoutVersion`), each of which runs the facade call and then re-reads the working state so the component re-renders. This is the offline-editing counterpart
+ * `mergeFrom` / `revert` / `checkoutVersion` / `forget`), each of which runs the facade call and then re-reads the working state so the component re-renders. This is the offline-editing counterpart
  * to the online {@link useProjects} / {@link useVersionEvents} hooks.
  *
  * Pass `null` (e.g. before the workspace is opened) to hold an empty, inert binding. The hook does **not** open the
@@ -59,6 +65,11 @@ export interface UseWorkspaceResult<P = unknown> {
  * refreshes. `refresh` alone only re-reads the engine, which a remote commit has not moved; that advice used to be
  * written here as "refresh (or update)", and all three example apps followed it and never showed a remote commit in
  * their editor.
+ *
+ * <p>`forget` resets the display instead of refreshing it. It was left off the bindings at first, because a refresh after
+ * it fails (the workspace is gone), and calling it on the facade left every binding showing the deleted workspace,
+ * with a refresh unable to change that. A read that started before the forget and lands after it is discarded, so it
+ * cannot repaint what was deleted.
  *
  * <p>A verb that **fails** is refreshed too. `sync` and `commitWithRebase` can merge the server's changes into the workspace and
  * then reject (the commit after the merge hits a newer head, or the network drops), and refreshing only on success left the
@@ -130,6 +141,27 @@ export function useWorkspace<P = unknown>(facade: WorkspaceFacade | null): UseWo
   );
   const revert = useCallback(() => run(() => facade!.revert()), [run, facade]);
   const checkoutVersion = useCallback((version: string) => run(() => facade!.checkoutVersion(version)), [run, facade]);
+  const forget = useCallback(async (): Promise<void> => {
+    let gen = generation.current;
+    setBusy(true);
+    setError(null);
+    try {
+      await facade!.forget();
+      // Discard any read still in flight from before the forget: landing now, it would repaint the deleted workspace.
+      generation.current += 1;
+      gen = generation.current;
+      setProject(null);
+      setPending([]);
+      setHasPending(false);
+      setBaseVersion(null);
+    } catch (err) {
+      if (gen === generation.current) setError(err);
+      await refresh().catch(() => undefined); // the forget may have got part-way; show what is actually there
+      throw err;
+    } finally {
+      if (gen === generation.current) setBusy(false);
+    }
+  }, [facade, refresh]);
 
   useEffect(() => {
     generation.current += 1;
@@ -147,6 +179,6 @@ export function useWorkspace<P = unknown>(facade: WorkspaceFacade | null): UseWo
 
   return {
     project, pending, hasPending, baseVersion, busy, error,
-    edit, update, commit, commitWithRebase, sync, resolve, mergeFrom, revert, checkoutVersion, refresh,
+    edit, update, commit, commitWithRebase, sync, resolve, mergeFrom, revert, checkoutVersion, forget, refresh,
   };
 }

@@ -22,8 +22,9 @@ import { createRoot } from "../../vellum-react-web/node_modules/react-dom/client
  * <ol>
  *   <li>checkout → edit → commit, asserting the binding tracked each step and the live head advanced;</li>
  *   <li>edit → {@code revert}, asserting the binding shows the committed state again with nothing pending;</li>
- *   <li>{@code forget} (on the facade, which the bindings deliberately do not wrap), read straight away: the binding
- *       is not told, so it still shows the deleted workspace, and a {@code refresh} rejects without changing that;</li>
+ *   <li>{@code forget} through the binding, read straight away: the display is empty, and a {@code refresh} rejects
+ *       ("workspace not opened") without repainting anything. Until {@code forget} was a binding verb, an app called
+ *       it on the facade and every binding went on showing the deleted workspace;</li>
  *   <li>{@code checkoutVersion} back to the shared version, asserting the binding shows that past state;</li>
  *   <li>{@code checkoutVersion} again over the workspace that now exists, which the host refuses, asserting the
  *       binding surfaces the refusal and still shows the past state.</li>
@@ -115,6 +116,7 @@ interface Bound {
   commitWithRebase(message: string): Promise<any>;
   revert(): Promise<void>;
   checkoutVersion(version: string): Promise<{ version: string }>;
+  forget(): Promise<void>;
   /** Resolves once the framework has applied the binding's latest state (a no-op where reads are synchronous). */
   settle(): Promise<void>;
   dispose(): void;
@@ -157,12 +159,10 @@ async function scenario(cfg: AdapterConfig, bind: (facade: WorkspaceFacade) => B
     await b.settle();
     const afterRevert = snapshot(b);
 
-    // checkoutVersion: the host refuses it over an existing workspace, so forget first. `forget` is on the facade,
-    // not the binding: the bindings leave it unwrapped because a refresh after it would read a workspace that is gone.
-    await facade.forget();
-    // Read the binding straight away. It is not told about a forget, so it still holds its last read; and a refresh
-    // cannot replace that, because every engine read now fails ("workspace not opened"). Recorded as it is, so the
-    // check states the contract an app relies on: after forget, hand the binding a new facade or null.
+    // checkoutVersion: the host refuses it over an existing workspace, so forget first, through the binding. Read it
+    // straight away: the display must be empty, and a refresh must not repaint anything, because every engine read
+    // now fails ("workspace not opened").
+    await b.forget();
     await b.settle();
     const afterForget = snapshot(b);
     let forgetRefresh: string | null = null;
@@ -215,6 +215,7 @@ w.runSvelte = (cfg) =>
       commitWithRebase: (m) => store.commitWithRebase(m),
       revert: store.revert,
       checkoutVersion: store.checkoutVersion,
+      forget: store.forget,
       settle: async () => {},
       dispose: unsub,
     };
@@ -237,6 +238,7 @@ w.runVue = (cfg) =>
       commitWithRebase: (m) => ws.commitWithRebase(m),
       revert: ws.revert,
       checkoutVersion: ws.checkoutVersion,
+      forget: ws.forget,
       settle: async () => {},
       dispose: () => {},
     };
@@ -272,6 +274,7 @@ w.runReact = (cfg) =>
       commitWithRebase: (m) => call((h) => h.commitWithRebase(m))(),
       revert: call((h) => h.revert()),
       checkoutVersion: (v) => call((h) => h.checkoutVersion(v))(),
+      forget: call((h) => h.forget()),
       settle: async () => {
         let last = -1;
         for (let i = 0; i < 300; i++) {

@@ -481,6 +481,69 @@ describe("workspaceStore", () => {
     unsub();
   });
 
+  it("forget deletes the workspace and resets the display to empty", async () => {
+    const facade = Object.assign(new FakeFacade(), {
+      async forget(): Promise<void> {},
+    });
+    const store = workspaceStore(asFacade(facade));
+    const unsub = store.subscribe(() => {});
+    await waitFor(() => get(store).baseVersion !== null);
+    await store.edit([{ op: "a" }]);
+    await store.forget();
+    const s = get(store);
+    expect(s.project).toBeNull();
+    expect(s.baseVersion).toBeNull();
+    expect(s.pending).toEqual([]);
+    expect(s.hasPending).toBe(false);
+    expect(s.error).toBeNull();
+    expect(s.busy).toBe(false);
+    unsub();
+  });
+
+  it("a forget that fails keeps the display and surfaces the error", async () => {
+    const facade = Object.assign(new FakeFacade(), {
+      async forget(): Promise<void> {
+        throw new Error("forget failed");
+      },
+    });
+    const store = workspaceStore(asFacade(facade));
+    const unsub = store.subscribe(() => {});
+    await waitFor(() => get(store).baseVersion !== null);
+    await expect(store.forget()).rejects.toThrow("forget failed");
+    expect(get(store).baseVersion).toBe("v0");
+    expect(get(store).error).toBeInstanceOf(Error);
+    expect(get(store).busy).toBe(false);
+    unsub();
+  });
+
+  it("a read that started before forget cannot repaint the deleted workspace", async () => {
+    // A read the test holds open: started before the forget, released after it.
+    let release: (() => void) | null = null;
+    const facade = Object.assign(new FakeFacade(), {
+      forgotten: false,
+      async forget(): Promise<void> {
+        facade.forgotten = true;
+      },
+    });
+    const realProject = facade.project.bind(facade);
+    const gate = () => {
+      facade.project = (() => new Promise((resolve) => {
+        release = () => resolve(realProject());
+      })) as typeof facade.project;
+    };
+    const store = workspaceStore(asFacade(facade));
+    const unsub = store.subscribe(() => {});
+    await waitFor(() => get(store).baseVersion !== null);
+    gate();
+    const late = store.refresh(); // in flight, held at project()
+    await store.forget();
+    release!();
+    await late;
+    expect(get(store).project).toBeNull();
+    expect(get(store).baseVersion).toBeNull();
+    unsub();
+  });
+
   it("refresh re-reads without a mutation (it does not pull a remote commit: that is update)", async () => {
     const facade = new FakeFacade();
     const store = workspaceStore(asFacade(facade));

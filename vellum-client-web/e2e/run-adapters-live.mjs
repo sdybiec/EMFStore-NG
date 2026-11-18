@@ -51,8 +51,8 @@ const result = await runHarness({
 
 /** One binding's nine checks. The first five: it read the checkout, tracked the pending edit, cleared it on commit, and
  *  the live head advanced with the edited value — the offline-editing loop driven through the binding's reactive
- *  surface. The last four: `revert`; what the binding shows right after `forget`, which it is not told about; and
- *  `checkoutVersion` through the binding, including after the host refuses a checkout over an existing workspace. */
+ *  surface. The last four: `revert`; `forget`, after which the display is empty; and `checkoutVersion`, including
+ *  after the host refuses a checkout over an existing workspace — all through the binding. */
 function checksFor(label, r, value) {
   return [
     [`${label}: the binding read the checked-out base (== shared version, no pending)`,
@@ -68,11 +68,11 @@ function checksFor(label, r, value) {
     [`${label}: revert through the binding discarded the edit and the binding shows the committed state, nothing pending`,
       r?.beforeRevert?.pending === 1 && r?.afterRevert?.pending === 0 && r?.afterRevert?.hasPending === false
         && r?.afterRevert?.baseVersion === r?.afterCommit?.baseVersion && r?.afterRevert?.title === value],
-    [`${label}: right after forget the binding is NOT told: it still shows the deleted workspace, and a refresh rejects ("workspace not opened") leaving that display and no error`,
-      // The bindings leave forget unwrapped, so this is the contract an app relies on: after forget, hand the binding
-      // a new facade or null. If forget ever becomes a binding verb that resets the display, this check changes.
-      r?.afterForget?.baseVersion === r?.afterCommit?.baseVersion && r?.afterForget?.title === value
-        && r?.afterForget?.pending === 0 && r?.afterForget?.error === null
+    [`${label}: forget through the binding empties the display, and a refresh after it rejects ("workspace not opened") without repainting the deleted workspace`,
+      // This check read the opposite until forget became a binding verb: a forget on the facade left every binding
+      // showing the deleted workspace (base, title, no error), and a refresh could not change it.
+      r?.afterForget?.baseVersion === null && r?.afterForget?.title === undefined
+        && r?.afterForget?.pending === 0 && r?.afterForget?.hasPending === false && r?.afterForget?.error === null
         && typeof r?.forgetRefresh === "string" && /workspace not opened/.test(r.forgetRefresh)
         && JSON.stringify(r?.afterForgetRefresh) === JSON.stringify(r?.afterForget)],
     [`${label}: checkoutVersion through the binding opened the shared version and the binding shows that past state`,

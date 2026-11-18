@@ -40,6 +40,12 @@ export interface UseWorkspace<P = unknown> {
   revert: () => Promise<void>;
   /** Opens the local workspace at a past `version` (refused if one already exists here), then refreshes. */
   checkoutVersion: (version: string) => Promise<{ version: string }>;
+  /**
+   * Deletes the local workspace (pending log and snapshot) and resets the display to empty: no project, nothing
+   * pending, no base version. Unlike every other verb it does not refresh afterwards, because there is nothing left to
+   * read. A later `checkout`/`checkoutVersion` opens a workspace again. On failure the display is re-read and kept.
+   */
+  forget: () => Promise<void>;
   /** Re-reads the working state from the engine. It does **not** pull a remote commit: for auto-update, call `update`. */
   refresh: () => Promise<void>;
 }
@@ -48,7 +54,7 @@ export interface UseWorkspace<P = unknown> {
  * Binds a {@link WorkspaceFacade} — the offline engine's per-project editing surface, running in a Web Worker (ADR 0015
  * phase 4) — to Vue refs. It exposes the working state (`project` / `pending` / `hasPending` / `baseVersion`) reactively
  * and the SDK edit verbs (`edit` / `update` / `commit` / `commitWithRebase` / `sync` / `resolve` / `mergeFrom` /
- * `revert` / `checkoutVersion`), each of which runs the facade call and then re-reads the working state so the refs update. The Vue-composable counterpart of `@vellum/react`'s
+ * `revert` / `checkoutVersion` / `forget`), each of which runs the facade call and then re-reads the working state so the refs update. The Vue-composable counterpart of `@vellum/react`'s
  * `useWorkspace` / `@vellum/svelte`'s `workspaceStore`, and the offline-editing sibling of {@link useProjects} /
  * {@link usePresence}.
  *
@@ -60,6 +66,11 @@ export interface UseWorkspace<P = unknown> {
  * then refreshes. `refresh` alone only re-reads the engine, which a remote commit has not moved; that advice used to be
  * written here as "refresh (or update)", and all three example apps followed it and never showed a remote commit in
  * their editor.
+ *
+ * <p>`forget` resets the display instead of refreshing it. It was left off the bindings at first, because a refresh after
+ * it fails (the workspace is gone), and calling it on the facade left every binding showing the deleted workspace,
+ * with a refresh unable to change that. A read that started before the forget and lands after it is discarded, so it
+ * cannot repaint what was deleted.
  *
  * <p>A verb that **fails** is refreshed too. `sync` and `commitWithRebase` can merge the server's changes into the
  * workspace and then reject (the commit after the merge hits a newer head, or the network drops), and refreshing only
@@ -110,6 +121,29 @@ export function useWorkspace<P = unknown>(facade: MaybeRefOrGetter<WorkspaceFaca
     }
   }
 
+  async function forget(): Promise<void> {
+    const f = toValue(facade);
+    if (!f) throw new Error("useWorkspace: no workspace — pass an opened WorkspaceFacade");
+    let gen = generation;
+    busy.value = true;
+    error.value = null;
+    try {
+      await f.forget();
+      generation += 1; // discard any read still in flight from before the forget
+      gen = generation;
+      project.value = null;
+      pending.value = [];
+      hasPending.value = false;
+      baseVersion.value = null;
+    } catch (err) {
+      if (gen === generation) error.value = err;
+      await refresh().catch(() => undefined); // the forget may have got part-way; show what is actually there
+      throw err;
+    } finally {
+      if (gen === generation) busy.value = false;
+    }
+  }
+
   watch(
     () => toValue(facade),
     (f, _old, onCleanup) => {
@@ -145,5 +179,6 @@ export function useWorkspace<P = unknown>(facade: MaybeRefOrGetter<WorkspaceFaca
     mergeFrom: (branch, policy, message) => run((f) => f.mergeFrom(branch, policy, message)),
     revert: () => run((f) => f.revert()),
     checkoutVersion: (version) => run((f) => f.checkoutVersion(version)),
+    forget,
   };
 }
