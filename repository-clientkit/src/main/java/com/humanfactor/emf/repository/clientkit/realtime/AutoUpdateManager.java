@@ -153,6 +153,16 @@ public final class AutoUpdateManager implements AutoCloseable {
         watches.clear();
     }
 
+    /**
+     * Whether {@code projectId} has a live watch: its space is open and its subscription is connected, so a commit
+     * made from now on reaches it. Watches are set up off the writer loop after a {@link #resync()}, and an
+     * {@link AutoUpdater} does not catch up on commits made before it subscribed, so a caller that wants a remote
+     * commit to be seen (a test playing the other client, a host showing "live") waits for this first. Read-only.
+     */
+    public boolean isWatching(String projectId) {
+        return watches.containsKey(projectId);
+    }
+
     /** Re-attempt a deferred auto-update for one project if the admission gate has since opened. Writer loop. */
     public void retryDeferred(String projectId) {
         Watch watch = watches.get(projectId);

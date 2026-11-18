@@ -4708,6 +4708,7 @@ public interface com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateLis
 public final class com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateManager implements java.lang.AutoCloseable {
   public com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateManager(com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateManager$WorldSource, com.vellum.ui.host.UiExecutor, com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateReactions, com.humanfactor.emf.repository.clientkit.realtime.ConflictResolution, com.humanfactor.emf.repository.clientkit.realtime.ConflictStatus);
   public synchronized void resync();
+  public boolean isWatching(java.lang.String);
   public void retryDeferred(java.lang.String);
   public void retryDeferredAll();
   public synchronized void close();

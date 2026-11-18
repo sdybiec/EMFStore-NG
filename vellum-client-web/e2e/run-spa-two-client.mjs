@@ -21,7 +21,7 @@
  */
 import { chromium } from "playwright";
 import { resolveHeadlessShell, startServer } from "./harness.mjs";
-import { forEachApp, prepareApps } from "./spa-apps.mjs";
+import { forEachApp, prepareApps, versionWord } from "./spa-apps.mjs";
 import { VellumClient } from "../dist/index.js";
 import { assertDeclaredCount } from "../declared-count.mjs";
 
@@ -42,7 +42,6 @@ const BASE = {
 };
 const PROJECT = "spa-two-client";
 const BRANCH = "trunk"; // the server's default branch (Branch.DEFAULT), where a shared project lands
-const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** One app's scenario: a fresh server serving that app; client A commits, client B must follow without a reload. */
 async function runApp(browser, app) {
@@ -109,9 +108,9 @@ async function runApp(browser, app) {
 
     // Client B — untouched — must auto-update: its SSE stream delivers A's commit, so its History shows "latest <head>"
     // and its Head field re-fetches to that version. No reload, no interaction on B.
-    await b.page.getByText(new RegExp("latest\\s+" + escapeRegExp(head))).waitFor({ timeout: 20000 });
+    await b.page.getByText(versionWord(head, "latest")).waitFor({ timeout: 20000 });
     result.bHistoryLatest = true;
-    await b.page.locator(".rubric").getByText(head, { exact: false }).first().waitFor({ timeout: 20000 });
+    await b.page.locator(".rubric").getByText(versionWord(head)).first().waitFor({ timeout: 20000 });
     result.bHeadAfter = await b.page.locator(".rubric").innerText().catch(() => "");
 
     // B's OFFLINE EDITOR must follow too, and it is a different claim from the two above. History and Head are online
@@ -119,7 +118,7 @@ async function runApp(browser, app) {
     // app runs `update`. This runner checked only the online panels, and passed while all three example apps' editors
     // called `refresh` on the event and stayed at the old base: a probe added here read B's editor at `base v0`, value
     // `orig`, five seconds after its History showed v1. Recorded rather than thrown, so every check still prints.
-    result.bEditorBase = await b.page.locator(".editor h3").getByText(new RegExp("base\\s+" + escapeRegExp(head)))
+    result.bEditorBase = await b.page.locator(".editor h3").getByText(versionWord(head, "base"))
       .waitFor({ timeout: 20000 }).then(() => true, () => false);
     result.bEditorValue = await b.page.getByLabel("New value").inputValue().catch(() => null);
   } finally {
@@ -144,7 +143,7 @@ const checks = apps.flatMap(({ label }) => {
     [`${label}: the live server head advanced past the seeded version (client A's UI commit)`, !!result.head && result.head !== result.sharedVersion],
     [`${label}: the committed head carries client A's edited value`, result.title === "edited-by-A"],
     [`${label}: client B auto-updated live: its History shows A's committed version (SSE, no reload)`, result.bHistoryLatest === true],
-    [`${label}: client B's Head field re-fetched to A's committed version`, typeof result.bHeadAfter === "string" && !!result.head && result.bHeadAfter.includes(result.head)],
+    [`${label}: client B's Head field re-fetched to A's committed version`, typeof result.bHeadAfter === "string" && !!result.head && versionWord(result.head).test(result.bHeadAfter)],
     [`${label}: client B's OFFLINE EDITOR pulled A's commit: its engine's base is A's version, not only the online panels`, result.bEditorBase === true],
     [`${label}: client B's offline editor shows A's edited value`, result.bEditorValue === "edited-by-A"],
   ];

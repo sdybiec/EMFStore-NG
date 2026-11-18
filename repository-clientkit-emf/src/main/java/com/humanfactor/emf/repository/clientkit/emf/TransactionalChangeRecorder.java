@@ -134,7 +134,12 @@ public final class TransactionalChangeRecorder implements ChangeRecorder {
         ProjectSpace space = projectSpace.get();
         if (!EmfProject.writesThrough(space, resource)) {
             // A copy of the space's project: the transaction changed only the copy, so the space needs it too. The
-            // same rule as the other two recorders; see NotificationChangeRecorder#recordsOverACopy.
+            // same rule as the other two recorders; see NotificationChangeRecorder#recordsOverACopy. A stale copy's
+            // batch is refused, not applied: thrown to the caller's listener, with nothing applied or recorded.
+            StaleEditException stale = StaleEdits.check(grouped, space.project());
+            if (stale != null) {
+                throw stale;
+            }
             grouped.apply(space.project());
         }
         space.record(grouped);

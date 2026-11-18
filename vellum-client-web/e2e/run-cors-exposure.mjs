@@ -56,6 +56,13 @@ const b = r.fromBrowser ?? {};
 const w = r.onTheWire ?? {};
 const a = b.admin ?? {};
 const aw = r.adminOnTheWire ?? {};
+/**
+ * Whether an `Access-Control-Expose-Headers` value names `header` as one of its entries. These checks used
+ * `list.includes(header)`, a substring search: "X-Correlation-Id" passed against a list naming only
+ * "X-Correlation-Id-Extra". The comparison stays case-sensitive, as it was, so this accepts only what the substring
+ * search accepted.
+ */
+const exposes = (list, header) => (list ?? "").split(",").some((entry) => entry.trim() === header);
 const checks = [
   // The cross-origin GET happened at all: the preflight was answered and the Origin allow-listed.
   ["a cross-origin GET with a custom header completes", b.status === 200],
@@ -76,7 +83,7 @@ const checks = [
   ["the server echoed this exact origin rather than a wildcard", w.allowOrigin === r.origin && !!r.origin],
   ["the expose list names the residency trio the server sends on a 451",
     ["X-Vellum-Residency-Tenant", "X-Vellum-Residency-Pinned-Region", "X-Vellum-Residency-Node-Region"]
-      .every((h) => (w.exposeList ?? "").includes(h))],
+      .every((h) => exposes(w.exposeList, h))],
 
   // The operator port, a third origin. Until the launcher handed it the allowlist it granted none, so every
   // line below was unreachable on a launched node while two tests covered it -- one checking the parse, one
@@ -89,7 +96,7 @@ const checks = [
   ["a header it sends and does not expose is hidden from the browser",
     a.vary === null && (a.status === 200 || a.status === 401)],
   ["the admin port granted this origin on the wire", aw.allowOrigin === r.origin && !!r.origin],
-  ["its expose list names the one header it sends", (aw.exposeList ?? "").includes("X-Correlation-Id")],
+  ["its expose list names the one header it sends", exposes(aw.exposeList, "X-Correlation-Id")],
   ["that hidden header is present on the wire to a non-browser caller", aw.vary === "Origin"],
 ];
 

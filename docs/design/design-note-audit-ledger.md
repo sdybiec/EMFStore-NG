@@ -37951,3 +37951,384 @@ arrived later than 3 s. The two-client tier's `base\s+v1` regex still has no wor
 "base v11"; that is noted, not fixed here. None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 19 ledger entries ago.
+
+## 2026-11-18 — The two-client tier matches versions as whole words
+
+The previous entry noted, without fixing it, that `run-spa-two-client.mjs` matched B's editor heading with `base\s+v1`
+and no word boundary, so "base v11" satisfied it. All four of its version matches were substrings:
+
+- History's "latest <head>";
+- the wait on the Head field;
+- B's editor heading;
+- the check that the Head field shows A's version, which used `String.includes`.
+
+They now go through one helper, `versionWord(version, prefix?)`. It bounds the version on both sides and the prefix
+on the left. The class of defect it guards against is real: the conflict tier had just found Vue's editor heading
+reading "base v01 pending", a version run into the next word.
+
+**Checked as patterns, then in the browser.** Against sample strings, the old matching accepted "base v11 pending",
+"latest v10" and "Head v12" as `v1`; the helper rejects all three and still accepts "base v1", "base v1 1 pending",
+"latest v1 by e2e" and "Head v1". In the browser, from a local commit, the Svelte editor's heading was injected to
+run its version into a trailing "1", reading "base v11" for v1:
+
+- the fixed runner failed exactly Svelte's offline-editor check, and 20 passed;
+- the previous runner, restored from the parent commit under a temporary name and run against the same injection,
+  passed all 21 checks. Its only failure was its declared-count step refusing the temporary file name, which the map
+  does not list.
+
+The temporary runner was deleted, the injection reverted from `HEAD`, and the Svelte app's `dist` rebuilt from the
+clean tree, with no injected text left in it.
+
+**Verified:** `run-spa-two-client` 21/21 in real Chromium, all three apps. `web-ci` passed 19 of 19 checks through
+the runner. `staleArtifacts` printed `[]`. The docs-tagged tests passed. No count moved, so the map, the total and
+the falsification row are unchanged.
+
+**What this cannot say.** The other SPA tiers already bounded their version matches (`\b` in server-UI and conflict);
+a search of `e2e/` for unbounded version patterns found no others, but a search only finds the shapes it was written
+for. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 20 ledger entries ago.
+
+## 2026-11-18 — Every SPA tier's version match is bounded on both sides, by one shared helper
+
+**A correction to the previous entry first.** It said the other SPA tiers "already bounded their version matches
+(`\b` in server-UI and conflict)". That was true only of the right-hand side of two checks:
+
+- the server-UI tier's `fresh` read was `base\s+${head}\b`, with "base" unbounded on the left, so "database v1" or
+  "rebase v1" passed for v1. `head` was also unescaped;
+- the conflict tier's wait for B's heading, `"base\\s+" + aHead`, had no bound after the version at all. Its check
+  (`at`) did have one, so a "v11" heading could end the wait early but not pass the check.
+
+Each tier had written its own version match and each left a different side open. The two-client tier's `versionWord`
+now lives in `e2e/spa-apps.mjs`, which all three runners already import. It bounds the prefix on the left and the
+version on both sides, escapes both, and matches nothing for a version that is not a string. That last case is the
+scenario that failed before reading a head; it previously became the literal text "undefined". All five version
+matches in the three runners go through it, and the two local copies of `escapeRegExp` are gone.
+
+**Checked as patterns, then in the browser.** Eleven sample strings, including "database v1", "rebase v1",
+"base v11", "Head v12" and an undefined version, all matched as intended. In the browser, from a local commit, the
+Svelte editor's heading was injected to read "· database <version>":
+
+- the new server-UI runner failed exactly Svelte's five "reopens fresh at the server head" checks, and the other 31
+  passed;
+- the previous runner, restored from the parent commit under a temporary name, passed all 36 checks. Its only
+  failure was the declared-count step refusing the temporary name.
+
+The injection was reverted from `HEAD`, the temporary runner deleted, and the Svelte `dist` rebuilt from the clean
+tree.
+
+**Verified:**
+- server-UI 36/36, conflict 42/42 and two-client 21/21 in real Chromium, all three apps;
+- `staleArtifacts` printed `[]`;
+- no count moved, so the map is unchanged.
+
+**What this cannot say.**
+- The conflict wait's new right bound was not falsified. The check after it was already bounded, so the only
+  observable difference is when the wait ends, not what the tier reports.
+- No app renders "database" or "v11" in these scenarios today; the injections simulate the defect class.
+- The search behind this entry covered `new RegExp`, `includes` and literal `latest|base|Head` patterns in `e2e/`.
+  The previous entry's search missed the conflict wait because it looked only for patterns with a `\b`, and this
+  one will equally miss any shape it was not written for.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 21 ledger entries ago.
+
+## 2026-11-18 — `versionWord` has a unit test, and each of its parts has been watched fail
+
+The previous entry moved `versionWord` into `e2e/spa-apps.mjs` and made all three SPA tiers read versions through
+it. That makes it a single point of failure the browser tiers cannot see. A regression in it loosens every tier at
+once, and every tier still passes, because the apps render well-formed headings today. The previous two entries
+proved the bounds by injecting malformed headings into an app; that is a one-off. Nothing ran it again.
+
+`vellum-client-web/test/version-word.test.ts` now does. It imports the helper the same way
+`stale-artifacts.test.ts` imports the harness: a dynamic `import` under `@ts-expect-error`. It runs in the client's
+own `test` tier, so in `web-ci`. Its six tests cover:
+
+- the shapes the apps render, including React's "base v1 1 pending";
+- the near-misses each tier once accepted: "base v11", Vue's "base v01 pending" for v0, "latest v10", "Head v12",
+  "database v1", "rebase v1";
+- versions run into the word before them, with and without a prefix;
+- literal matching of both version and prefix;
+- a missing version matching nothing, including the text "undefined".
+
+**Falsified, six ways, each reverted from `HEAD`.** Each injection failed exactly the one test written for it, and
+the other five passed:
+
+| Injected into `versionWord` | The test that failed |
+|---|---|
+| no `\b` after the version | rejects a longer version |
+| no `\b` before the prefix | rejects a longer prefix word |
+| no `\b` before a bare version | rejects a version run into the word before it |
+| prefix not escaped | matches literally |
+| version not escaped | matches literally |
+| `String(version)` instead of the non-string guard | matches nothing for a non-string |
+
+My first attempt at four of those six injected nothing: shell quoting doubled the backslashes, the anchor did not
+match, and the test passed against unchanged code. The script asserted that the anchor occurred once and said so,
+but the test ran anyway. Those four were redone from a script file with exact strings; the table records only the
+redone runs.
+
+**Not in the falsification manifest.** Its replay tool runs Maven subjects only, and every row is in a Java
+module. A vitest row would mean extending the tool, which is a separate decision. Until then these falsifications
+are this entry, like the client's other vitest falsifications.
+
+**Verified:** the new file passes 6/6; `typecheck` passes with it included. `web-ci` passed 19 of 19 checks, the
+client's own tier at 41 files and 534 tests.
+
+**What this cannot say.**
+- It tests the helper, not that the tiers call it. A tier that went back to a hand-written `RegExp` would pass
+  here. Only a search finds that, and today all five version matches in the three runners use the helper.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 22 ledger entries ago.
+
+## 2026-11-18 — A scan holds the SPA runners to `versionWord`
+
+The previous entry's "cannot say" was that `version-word.test.ts` tests the helper, not that the runners call it.
+`vellum-client-web/test/spa-runners-use-version-word.test.ts` closes that.
+
+**What it forbids, and why those three.** A runtime value can reach a page-text match in three ways. Every
+hand-written version match in these runners' history was one of them:
+
+- a pattern built at runtime (`new RegExp(…)`);
+- a Playwright text locator given a non-literal (`getByText(head)`, a substring match by default; also `getByLabel`,
+  `getByPlaceholder`, `getByTitle`, `getByAltText` and `hasText:`);
+- a string search for a non-literal (`includes`, `indexOf`, `startsWith`, `endsWith`, `search`, `match` and their
+  kin).
+
+The scan forbids all three in every `e2e/run-spa-*.mjs`, a list it derives rather than states. It also forbids a
+runner defining its own `versionWord`, and requires any runner that calls it to import it from `./spa-apps.mjs`.
+Comments are blanked first, so prose about a pattern is not read as one. The rule is deliberately broader than
+"version matches", because a scan cannot tell a version from any other runtime string. A runner that needs another
+non-literal match is a reason to widen the rule on purpose.
+
+**The first run fired on real code, and that widened the rule once.** The server-UI runner finds the Forget button
+with `` getByTitle(`Forget ${PROJECT}`) ``. It is not a defect: `PROJECT` is `const PROJECT = "spa-server-ui"`, and
+the other project in that scenario, "spa-second-project", does not contain the first as a substring. But it
+showed the rule was wrong about what counts as literal. A template whose every interpolation is a module constant
+that the same file defines as a string literal is now allowed. A runtime constant (`const APPS = prepareApps()`) is
+not, nor is any other variable, nor a constant the file does not define. Fixtures pin all four cases.
+
+**Falsified against the real history, not only fixtures.** Each runner's pre-fix source was put back in place from
+git and the scan run, one at a time, each reverted from `HEAD`:
+
+| Restored | The scan flagged |
+|---|---|
+| two-client before `e2e4a2f6` | the two `new RegExp` waits, `getByText(head)`, `bHeadAfter.includes(result.head)` |
+| two-client at `e2e4a2f6` | its own `versionWord`, and the `new RegExp` inside it |
+| conflict before `2d2a430c` | the wait's `new RegExp`, and the `at` check's |
+| server-UI before `2d2a430c` | the `fresh` check's `new RegExp` |
+| conflict importing `versionWord` from another module | the import assertion |
+
+Each time, only the restored runner's check failed, and the other seven tests passed. The nine historical lines
+are also fixtures in the test itself, so the detection is re-proven on every run, not just here.
+
+**Verified:** the scan passes 8/8 on the current runners; `typecheck` passes with it included. `web-ci` passed 19 of
+19 checks, the client's tier at 42 files and 542 tests. `staleArtifacts` printed `[]`.
+
+**What this cannot say.**
+- It is a text scan, not a parser. A match assembled somewhere it does not look is invisible to it: a pattern
+  built in a helper module the runners import, a `getByRole(…, { name: head })`, a version compared through a
+  variable holding a function. `getByRole` names are left out on purpose. Every one today is a project name or a
+  button label, and including them would have meant a second carve-out written before any case needed it.
+- It covers the SPA runners only. The other browser runners in `e2e/` are not held to it.
+- Its falsifications are in this entry, not the manifest, for the reason the previous entry gives.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 23 ledger entries ago.
+
+## 2026-11-18 — The version-match scan covers every browser runner, and found one real substring check
+
+The previous entry's scan held only the SPA runners to `versionWord`, and said so. It now covers every browser
+runner in `e2e/`: each `run-*.mjs`, and each `*.browser.ts` page a runner bundles into Chromium. Both lists are
+derived from the directory. It is renamed `browser-runners-use-version-word.test.ts` to match. Its floor names one
+SPA runner, one other runner and one page, so losing either kind fails rather than shrinking the scan silently.
+The shared modules are not runners and stay out: `harness.mjs`, `model-oracle.mjs`, and `spa-apps.mjs`, which
+defines the helper.
+
+**What the wider scan flagged, and what was done about each.** The probe ran the unchanged rules over every file
+first. Its output filter printed only multi-line findings, so it missed two single-finding files; the test run
+found them. In all:
+
+| Where | What | Outcome |
+|---|---|---|
+| `harness.mjs` | a directory name tested with `startsWith(prefix)` | not a runner; out of scope |
+| `run-multi-process.mjs` ×3 | `named(view).includes(leaver)`, on an array of user names | rewritten as `.some((user) => user === leaver)` |
+| `run-adapters-online.mjs` | `r.projects.includes(p)`, on a `string[]` | rewritten as `.some((id) => id === p)` |
+| `run-cors-exposure.mjs` | `(w.exposeList ?? "").includes(h)` on the raw header | **a real substring check**, tightened |
+
+The two array cases were exact membership tests already, and the rewrites are identical for strings. The scan
+cannot tell an array from a string, and a reader cannot easily tell them apart either. Writing `===` puts the
+exactness where both can see it, which beats a carve-out the scan could not check.
+
+**The CORS check was a real defect of the same class as the version matches, and the change was raised first.** It
+changes what two checks assert. "The expose list names the residency trio" and "its expose list names the one header
+it sends" searched the raw `Access-Control-Expose-Headers` string. So "X-Correlation-Id" passed against a list
+naming only "X-Correlation-Id-Extra". The second check had the same flaw with a literal argument, which the scan
+does not flag. The user chose exact tokens, case-sensitive as before. Both checks now go through
+`exposes(list, header)`, which splits on commas and compares trimmed entries with `===`. Anything it accepts, the
+old check accepted. The server's lists are clean, so nothing that passed before fails now.
+
+**Falsified, each reverted from `HEAD`:**
+
+- Scan, a non-SPA runner: `shown.includes(head)` added to `run-tags.mjs` failed exactly that file's check.
+- Scan, a page: a runtime `RegExp` added to `live-loop.browser.ts` failed exactly that file's check. My first attempt
+  used an anchor that occurred more than once in the file; the injection script refused it and the scan passed
+  against unchanged code. It was redone with a unique anchor, and only the redone run is recorded.
+- Scan, the real old code: `run-cors-exposure.mjs` restored from `01da59df` failed exactly that file's check.
+- The tightening, in Chromium: the runner's wire read of the admin port's expose list was injected to read
+  "X-Correlation-Id-Extra". The new runner failed exactly "its expose list names the one header it sends", and 14
+  passed. The previous runner, under a temporary name, passed all 15. Its only failure was the declared-count step
+  refusing that name.
+
+**Verified:**
+- the scan passes 31/31 on the current tree; `typecheck` passes;
+- in Chromium: `run-cors-exposure` 15/15, `run-adapters-online` 6/6, `run-multi-process` 22/22, the three runners
+  this change edits;
+- `web-ci` passed 19 of 19 checks, the client's tier at 42 files and 565 tests;
+- `staleArtifacts` printed `[]`.
+
+**What this cannot say.**
+- The full `browser-e2e` sweep was not run. Only the three edited runners ran in a browser; the others' sources
+  did not change, so the scan is the only new thing that reads them.
+- The case-insensitive half of the CORS question stays open by choice. A server that sent a lowercase header name
+  would fail these checks, as it did before.
+- The scan's limits from the previous entry still hold: it reads text, not code, and skips `getByRole` names.
+- None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 24 ledger entries ago.
+
+## 2026-11-18 — Slice 0 of the shared model: what an open editor does with a remote commit, stated before changing it
+
+The report: two workbenches share a model; one commits; the other's History view shows the new version, and its
+open editor keeps the old content. The target is Option C, where the editor and the project space share one model,
+so an applied update changes what is on screen with no reload. This entry is slice 0: tests that state what should
+happen, against the real product, before anything changes.
+
+**What the workbench test found, running every assertion plainly first.** `ARemoteCommitReachesTheOpenEditorTest`
+uses an in-process server with notifications, the workbench's own `AutoUpdateService`, the editor opened as a user
+opens it, and a second client committing over HTTP. No workbench test had driven a live update before: the other
+tests' servers have no notifications, and the one sync-conflict test turns realtime off.
+
+| Editor | Project | What happened |
+|---|---|---|
+| generated EXTLibrary | clean | the space has the commit; the editor never shows it. It is not a `WorkspaceViewEditor`, so it is never asked, and it read the model once, at open |
+| reflective | clean | shows the commit by rebuilding from the space: every object is replaced and the selection is lost |
+| either | an edit of its own pending | **the update does not apply at all.** The Merge Wizard opens |
+
+The third row was not predicted, and it changes the plan. The workbench's sync gateway detects conflicts with
+`AlwaysConflictDetection`, spec section 8.3's coarse default: any incoming change against any pending one. So a
+peer's commit to a different book becomes a conflict. `TheSyncConflictOpensTheMergeWizardTest` records this for
+Sync. This is its realtime consequence: while a user has uncommitted edits, nothing arrives live. Option C does not
+reach it. A live update under pending edits also needs finer conflict detection, which is not one of the slices
+proposed.
+
+My first two runs of the pending case waited 30 seconds for an update that could not apply, with a wizard left
+open. The test now asserts the wizard plainly, wraps the update that should have applied as a known gap, cancels,
+and checks that the editor's own edit survived.
+
+**`KnownGap`, because the gate cannot hold a red test.** A test that passes today would have to assert the defect,
+which lets a fix pass silently. `KnownGap.stillOpen(gap, closedBy, assertion)` states the desired assertion
+exactly and inverts only the verdict: it passes while the assertion fails, and once it passes it fails, naming the
+gap and the work expected to close it. Four gaps are wrapped, each naming a slice or the conflict-detection change.
+Two things keep it honest:
+- every wrapped check sits on plainly asserted facts: the update reached the space and recorded nothing, or the
+  wizard opened;
+- `KnownGapTest` pins both directions, and that an exception other than an assertion failure propagates rather
+  than reading as an open gap.
+
+**The kit half.** `AnAppliedUpdateAsksTheEditorsToFollowTest` drives the production `AutoUpdateManager` over SSE
+against a real workspace. After an applied update it asks for `refreshViews` then `reloadEditors`; after a conflict,
+`openMergeWizard` then those two. **No test anywhere had called `reloadEditors`**; the name appeared only in the
+published-API listing.
+
+**One accessor, public API.** `AutoUpdateManager.isWatching`, and `AutoUpdateService.isWatching` over it. An
+`AutoUpdater` does not catch up on commits made before it subscribed, so a test playing the other client must wait
+for the watch first. The published-API baseline gains that one line and loses nothing.
+
+**Falsified.** With the manager's `reloadEditors` call deleted, both kit tests failed, naming what was asked
+instead. In the workbench test, exactly the reflective clean case failed, on its plain content check. Reverted
+from `HEAD`, and the clientkit jar reinstalled.
+
+**Infrastructure, found in passing:**
+- The generated editor has no current viewer until a viewer pane gains focus. Under xvfb, with no window manager,
+  that is order-dependent, so one run passed the selection step and the next found a null viewer. The test forces
+  the workbench shell active, as the reorder test does.
+- A run that "exited 0" with four errors was my own trailing `echo`. Maven had exited 1, and `xvfb-run` propagates
+  exit codes, which I checked directly. CI is not affected.
+
+**Verified:**
+- the new workbench class 4/4 and `KnownGapTest` 3/3, inside the full workbench UI suite of 155 tests in one JVM;
+- `rcp-resolve` passed 4 of 4 checks;
+- the integration module: 1525 tests, one failure, which was the published-API guard and is now re-baselined. The
+  guard alone was re-run (8/8), not the whole module;
+- docs-tagged tests.
+
+**What this cannot say.**
+- The known gaps are observed on this container's xvfb. Selection and focus behave differently under a real window
+  manager, and none of it has run on Windows.
+- The tests do not cover a deferred update (admission "defer"), conflict resolution through Finish, Revert, or
+  editors in a second window.
+- The kit-level contract for "a remote change reaches the editor", proposed for this slice, was not written. Its
+  only implementer today would be `EmfWorkspaceProject`, which already passes. Its first real use is slice 1's
+  composite model, so it belongs there.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 25 ledger entries ago.
+
+## 2026-11-18 — A lost update, confirmed: an edit in an editor that never showed a remote commit overwrites it
+
+The previous entry found that the generated editor never shows a remote commit the project space has applied. That
+raised a worse possibility, recorded in the plan as unverified: a user editing that stale editor overwrites the
+peer's change without either of them being told. It is now tested, and it happens.
+
+**The sequence, every link real.** The test extends `ARemoteCommitReachesTheOpenEditorTest`:
+1. a peer retitles book b2 over HTTP, and the workbench's auto-update applies it to the space;
+2. this workbench's user retitles b2 in the open editor, through its own command stack;
+3. the user commits through the real Commit dialog.
+
+| Editor | What the editor showed | What the edit recorded it replaced | What the server holds afterwards |
+|---|---|---|---|
+| generated EXTLibrary | the old title, "b2" | "b2", while the space held the peer's title | **the user's title. The peer's is gone, and the dialog warned nobody** |
+| reflective (the control) | the peer's title | the peer's title | the user's title, overwritten knowingly |
+
+**Why, in two facts.** The generated editor edits a copy materialized when it opened, and nothing refreshes that
+copy, so its recorder writes the copy's old value into the operation. `AttributeOperation.apply` sets the new value
+without checking the old one. So the space takes the user's title over the peer's, and the commit is against a
+head that already contains the peer's change, so no conflict check applies.
+
+**Who it affects.** Any editor that does not follow an applied update: every generated editor, for any metamodel,
+and the reflective editor whenever it skips its rebuild. The skip happens with pending edits, which today never
+coincides with an applied update, because `AlwaysConflictDetection` turns every such update into a conflict. Finer
+detection would make that case reachable. That is why the plan's switch to it waits for the editors to write
+through.
+
+**Asserted how.** Plainly: the peer's title was in the space when the user edited. Then two known gaps for the
+generated editor:
+- the edit records the value the space held;
+- the user-level statement: a commit does not remove a remote change its author's editor never showed. Either the
+  editor showed the peer's title before the edit, or the server still holds it.
+
+The second gap is a **data-loss defect, not a missing feature**. It is wrapped only so the gate stays green, and
+the code comment says so. Its `closedBy` names slice 4, or a recorder that refuses an edit made against a stale
+value. The reflective control asserts both plainly.
+
+**Falsified.** With the reflective editor's `reloadIfShowing` made a no-op, so it goes stale like the generated
+one, exactly the two reflective tests failed, each on a plain check:
+- the lost-update control failed on the stale record, "b2" where the space held the peer's title;
+- the earlier test failed on the content it no longer showed.
+
+Reverted from `HEAD`.
+
+**Also in this change.** The Commit-dialog helper moved from the reorder test into `WorkbenchBotTest`, so both
+tests drive the same dialog code. The reorder test still passes.
+
+**Verified:** `rcp-resolve` passed 4 of 4 checks. The full workbench UI suite is 157 tests, all passing: the six in
+this class, `KnownGapTest`'s three and the reorder test among them.
+
+**What this cannot say.**
+- Only an attribute edit was tested. A reference or list edit recorded against a stale copy carries an index or a
+  membership the space may no longer have. It could fail differently, possibly worse, and is untested.
+- It does not say what the peer's workbench showed, only what the server holds.
+- It ran under xvfb on this container, and none of it on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 26 ledger entries ago.

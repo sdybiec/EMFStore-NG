@@ -123,6 +123,11 @@ public final class AutoUpdateService {
         manager.resync();
     }
 
+    /** Whether {@code projectId} is being watched, so a remote commit made from now on reaches it. See the manager's. */
+    public boolean isWatching(String projectId) {
+        return manager.isWatching(projectId);
+    }
+
     /** Re-attempt a deferred auto-update for one project if the admission gate has since opened. UI-thread. */
     public void retryDeferred(String projectId) {
         manager.retryDeferred(projectId);

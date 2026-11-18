@@ -611,7 +611,7 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     private void undone(Command command) {
         Entry entry = undoable.isEmpty() ? null : undoable.pop();
         boolean ours = entry != null && entry.command() == command;
-        if (ours && entry.poppable()
+        if (ours && entry.poppable() && !staleUndo(entry)
                 && (entry.recorded() == null || projectSpace.get().dropLastRecorded(entry.recorded()))) {
             ProjectSpace space = projectSpace.get();
             if (entry.recorded() != null && inner.recordsOverACopy(space)) {
@@ -640,6 +640,18 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
             keepHistoryCompensating();
         }
         redoable.push(entry); // committed away, or kept by choice: redo is still the user's to take
+    }
+
+    /**
+     * Whether popping {@code entry} would apply a reversal that no longer fits a copy's project: the project changed
+     * under the recorded edit after it was recorded. Then the pop is not taken. The undo's inverse notifications go
+     * the compensating way instead, through {@link #flush}, whose own check refuses them and reports it, so the
+     * project keeps what it holds rather than having it overwritten by an undo of a view that has gone stale.
+     */
+    private boolean staleUndo(Entry entry) {
+        ProjectSpace space = projectSpace.get();
+        return entry.recorded() != null && inner.recordsOverACopy(space)
+                && StaleEdits.check(entry.recorded().reverse(), space.project()) != null;
     }
 
     /**
@@ -692,7 +704,16 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
         commandBuffer.clear();
         ProjectSpace space = projectSpace.get();
         if (inner.recordsOverACopy(space)) {
-            grouped.apply(space.project()); // a copy; see NotificationChangeRecorder#recordsOverACopy
+            // A copy; see NotificationChangeRecorder#recordsOverACopy. And a copy may be stale: an edit that does not
+            // fit the project is refused rather than allowed to overwrite what the project holds (StaleEditException).
+            // Reported, never thrown, for the reason recordingFailed gives; and null, as for a command that recorded
+            // nothing, so the command still gets its undo entry and Undo reverts the copy with no log to unwind.
+            StaleEditException stale = StaleEdits.check(grouped, space.project());
+            if (stale != null) {
+                recordingFailed(stale);
+                return null;
+            }
+            grouped.apply(space.project());
         }
         space.record(grouped);
         return grouped;

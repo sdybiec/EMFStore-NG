@@ -1,5 +1,7 @@
 package com.vellum.workbench.tests;
 
+import static org.junit.Assert.assertNotNull;
+
 import org.eclipse.swtbot.eclipse.finder.SWTWorkbenchBot;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.IWorkbenchWindow;
@@ -13,6 +15,12 @@ import org.eclipse.swtbot.swt.finder.results.Result;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotTree;
+import org.eclipse.swt.SWT;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Text;
+import org.eclipse.swtbot.swt.finder.widgets.SWTBotShell;
+import org.eclipse.swtbot.swt.finder.widgets.SWTBotTreeItem;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.runner.RunWith;
@@ -183,5 +191,55 @@ public abstract class WorkbenchBotTest {
                 }
             }
         });
+    }
+
+    /**
+     * Commits {@code projectId} through the real Commit dialog, as a user does: select the project's Model Explorer
+     * row, run the Commit command, type {@code message}, confirm, and dismiss the report. Shared by the tests that
+     * need what the dialog sends, not merely what a gateway would.
+     */
+    protected static void commitThroughTheDialog(String projectId, String message) {
+        SWTBotView explorer = bot.viewById("com.vellum.workbench.ui.modelExplorer");
+        explorer.show();
+        SWTBotTree tree = showViewTree("com.vellum.workbench.ui.modelExplorer");
+        SWTBotTreeItem row = null;
+        for (SWTBotTreeItem candidate : tree.getAllItems()) {
+            if (candidate.getText().contains(projectId)) {
+                row = candidate;
+            }
+        }
+        assertNotNull("no Model Explorer row for " + projectId, row);
+        row.select();
+        UIThreadRunnable.asyncExec((VoidResult) () -> {
+            try {
+                PlatformUI.getWorkbench().getService(org.eclipse.ui.handlers.IHandlerService.class)
+                        .executeCommand("com.vellum.workbench.ui.commit", null);
+            } catch (Exception failed) {
+                throw new RuntimeException("could not run Commit", failed);
+            }
+        });
+        SWTBotShell commit = bot.shell("Commit Changes");
+        commit.activate();
+        onUiThread((VoidResult) () ->
+                setMultiLineText(org.eclipse.swt.widgets.Display.getCurrent().getActiveShell(), message));
+        commit.bot().button("OK").click();
+        SWTBotShell done = bot.shell("Commit");
+        done.activate();
+        done.bot().button("OK").click();
+    }
+
+    private static boolean setMultiLineText(Control control, String value) {
+        if (control instanceof Text text && (text.getStyle() & SWT.MULTI) != 0) {
+            text.setText(value);
+            return true;
+        }
+        if (control instanceof Composite composite) {
+            for (Control child : composite.getChildren()) {
+                if (setMultiLineText(child, value)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }
