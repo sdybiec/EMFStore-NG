@@ -39073,3 +39073,49 @@ breach instead of logging it: 163 tests pass, and the only breach is the confine
 - None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 35 ledger entries ago.
+
+## 2026-11-18 — Live models are the default; the off-switch is kept, and tested
+
+The user's decision, from three options offered after the measurement entry above: make live models the default,
+keep `-Dvellum.structuredSpaces=false` as the way back, and leave slice 6 (deleting the copy machinery) until the new
+default has run on Windows and in real use. The other two options were flipping and deleting at once, or leaving
+live models opt-in.
+
+**One rule, read in one place.** `WorkspaceProjections.liveSpaces()` (UI bundle) says yes unless the property is
+`false`. `StructuredSpaces.enabled()` asks it, and so does every workbench test that depends on the mode; they used
+to read `Boolean.getBoolean` themselves. Five tests and the projection each held a copy of the rule, and flipping
+the default would have meant changing six copies in step.
+
+**The workbench suite now runs twice.**
+- **Live, strict.** The test bundle's pom passes `vellum.structuredSpaces` and `vellum.confinement` through as Maven
+  properties. The defaults are live and **strict**, so a live model touched off its thread now throws in CI and fails
+  the test that did it, instead of being logged where nobody reads it. The product's own default stays log-only.
+- **The off-switch.** rcp-resolve gains a step that runs the same suite with `-Dvellum.structuredSpaces=false`. The
+  copy-editing path that the switch selects carries assertions of its own: the known gaps a copy still has, the
+  stale-edit refusal, and the wizard reached through a moved head. They run only in that mode, and a switch nothing
+  runs is a switch that stops working.
+
+That makes **55** checks across the six gate workflows. Both halves of CLAUDE.md's count paragraph moved together.
+`ci-tiers.test.ts` held the third copy of that number, as "exactly two `-Ptycho` tiers", and it failed until its
+count moved to three. Its claim, that no Tycho tier carries a skip requirement, holds for all three.
+
+**Verified:**
+- the full install; `vellum-client-web` typecheck and 565 tests, `ci-tiers.test.ts` among them; the docs pass;
+- rcp-resolve, 5 of 5. The default (live, strict) workbench run: 163 tests, none skipped, the only breach the
+  control's. The off-switch run: 163 tests, 6 skipped (the six that exist only for live models), no breach;
+- the integration module: 1530 tests, 11 of them refused by `CompiledOutput.requireFresh`. That was correct, not a
+  failure: the chain ran the module before the Tycho build that recompiles the changed workbench bundles, which is
+  the ordering CLAUDE.md warns of. The two refusing classes, `SessionListenerCallbacksMarshalTest` and
+  `DisplayThreadTransportCallsTest`, were re-run after that build: 11 of 11.
+
+**What this cannot say.**
+- Nothing has run on Windows since `8cbb13b`, and this changes the default on every platform. The Windows build is
+  the first thing owed before slice 6.
+- Real use is not a test suite. The one-kind-of-editor-per-model rule (slice 4) is a restriction users will meet,
+  and nothing here measures how often.
+- The off-switch is tested by the suite as it stands. Code written from here on is likely to be written against the
+  default, and only the second run will notice when it breaks the switch.
+- The product's confinement default is log-only. A breach that a path outside the suite reaches will be logged, not
+  thrown; the suite's strict run says nothing about such a path.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 36 ledger entries ago.
