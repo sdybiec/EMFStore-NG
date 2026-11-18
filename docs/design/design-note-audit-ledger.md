@@ -38332,3 +38332,69 @@ this class, `KnownGapTest`'s three and the reorder test among them.
 - It ran under xvfb on this container, and none of it on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 26 ledger entries ago.
+
+## 2026-11-18 — The lost update is refused: an edit that does not fit its project is not recorded
+
+The previous entry confirmed a lost update. An edit in an editor that never showed a remote commit (every
+generated editor) overwrote the peer's change, and the commit sent the overwrite to the server with nobody told.
+The user asked for the stale edit to be refused. This entry covers three commits: `7b247a08`, `235885be` and this
+one.
+
+**Where, and how.** All three EMF recorders, where they record over a copy, now check each edit against the project
+before applying it. An edit that does not fit is refused: nothing is applied and nothing is recorded. The check
+(`StaleEdits`) uses no per-type rules. Every operation owes a cancellation contract (apply, then reverse, restores
+the state it was recorded against), so the edit and its reverse are applied to scratch copies of the elements it
+mentions, and the result is compared with those elements as they were. Three refinements, each forced by a failure:
+- **Elements a create or delete carries are copied too.** Otherwise reversing an in-sync subtree delete
+  re-creates children the scratch never had. The first test of this deleted a childless writer and stayed green
+  with the guard removed; it now deletes a writer holding a note.
+- **An edit that changes nothing is never refused.** The per-notification recorder describes a single-valued
+  containment move as two overlapping operations, and the first version refused both directions of it. Found by
+  `EmfContainmentCreatesWhatItLinksTest`.
+- **An attribute the project omits holds its feature's default.** EMF reports an unset attribute's default as the
+  value an edit replaced, while the project omits it, so every edit to an unset attribute disagreed. `7b247a08`
+  shipped with that false refusal. The full workbench suite found it the same day, in `GeneratedEditorOpenTest`
+  and `GeneratedEditorCommandStackTest` (a book's unset page count), and `235885be` fixed it. A value the project
+  does hold is still compared exactly.
+
+**How a refusal reaches the user.**
+- The notification and transactional recorders throw a `StaleEditException` to their caller.
+- The command recorder must never throw at its stack, so it reports to its recording-failure sink and records
+  nothing. Undo still reverts the copy.
+- The workbench now installs that sink, which it never had: a stale edit opens an "Edit not recorded" warning, and
+  any other recording failure goes to the platform log instead of being counted and seen by nobody.
+
+**The workbench test's gap closed, and said so.** On the first run after the fix, `KnownGap` failed with "Known gap
+closed" on the lost-update check, as designed. The check is now plain. The reflective editor, which follows, still
+records its in-sync edit with no warning.
+
+**The manifest, and its budget.** Three rows were written and replayed red: `stale-edit-refused`,
+`stale-edit-unset-is-default` and `stale-edit-copies-carried`. Together they took a full replay to 93 minutes
+against a 92-minute ceiling. The user chose to raise the ceiling one minute for `stale-edit-refused` alone, because
+its failure is silent: delete the check and the lost update returns with no symptom. The other two guard against
+refusing a valid edit, which is loud, since the user sees a warning and the workbench's tests fail. They were
+removed from the manifest, and their falsifications are recorded here instead:
+
+| Injection, replayed by the tool | Failed | Message |
+|---|---|---|
+| `StaleEdits`: no default normalization (`&& false`) | `anEditToAnAttributeThatWasNeverSetIsNotStale` | "an unset attribute's default was taken for a stale value" |
+| `StaleEdits`: carried elements not copied | `deletingAnElementThatMatchesTheProjectRecords` | a `StaleEditException` where none was expected |
+
+The `undo-kept-entry-not-popped` row's anchor moved with the stale-undo condition and was replayed red. The
+readiness checklist's row count moves to 368. The published API gains `StaleEditException` and loses nothing.
+
+**Verified, at `235885be`:**
+- `clientkit-emf` 338 tests, and the SWT SDK editor module;
+- `rcp-resolve` passed 4 of 4 checks, with the full workbench UI suite at 157 tests and no failures;
+- the integration module: 1525 tests with two failures, both the manifest guards this entry answers;
+- the budget and row-count guards were re-run after this change, along with the docs-tagged tests.
+
+**What this cannot say.**
+- The refusal leaves the editor's copy showing the refused value until Undo or a reopen. It is correct but
+  unfriendly. Slice 4 (generated editors write through) removes the stale copy that makes it necessary.
+- The probe refuses a stale reorder even where applying it would have kept the peer's change. That is deliberate
+  and stated in the test, but it means more warnings than strictly needed.
+- Several refusals in a row each open their own warning.
+- It ran under xvfb on this container. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 27 ledger entries ago.
