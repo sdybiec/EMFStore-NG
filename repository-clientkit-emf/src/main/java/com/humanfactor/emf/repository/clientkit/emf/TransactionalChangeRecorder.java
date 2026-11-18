@@ -132,6 +132,9 @@ public final class TransactionalChangeRecorder implements ChangeRecorder {
         }
         AbstractOperation grouped = net.size() == 1 ? net.get(0) : new CompositeOperation(List.copyOf(net));
         ProjectSpace space = projectSpace.get();
+        if (space.isInModelWork() && EmfProject.writesThrough(space, resource)) {
+            return; // the space's own work on a live model, not an edit: see ProjectSpace#isInModelWork
+        }
         if (!EmfProject.writesThrough(space, resource)) {
             // A copy of the space's project: the transaction changed only the copy, so the space needs it too. The
             // same rule as the other two recorders; see NotificationChangeRecorder#recordsOverACopy. A stale copy's

@@ -152,6 +152,22 @@ public final class StructuredEmfProject implements Project {
         return resources.get(metamodel);
     }
 
+    /**
+     * The live resource holding the domain elements of the metamodel whose namespace is {@code metamodelNsUri}, or
+     * null when the project has none. By namespace rather than by package, because an editor resolves its metamodel
+     * on its own and need not hold the very {@link EPackage} instance this project was built over: a dynamic
+     * metamodel registered twice is two instances of one namespace.
+     */
+    public XMIResource resourceFor(String metamodelNsUri) {
+        owned("resourceFor");
+        for (Map.Entry<EPackage, XMIResource> entry : resources.entrySet()) {
+            if (entry.getKey().getNsURI().equals(metamodelNsUri)) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
     /** Every live model resource, one per metamodel that has elements. */
     public Collection<XMIResource> resources() {
         owned("resources");

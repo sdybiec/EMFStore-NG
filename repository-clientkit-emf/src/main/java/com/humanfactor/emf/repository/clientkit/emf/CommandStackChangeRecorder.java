@@ -119,6 +119,24 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
         this.resource = resource;
         this.inner = new NotificationChangeRecorder(resource);
         this.commandStack = Objects.requireNonNull(commandStack, "commandStack");
+        inner.onOwnWorkDropped(this::theSpaceChangedTheModelUnderTheStack);
+    }
+
+    // Whether the undo history has been discarded since the last user command began; see the method below.
+    private boolean undoDiscardedSinceLastCommand;
+
+    /**
+     * The space's own work (an applied update, a merge, a revert) changed the live model this recorder watches, and
+     * was dropped rather than recorded (see {@code ProjectSpace#isInModelWork}). It is the case {@link #resume}
+     * discards the undo history for, arriving without a suspension, so the history is discarded here too: once per
+     * run of such work, not once per operation it applied, which for a large update would flush the stack thousands
+     * of times. The next user command re-arms it.
+     */
+    private void theSpaceChangedTheModelUnderTheStack() {
+        if (!undoDiscardedSinceLastCommand) {
+            undoDiscardedSinceLastCommand = true;
+            discardUndoHistory();
+        }
     }
 
     @Override
@@ -162,6 +180,7 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
 
         @Override
         public void commandStarted(Command command, Kind kind) {
+            undoDiscardedSinceLastCommand = false; // a user command: the next change made under the stack discards again
             guarded(() -> flush(null)); // whatever is buffered predates this command and belongs to no command
         }
 

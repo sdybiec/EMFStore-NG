@@ -92,6 +92,8 @@ public final class ProjectSpace implements EditSessionSpace {
 
     // Where model work on this space runs; see onModelThread. Inline unless a host says otherwise.
     private volatile java.util.function.Consumer<Runnable> modelThread = Runnable::run;
+    // How deep in onModelThread work this space is: read by a recorder over a live model; see isInModelWork.
+    private int modelWork;
 
     /**
      * Sets where this space's model work runs: {@code runner} is handed each piece of it and must run it before
@@ -122,10 +124,13 @@ public final class ProjectSpace implements EditSessionSpace {
         Object[] result = new Object[1];
         Throwable[] failed = new Throwable[1];
         modelThread.accept(() -> {
+            modelWork++;
             try {
                 result[0] = work.get();
             } catch (RuntimeException | Error thrown) {
                 failed[0] = thrown;
+            } finally {
+                modelWork--;
             }
         });
         if (failed[0] instanceof RuntimeException runtime) {
@@ -137,6 +142,20 @@ public final class ProjectSpace implements EditSessionSpace {
         @SuppressWarnings("unchecked")
         T typed = (T) result[0];
         return typed;
+    }
+
+    /**
+     * Whether {@link #onModelThread} work is running on this space now. Such work is the sync code's own (an applied
+     * update, a merge, a revert) or an edit that records itself, never a user's edit, so a recorder over a <b>live</b>
+     * model, which sees the work as changes to the model it watches, must not record it: that is the echo
+     * {@code suspend} exists for, and every caller that applies to a live model would otherwise have to remember it.
+     *
+     * <p>Only meaningful on the model's thread, and only for a live model: there, model work and the user's edits
+     * share that one thread and cannot overlap. With the default inline runner, work runs on its caller's thread and
+     * may overlap an edit to a <em>copy</em> on another one, which is why a recorder over a copy does not ask.
+     */
+    public boolean isInModelWork() {
+        return modelWork > 0;
     }
 
     /** {@link #onModelThread} for work with no result; a name of its own so no lambda is ambiguous between the two. */
@@ -260,7 +279,7 @@ public final class ProjectSpace implements EditSessionSpace {
     private void unrecord(AbstractOperation operation, RuntimeException cause) {
         pending.remove(pending.size() - 1);
         try {
-            operation.reverse().apply(project);
+            runOnModelThread(() -> operation.reverse().apply(project)); // model work: not a user's edit to record
         } catch (RuntimeException reversalFailed) {
             cause.addSuppressed(reversalFailed);
         }
@@ -579,9 +598,12 @@ public final class ProjectSpace implements EditSessionSpace {
      */
     public void revert() {
         requireOpen("revert");
-        for (int i = pending.size() - 1; i >= 0; i--) {
-            pending.get(i).reverse().apply(project);
-        }
+        // Model work (see isInModelWork): a recorder over a live model must not record the undoing as new edits.
+        runOnModelThread(() -> {
+            for (int i = pending.size() - 1; i >= 0; i--) {
+                pending.get(i).reverse().apply(project);
+            }
+        });
         clearPending();
         clearCommitToken();
     }

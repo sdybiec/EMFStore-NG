@@ -180,6 +180,13 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
         Followed seen = followOnACleanProject(Editor.REFLECTIVE);
         assertTheSpaceFollowed(seen);
         assertTheEditorShowsThePeersCommit(seen);
+        if (Boolean.getBoolean("vellum.structuredSpaces")) {
+            // Live spaces (slice 3): the editor shows the space's own model, which the update changed in place, so
+            // the objects and the selection it had are still there. Asserted plainly in this mode; the gaps below
+            // stay open in the default one, where the editor still edits a copy.
+            assertTheEditorKeptItsObjects(seen);
+            return;
+        }
         // It follows by rebuilding its model from the space, so every object it showed is replaced.
         KnownGap.stillOpen("the reflective editor keeps the objects it showed across a remote commit",
                 "slice 3 (the reflective editor writes through)",
