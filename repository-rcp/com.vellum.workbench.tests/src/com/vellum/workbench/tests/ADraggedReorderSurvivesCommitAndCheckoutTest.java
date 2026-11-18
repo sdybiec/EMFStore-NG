@@ -45,19 +45,11 @@ import org.eclipse.swt.dnd.DropTargetAdapter;
 import org.eclipse.swt.dnd.DropTargetEvent;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
-import org.eclipse.swt.widgets.Composite;
-import org.eclipse.swt.widgets.Control;
-import org.eclipse.swt.widgets.Text;
 import org.eclipse.swt.widgets.Tree;
 import org.eclipse.swt.widgets.TreeItem;
-import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
-import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.results.Result;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
-import org.eclipse.swtbot.swt.finder.widgets.SWTBotShell;
-import org.eclipse.swtbot.swt.finder.widgets.SWTBotTree;
-import org.eclipse.swtbot.swt.finder.widgets.SWTBotTreeItem;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.PlatformUI;
@@ -93,7 +85,6 @@ import org.junit.Test;
  */
 public final class ADraggedReorderSurvivesCommitAndCheckoutTest extends WorkbenchBotTest {
 
-    private static final String MODEL_EXPLORER_ID = "com.vellum.workbench.ui.modelExplorer";
     private static final String MODEL = "Extended Library";
     private static final long PATIENCE_MILLIS = 30_000;
 
@@ -316,51 +307,6 @@ public final class ADraggedReorderSurvivesCommitAndCheckoutTest extends Workbenc
             }
         }
         return null;
-    }
-
-    private void commitThroughTheDialog(String projectId, String message) {
-        SWTBotView explorer = bot.viewById(MODEL_EXPLORER_ID);
-        explorer.show();
-        SWTBotTree tree = showViewTree(MODEL_EXPLORER_ID);
-        SWTBotTreeItem row = null;
-        for (SWTBotTreeItem candidate : tree.getAllItems()) {
-            if (candidate.getText().contains(projectId)) {
-                row = candidate;
-            }
-        }
-        assertNotNull("no Model Explorer row for " + projectId, row);
-        row.select();
-        UIThreadRunnable.asyncExec((VoidResult) () -> {
-            try {
-                PlatformUI.getWorkbench().getService(org.eclipse.ui.handlers.IHandlerService.class)
-                        .executeCommand("com.vellum.workbench.ui.commit", null);
-            } catch (Exception failed) {
-                throw new RuntimeException("could not run Commit", failed);
-            }
-        });
-        SWTBotShell commit = bot.shell("Commit Changes");
-        commit.activate();
-        onUiThread((VoidResult) () ->
-                setMultiLineText(org.eclipse.swt.widgets.Display.getCurrent().getActiveShell(), message));
-        commit.bot().button("OK").click();
-        SWTBotShell done = bot.shell("Commit");
-        done.activate();
-        done.bot().button("OK").click();
-    }
-
-    private static boolean setMultiLineText(Control control, String value) {
-        if (control instanceof Text text && (text.getStyle() & SWT.MULTI) != 0) {
-            text.setText(value);
-            return true;
-        }
-        if (control instanceof Composite composite) {
-            for (Control child : composite.getChildren()) {
-                if (setMultiLineText(child, value)) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private static void provisionBooks(WorkspaceView workspace, String projectId, List<String> ids) {

@@ -14,6 +14,9 @@ import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.event.InMemoryNotificationTransport;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
@@ -96,6 +99,14 @@ import org.junit.Test;
  * change against any pending one), so the auto-update offers the Merge Wizard even though the peer touched another
  * book. That is upstream of every editor, and of the shared-model work: no editor change reaches it.
  *
+ * <h2>An edit made over a remote commit the editor never showed: a lost update</h2>
+ * The peer retitles b2 and the update applies. This workbench's user then retitles b2 in the editor and commits
+ * through the real Commit dialog. In the generated editor, which never showed the peer's title, the edit is recorded
+ * against the stale copy: the value it replaced reads "b2", while the space held the peer's title. Applying an
+ * attribute operation does not check the value it replaces, so the space takes the user's title, the commit goes
+ * through with no warning, and <b>the server loses the peer's change without anyone having seen it</b>. The
+ * reflective editor, which follows, is the control: its user sees the peer's title and overwrites it knowingly.
+ *
  * <h2>What is asserted plainly, and what is a known gap</h2>
  * Plainly, because it holds today and everything else stands on it: the update reached the project space and
  * recorded nothing; the wizard opens; declining it leaves the editor's own edit pending and shown.
@@ -104,7 +115,8 @@ import org.junit.Test;
  * passes while it fails and fails once it passes. Which assertions are wrapped is observed, not predicted: the test
  * was first run with every assertion plain, and the wrapped ones are the ones that failed. Four gaps, each naming
  * the work expected to close it: the generated editor's content, the reflective editor's objects and its selection,
- * and the update that should apply despite an unrelated pending edit.
+ * and the update that should apply despite an unrelated pending edit. Then two for the lost update, which is a
+ * data-loss defect and not a missing feature: the stale record, and the change lost unseen.
  */
 public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTest {
 
@@ -114,8 +126,10 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
     private static final long FOLLOW_MILLIS = 5_000;
     private static final String PEER_TITLE = "retitled by the peer";
     private static final String OWN_TITLE = "retitled in this editor";
+    private static final String USER_TITLE = "retitled by this workbench's user";
 
     private RepositoryHttpServer server;
+    private RepositoryService service;
     private InMemoryNotificationTransport bus;
     private boolean realtimeWasEnabled;
 
@@ -226,6 +240,96 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
         });
     }
 
+    // --- an edit made after a remote commit: does it overwrite what its author never saw? ---------------------
+
+    /** What an edit made over a remote commit recorded, and what the server held once it was committed. */
+    private record Overwrote(String spaceB2BeforeTheEdit, boolean editorShowedThePeersTitle, Object recordedOldValue,
+                             String headB2) {
+    }
+
+    @Test
+    public void anEditInTheGeneratedEditorDoesNotSilentlyOverwriteARemoteCommit() {
+        Overwrote seen = editOverARemoteCommit(Editor.GENERATED);
+        assertEquals("the peer's commit was not in the project space when the user edited", PEER_TITLE,
+                seen.spaceB2BeforeTheEdit());
+        KnownGap.stillOpen("an edit in the generated editor records the value the project space held",
+                "slice 4 (generated editors write through)", () -> assertTheEditReplacedWhatTheSpaceHeld(seen));
+        // A DATA-LOSS DEFECT, observed, not a missing feature: the peer's title is gone from the server and nobody
+        // was told. Wrapped only so the gate stays green while it is fixed; see the class note.
+        KnownGap.stillOpen("a commit from the generated editor does not remove a remote change its author never saw",
+                "slice 4, or a recorder that refuses an edit made against a stale value",
+                () -> assertNoRemoteChangeIsLostUnseen(seen));
+    }
+
+    @Test
+    public void anEditInTheReflectiveEditorDoesNotSilentlyOverwriteARemoteCommit() {
+        Overwrote seen = editOverARemoteCommit(Editor.REFLECTIVE);
+        assertTheEditReplacedWhatTheSpaceHeld(seen);
+        assertNoRemoteChangeIsLostUnseen(seen);
+    }
+
+    /**
+     * The peer retitles b2 and the update applies; then this workbench's user retitles b2 in the editor, and commits
+     * through the real Commit dialog.
+     */
+    private Overwrote editOverARemoteCommit(Editor kind) {
+        Opened opened = open(kind, false);
+        VersionId peerVersion = commitAsThePeer(opened.projectId());
+        awaitUntil(() -> peerVersion.equals(onUiThread((Result<VersionId>) opened.space()::baseVersion)),
+                () -> "the workbench never applied the peer's commit " + peerVersion.value());
+        eventually(() -> PEER_TITLE.equals(onUiThread((Result<String>) () -> titleShown(opened.editor(), "b2"))),
+                FOLLOW_MILLIS);
+        String spaceBefore = onUiThread((Result<String>) () -> titleIn(opened.space().project(), "b2"));
+        boolean showed = PEER_TITLE.equals(onUiThread((Result<String>) () -> titleShown(opened.editor(), "b2")));
+
+        onUiThread((VoidResult) () -> {
+            EditingDomain domain = ((IEditingDomainProvider) opened.editor()).getEditingDomain();
+            domain.getCommandStack().execute(SetCommand.create(domain, shown(opened.editor(), "b2"),
+                    EXTLibraryPackage.Literals.BOOK__TITLE, USER_TITLE));
+        });
+        Object recordedOld = onUiThread((Result<Object>) () -> recordedOldValue(opened.space(), "b2", USER_TITLE));
+
+        commitThroughTheDialog(opened.projectId(), "Retitled b2");
+        awaitUntil(() -> onUiThread((Result<Boolean>) () -> !opened.space().hasPendingOperations()),
+                () -> "the user's edit was not committed: operations are still pending");
+        String head = titleIn(service.checkout(opened.projectId()).project(), "b2");
+        return new Overwrote(spaceBefore, showed, recordedOld, head);
+    }
+
+    /** The ground: the peer's title really was in the space when the user edited. Then what the edit recorded. */
+    private static void assertTheEditReplacedWhatTheSpaceHeld(Overwrote seen) {
+        assertEquals("the peer's commit was not in the project space when the user edited", PEER_TITLE,
+                seen.spaceB2BeforeTheEdit());
+        assertEquals("the edit recorded a value it replaced that the project space did not hold: it was made "
+                + "against a stale copy", seen.spaceB2BeforeTheEdit(), seen.recordedOldValue());
+    }
+
+    /**
+     * What a user is owed: a commit does not remove a remote change that the author's editor never showed them.
+     * Either the editor showed the peer's title before the edit, so overwriting it was a choice, or the server
+     * still holds it.
+     */
+    private static void assertNoRemoteChangeIsLostUnseen(Overwrote seen) {
+        assertTrue("the commit replaced the peer's title on the server with the user's, and the user's editor never "
+                + "showed the peer's title: a remote change was lost without anyone seeing it. The server holds '"
+                + seen.headB2() + "'", seen.editorShowedThePeersTitle() || PEER_TITLE.equals(seen.headB2()));
+    }
+
+    /** The old value the edit that set {@code id}'s title to {@code newValue} recorded, from the pending list. */
+    private static Object recordedOldValue(ProjectSpace space, String id, String newValue) {
+        for (AbstractOperation op : space.pendingOperations()) {
+            List<AbstractOperation> flat = op instanceof CompositeOperation composite
+                    ? composite.subOperationsStar() : List.of(op);
+            for (AbstractOperation leaf : flat) {
+                if (leaf instanceof AttributeOperation attribute && id.equals(attribute.modelElementId().value())
+                        && newValue.equals(attribute.newValue())) {
+                    return attribute.oldValue();
+                }
+            }
+        }
+        throw new AssertionError("no pending edit set " + id + " to '" + newValue + "': " + space.pendingOperations());
+    }
+
     // --- assertions -------------------------------------------------------------------------------------------
 
     /** The ground the editor assertions stand on. Plain: it holds today. */
@@ -275,7 +379,7 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
         InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("alice", "pw");
         SessionManager sessions = new SessionManager(users);
         bus = new InMemoryNotificationTransport();
-        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider()).withNotifications(bus);
+        service = new RepositoryService(new InMemoryPersistenceProvider()).withNotifications(bus);
         server = new RepositoryHttpServer(new SecuredRepositoryService(service, sessions,
                 new AclAuthorizationStrategy()), sessions, 0).withWorkerThreads(16).withNotifications(bus).start();
         RepositorySession session = RepositoryConnector.connect("localhost", server.port(), false, "alice", "pw");

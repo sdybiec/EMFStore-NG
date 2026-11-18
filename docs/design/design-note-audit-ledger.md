@@ -38274,3 +38274,61 @@ from `HEAD`, and the clientkit jar reinstalled.
   composite model, so it belongs there.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 25 ledger entries ago.
+
+## 2026-11-18 — A lost update, confirmed: an edit in an editor that never showed a remote commit overwrites it
+
+The previous entry found that the generated editor never shows a remote commit the project space has applied. That
+raised a worse possibility, recorded in the plan as unverified: a user editing that stale editor overwrites the
+peer's change without either of them being told. It is now tested, and it happens.
+
+**The sequence, every link real.** The test extends `ARemoteCommitReachesTheOpenEditorTest`:
+1. a peer retitles book b2 over HTTP, and the workbench's auto-update applies it to the space;
+2. this workbench's user retitles b2 in the open editor, through its own command stack;
+3. the user commits through the real Commit dialog.
+
+| Editor | What the editor showed | What the edit recorded it replaced | What the server holds afterwards |
+|---|---|---|---|
+| generated EXTLibrary | the old title, "b2" | "b2", while the space held the peer's title | **the user's title. The peer's is gone, and the dialog warned nobody** |
+| reflective (the control) | the peer's title | the peer's title | the user's title, overwritten knowingly |
+
+**Why, in two facts.** The generated editor edits a copy materialized when it opened, and nothing refreshes that
+copy, so its recorder writes the copy's old value into the operation. `AttributeOperation.apply` sets the new value
+without checking the old one. So the space takes the user's title over the peer's, and the commit is against a
+head that already contains the peer's change, so no conflict check applies.
+
+**Who it affects.** Any editor that does not follow an applied update: every generated editor, for any metamodel,
+and the reflective editor whenever it skips its rebuild. The skip happens with pending edits, which today never
+coincides with an applied update, because `AlwaysConflictDetection` turns every such update into a conflict. Finer
+detection would make that case reachable. That is why the plan's switch to it waits for the editors to write
+through.
+
+**Asserted how.** Plainly: the peer's title was in the space when the user edited. Then two known gaps for the
+generated editor:
+- the edit records the value the space held;
+- the user-level statement: a commit does not remove a remote change its author's editor never showed. Either the
+  editor showed the peer's title before the edit, or the server still holds it.
+
+The second gap is a **data-loss defect, not a missing feature**. It is wrapped only so the gate stays green, and
+the code comment says so. Its `closedBy` names slice 4, or a recorder that refuses an edit made against a stale
+value. The reflective control asserts both plainly.
+
+**Falsified.** With the reflective editor's `reloadIfShowing` made a no-op, so it goes stale like the generated
+one, exactly the two reflective tests failed, each on a plain check:
+- the lost-update control failed on the stale record, "b2" where the space held the peer's title;
+- the earlier test failed on the content it no longer showed.
+
+Reverted from `HEAD`.
+
+**Also in this change.** The Commit-dialog helper moved from the reorder test into `WorkbenchBotTest`, so both
+tests drive the same dialog code. The reorder test still passes.
+
+**Verified:** `rcp-resolve` passed 4 of 4 checks. The full workbench UI suite is 157 tests, all passing: the six in
+this class, `KnownGapTest`'s three and the reorder test among them.
+
+**What this cannot say.**
+- Only an attribute edit was tested. A reference or list edit recorded against a stale copy carries an index or a
+  membership the space may no longer have. It could fail differently, possibly worse, and is untested.
+- It does not say what the peer's workbench showed, only what the server holds.
+- It ran under xvfb on this container, and none of it on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 26 ledger entries ago.
