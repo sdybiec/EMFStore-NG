@@ -15,6 +15,7 @@ export function ProjectEditor({
   remoteEvent,
   onCommitted,
   recorder = null,
+  onEditorForget,
 }: {
   client: VellumClient;
   projectId: string;
@@ -22,6 +23,8 @@ export function ProjectEditor({
   remoteEvent?: VersionEvent | null;
   onCommitted?: () => void;
   recorder?: DiagnosticsRecorder | null;
+  /** Receives the editor's binding `forget` while the editor is mounted, and null after. */
+  onEditorForget?: (forget: (() => Promise<void>) | null) => void;
 }) {
   const engine = useEngineWorkspace(client, projectId, branch, recorder);
 
@@ -40,5 +43,7 @@ export function ProjectEditor({
       </p>
     );
   }
-  return <EditPanel facade={engine.facade} remoteEvent={remoteEvent} onCommitted={onCommitted} />;
+  return (
+    <EditPanel facade={engine.facade} remoteEvent={remoteEvent} onCommitted={onCommitted} onEditorForget={onEditorForget} />
+  );
 }

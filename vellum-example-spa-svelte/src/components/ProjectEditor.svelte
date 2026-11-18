@@ -18,6 +18,8 @@
   export let branch: string;
   export let remoteEvent: VersionEvent | null = null;
   export let recorder: DiagnosticsRecorder | null = null;
+  /** Receives the editor's binding `forget` while the editor is mounted, and null after. */
+  export let onEditorForget: ((forget: (() => Promise<void>) | null) => void) | null = null;
 
   const dispatch = createEventDispatcher<{ committed: void }>();
 
@@ -34,5 +36,5 @@
     with <code>mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package</code>.
   </p>
 {:else}
-  <EditPanel facade={$engine.facade} {remoteEvent} on:committed={() => dispatch("committed")} />
+  <EditPanel facade={$engine.facade} {remoteEvent} {onEditorForget} on:committed={() => dispatch("committed")} />
 {/if}

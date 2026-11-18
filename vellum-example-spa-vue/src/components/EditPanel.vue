@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { VersionEvent, WorkspaceFacade } from "@vellum/client";
 import { useWorkspace } from "@vellum/vue";
 import { stringTargets } from "../targets";
@@ -9,10 +9,21 @@ import { stringTargets } from "../targets";
  * the edit into the durable pending log, and pushes with **`commitWithRebase`** — the commit-first, exactly-once-safe
  * path. It auto-refreshes when a remote commit arrives and reports each committed version up.
  */
-const props = defineProps<{ facade: WorkspaceFacade; remoteEvent?: VersionEvent | null }>();
+const props = defineProps<{
+  facade: WorkspaceFacade;
+  remoteEvent?: VersionEvent | null;
+  /**
+   * Receives this editor's binding `forget` while it is mounted, and null when it unmounts. The app forgets the open
+   * project through it: this editor's worker is the only one allowed to hold the workspace, and the binding empties
+   * the display instead of leaving it on a deleted workspace.
+   */
+  onEditorForget?: ((forget: (() => Promise<void>) | null) => void) | null;
+}>();
 const emit = defineEmits<{ committed: [] }>();
 
 const ws = useWorkspace(() => props.facade);
+onMounted(() => props.onEditorForget?.(ws.forget));
+onBeforeUnmount(() => props.onEditorForget?.(null));
 
 const pick = ref(0);
 const value = ref("");
@@ -67,7 +78,11 @@ async function commit(): Promise<void> {
     <h3>
       Offline editor
       <span class="muted"> · base {{ ws.baseVersion.value ?? "—" }}</span>
-      <span v-if="ws.hasPending.value" class="badge dirty"> {{ ws.pending.value.length }} pending</span>
+      <!-- An interpolated space, because the leading space inside the badge is dropped by Vue's whitespace condensing:
+           the heading read "base v01 pending" here while React and Svelte read "base v0 1 pending". Found by the
+           conflict tier's heading check, the first check to read this heading in a browser. -->
+      <template v-if="ws.hasPending.value">{{ " " }}</template>
+      <span v-if="ws.hasPending.value" class="badge dirty">{{ ws.pending.value.length }} pending</span>
     </h3>
 
     <p v-if="targets.length === 0" class="muted">No editable string attributes in this project.</p>

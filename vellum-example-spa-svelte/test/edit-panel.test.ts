@@ -71,6 +71,30 @@ describe("stringTargets", () => {
 });
 
 describe("EditPanel", () => {
+  it("registers its binding's forget with the app, and that forget empties the panel; destroying clears it", async () => {
+    // The app forgets the project open in the editor through this registration: the editor's worker is the only one
+    // allowed to hold its workspace. Before, the app forgot through another worker on the wrong branch, and nothing
+    // was deleted.
+    const facade = Object.assign(new FakeFacade(project), {
+      forgot: 0,
+      async forget(): Promise<void> {
+        facade.forgot++;
+      },
+    });
+    const seen: Array<(() => Promise<void>) | null> = [];
+    const { unmount } = render(EditPanel, {
+      props: { facade: asFacade(facade), onEditorForget: (f: (() => Promise<void>) | null) => seen.push(f) },
+    });
+    await waitFor(() => expect(screen.getByText(/base v0/)).toBeDefined());
+    const registered = [...seen].reverse().find((f) => f !== null);
+    expect(typeof registered).toBe("function");
+    await registered!();
+    expect(facade.forgot).toBe(1);
+    await waitFor(() => expect(screen.getByText(/base —/)).toBeDefined());
+    unmount();
+    expect(seen[seen.length - 1]).toBeNull();
+  });
+
 
   it("pulls a remote commit into the editor when its version event arrives", async () => {
     // The panel used to call refresh(), which only re-reads the engine; a remote commit has not moved the engine, so

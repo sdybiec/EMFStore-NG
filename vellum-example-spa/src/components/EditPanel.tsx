@@ -44,12 +44,23 @@ export function EditPanel({
   facade,
   remoteEvent,
   onCommitted,
+  onEditorForget,
 }: {
   facade: WorkspaceFacade;
   remoteEvent?: VersionEvent | null;
   onCommitted?: () => void;
+  /**
+   * Receives this editor's binding `forget` while it is mounted, and null when it unmounts. The app forgets the open
+   * project through it: this editor's worker is the only one allowed to hold the workspace, and the binding empties
+   * the display instead of leaving it on a deleted workspace.
+   */
+  onEditorForget?: (forget: (() => Promise<void>) | null) => void;
 }) {
   const ws = useWorkspace(facade);
+  useEffect(() => {
+    onEditorForget?.(ws.forget);
+    return () => onEditorForget?.(null);
+  }, [onEditorForget, ws.forget]);
   const targets = useMemo(() => stringTargets(ws.project), [ws.project]);
 
   const [pick, setPick] = useState(0);

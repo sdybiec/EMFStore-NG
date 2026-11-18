@@ -446,6 +446,75 @@ describe("useWorkspace", () => {
     expect(result.current.baseVersion).toBe("v7");
   });
 
+  it("forget deletes the workspace and resets the display to empty", async () => {
+    const facade = Object.assign(new FakeFacade({ elements: ["seed"] }), {
+      async forget(): Promise<void> {},
+    });
+    const { result } = renderHook(() => useWorkspace(asFacade(facade)));
+    await waitFor(() => expect(result.current.baseVersion).toBe("v0"));
+    await act(async () => {
+      await result.current.edit([{ op: "a" }]);
+    });
+    await act(async () => {
+      await result.current.forget();
+    });
+    expect(result.current.project).toBeNull();
+    expect(result.current.baseVersion).toBeNull();
+    expect(result.current.pending).toEqual([]);
+    expect(result.current.hasPending).toBe(false);
+    expect(result.current.error).toBeNull();
+    expect(result.current.busy).toBe(false);
+  });
+
+  it("a forget that fails keeps the display and surfaces the error", async () => {
+    const facade = Object.assign(new FakeFacade(), {
+      async forget(): Promise<void> {
+        throw new Error("forget failed");
+      },
+    });
+    const { result } = renderHook(() => useWorkspace(asFacade(facade)));
+    await waitFor(() => expect(result.current.baseVersion).toBe("v0"));
+    await act(async () => {
+      await expect(result.current.forget()).rejects.toThrow("forget failed");
+    });
+    expect(result.current.baseVersion).toBe("v0");
+    expect(result.current.error).toBeInstanceOf(Error);
+    expect(result.current.busy).toBe(false);
+  });
+
+  it("a read that started before forget cannot repaint the deleted workspace", async () => {
+    // A read the test holds open: started before the forget, released after it.
+    let release: (() => void) | null = null;
+    const facade = Object.assign(new FakeFacade(), {
+      forgotten: false,
+      async forget(): Promise<void> {
+        facade.forgotten = true;
+      },
+    });
+    const realProject = facade.project.bind(facade);
+    const gate = () => {
+      facade.project = (() => new Promise((resolve) => {
+        release = () => resolve(realProject());
+      })) as typeof facade.project;
+    };
+    const { result } = renderHook(() => useWorkspace(asFacade(facade)));
+    await waitFor(() => expect(result.current.baseVersion).toBe("v0"));
+    gate();
+    let late!: Promise<void>;
+    act(() => {
+      late = result.current.refresh(); // in flight, held at project()
+    });
+    await act(async () => {
+      await result.current.forget();
+    });
+    await act(async () => {
+      release!();
+      await late;
+    });
+    expect(result.current.project).toBeNull();
+    expect(result.current.baseVersion).toBeNull();
+  });
+
   it("refresh re-reads without a mutation (it does not pull a remote commit: that is update)", async () => {
     const facade = new FakeFacade();
     const { result } = renderHook(() => useWorkspace(asFacade(facade)));

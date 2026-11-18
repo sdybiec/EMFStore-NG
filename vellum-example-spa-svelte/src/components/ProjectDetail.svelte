@@ -17,6 +17,8 @@
   export let me: string | null = null;
   /** The Sync Trace recorder in dev mode, threaded to the engine worker so commits are recorded too. */
   export let recorder: DiagnosticsRecorder | null = null;
+  /** Receives the open editor's binding `forget` while it is mounted, and null after. */
+  export let onEditorForget: ((forget: (() => Promise<void>) | null) => void) | null = null;
 
   const client = getVellumClient();
   const dispatch = createEventDispatcher<{ registered: void }>();
@@ -149,6 +151,7 @@
         branch={details.branches[0] ?? "main"}
         remoteEvent={$events.event}
         {recorder}
+        {onEditorForget}
         on:committed={load}
       />
     </div>

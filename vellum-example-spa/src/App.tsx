@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   VellumClient,
   WorkspaceRegistry as WorkspaceRegistryType,
@@ -18,7 +18,7 @@ import {
   workspaceFacade,
 } from "@vellum/client";
 import { VellumProvider } from "@vellum/react";
-import { DiagnosticsRecorder, recordingRpc } from "@vellum/client";
+import { DEFAULT_BRANCH, DiagnosticsRecorder, recordingRpc } from "@vellum/client";
 import { ENGINE_BUNDLE_URLS } from "./engine-bundles";
 import { LoginForm } from "./components/LoginForm";
 import { ProjectList } from "./components/ProjectList";
@@ -104,6 +104,11 @@ export function App() {
       if (!client || !registry || !store) return;
       const workers: Worker[] = [];
       const facadeFor = async (projectId: string): Promise<WorkspaceFacade> => {
+        // The workspace's own branch, as the editor registered it. This was the literal "main", while the editor opens
+        // the project's first branch, normally the default ("trunk"), and a branch is part of a workspace's storage
+        // name. So Forget opened, and forgot, a workspace that did not exist; it removed the catalog entry and left the
+        // real one, pending edits included, on disk to come back on the next open. Found in a real browser.
+        const branch = (await registry.get(projectId))?.branch ?? DEFAULT_BRANCH;
         const worker = new Worker(new URL("./engine.worker.ts", import.meta.url));
         workers.push(worker);
         const rpc = await connectMergeCoreWorker(worker, {
@@ -111,7 +116,7 @@ export function App() {
           projectId,
           baseUrl: client.baseUrl(),
           sessionId: client.session(),
-          branch: "main",
+          branch,
         });
         // Registry-aware so `forget` atomically drops the worker state *and* the catalog entry.
         return workspaceFacade(recorder ? recordingRpc(rpc, recorder, projectId) : rpc, { registry, projectId });
@@ -129,12 +134,52 @@ export function App() {
     [client, registry, store, recorder, reloadRecent, reloadReport],
   );
 
+  /**
+   * The open editor's binding `forget`, registered by `EditPanel` while it is mounted. The project open in the editor
+   * can only be forgotten through it: its worker holds the workspace's single-writer handle, so the transient worker
+   * `runAdmin` would open for that project is refused. Forgetting through the binding also empties the editor's display
+   * rather than leaving it on a deleted workspace.
+   */
+  const editorForget = useRef<(() => Promise<void>) | null>(null);
+  const registerEditorForget = useCallback((forget: (() => Promise<void>) | null) => {
+    editorForget.current = forget;
+  }, []);
+
+  /** Forgets the project open in the editor through its binding, then drops its catalog entry and closes it. */
+  const forgetOpen = useCallback(async (): Promise<boolean> => {
+    const forgetEditor = editorForget.current;
+    if (!forgetEditor || !selected) return false;
+    setAdminBusy(true);
+    try {
+      await forgetEditor();
+      await registry?.remove(selected);
+      editorForget.current = null;
+      setSelected(null);
+    } finally {
+      setAdminBusy(false);
+      reloadRecent();
+      reloadReport();
+    }
+    return true;
+  }, [selected, registry, reloadRecent, reloadReport]);
+
   const forget = useCallback(
     async (projectId: string) => {
+      if (projectId === selected && (await forgetOpen())) return;
       await runAdmin((admin) => admin.forget(projectId));
       if (selected === projectId) setSelected(null);
     },
-    [runAdmin, selected],
+    [runAdmin, selected, forgetOpen],
+  );
+
+  /** Forget-all and reset: the open project first, through its binding, then the admin takes the rest. */
+  const forgetOpenThen = useCallback(
+    async (action: (admin: WorkspaceAdmin) => Promise<unknown>) => {
+      await forgetOpen();
+      await runAdmin(action);
+      setSelected(null);
+    },
+    [forgetOpen, runAdmin],
   );
 
   if (!client) {
@@ -167,14 +212,21 @@ export function App() {
             entries={recent}
             busy={adminBusy}
             onForget={forget}
-            onForgetAll={() => void runAdmin((admin) => admin.forgetAll()).then(() => setSelected(null))}
-            onReset={() => void runAdmin((admin) => admin.reset()).then(() => setSelected(null))}
+            onForgetAll={() => void forgetOpenThen((admin) => admin.forgetAll())}
+            onReset={() => void forgetOpenThen((admin) => admin.reset())}
             onClearCaches={() => void runAdmin((admin) => admin.clearCaches())}
           />
           {recorder ? <DiagnosticsPanel recorder={recorder} /> : null}
         </div>
         {selected ? (
-          <ProjectDetail projectId={selected} registry={registry} onRegistered={reloadRecent} me={username} recorder={recorder} />
+          <ProjectDetail
+            projectId={selected}
+            registry={registry}
+            onRegistered={reloadRecent}
+            me={username}
+            recorder={recorder}
+            onEditorForget={registerEditorForget}
+          />
         ) : (
           <section className="panel empty">
             Select a project to see its Rubric schema, structure, history, and collaborators.

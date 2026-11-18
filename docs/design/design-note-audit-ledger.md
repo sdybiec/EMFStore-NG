@@ -37555,3 +37555,399 @@ read a workspace that is gone and turn a successful forget into a rejected verb.
 binding a new facade or `null`, which resets it. None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 11 ledger entries ago.
+
+## 2026-11-18 — `revert` and `checkoutVersion` through each binding, in a real browser; React joins the live adapter tier
+
+The previous entry wrapped `revert` and `checkoutVersion` in the bindings and could say only that unit tests over a
+fake held them. `run-adapters-live.mjs` now drives both, through each binding's own reactive surface, against the
+real J2CL engine in a Web Worker and a live server. It also found that no real-browser tier had ever called the
+facade's `checkoutVersion` at all. `live-loop.browser.ts` has a variable by that name, holding a `baseVersion()`
+read.
+
+**One scenario for all three bindings.** The browser script was rewritten around a single `scenario()`. Each binding
+supplies a small adapter: Svelte reads through `subscribe`, Vue through its refs, and React from a component rendered
+with `createRoot`. React applies state on its own schedule, so its adapter waits after each verb until the binding is
+idle and rendering has stopped; Svelte and Vue update synchronously. After the existing checkout, edit and commit, the
+scenario does three things:
+
+- edits and `revert`s, and expects the committed state with nothing pending;
+- `forget`s through the facade, which the bindings leave unwrapped on purpose, then `checkoutVersion`s back to the
+  shared version, and expects that past state;
+- `checkoutVersion`s again over the workspace that now exists. The host refuses, and the binding must report the
+  refusal in `error` and keep showing the past state.
+
+**React is in the tier now.** Its binding had real-browser coverage only through the example SPA, which never reverts
+or checks out a past version. It is imported from source like the other two. React and `react-dom` are imported by
+path into `vellum-react-web/node_modules`, which is where the hook's own `react` import resolves, so all three share
+one React instance. No harness change was needed: with `platform: "browser"`, esbuild defines
+`process.env.NODE_ENV` itself, the same way Vue's bundler build already ran in this page.
+
+**Counts.** The tier went from 10 to 24 checks: eight per binding, five of them the existing loop. Its floor moved
+10 → 24. The map's row is now "Svelte/Vue/React bindings offline, 24 checks", the live-browser total moved 246 → 260,
+and the arithmetic in the same cell moved 169 → 183. The `browser-total-is-what-ci-runs` falsification row moved with
+that line and replays red. The runner's own declared-count check refused the first green run, 24/24 against the map's
+10, before the map moved.
+
+**Falsified in the real browser, from a local commit, reverted from `HEAD`.** `revert` was unwrapped in the Svelte
+binding and `checkoutVersion` in the React binding, each sent straight to the facade. Exactly three checks failed:
+Svelte's revert, React's checkout and React's refusal. The refusal failure is legitimate, because an unwrapped verb
+never puts the refusal into the binding's `error`. The other 21 passed. Both bindings are imported from source, so
+the injection reached the browser without a dist rebuild; the dists were rebuilt afterwards for the mtimes.
+
+**Verified:** `run-adapters-live` 24/24 in real Chromium. `web-ci` passed 19 of 19 checks and `browser-e2e` 17 of 17
+through the runner, nothing skipped. `staleArtifacts` printed `[]`. The docs-tagged tests passed.
+
+**What this cannot say.** The e2e browser scripts are bundled by esbuild and typechecked by nothing; that was true of
+this file before, and it still is. The React adapter's `settle` waits for rendering to stop, which is a heuristic and
+not a guarantee. A render scheduled more than one 10 ms tick after the last could be missed, and the snapshot, taken
+once after `settle`, would then hold the state from before the verb. That fails every check here rather than passing
+one falsely. The one place a stale read could match is the refusal's "display unchanged" half, and that check also
+requires the refusal in `error`, which only the re-render carries. `forget` is exercised only as a
+step towards `checkoutVersion`, and no check reads the binding between the two. And none of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 12 ledger entries ago.
+
+## 2026-11-18 — What a binding shows right after `forget`: the deleted workspace, and a `refresh` cannot change that
+
+The previous entry used `forget` only as a step towards `checkoutVersion` and said no check read the binding in
+between. A probe in the real browser read all three bindings straight after `facade.forget()`, then called their
+`refresh()`, and they agreed. Each still showed the workspace that had just been deleted: base `v1`, the committed
+title, nothing pending, no error. The `refresh` rejected with the host's `workspace not opened — call open() first`,
+because the session is gone and every engine read fails, and it left both the display and `error` exactly as they
+were.
+
+**The check pins that, and its name says what it is.** "Right after forget the binding is NOT told." It asserts the
+display after `forget` equals the committed state, that `refresh` rejects with that message, and that the display is
+unchanged by the rejection. That is the contract the bindings document: `forget` is not a binding verb, and an app
+that forgets hands the binding a new facade or `null`. It is pinned as observed, not endorsed. If `forget` becomes a
+binding verb that resets the display to empty, this check is the one that changes, and its comment says so.
+
+One check per binding, so the tier went 24 → 27. The floor, the map row, the total (260 → 263), the arithmetic in the
+same cell (183 → 186) and the `browser-total-is-what-ci-runs` falsification row moved together; the row replays red.
+
+**Falsified in the real browser, from a local commit, reverted from `HEAD`,** with two plausible regressions in a
+binding's `refresh`. Each failed only its own binding's after-forget check, and the other 25 passed:
+
+- Svelte swallowing a failed read, so a refresh after `forget` would appear to succeed;
+- React clearing the display when a read fails.
+
+**Verified:** `run-adapters-live` 27/27 in real Chromium, with the declared count in agreement. `web-ci` passed 19 of
+19 checks, its map-consistency test among them. The docs-tagged tests passed. The dists were rebuilt and
+`staleArtifacts` printed `[]`. The full `browser-e2e` workflow was not re-run: only `run-adapters-live` changed since
+its last full green run, and that tier ran here.
+
+**What this cannot say.** Whether showing a deleted workspace is acceptable is a product question, and this entry does
+not settle it. The alternative is a binding `forget` that resets to the inert state; that is a behaviour change to
+raise, not one to make in a check. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 13 ledger entries ago.
+
+## 2026-11-18 — `forget` is a binding verb, and it empties the display
+
+The previous entry pinned what a binding showed after `facade.forget()`: the deleted workspace, which no `refresh`
+could change, because every engine read now fails. That was raised as a product question, and the answer was to make
+`forget` a binding verb that resets the display. All three bindings have it: `useWorkspace` in React and Vue, and
+`workspaceStore` in Svelte.
+
+**It does not go through `run()`, on purpose.** Every other verb refreshes afterwards, and a refresh after a forget
+can only fail, which would turn a successful forget into a rejected verb. That was the original reason it stayed off
+the bindings. On success it resets `project`, `pending`, `hasPending` and `baseVersion` to the inert state. On failure
+it sets `error`, re-reads best-effort and rethrows, like the other verbs. `busy` is set for the duration.
+
+**A read in flight can no longer repaint the deleted workspace.** Reads do not take the engine's write lock, so a
+`refresh` started before the forget can resolve after the reset. The reset therefore bumps the generation counter that
+React and Vue already used to drop reads for a replaced facade. Svelte had no such counter and gained one; its reset
+applies whether or not anyone is subscribed, because a re-read on the next subscribe would only fail.
+
+**Tests.** Three in each binding's suite: the reset; a failed forget keeping the display and setting `error`; and a
+read held open across the forget, released after it, that must not repaint. In the real browser, the after-forget
+check in `run-adapters-live` flipped from "NOT told: still shows the deleted workspace" to "forget through the binding
+empties the display, and a refresh after it rejects without repainting". The scenario now forgets through each
+binding. The tier stays at 27 checks, so no count moved.
+
+**Falsified from a local commit, each reverted from `HEAD`.**
+
+- With React's reset removed, in the real browser, only React's after-forget check failed; 26 passed.
+- With the generation bump removed from all three bindings, only the late-read unit test failed, in each suite. That
+  is the only test that can see the guard.
+
+**Verified:** React 20, Svelte 22 and Vue 22 tests, all three typecheck. `run-adapters-live` 27/27 in real Chromium.
+The dists were rebuilt and `staleArtifacts` printed `[]`. Through the runner, `web-ci` passed 19 of 19 checks and
+`browser-e2e` 17 of 17, nothing skipped. The READMEs list `forget` and say how it differs.
+
+**What this cannot say.** The late-read guard is proven only in the unit suites, where the test can hold a read open.
+No browser tier can reproduce that interleaving on demand. `facade.forget()` called directly still leaves a binding
+showing the deleted workspace; the bindings cannot observe a call they do not make. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 14 ledger entries ago.
+
+## 2026-11-18 — The example apps' Forget never deleted the open project; it now goes through the editor's binding
+
+Asked to make the three example apps use the binding's new `forget`. They had never called `forget` from the
+editor. Every Forget (a catalog row, Forget all, Reset) went through `WorkspaceAdmin`, which opens a transient engine
+worker per project through the app's `facadeFor`. Reading that path turned up a larger defect than the one asked
+about, and a real browser confirmed it before anything changed.
+
+**Forget on the project open in the editor deleted nothing.** All three apps' `facadeFor` connected with the literal
+`branch: "main"`. The editor opens the project's first branch, which on this server is the default, `trunk`. A
+branch is part of a workspace's storage name (`branchSlot` keeps the default on the bare project id and suffixes
+every other branch). So Forget opened and forgot `<project>@main`, a workspace that never existed. It then removed
+the catalog entry and closed the editor, and the real workspace stayed on disk, pending edits included.
+
+A probe in the React SPA showed it end to end: record an edit, click the row's Forget, reopen the project. The editor
+came back at the old base with `1 pending`.
+
+**Fixing the branch alone would not work.** With the right branch, the admin's worker targets the editor's own
+workspace, and that worker's OPFS log is single-writer. The open project can only be forgotten by the worker that
+holds it. So the fix has two halves, in all three apps:
+
+- **The project open in the editor is forgotten through the editor's binding.** `EditPanel` registers `ws.forget`
+  with the app through an `onEditorForget` callback, threaded through `ProjectDetail` and `ProjectEditor`, and clears
+  it on unmount. The app's Forget on that project calls it, then removes the catalog entry and closes the editor.
+  Forget all and Reset forget the open project that way first, then let the admin take the rest.
+- **Every other project is forgotten by the admin on its own branch,** read from its catalog entry, with
+  `DEFAULT_BRANCH` as the fallback.
+
+In Svelte, the panel registers during component init rather than in `onMount`. `onMount` callbacks do not run under
+`@testing-library/svelte` here, which `DiagnosticsPanel` already records from an A/B check. The first version used
+`onMount`, and its unit test saw no registration at all.
+
+**Tests.** `run-spa-server-ui.mjs` gained two checks. With an edit pending, the open project's catalog Forget must
+close the editor and remove the row. Reopening it must then show a fresh checkout at the server head, the committed
+value and nothing pending. The floor moved 4 → 6, and the map's row, the live-browser total (263 → 265) and the
+arithmetic beside it moved with it. The `browser-total-is-what-ci-runs` falsification row moved and replays red. Each
+example's `EditPanel` suite gained a test: it registers its binding's `forget`, calling that empties the panel, and
+unmounting registers `null`.
+
+**Falsified, from a local commit, each reverted from `HEAD`:**
+
+- **F-a, the original code** (admin path and `"main"`), in the real browser: only the "really gone" check failed. The
+  reopened editor read `base v1 1 pending`, so the edit made before Forget came back.
+- **F-b, the right branch but no binding route:** the admin's worker failed to start with `workspace
+  "vellum-pending-spa-server-ui" is already open in another tab or worker (its durable log is single-writer)`, and
+  both forget checks failed. This is why both halves are needed.
+- **F-c, no registration in each `EditPanel`:** only the registration test failed, in all three apps.
+
+The server-UI runner rebuilds the SPA from source, so its `dist` was rebuilt afterwards from the clean tree, and a grep
+found no injected text in it.
+
+**Verified:** the example suites pass with React 25, Svelte 21 and Vue 21 tests, all three typecheck.
+`run-spa-server-ui` passed 6/6 in real Chromium. The dists were rebuilt and `staleArtifacts` printed `[]`. Through the
+runner, `web-ci` passed 19 of 19 checks and `browser-e2e` 17 of 17, nothing skipped. The docs-tagged tests passed.
+
+**What this cannot say.** Only the React example has real-browser tiers. The Svelte and Vue apps' routing is covered
+in their unit suites at the panel level and was not run in a browser. Forget on a project whose editor is still
+opening, or open in another tab, still goes through the admin and is refused by the single-writer lock. That is now a
+visible failure where it used to be a silent no-op, but not a success. The registry is keyed by project id alone, so
+two branches of one project share a catalog entry; that is unchanged. Forget all and Reset were fixed by the same
+`facadeFor` change, but no browser tier drives them. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 15 ledger entries ago.
+
+## 2026-11-18 — Forget all and Reset, in a real browser, over an open project and a closed one
+
+The previous entry fixed Forget all and Reset with the same two changes as Forget: the open project forgotten
+through its binding first, and the admin's `facadeFor` on each workspace's own branch. It could only say that no
+browser tier drove them. `run-spa-server-ui.mjs` now does.
+
+**Two projects, both with an edit pending, one open.** A second project, `spa-second-project`, is seeded beside the
+first; its name must not contain the first's, because Playwright matches accessible names by substring. For each
+action the scenario:
+
+1. opens the second project and records an edit;
+2. opens the first, which closes the second's editor and releases its worker, and records an edit there too;
+3. clicks the action and its confirmation;
+4. checks that the editor closed and the panel reads "No projects are stored locally.";
+5. reopens both projects. Each must be a fresh checkout at its server head, with its committed value and nothing
+   pending.
+
+That exercises both paths: the open project goes through the editor's binding, the closed one through the admin on
+its own branch. There are three checks per action, so the tier went 6 → 12. The floor, the map row, the live-browser
+total (265 → 271), the arithmetic beside it and the `browser-total-is-what-ci-runs` falsification row moved together;
+the row replays red.
+
+**Falsified in the real browser, from a local commit, reverted from `HEAD`.**
+
+- **F1,** the admin back on branch `"main"`: the closed project's check failed for **both** actions, and the other 10
+  passed. Reset was expected to mask it, because Reset also wipes the IndexedDB snapshots. It did not: the closed
+  project's pending edit came back after Reset too. That expectation is recorded as wrong rather than dropped.
+- **F2,** the open project left to the admin: its worker was refused (`already open in another tab or worker (its
+  durable log is single-writer)`), and the open project's two checks failed for both actions. The closed project's
+  checks still passed, 8 in all.
+
+Together these show each check reaches exactly one of the two halves of the fix. The runner rebuilds the SPA from
+source, so its `dist` was rebuilt afterwards from the clean tree, and a grep found no injected text.
+
+**Verified:** `run-spa-server-ui` 12/12 in real Chromium. `web-ci` passed 19 of 19 checks through the runner,
+including the map-consistency test. `staleArtifacts` printed `[]`. The docs-tagged tests passed. The full
+`browser-e2e` workflow was not re-run: only this tier changed since its last full green run, and it ran here.
+
+**What this cannot say.** Only the React example is driven. Reset's `signOut` option is not exercised; the app does
+not pass it. Nothing reads OPFS directly. "Gone" is judged by what a reopen shows, which is what a user sees but not
+an audit of storage: a leftover log the engine never replays would pass. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 16 ledger entries ago.
+
+## 2026-11-18 — The Svelte and Vue example apps get a real-browser tier: the server-UI scenario, run three times
+
+The Svelte and Vue example apps had no real-browser tier at all; their forget routing, fixed two entries ago, was held
+by panel-level unit tests only. Rather than add a CI tier, `run-spa-server-ui.mjs` now runs its whole scenario
+against each of the three apps. Each app gets its own build, its own fresh server serving that build through
+`VELLUM_UI_DIR`, and its own browser context, so no app sees another's OPFS or IndexedDB. The scenario is:
+
+- the same-origin login, edit and commit;
+- presence;
+- Forget on the open project;
+- Forget all and Reset over an open and a closed project, each with an edit pending.
+
+The workflow and the gate's tier count are unchanged.
+
+**The apps differ in labels, so the scenario takes them as data.** The React app confirms with "Confirm — …" and
+calls its reset "Reset…". The Svelte and Vue ports confirm with "Really forget all N?" and "Really factory-reset?",
+and call it "Factory reset". Only React prints "No projects are stored locally." when the catalog is empty, so
+"nothing stored" is now judged the same way in all three: no catalog row's `Forget <project>` button remains. One
+app's failure is recorded rather than thrown, so the other two apps' checks still print.
+
+**Counts.** Twelve checks per app, so the tier went 12 → 36. The floor, the map's row (renamed "React, Svelte, Vue
+apps"), the live-browser total (271 → 295), the arithmetic beside it and the `browser-total-is-what-ci-runs`
+falsification row moved together; the row replays red. Two pieces of map prose became false and were corrected. The
+SPA list said "the example app". The live-server sentence called the binding tiers "the only real-browser coverage
+the Svelte and Vue adapters have", and the apps now drive those adapters too.
+
+**Falsified in the real browser, from a local commit, reverted from `HEAD`, both injections in one run.**
+
+- **F1,** the Svelte app's admin back on branch `"main"`: only Svelte's two closed-project checks failed, for Forget
+  all and Reset.
+- **F2,** no registration in the Vue app's `EditPanel`: only Vue's six open-project checks failed. Those are the
+  Forget, the reopen after it, and the open-project half of Forget all and Reset, all refused by the single-writer
+  lock.
+
+React's twelve passed throughout; 28 passed in all. The runner rebuilds the apps from source, so all three `dist`s
+were rebuilt afterwards from the clean tree, and a grep found no injected text.
+
+**Verified:** `run-spa-server-ui` 36/36 in real Chromium. `web-ci` passed 19 of 19 checks through the runner, the
+map-consistency test among them. `staleArtifacts` printed `[]`. The docs-tagged tests passed. The full `browser-e2e`
+workflow was not re-run: only this tier changed since its last full green run, and it ran here. The tier now builds
+and serves three apps, so its wall time roughly triples; that was not measured against a baseline.
+
+**What this cannot say.** The other SPA tiers (offline editor, two-client SSE, conflict, presence) still drive only
+the React app. The remote-commit auto-update fixed in the Svelte and Vue panels three entries ago is covered for
+them by unit tests only. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 17 ledger entries ago.
+
+## 2026-11-18 — Every SPA tier now runs against the React, Svelte and Vue apps
+
+The previous entry put the Svelte and Vue example apps through the server-UI tier only. The four other SPA tiers now
+run against all three apps as well:
+
+- `run-spa-live`, the offline editor behind a single-origin proxy;
+- `run-spa-two-client`, live auto-update across two browsers;
+- `run-spa-conflict`, a same-attribute conflict;
+- `run-spa-presence`, two users in "Also here".
+
+Each app gets its own fresh server and its own browser contexts. The workflow and the gate's tier count are unchanged.
+
+**One module for what the five shared.** `e2e/spa-apps.mjs` holds the three apps and the labels in which they differ.
+`prepareApps()` does the prerequisite and freshness check, the per-app `node_modules` check, the build, and the
+`dist/engine/` check. It keeps `run-spa-live`'s rule that a missing engine is a failure while the others skip.
+`forEachApp()` records one app's error instead of throwing, so the other apps still run and every check prints. Each
+runner now builds three apps where it built one; the five used to repeat that code verbatim.
+
+**Counts, per tier: live 2 → 6, two-client 7 → 21, conflict 5 → 15, presence 4 → 12;** server-UI stays at 36. Each
+runner's floor and map row moved, and the rows were relabelled "React, Svelte, Vue apps". The live-browser total moved
+295 → 331 and the arithmetic beside it 218 → 254. The `browser-total-is-what-ci-runs` falsification row moved and
+replays red. The map's SPA sentence now says each exercise runs against all three apps, and the server-UI clause that
+called it the Svelte and Vue apps' only real-browser coverage was removed, because it no longer is.
+
+**Two assertions changed, both raised here rather than slipped in.**
+
+- **Presence's "does NOT see itself" checks now also require the read to have happened.** They passed on an empty
+  string. That did not matter while a failed scenario crashed the runner, but `forEachApp` now records the failure and
+  carries on, so a crashed app's read is empty. F2 below is that case exactly: without the tightening, Vue's two
+  self-exclusion checks would have passed.
+- **The conflict tier's prose no longer claims a real HTTP 409.** It was written when B's engine stayed at the stale
+  base. Since the example editors run `update` on a version event, B may pull A's commit and reconcile before
+  committing, with no 409. The checks never asserted which path was taken, and still do not; the docblock now says
+  both converge on B's value.
+
+**Falsified in the real browser, from a local commit, reverted from `HEAD`.**
+
+- **F1,** the Svelte editor back to `refresh()` on a version event: only Svelte's two offline-editor checks failed in
+  `run-spa-two-client`; 19 passed, Svelte's online panels among them.
+- **F2,** the Vue app no longer excluding the current user from "Also here": all four of Vue's presence checks failed,
+  and React's and Svelte's 8 passed. Each user saw "Also here (2)", so the wait for "(1)" timed out.
+
+All three app `dist`s were rebuilt afterwards from the clean tree, and a grep found no injected text in them.
+
+**Verified:** the five SPA tiers passed 6/6, 21/21, 15/15, 12/12 and 36/36 in real Chromium. A suspiciously short wall
+time (10–11 s for three builds and three scenarios) was checked against the logs: each tier built three apps, started
+three servers and printed per-app checks. Through the runner, `browser-e2e` passed 17 of 17 checks and `web-ci` 19 of
+19, nothing skipped. `staleArtifacts` printed `[]`. The docs-tagged tests passed.
+
+**What this cannot say.** The conflict tier cannot say whether a run took the 409 path or the pull-first path.
+Driving each app on a fresh server multiplies servers rather than sharing one, which is slower but isolates the apps;
+no timing baseline was taken for the change. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 18 ledger entries ago.
+
+## 2026-11-18 — The conflict tier runs both paths and asserts which one it took; it found Vue's editor heading wrong
+
+The previous entry left `run-spa-conflict` unable to say which way client B's same-attribute commit landed. It was
+written for B committing from a stale base and riding a real 409. Since the example editors pull on a version event,
+B may instead merge A's commit first and commit with no 409. The tier now chooses each path rather than racing them,
+runs both for every app, and asserts the one it took.
+
+**Two runs per app.**
+
+- **Stale:** the server runs without `VELLUM_EVENTS_ENABLED`, so B cannot hear of A's commit. The run waits 3 s, the
+  time an event would need, so a pull that should not happen has the chance to.
+- **Pull-first:** events are on, and the run waits until B's editor shows A's version before B commits.
+
+Each run keeps the five checks the tier always had and adds two that name the path:
+
+- B's editor heading just before it commits: `base <seed>` with its edit pending on the stale run, `base <A's
+  head>` with it still pending on the pull-first run;
+- the statuses of B's commit requests, read from the browser context's responses: `409` then a 2xx on the stale
+  run, at least one request seen and every one a 2xx on the pull-first run.
+
+"At least one seen" is there because a list Playwright never filled would otherwise pass "no 409" vacuously. It does
+fill it: B's commits come from the engine's Web Worker, and the context reports them, `409,200` on the stale runs and
+`200` on the pull-first ones.
+
+**It found a defect on its first run: Vue's editor heading read "base v01 pending".** React and Svelte read "base v0
+1 pending". In Vue's template the separating space is a leading space inside the badge `<span>`, and Vue's whitespace
+condensing drops it, so the version ran into the pending count. It is now an interpolated `{{ " " }}` between the
+spans. No earlier check could see it. `run-spa-two-client` matches `base\s+v1` with no word boundary, so "base v11"
+satisfied it. `run-spa-server-ui` reads headings only with nothing pending. This was the first check to read a Vue
+heading with an edit pending, and the first with a boundary after the count.
+
+**The tier also stopped losing results to a throw.** The first falsification of the stale path (F-b below) failed
+every Svelte check, "both clients opened" included. The wait for B's pending badge to clear threw, which discarded
+the whole run, and the two paths shared one `runApp`, so the pull-first run was discarded too. B's commit is now
+recorded as `bCommitted: false` rather than thrown, and each path is caught on its own.
+
+**Counts.** Seven checks per path, two paths per app: 15 → 42. The floor, the map's row (now "stale and pull-first
+paths"), the live-browser total (331 → 358), the arithmetic beside it (254 → 281) and the
+`browser-total-is-what-ci-runs` falsification row moved together; the row replays red.
+
+**Falsified in the products, from a local commit, reverted from `HEAD`, one injection per path.**
+
+- **F-a,** the React editor back to `refresh()` on a version event: only React's two pull-first path checks failed.
+  B's heading read the seed, and its statuses read `409,200`, so it committed stale and was rescued by the retry.
+- **F-b,** the Svelte panel committing with `commit` instead of `commitWithRebase`, re-run after the throw was fixed:
+  only four Svelte stale-run checks failed. They were the commit, the new head, B's value, and 409-with-retry, whose
+  statuses read just `409`. The stale-base check passed, correctly, and Svelte's pull-first run passed all seven,
+  since a plain commit over a merged base needs no retry.
+
+All three app `dist`s were rebuilt afterwards from the clean tree, and a grep found no injected text in them.
+
+**Verified:** `run-spa-conflict` 42/42 in real Chromium, taking 207 s inside the full workflow, since it now starts
+six servers. Through the runner, `browser-e2e` passed 17 of 17 checks and `web-ci` 19 of 19, nothing skipped. The Vue
+example suite passed 21 tests and typechecks. `staleArtifacts` printed `[]`. The docs-tagged tests passed.
+
+**What this cannot say.** The stale run proves B was stale and was refused; it cannot prove no event would ever have
+arrived later than 3 s. The two-client tier's `base\s+v1` regex still has no word boundary, so it would still accept
+"base v11"; that is noted, not fixed here. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 19 ledger entries ago.

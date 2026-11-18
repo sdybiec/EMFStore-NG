@@ -68,7 +68,7 @@ component's effect scope). A null `projectId` subscribes to nothing.
 | `useProjects(client)` | `{ projects, loading, error, reload }` (refs) |
 | `useVersionEvents(client, projectId, onEvent?)` | `{ event, status }` — the auto-update trigger |
 | `usePresence(client, projectId)` | `{ peers, status, announce }` — the "also here" list |
-| `useWorkspace(facade)` | `{ project, pending, hasPending, baseVersion, busy, error, edit, update, commit, commitWithRebase, sync, resolve, mergeFrom, revert, checkoutVersion, refresh }` (refs + verbs) |
+| `useWorkspace(facade)` | `{ project, pending, hasPending, baseVersion, busy, error, edit, update, commit, commitWithRebase, sync, resolve, mergeFrom, revert, checkoutVersion, forget, refresh }` (refs + verbs) |
 
 `provideVellumClient(client)` / `useVellumClient()` pass the client through Vue's provide/inject (the equivalent of
 React's `<VellumProvider>`); the composables also take the client explicitly, so that is a convenience, not a
@@ -87,6 +87,9 @@ page used to say "`refresh` (or `update`)", and all three example apps followed 
 their editor. Every verb refreshes after it fails as well as after it succeeds, because `sync` and `commitWithRebase`
 can merge and then reject. `resolve` (finish an aborted update), `mergeFrom` (merge another branch in), `revert`
 (discard local edits) and `checkoutVersion` (open at a past version) are wrapped too, since each changes the workspace.
+`forget` (delete the local workspace) is the one verb that does not refresh: it resets the display to empty, because
+there is nothing left to read, and a read already in flight when it ran is discarded rather than repainting the
+deleted workspace.
 Prefer `commitWithRebase` over `sync` to push — it commits first, so a lost-ack retry de-duplicates via the idempotency
 token before an update could double-apply a non-idempotent edit. With this, the offline-editing binding is at parity
 across `@vellum/react`, `@vellum/svelte`, and `@vellum/vue`.

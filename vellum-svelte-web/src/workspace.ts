@@ -44,6 +44,12 @@ export interface WorkspaceStore<P = unknown> extends Readable<WorkspaceState<P>>
   revert(): Promise<void>;
   /** Opens the local workspace at a past `version` (refused if one already exists here), then refreshes. */
   checkoutVersion(version: string): Promise<{ version: string }>;
+  /**
+   * Deletes the local workspace (pending log and snapshot) and resets the display to empty: no project, nothing
+   * pending, no base version. Unlike every other verb it does not refresh afterwards, because there is nothing left to
+   * read. A later `checkout`/`checkoutVersion` opens a workspace again. On failure the display is re-read and kept.
+   */
+  forget(): Promise<void>;
   /** Re-reads the working state from the engine. It does **not** pull a remote commit: for auto-update, call `update`. */
   refresh(): Promise<void>;
 }
@@ -54,7 +60,7 @@ const INERT: WorkspaceState = { project: null, pending: [], hasPending: false, b
  * A Svelte store binding of a {@link WorkspaceFacade} — the offline engine's per-project editing surface, running in a
  * Web Worker (ADR 0015 phase 4). It exposes the working state (`project` / `pending` / `hasPending` / `baseVersion`)
  * reactively and the SDK edit verbs (`edit` / `update` / `commit` / `commitWithRebase` / `sync` / `resolve` /
- * `mergeFrom` / `revert` / `checkoutVersion`), each of which runs the facade call and then re-reads the working state so subscribers update. The Svelte-store counterpart of `@vellum/react`'s
+ * `mergeFrom` / `revert` / `checkoutVersion` / `forget`), each of which runs the facade call and then re-reads the working state so subscribers update. The Svelte-store counterpart of `@vellum/react`'s
  * `useWorkspace`, and the offline-editing sibling of {@link projectsStore} / {@link presenceStore}.
  *
  * It reads the working state when the first subscriber attaches and stops tracking when the last leaves — so an unused
@@ -67,12 +73,19 @@ const INERT: WorkspaceState = { project: null, pending: [], hasPending: false, b
  * used to be written here as "refresh (or update)", and all three example apps followed it and never showed a remote
  * commit in their editor.
  *
+ * <p>`forget` resets the display instead of refreshing it. It was left off the bindings at first, because a refresh after
+ * it fails (the workspace is gone), and calling it on the facade left every binding showing the deleted workspace,
+ * with a refresh unable to change that. A read that started before the forget and lands after it is discarded, so it
+ * cannot repaint what was deleted.
+ *
  * <p>A verb that **fails** is refreshed too. `sync` and `commitWithRebase` can merge the server's changes into the
  * workspace and then reject (the commit after the merge hits a newer head, or the network drops), and refreshing only
  * on success left the display on the pre-merge state while the engine had moved.
  */
 export function workspaceStore<P = unknown>(facade: WorkspaceFacade | null): WorkspaceStore<P> {
   let active = false;
+  // Bumped by forget, so a read that started before it and resolves after it is discarded.
+  let generation = 0;
   const { subscribe, update: setState } = writable<WorkspaceState<P>>({ ...(INERT as WorkspaceState<P>) }, () => {
     active = true;
     if (facade) void refresh();
@@ -83,6 +96,7 @@ export function workspaceStore<P = unknown>(facade: WorkspaceFacade | null): Wor
 
   async function refresh(): Promise<void> {
     if (!facade) return;
+    const gen = generation;
     // Reads never take the write lock, so fetching them together is safe and cheaper than serially.
     const [project, pending, hasPending, baseVersion] = await Promise.all([
       facade.project<P>(),
@@ -90,7 +104,24 @@ export function workspaceStore<P = unknown>(facade: WorkspaceFacade | null): Wor
       facade.hasPending(),
       facade.baseVersion(),
     ]);
-    if (active) setState((s) => ({ ...s, project, pending, hasPending, baseVersion }));
+    if (active && gen === generation) setState((s) => ({ ...s, project, pending, hasPending, baseVersion }));
+  }
+
+  async function forget(): Promise<void> {
+    const f = require();
+    if (active) setState((s) => ({ ...s, busy: true, error: null }));
+    try {
+      await f.forget();
+      generation += 1; // discard any read still in flight from before the forget
+      // Applied whether or not anyone is subscribed: a store re-read on the next subscribe would only fail now.
+      setState((s) => ({ ...s, project: null, pending: [], hasPending: false, baseVersion: null }));
+    } catch (error) {
+      if (active) setState((s) => ({ ...s, error }));
+      await refresh().catch(() => undefined); // the forget may have got part-way; show what is actually there
+      throw error;
+    } finally {
+      if (active) setState((s) => ({ ...s, busy: false }));
+    }
   }
 
   function require(): WorkspaceFacade {
@@ -129,5 +160,6 @@ export function workspaceStore<P = unknown>(facade: WorkspaceFacade | null): Wor
     mergeFrom: (branch, policy, message) => run((f) => f.mergeFrom(branch, policy, message)),
     revert: () => run((f) => f.revert()),
     checkoutVersion: (version) => run((f) => f.checkoutVersion(version)),
+    forget,
   };
 }

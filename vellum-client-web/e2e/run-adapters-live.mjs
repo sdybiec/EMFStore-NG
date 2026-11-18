@@ -1,7 +1,7 @@
 /**
- * The **framework-adapter real-browser + live-server** exercise (ADR 0015 phase 4). React's offline-editing binding is
- * already proven in a real browser via the example SPA; this closes the same gap for the **Svelte** (`workspaceStore`)
- * and **Vue** (`useWorkspace`) bindings. Over the shared {@link ./harness.mjs} scaffolding (build assets → launch the
+ * The **framework-adapter real-browser + live-server** exercise (ADR 0015 phase 4), for the **Svelte** (`workspaceStore`),
+ * **Vue** and **React** (`useWorkspace`) offline-editing bindings. React joined when `revert` and `checkoutVersion` were
+ * wrapped: the example SPA covers its edit loop but never calls either verb. Over the shared {@link ./harness.mjs} scaffolding (build assets → launch the
  * real Vellum server → serve a single origin → Chromium), it drives `adapters-live.browser.ts`: for each binding it
  * logs in + shares, opens the transpiled `WorkspaceHost` in a real Web Worker (real OPFS + IndexedDB + `fetch`), checks
  * out, then edits and commits **through the binding's own reactive surface** — Svelte via `subscribe`, Vue via the
@@ -25,6 +25,8 @@ const REPO = resolve(HERE, "../..");
 for (const [pkg, dep] of [
   ["vellum-svelte-web", "svelte"],
   ["vellum-vue-web", "vue"],
+  ["vellum-react-web", "react"],
+  ["vellum-react-web", "react-dom"],
 ]) {
   if (!existsSync(join(REPO, pkg, "node_modules", dep))) {
     console.log(`SKIP: ${pkg} deps not installed — run \`npm --prefix ${pkg} install\` (needs ${dep})`);
@@ -42,12 +44,15 @@ const result = await runHarness({
     const base = { serverUrl: origin, username: "e2e", password: "e2epass", branch: "trunk", workerUrl: "/worker.bundle.js", bundleScripts: bundleNames };
     const svelte = await page.evaluate((cfg) => window.runSvelte(cfg), { ...base, projectId: "svelte-adapter", value: "svelte-edit" });
     const vue = await page.evaluate((cfg) => window.runVue(cfg), { ...base, projectId: "vue-adapter", value: "vue-edit" });
-    return { svelte, vue };
+    const react = await page.evaluate((cfg) => window.runReact(cfg), { ...base, projectId: "react-adapter", value: "react-edit" });
+    return { svelte, vue, react };
   },
 });
 
-/** One binding's five checks: it read the checkout, tracked the pending edit, cleared it on commit, and the live head
- *  advanced with the edited value — the whole offline-editing loop driven through the binding's reactive surface. */
+/** One binding's nine checks. The first five: it read the checkout, tracked the pending edit, cleared it on commit, and
+ *  the live head advanced with the edited value — the offline-editing loop driven through the binding's reactive
+ *  surface. The last four: `revert`; `forget`, after which the display is empty; and `checkoutVersion`, including
+ *  after the host refuses a checkout over an existing workspace — all through the binding. */
 function checksFor(label, r, value) {
   return [
     [`${label}: the binding read the checked-out base (== shared version, no pending)`,
@@ -60,19 +65,40 @@ function checksFor(label, r, value) {
       r?.afterCommit?.pending === 0 && r?.afterCommit?.baseVersion && r.afterCommit.baseVersion !== r.sharedVersion],
     [`${label}: the live server head advanced with the edited value`,
       r?.head?.version === r?.afterCommit?.baseVersion && r?.head?.title === value],
+    [`${label}: revert through the binding discarded the edit and the binding shows the committed state, nothing pending`,
+      r?.beforeRevert?.pending === 1 && r?.afterRevert?.pending === 0 && r?.afterRevert?.hasPending === false
+        && r?.afterRevert?.baseVersion === r?.afterCommit?.baseVersion && r?.afterRevert?.title === value],
+    [`${label}: forget through the binding empties the display, and a refresh after it rejects ("workspace not opened") without repainting the deleted workspace`,
+      // This check read the opposite until forget became a binding verb: a forget on the facade left every binding
+      // showing the deleted workspace (base, title, no error), and a refresh could not change it.
+      r?.afterForget?.baseVersion === null && r?.afterForget?.title === undefined
+        && r?.afterForget?.pending === 0 && r?.afterForget?.hasPending === false && r?.afterForget?.error === null
+        && typeof r?.forgetRefresh === "string" && /workspace not opened/.test(r.forgetRefresh)
+        && JSON.stringify(r?.afterForgetRefresh) === JSON.stringify(r?.afterForget)],
+    [`${label}: checkoutVersion through the binding opened the shared version and the binding shows that past state`,
+      r?.checkedOut?.version === r?.sharedVersion && r?.afterCheckoutVersion?.baseVersion === r?.sharedVersion
+        && r?.afterCheckoutVersion?.title === "orig" && r?.afterCheckoutVersion?.pending === 0
+        && r?.afterCheckoutVersion?.error === null],
+    [`${label}: a refused checkoutVersion surfaces the refusal in the binding and leaves the display on the past state`,
+      typeof r?.refusal === "string" && r?.afterRefusal?.error !== null
+        && r?.afterRefusal?.baseVersion === r?.sharedVersion && r?.afterRefusal?.title === "orig"],
   ];
 }
 
-const checks = [...checksFor("Svelte", result.svelte, "svelte-edit"), ...checksFor("Vue", result.vue, "vue-edit")];
+const checks = [
+  ...checksFor("Svelte", result.svelte, "svelte-edit"),
+  ...checksFor("Vue", result.vue, "vue-edit"),
+  ...checksFor("React", result.react, "react-edit"),
+];
 console.log("\n=== assertions ===");
 // A count nobody reads is not a check. Proven necessary: truncating this list to a single entry left this
 // runner printing `1/1 checks pass` and exiting 0, with the success text below still claiming everything the
 // exercise covers. MINIMUM is the count this exercise had when the floor was written — adding checks never
 // trips it, losing them does. Raise it deliberately; never lower it to match a loss.
-const MINIMUM = 10;
+const MINIMUM = 27; // 10 → 24 for revert/checkoutVersion and React; 24 → 27 for the read right after forget
 let exitCode = 0;
 if (checks.length < MINIMUM) {
-  console.log(`\nFAILED: only ${checks.length} check(s) were assembled; this exercise has 10. A shorter list\n` + "reports a shorter green, which is indistinguishable from a pass to anything reading the exit code.");
+  console.log(`\nFAILED: only ${checks.length} check(s) were assembled; this exercise has 27. A shorter list\n` + "reports a shorter green, which is indistinguishable from a pass to anything reading the exit code.");
   exitCode = 1;
 }
 for (const [name, ok] of checks) {
@@ -83,9 +109,9 @@ if (exitCode !== 0) console.log("\nresult:\n" + JSON.stringify(result, null, 2).
 console.log(
   exitCode === 0
     ? `\nframework-adapter live exercise: ${checks.length}/${checks.length} checks pass — the Svelte workspaceStore and the\n` +
-        "Vue useWorkspace bindings each drove the real J2CL engine in a Web Worker against a live Vellum server through\n" +
-        "their own reactive surface (subscribe / refs), tracking a real checkout → edit → commit that advanced the live\n" +
-        "head with the edited value — closing the real-browser coverage gap the example SPA already covers for React ✓"
+        "Vue and React useWorkspace bindings each drove the real J2CL engine in a Web Worker against a live Vellum server\n" +
+        "through their own reactive surface (subscribe / refs / a rendered component): checkout → edit → commit advancing\n" +
+        "the live head, then revert, a checkout of a past version, and a refused checkout, each reflected in the binding ✓"
     : "\nFAILED",
 );
 // The map publishes this tier's count; this is where the number that was published gets compared with the

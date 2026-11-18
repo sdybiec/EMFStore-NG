@@ -34,7 +34,7 @@
 <script lang="ts">
   import type { VersionEvent, WorkspaceFacade } from "@vellum/client";
   import { workspaceStore } from "@vellum/svelte";
-  import { createEventDispatcher } from "svelte";
+  import { createEventDispatcher, onDestroy } from "svelte";
 
   /**
    * Schema-agnostic editing over the offline engine. It picks a string attribute out of the live working state,
@@ -43,9 +43,20 @@
    */
   export let facade: WorkspaceFacade;
   export let remoteEvent: VersionEvent | null = null;
+  /**
+   * Receives this editor's binding `forget` while it is mounted, and null when it is destroyed. The app forgets the
+   * open project through it: this editor's worker is the only one allowed to hold the workspace, and the binding
+   * empties the display instead of leaving it on a deleted workspace.
+   */
+  export let onEditorForget: ((forget: (() => Promise<void>) | null) => void) | null = null;
 
   const dispatch = createEventDispatcher<{ committed: void }>();
   const ws = workspaceStore(facade);
+  // Registered during init, not in onMount: the store exists by now, and an onMount callback does not run under
+  // @testing-library/svelte, as DiagnosticsPanel records from an A/B check. The first version used onMount, and its unit
+  // test saw no registration at all. onDestroy unregisters, so the app never holds the forget of an unmounted editor.
+  onEditorForget?.(ws.forget);
+  onDestroy(() => onEditorForget?.(null));
 
   let pick = 0;
   let value = "";
