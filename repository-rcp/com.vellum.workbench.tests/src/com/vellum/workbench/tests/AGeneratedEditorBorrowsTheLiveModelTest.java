@@ -38,7 +38,8 @@ import org.junit.Test;
 
 /**
  * <b>A generated editor borrows the live model, gives it back when it closes, and the two kinds of editor take turns
- * with it</b> (the shared-model work's slice 4). Runs only with live spaces on ({@code -Dvellum.structuredSpaces=true}).
+ * with it</b> (the shared-model work's slice 4). Runs only with live spaces on: the default, off with
+ * {@code -Dvellum.structuredSpaces=false}.
  *
  * <p>A generated editor builds its own resource set and command stack, and a resource belongs to one resource set, so
  * the {@code vellum:} factory lends it the space's live resource: EMF moves the resource into the editor's set, and it
@@ -56,7 +57,7 @@ public final class AGeneratedEditorBorrowsTheLiveModelTest extends WorkbenchBotT
 
     @Test
     public void theGeneratedEditorBorrowsTheLiveModelAndTheTwoKindsTakeTurns() {
-        Assume.assumeTrue("live models are off", Boolean.getBoolean("vellum.structuredSpaces"));
+        Assume.assumeTrue("live models are off", com.vellum.workbench.ui.session.WorkspaceProjections.liveSpaces());
         WorkspaceView workspace = WorkbenchSession.workspaceView();
         Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
         String projectId = GeneratedEditorOpenTest.uniqueProjectId(workspace, "borrowed-live-model");

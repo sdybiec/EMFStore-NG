@@ -28,13 +28,14 @@ import org.junit.Test;
  * <p>The audit runs the whole workbench suite with spaces opened as live models and asks whether any of them was
  * touched off the display thread. "None" means something only if a breach would have been seen. This opens one such
  * space and reads it from a named background thread, deliberately, and asserts the breach was recorded. It runs only
- * when live models are on ({@code -Dvellum.structuredSpaces=true}); with them off there is nothing to confine.
+ * when live models are on (the default; off with {@code -Dvellum.structuredSpaces=false}); with them off there is
+ * nothing to confine.
  */
 public final class ALiveModelIsConfinedToTheDisplayThreadTest extends WorkbenchBotTest {
 
     @Test
     public void aReadFromAnotherThreadIsRecordedAsABreach() throws Exception {
-        Assume.assumeTrue("live models are off", Boolean.getBoolean("vellum.structuredSpaces"));
+        Assume.assumeTrue("live models are off", com.vellum.workbench.ui.session.WorkspaceProjections.liveSpaces());
         WorkspaceView workspace = WorkbenchSession.workspaceView();
         Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
         String projectId = GeneratedEditorOpenTest.uniqueProjectId(workspace, "confinement-control");

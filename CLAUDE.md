@@ -178,9 +178,10 @@ not `verify`.**
 ## Running the checks
 
 CI is **6 gate workflows** (`release.yml` is a seventh file and is not a gate), and the number of checks in them
-is whatever `--list` says — **54 at the commit that added `DisplayThreadTransportCallsTest` to `rcp-resolve`**,
-from 53, from 52 at `6a5c2490`, from 51, from 50 for most of this branch's life. Do not maintain a
-list of them by hand; it was wrong in both directions when it was hand-maintained. Treat the 54 as a dated
+is whatever `--list` says — **55 at the commit that made live models the default and added their off-switch run to
+`rcp-resolve`**, from 54 at the commit that added `DisplayThreadTransportCallsTest` to it, from 53, from 52 at
+`6a5c2490`, from 51, from 50 for most of this branch's life. Do not maintain a
+list of them by hand; it was wrong in both directions when it was hand-maintained. Treat the 55 as a dated
 observation and `--list` as the authority, for the same reason the torture totals below are dated: this
 paragraph said 50 while the tree held 51, because a tier was added (`run-parity-conformance.mjs`, in `8d9fe69`)
 and the sentence warning against hand-maintained lists was itself a hand-maintained count. **It then did it
@@ -188,7 +189,9 @@ again, smaller and faster:** the commit that added `run-declaration.mjs` moved t
 "treat the 51" standing two lines below, so for one commit this paragraph disagreed with itself about its own
 subject. Change both halves or neither. The 53rd was `run-cors-exposure.mjs` and the 54th is a Maven tier
 rather than an `.mjs` runner — `DisplayThreadTransportCallsTest`, added to `rcp-resolve` because the workbench
-bytecode it reads exists only after that workflow's Tycho compile; both halves moved with each. The
+bytecode it reads exists only after that workflow's Tycho compile; both halves moved with each. The 55th is a
+second run of the workbench suite with `-Dvellum.structuredSpaces=false`, the switch kept when live models became the
+default, because a switch nothing runs stops working. The
 anchor is a commit reference rather than a hash because the count changes *in* the commit that adds a
 tier, so a hash written here would always name the state before the change it describes. The workflow count is the stable half
 — a new *workflow* is a change to what the gate is, a new check inside one is Tuesday.

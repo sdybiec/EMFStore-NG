@@ -186,3 +186,13 @@ jobs:
       - name: Workbench UI tests (SWTBot, under xvfb)
         if: ${{ !cancelled() }}
         run: xvfb-run -a mvn -B -e -ntp -Ptycho -f repository-rcp/pom.xml verify
+
+      # LIVE MODELS ARE THE DEFAULT, SO THE STEP ABOVE TESTS THEM; THIS ONE TESTS THE WAY BACK. Project spaces open
+      # as live EMF models unless -Dvellum.structuredSpaces=false (WorkspaceProjections.liveSpaces). The switch was
+      # kept when the default changed, and a switch nothing runs is a switch that stops working: the copy-editing
+      # path it selects carries its own assertions (the known gaps a copy still has, the stale-edit refusal, the
+      # wizard reached through a moved head), which run only in this mode. The tests that exist only for live models
+      # skip here, as the copy-only ones skip above. Reuses the compiled output, like the step above.
+      - name: Workbench UI tests with live models off (the off-switch)
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a mvn -B -e -ntp -Ptycho -f repository-rcp/pom.xml verify -Dvellum.structuredSpaces=false

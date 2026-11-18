@@ -34,7 +34,8 @@ import org.junit.Test;
 
 /**
  * <b>Two editors of one live model record each edit once, and either can close first</b> (the shared-model work's
- * slice 3). Runs only with live spaces on ({@code -Dvellum.structuredSpaces=true}), like the confinement control.
+ * slice 3). Runs only with live spaces on (the default; off with {@code -Dvellum.structuredSpaces=false}), like the
+ * confinement control.
  *
  * <p>A live project holds every element of one metamodel in one resource, so two {@code Model} nodes of that
  * metamodel open two reflective editors on the same resource. Each editor used to own a recorder on what it showed,
@@ -51,7 +52,7 @@ public final class TwoEditorsOfOneLiveModelRecordOnceTest extends WorkbenchBotTe
 
     @Test
     public void anEditInEitherEditorIsRecordedOnceAndEitherCanCloseFirst() {
-        Assume.assumeTrue("live models are off", Boolean.getBoolean("vellum.structuredSpaces"));
+        Assume.assumeTrue("live models are off", com.vellum.workbench.ui.session.WorkspaceProjections.liveSpaces());
         WorkspaceView workspace = WorkbenchSession.workspaceView();
         Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
         String projectId = GeneratedEditorOpenTest.uniqueProjectId(workspace, "two-live-editors");

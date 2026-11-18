@@ -43,6 +43,17 @@ public final class WorkspaceProjections {
     private WorkspaceProjections() {
     }
 
+    /**
+     * Whether project spaces open as live models: <b>yes, unless {@code -Dvellum.structuredSpaces=false}</b>. The one
+     * place the switch is read, so the projection that obeys it and the tests that assert its two modes cannot
+     * disagree about what it says. Live models became the default once every path the shared-model work's plan named
+     * had been driven with them on (slices 2 to 5, F1 and F2); the switch is kept as the way back, and the workbench
+     * suite runs in both modes.
+     */
+    public static boolean liveSpaces() {
+        return !"false".equalsIgnoreCase(System.getProperty("vellum.structuredSpaces", "true").trim());
+    }
+
     /** The projection the workspace is given at start-up: whatever is installed when a space opens. */
     public static ProjectProjection delegate() {
         return DELEGATE;

@@ -22,11 +22,10 @@ import org.eclipse.swt.widgets.Display;
  * models' metamodels are registered opens as a {@link StructuredEmfProject}, its structure neutral and each
  * metamodel's elements in a live resource; any other opens neutral, as before.
  *
- * <p><b>Off unless {@code -Dvellum.structuredSpaces=true}.</b> Nothing reads the live models yet (editors still edit
- * copies until slices 3 and 4), so turning it on buys nothing a user can see. The threading audit that was to decide
- * whether it could be on found the sync code reading and writing a space from its workers; slice 2b moved that work
- * to the model's thread (below), and the audit since finds no product access off it. It stays off until an editor
- * has something to show.
+ * <p><b>On unless {@code -Dvellum.structuredSpaces=false}</b> ({@link WorkspaceProjections#liveSpaces}). It was off
+ * while the work it enables was built: editors edited copies until slices 3 and 4, and the threading audit found the
+ * sync code touching spaces from its workers until slice 2b. It became the default once every path the plan named had
+ * been driven with it on, in strict confinement too; the switch is kept as the way back.
  *
  * <p><b>Its model work runs on the display thread.</b> {@link #opened} installs a runner that hops there
  * ({@code ProjectSpace#useModelThread}), so the sync code's model work goes to the display thread while its round
@@ -55,7 +54,7 @@ final class StructuredSpaces implements ProjectProjection {
     }
 
     static boolean enabled() {
-        return Boolean.getBoolean("vellum.structuredSpaces");
+        return WorkspaceProjections.liveSpaces(); // on unless -Dvellum.structuredSpaces=false
     }
 
     @Override

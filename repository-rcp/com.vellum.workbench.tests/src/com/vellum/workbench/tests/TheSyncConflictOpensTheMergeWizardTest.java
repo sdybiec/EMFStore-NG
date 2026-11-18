@@ -532,8 +532,8 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
         return sharedProject(baseName, LIVE_SPACES ? 1 : 0);
     }
 
-    /** Whether project spaces open as live models in this run ({@code -Dvellum.structuredSpaces=true}). */
-    private static final boolean LIVE_SPACES = Boolean.getBoolean("vellum.structuredSpaces");
+    /** Whether project spaces open as live models in this run: the default, off with -Dvellum.structuredSpaces=false. */
+    private static final boolean LIVE_SPACES = com.vellum.workbench.ui.session.WorkspaceProjections.liveSpaces();
 
     /** With live spaces on, the moved-head fixture has a row; resolving it keeps Finish's claim the same. */
     private static void resolveTheRowsALiveSpaceHas(SWTBotShell wizard) {

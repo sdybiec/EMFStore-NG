@@ -485,8 +485,8 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
 
     // --- the scenario -----------------------------------------------------------------------------------------
 
-    /** Whether project spaces open as live models in this run ({@code -Dvellum.structuredSpaces=true}). */
-    private static final boolean LIVE_SPACES = Boolean.getBoolean("vellum.structuredSpaces");
+    /** Whether project spaces open as live models in this run: the default, off with -Dvellum.structuredSpaces=false. */
+    private static final boolean LIVE_SPACES = com.vellum.workbench.ui.session.WorkspaceProjections.liveSpaces();
 
     private enum Editor { GENERATED, REFLECTIVE }
 
