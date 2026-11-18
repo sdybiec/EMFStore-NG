@@ -111,7 +111,7 @@ public class SelfContainedHistoryLiveTest extends WorkbenchBotTest {
 
         // Commit an edit so the exported history is more than the baseline.
         ProjectSpace space = node.open();
-        ModelElementId noteId = elementOfType(space.project(), "Note");
+        ModelElementId noteId = onItsModelThread(space, p -> elementOfType(p, "Note"));
         LogMessage log = new LogMessage("alice", Instant.EPOCH, "rename");
         Version committed = service.commit(projectId, "trunk",
                 new ChangePackage(List.of((AbstractOperation) new AttributeOperation(noteId, "title", null, "Renamed")), log), log);

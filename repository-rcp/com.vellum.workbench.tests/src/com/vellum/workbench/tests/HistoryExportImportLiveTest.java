@@ -207,7 +207,7 @@ public class HistoryExportImportLiveTest extends WorkbenchBotTest {
 
         // Commit an edit so the history has more than the empty baseline.
         ProjectSpace space = node.open();
-        ModelElementId libraryId = elementOfType(space.project(), "Library");
+        ModelElementId libraryId = onItsModelThread(space, p -> elementOfType(p, "Library"));
         LogMessage log = new LogMessage("alice", Instant.EPOCH, "seed");
         Version committed = service.commit(projectId, "trunk",
                 new ChangePackage(List.of((AbstractOperation) new AttributeOperation(libraryId, "name", null, "Renamed")), log), log);

@@ -23,9 +23,14 @@ import org.eclipse.swt.widgets.Display;
  * metamodel's elements in a live resource; any other opens neutral, as before.
  *
  * <p><b>Off unless {@code -Dvellum.structuredSpaces=true}.</b> Nothing reads the live models yet (editors still edit
- * copies until slices 3 and 4), so turning it on buys nothing a user can see and exposes every background reader of
- * a space to a model the display thread edits. It is on for the threading audit that decides whether it can be on
- * by default.
+ * copies until slices 3 and 4), so turning it on buys nothing a user can see. The threading audit that was to decide
+ * whether it could be on found the sync code reading and writing a space from its workers; slice 2b moved that work
+ * to the model's thread (below), and the audit since finds no product access off it. It stays off until an editor
+ * has something to show.
+ *
+ * <p><b>Its model work runs on the display thread.</b> {@link #opened} installs a runner that hops there
+ * ({@code ProjectSpace#useModelThread}), so the sync code's model work goes to the display thread while its round
+ * trips stay on the worker that waits for them.
  *
  * <p><b>Confined to the display thread once open.</b> Built on whatever thread opens it, often the auto-update's
  * opener or a progress dialog's worker, and then confined: any later access from another thread is logged and

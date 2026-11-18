@@ -198,7 +198,8 @@ public class ContextMenuScopingLiveTest extends WorkbenchBotTest {
         Project project = mapper.toStructuredProject(resource, MODEL_NAME, EXTLibraryPackage.eNS_URI);
         workspace.createLocal(projectId, projectId, project);
         // Both structure kinds present before the tree first expands: a MODEL from the mapper and a FOLDER we add.
-        workspace.project(projectId).orElseThrow().directory().createFolder("/", FOLDER_NAME);
+        var node = workspace.project(projectId).orElseThrow();
+        node.open().runOnModelThread(() -> node.directory().createFolder("/", FOLDER_NAME)); // see onItsModelThread
     }
 
     private static String uniqueProjectId(WorkspaceView workspace, String base) {

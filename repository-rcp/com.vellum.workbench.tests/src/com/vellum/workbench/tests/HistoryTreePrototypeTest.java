@@ -102,7 +102,7 @@ public class HistoryTreePrototypeTest extends WorkbenchBotTest {
         // 1b. Commit a few edits so there is a real version graph to draw (v0, the shared root, is an empty baseline).
         //     Each rename of the library gives the next version a real, expandable change set.
         ProjectSpace space = workspace.project(projectId).orElseThrow().open();
-        ModelElementId libraryId = elementOfType(space.project(), "Library");
+        ModelElementId libraryId = onItsModelThread(space, p -> elementOfType(p, "Library"));
         assertNotNull("the shared model has a Library element", libraryId);
         SyncGateway sync = new ControllerSyncGateway(session.client(), space);
         String[] names = {"History Tree Library", "Fixed Orders for March", "Fixed Orders for April",

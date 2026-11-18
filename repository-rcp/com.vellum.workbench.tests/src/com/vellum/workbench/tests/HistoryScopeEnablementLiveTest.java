@@ -147,7 +147,7 @@ public class HistoryScopeEnablementLiveTest extends WorkbenchBotTest {
 
     /** Any element of the shared project — which one does not matter; the gate is scoped-or-not, not what is scoped. */
     private static ModelElementId anyElement(ProjectSpaceView node) {
-        return node.open().project().elementIds().iterator().next();
+        return onItsModelThread(node.open(), project -> project.elementIds().iterator().next());
     }
 
     private static String uniqueProjectId(WorkspaceView workspace, String base) {

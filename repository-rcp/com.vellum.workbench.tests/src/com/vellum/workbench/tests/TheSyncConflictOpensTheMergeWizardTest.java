@@ -549,7 +549,7 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
                 workspace.project(projectId).orElseThrow().state().isOnServer());
 
         ProjectSpace mine = workspace.project(projectId).orElseThrow().open();
-        List<Target> available = stringAttributes(mine.project(), Math.max(2, collisions));
+        List<Target> available = onItsModelThread(mine, project -> stringAttributes(project, Math.max(2, collisions)));
         List<Target> local = collisions == 0 ? available.subList(0, 1) : available.subList(0, collisions);
         List<Target> theirs = collisions == 0 ? available.subList(1, 2) : local;
         for (Target target : local) {
@@ -586,8 +586,8 @@ public final class TheSyncConflictOpensTheMergeWizardTest extends WorkbenchBotTe
 
     /** The value {@code target} holds in the workbench's own open copy. */
     private static String inMyWorkspace(Fixture fixture, Target target) {
-        return String.valueOf(fixture.workspace.project(fixture.projectId).orElseThrow().open().project()
-                .element(target.id()).getAttribute(target.attribute()));
+        return onItsModelThread(fixture.workspace.project(fixture.projectId).orElseThrow().open(),
+                project -> String.valueOf(project.element(target.id()).getAttribute(target.attribute())));
     }
 
     /** Select the project, fire Sync async (it is modal), and accept the Sync dialog with {@code message}. */

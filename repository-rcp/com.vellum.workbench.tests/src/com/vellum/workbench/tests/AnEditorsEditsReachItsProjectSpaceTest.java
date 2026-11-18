@@ -85,7 +85,7 @@ public final class AnEditorsEditsReachItsProjectSpaceTest extends WorkbenchBotTe
         assertEquals("the editor showed these edits, and the pending list carries them, but the project space's own "
                         + "project does not. A commit would advance the space with this content, and a rebuilt "
                         + "editor would show the edits undone",
-                edited, describe(space.project()));
+                edited, onItsModelThread(space, AnEditorsEditsReachItsProjectSpaceTest::describe));
 
         List<String> reopened = onUiThread((Result<List<String>>) () -> {
             IWorkbenchPage page = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage();
