@@ -1,17 +1,37 @@
 import { connectMergeCoreWorker, workspaceFacade, VellumTransport, RepositoryEndpoint } from "../dist/index.js";
-// Import the framework bindings from their *source* so esbuild resolves `svelte/store` / `vue` from each adapter's own
-// node_modules (no svelte/vue dep needed here), and we exercise the real published binding logic, not a copy.
+import type { WorkspaceFacade } from "../dist/index.js";
+// Import the framework bindings from their *source* so esbuild resolves `svelte/store` / `vue` / `react` from each
+// adapter's own node_modules (no framework dep needed here), and we exercise the real published binding logic, not a copy.
 import { workspaceStore } from "../../vellum-svelte-web/src/workspace.js";
 import { useWorkspace as useVueWorkspace } from "../../vellum-vue-web/src/useWorkspace.js";
+import { useWorkspace as useReactWorkspace } from "../../vellum-react-web/src/useWorkspace.js";
+// React and its DOM renderer by path into the React adapter's node_modules: the hook above imports `react`, which
+// resolves to this same file, so the renderer, the component and the hook share one React instance.
+import { createElement } from "../../vellum-react-web/node_modules/react/index.js";
+import { createRoot } from "../../vellum-react-web/node_modules/react-dom/client.js";
 
 /**
- * The browser side of the framework-adapter real-browser + live-server exercise (ADR 0015 phase 4). React's offline
- * binding is already proven in a real browser through the example SPA; this closes the same gap for the **Svelte**
- * (`workspaceStore`) and **Vue** (`useWorkspace`) offline-editing bindings — driving each against the *real* J2CL
- * `WorkspaceHost` in a Web Worker (over real OPFS + IndexedDB + `fetch`) against a live Vellum server, and asserting the
- * binding's own reactive state (`baseVersion` / `pending` / `hasPending`) tracks a real checkout → edit → commit and the
- * live server head advances with the edited value. Each binding is read exactly as a component would: Svelte via
- * `subscribe`, Vue via the returned refs' `.value` — no component/template compilation, just the reactive primitives.
+ * The browser side of the framework-adapter real-browser + live-server exercise (ADR 0015 phase 4). It drives each
+ * offline-editing binding — **Svelte** `workspaceStore`, **Vue** `useWorkspace`, **React** `useWorkspace` — against the
+ * *real* J2CL `WorkspaceHost` in a Web Worker (over real OPFS + IndexedDB + `fetch`) and a live Vellum server, and reads
+ * the binding's own reactive state exactly as a component would: Svelte via `subscribe`, Vue via the returned refs'
+ * `.value`, React from a rendered component's latest render.
+ *
+ * <p>One scenario, run identically for all three:
+ *
+ * <ol>
+ *   <li>checkout → edit → commit, asserting the binding tracked each step and the live head advanced;</li>
+ *   <li>edit → {@code revert}, asserting the binding shows the committed state again with nothing pending;</li>
+ *   <li>{@code forget} (on the facade, which the bindings deliberately do not wrap) → {@code checkoutVersion} back to
+ *       the shared version, asserting the binding shows that past state;</li>
+ *   <li>{@code checkoutVersion} again over the workspace that now exists, which the host refuses, asserting the
+ *       binding surfaces the refusal and still shows the past state.</li>
+ * </ol>
+ *
+ * The last three were added when the bindings began wrapping {@code revert} and {@code checkoutVersion}. Until then
+ * no real-browser tier called either verb, and none had ever called the facade's {@code checkoutVersion} at all.
+ * React was added here at the same time: its binding had real-browser coverage only through the example SPA, which
+ * never reverts or checks out a past version.
  */
 
 const BASE = {
@@ -27,12 +47,13 @@ const BASE = {
     },
   ],
 };
-const titleOp = (v: string) => ({
+/** An edit of the book's title from `from` to `to`; `from` must be the current value, so its reverse is exact. */
+const titleOp = (from: string, to: string) => ({
   op: "attribute",
   element: "book",
   feature: "title",
-  oldValue: { k: "s", v: "orig" },
-  newValue: { k: "s", v },
+  oldValue: { k: "s", v: from },
+  newValue: { k: "s", v: to },
 });
 
 interface AdapterConfig {
@@ -78,45 +99,175 @@ async function openFacade(cfg: AdapterConfig) {
 
 async function headOf(endpoint: RepositoryEndpoint, projectId: string, branch: string) {
   const co = await endpoint.checkout(projectId, branch);
-  const title = ((co.project as any)?.elements ?? []).find((e: any) => e.id === "book")?.attributes?.title?.v;
-  return { version: co.version, title };
+  return { version: co.version, title: titleIn(co.project) };
 }
 
-// Svelte: drive the workspaceStore through subscribe + verbs, reading the emitted WorkspaceState at each step.
-(window as unknown as { runSvelte: (cfg: AdapterConfig) => Promise<unknown> }).runSvelte = async (cfg) => {
+function titleIn(project: unknown): string | undefined {
+  return ((project as any)?.elements ?? []).find((e: any) => e.id === "book")?.attributes?.title?.v;
+}
+
+/** What the scenario needs from a binding: its current reactive state, and its verbs. */
+interface Bound {
+  read(): { baseVersion: string | null; pending: unknown[]; hasPending: boolean; project: unknown; error: unknown };
+  refresh(): Promise<void>;
+  edit(ops: unknown[]): Promise<void>;
+  commitWithRebase(message: string): Promise<any>;
+  revert(): Promise<void>;
+  checkoutVersion(version: string): Promise<{ version: string }>;
+  /** Resolves once the framework has applied the binding's latest state (a no-op where reads are synchronous). */
+  settle(): Promise<void>;
+  dispose(): void;
+}
+
+/** The view of the binding's state each step records. */
+function snapshot(b: Bound) {
+  const s = b.read();
+  return {
+    baseVersion: s.baseVersion,
+    pending: s.pending.length,
+    hasPending: s.hasPending,
+    title: titleIn(s.project),
+    error: s.error ? String((s.error as Error).message ?? s.error) : null,
+  };
+}
+
+async function scenario(cfg: AdapterConfig, bind: (facade: WorkspaceFacade) => Bound) {
   const { endpoint, facade, worker, sharedVersion } = await openFacade(cfg);
-  const store = workspaceStore(facade);
-  let state: any;
-  const unsub = store.subscribe((s) => (state = s));
-  await store.refresh(); // populate from the checked-out base
-  const afterCheckout = { baseVersion: state.baseVersion, hasPending: state.hasPending };
+  const b = bind(facade);
+  try {
+    await b.refresh(); // populate from the checked-out base
+    await b.settle();
+    const afterCheckout = snapshot(b);
 
-  await store.edit([titleOp(cfg.value)]);
-  const afterEdit = { pending: state.pending.length, hasPending: state.hasPending, baseVersion: state.baseVersion };
+    await b.edit([titleOp("orig", cfg.value)]);
+    await b.settle();
+    const afterEdit = snapshot(b);
 
-  const commit = await store.commitWithRebase("svelte commit");
-  const afterCommit = { pending: state.pending.length, baseVersion: state.baseVersion };
+    const commit = await b.commitWithRebase(`${cfg.projectId} commit`);
+    await b.settle();
+    const afterCommit = snapshot(b);
+    const head = await headOf(endpoint, cfg.projectId, cfg.branch);
 
-  const head = await headOf(endpoint, cfg.projectId, cfg.branch);
-  unsub();
-  worker.terminate();
-  return { sharedVersion, afterCheckout, afterEdit, commit, afterCommit, head };
-};
+    // revert: an edit on top of the commit, discarded through the binding.
+    await b.edit([titleOp(cfg.value, cfg.value + "-discarded")]);
+    await b.settle();
+    const beforeRevert = snapshot(b);
+    await b.revert();
+    await b.settle();
+    const afterRevert = snapshot(b);
 
-// Vue: drive the composable through its returned refs (.value), the same reads a template would make.
-(window as unknown as { runVue: (cfg: AdapterConfig) => Promise<unknown> }).runVue = async (cfg) => {
-  const { endpoint, facade, worker, sharedVersion } = await openFacade(cfg);
-  const ws = useVueWorkspace(facade);
-  await ws.refresh(); // populate from the checked-out base
-  const afterCheckout = { baseVersion: ws.baseVersion.value, hasPending: ws.hasPending.value };
+    // checkoutVersion: the host refuses it over an existing workspace, so forget first. `forget` is on the facade,
+    // not the binding: the bindings leave it unwrapped because a refresh after it would read a workspace that is gone.
+    await facade.forget();
+    const checkedOut = await b.checkoutVersion(sharedVersion);
+    await b.settle();
+    const afterCheckoutVersion = snapshot(b);
 
-  await ws.edit([titleOp(cfg.value)]);
-  const afterEdit = { pending: ws.pending.value.length, hasPending: ws.hasPending.value, baseVersion: ws.baseVersion.value };
+    // And again, now that the workspace exists: refused, and the binding must say so without losing its display.
+    let refusal: string | null = null;
+    try {
+      await b.checkoutVersion(sharedVersion);
+    } catch (e) {
+      refusal = String((e as Error).message ?? e);
+    }
+    await b.settle();
+    const afterRefusal = snapshot(b);
 
-  const commit = await ws.commitWithRebase("vue commit");
-  const afterCommit = { pending: ws.pending.value.length, baseVersion: ws.baseVersion.value };
+    return {
+      sharedVersion, afterCheckout, afterEdit, commit, afterCommit, head,
+      beforeRevert, afterRevert, checkedOut, afterCheckoutVersion, refusal, afterRefusal,
+    };
+  } finally {
+    b.dispose();
+    worker.terminate();
+  }
+}
 
-  const head = await headOf(endpoint, cfg.projectId, cfg.branch);
-  worker.terminate();
-  return { sharedVersion, afterCheckout, afterEdit, commit, afterCommit, head };
-};
+type Runner = (cfg: AdapterConfig) => Promise<unknown>;
+const w = window as unknown as { runSvelte: Runner; runVue: Runner; runReact: Runner };
+
+// Svelte: the store's emitted WorkspaceState, read through subscribe. Svelte updates synchronously.
+w.runSvelte = (cfg) =>
+  scenario(cfg, (facade) => {
+    const store = workspaceStore(facade);
+    let state: any;
+    const unsub = store.subscribe((s) => (state = s));
+    return {
+      read: () => state,
+      refresh: store.refresh,
+      edit: store.edit,
+      commitWithRebase: (m) => store.commitWithRebase(m),
+      revert: store.revert,
+      checkoutVersion: store.checkoutVersion,
+      settle: async () => {},
+      dispose: unsub,
+    };
+  });
+
+// Vue: the composable's returned refs, read through .value, as a template would. Refs update synchronously.
+w.runVue = (cfg) =>
+  scenario(cfg, (facade) => {
+    const ws = useVueWorkspace(facade);
+    return {
+      read: () => ({
+        baseVersion: ws.baseVersion.value,
+        pending: ws.pending.value,
+        hasPending: ws.hasPending.value,
+        project: ws.project.value,
+        error: ws.error.value,
+      }),
+      refresh: ws.refresh,
+      edit: ws.edit,
+      commitWithRebase: (m) => ws.commitWithRebase(m),
+      revert: ws.revert,
+      checkoutVersion: ws.checkoutVersion,
+      settle: async () => {},
+      dispose: () => {},
+    };
+  });
+
+// React: a rendered component holding the hook; each render publishes the hook's result. React applies state on its
+// own schedule, so after each verb the scenario waits until the binding is idle and rendering has stopped.
+w.runReact = (cfg) =>
+  scenario(cfg, (facade) => {
+    let latest: any = null;
+    let renders = 0;
+    function Probe() {
+      latest = useReactWorkspace(facade);
+      renders++;
+      return null;
+    }
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    root.render(createElement(Probe));
+    const whenRendered = async () => {
+      for (let i = 0; i < 200 && latest === null; i++) await new Promise((r) => setTimeout(r, 10));
+      if (latest === null) throw new Error("React never rendered the probe");
+    };
+    const call = <T>(verb: (h: any) => Promise<T>) => async (): Promise<T> => {
+      await whenRendered();
+      return verb(latest);
+    };
+    return {
+      read: () => latest,
+      refresh: call((h) => h.refresh()),
+      edit: (ops) => call((h) => h.edit(ops))(),
+      commitWithRebase: (m) => call((h) => h.commitWithRebase(m))(),
+      revert: call((h) => h.revert()),
+      checkoutVersion: (v) => call((h) => h.checkoutVersion(v))(),
+      settle: async () => {
+        let last = -1;
+        for (let i = 0; i < 300; i++) {
+          await new Promise((r) => setTimeout(r, 10));
+          if (renders === last && latest && !latest.busy) return;
+          last = renders;
+        }
+        throw new Error("React did not settle within 3 s");
+      },
+      dispose: () => {
+        root.unmount();
+        host.remove();
+      },
+    };
+  });

@@ -37555,3 +37555,54 @@ read a workspace that is gone and turn a successful forget into a rejected verb.
 binding a new facade or `null`, which resets it. None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 11 ledger entries ago.
+
+## 2026-11-18 — `revert` and `checkoutVersion` through each binding, in a real browser; React joins the live adapter tier
+
+The previous entry wrapped `revert` and `checkoutVersion` in the bindings and could say only that unit tests over a
+fake held them. `run-adapters-live.mjs` now drives both, through each binding's own reactive surface, against the
+real J2CL engine in a Web Worker and a live server. It also found that no real-browser tier had ever called the
+facade's `checkoutVersion` at all. `live-loop.browser.ts` has a variable by that name, holding a `baseVersion()`
+read.
+
+**One scenario for all three bindings.** The browser script was rewritten around a single `scenario()`. Each binding
+supplies a small adapter: Svelte reads through `subscribe`, Vue through its refs, and React from a component rendered
+with `createRoot`. React applies state on its own schedule, so its adapter waits after each verb until the binding is
+idle and rendering has stopped; Svelte and Vue update synchronously. After the existing checkout, edit and commit, the
+scenario does three things:
+
+- edits and `revert`s, and expects the committed state with nothing pending;
+- `forget`s through the facade, which the bindings leave unwrapped on purpose, then `checkoutVersion`s back to the
+  shared version, and expects that past state;
+- `checkoutVersion`s again over the workspace that now exists. The host refuses, and the binding must report the
+  refusal in `error` and keep showing the past state.
+
+**React is in the tier now.** Its binding had real-browser coverage only through the example SPA, which never reverts
+or checks out a past version. It is imported from source like the other two. React and `react-dom` are imported by
+path into `vellum-react-web/node_modules`, which is where the hook's own `react` import resolves, so all three share
+one React instance. No harness change was needed: with `platform: "browser"`, esbuild defines
+`process.env.NODE_ENV` itself, the same way Vue's bundler build already ran in this page.
+
+**Counts.** The tier went from 10 to 24 checks: eight per binding, five of them the existing loop. Its floor moved
+10 → 24. The map's row is now "Svelte/Vue/React bindings offline, 24 checks", the live-browser total moved 246 → 260,
+and the arithmetic in the same cell moved 169 → 183. The `browser-total-is-what-ci-runs` falsification row moved with
+that line and replays red. The runner's own declared-count check refused the first green run, 24/24 against the map's
+10, before the map moved.
+
+**Falsified in the real browser, from a local commit, reverted from `HEAD`.** `revert` was unwrapped in the Svelte
+binding and `checkoutVersion` in the React binding, each sent straight to the facade. Exactly three checks failed:
+Svelte's revert, React's checkout and React's refusal. The refusal failure is legitimate, because an unwrapped verb
+never puts the refusal into the binding's `error`. The other 21 passed. Both bindings are imported from source, so
+the injection reached the browser without a dist rebuild; the dists were rebuilt afterwards for the mtimes.
+
+**Verified:** `run-adapters-live` 24/24 in real Chromium. `web-ci` passed 19 of 19 checks and `browser-e2e` 17 of 17
+through the runner, nothing skipped. `staleArtifacts` printed `[]`. The docs-tagged tests passed.
+
+**What this cannot say.** The e2e browser scripts are bundled by esbuild and typechecked by nothing; that was true of
+this file before, and it still is. The React adapter's `settle` waits for rendering to stop, which is a heuristic and
+not a guarantee. A render scheduled more than one 10 ms tick after the last could be missed, and the snapshot, taken
+once after `settle`, would then hold the state from before the verb. That fails every check here rather than passing
+one falsely. The one place a stale read could match is the refusal's "display unchanged" half, and that check also
+requires the refusal in `error`, which only the re-render carries. `forget` is exercised only as a
+step towards `checkoutVersion`, and no check reads the binding between the two. And none of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 12 ledger entries ago.
