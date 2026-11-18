@@ -37680,3 +37680,66 @@ No browser tier can reproduce that interleaving on demand. `facade.forget()` cal
 showing the deleted workspace; the bindings cannot observe a call they do not make. None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 14 ledger entries ago.
+
+## 2026-11-18 — The example apps' Forget never deleted the open project; it now goes through the editor's binding
+
+Asked to make the three example apps use the binding's new `forget`. They had never called `forget` from the
+editor. Every Forget (a catalog row, Forget all, Reset) went through `WorkspaceAdmin`, which opens a transient engine
+worker per project through the app's `facadeFor`. Reading that path turned up a larger defect than the one asked
+about, and a real browser confirmed it before anything changed.
+
+**Forget on the project open in the editor deleted nothing.** All three apps' `facadeFor` connected with the literal
+`branch: "main"`. The editor opens the project's first branch, which on this server is the default, `trunk`. A
+branch is part of a workspace's storage name (`branchSlot` keeps the default on the bare project id and suffixes
+every other branch). So Forget opened and forgot `<project>@main`, a workspace that never existed. It then removed
+the catalog entry and closed the editor, and the real workspace stayed on disk, pending edits included.
+
+A probe in the React SPA showed it end to end: record an edit, click the row's Forget, reopen the project. The editor
+came back at the old base with `1 pending`.
+
+**Fixing the branch alone would not work.** With the right branch, the admin's worker targets the editor's own
+workspace, and that worker's OPFS log is single-writer. The open project can only be forgotten by the worker that
+holds it. So the fix has two halves, in all three apps:
+
+- **The project open in the editor is forgotten through the editor's binding.** `EditPanel` registers `ws.forget`
+  with the app through an `onEditorForget` callback, threaded through `ProjectDetail` and `ProjectEditor`, and clears
+  it on unmount. The app's Forget on that project calls it, then removes the catalog entry and closes the editor.
+  Forget all and Reset forget the open project that way first, then let the admin take the rest.
+- **Every other project is forgotten by the admin on its own branch,** read from its catalog entry, with
+  `DEFAULT_BRANCH` as the fallback.
+
+In Svelte, the panel registers during component init rather than in `onMount`. `onMount` callbacks do not run under
+`@testing-library/svelte` here, which `DiagnosticsPanel` already records from an A/B check. The first version used
+`onMount`, and its unit test saw no registration at all.
+
+**Tests.** `run-spa-server-ui.mjs` gained two checks. With an edit pending, the open project's catalog Forget must
+close the editor and remove the row. Reopening it must then show a fresh checkout at the server head, the committed
+value and nothing pending. The floor moved 4 → 6, and the map's row, the live-browser total (263 → 265) and the
+arithmetic beside it moved with it. The `browser-total-is-what-ci-runs` falsification row moved and replays red. Each
+example's `EditPanel` suite gained a test: it registers its binding's `forget`, calling that empties the panel, and
+unmounting registers `null`.
+
+**Falsified, from a local commit, each reverted from `HEAD`:**
+
+- **F-a, the original code** (admin path and `"main"`), in the real browser: only the "really gone" check failed. The
+  reopened editor read `base v1 1 pending`, so the edit made before Forget came back.
+- **F-b, the right branch but no binding route:** the admin's worker failed to start with `workspace
+  "vellum-pending-spa-server-ui" is already open in another tab or worker (its durable log is single-writer)`, and
+  both forget checks failed. This is why both halves are needed.
+- **F-c, no registration in each `EditPanel`:** only the registration test failed, in all three apps.
+
+The server-UI runner rebuilds the SPA from source, so its `dist` was rebuilt afterwards from the clean tree, and a grep
+found no injected text in it.
+
+**Verified:** the example suites pass with React 25, Svelte 21 and Vue 21 tests, all three typecheck.
+`run-spa-server-ui` passed 6/6 in real Chromium. The dists were rebuilt and `staleArtifacts` printed `[]`. Through the
+runner, `web-ci` passed 19 of 19 checks and `browser-e2e` 17 of 17, nothing skipped. The docs-tagged tests passed.
+
+**What this cannot say.** Only the React example has real-browser tiers. The Svelte and Vue apps' routing is covered
+in their unit suites at the panel level and was not run in a browser. Forget on a project whose editor is still
+opening, or open in another tab, still goes through the admin and is refused by the single-writer lock. That is now a
+visible failure where it used to be a silent no-op, but not a success. The registry is keyed by project id alone, so
+two branches of one project share a catalog entry; that is unchanged. Forget all and Reset were fixed by the same
+`facadeFor` change, but no browser tier drives them. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 15 ledger entries ago.

@@ -18,6 +18,8 @@ const props = defineProps<{
   me: string | null;
   /** The Sync Trace recorder in dev mode, threaded to the engine worker so commits are recorded too. */
   recorder?: DiagnosticsRecorder | null;
+  /** Receives the open editor's binding `forget` while it is mounted, and null after. */
+  onEditorForget?: ((forget: (() => Promise<void>) | null) => void) | null;
 }>();
 const emit = defineEmits<{ registered: [] }>();
 
@@ -141,6 +143,7 @@ const roots = computed(() => dir.value?.roots() ?? []);
         :branch="details.branches[0] ?? 'main'"
         :remote-event="latest"
         :recorder="recorder"
+        :on-editor-forget="onEditorForget"
         @committed="load"
       />
     </div>

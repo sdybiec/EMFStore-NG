@@ -128,6 +128,25 @@ try {
   result.head = head;
   result.title = ((checkout.project?.elements ?? []).find((e) => e.id === "book")?.attributes?.title ?? {}).v;
   result.presenceFailures = presenceFailures;
+
+  // Forget the project that is OPEN in the editor, with an edit still pending, from its catalog row. The app forgets it
+  // through the editor's binding, the only worker allowed to hold that workspace. Before that it used a transient admin
+  // worker on the literal branch "main", which on this server's default branch ("trunk") is another workspace: the row
+  // went away, and on re-open the editor came back at the old base with the pending edit, because nothing was deleted.
+  await input.fill("pending-before-forget");
+  await page.getByRole("button", { name: /record edit/i }).click();
+  await page.getByText(/1 pending/).waitFor({ timeout: 15000 });
+  await page.getByTitle(`Forget ${PROJECT}`).first().click({ timeout: 15000 });
+  result.forgetClosed = await page.locator(".editor").waitFor({ state: "detached", timeout: 15000 }).then(() => true, () => false);
+  result.forgetRowGone = await page.getByTitle(`Forget ${PROJECT}`).waitFor({ state: "detached", timeout: 15000 })
+    .then(() => true, () => false);
+
+  // Re-open: a real forget left nothing local, so this is a fresh checkout at the server head with nothing pending.
+  await page.getByRole("button", { name: PROJECT }).first().click({ timeout: 15000 });
+  await page.getByText(/base .*(trunk|v)/i).waitFor({ timeout: 60000 });
+  await page.waitForTimeout(1000); // a recovered workspace would show its pending badge with the first render
+  result.reopenedHeading = await page.locator(".editor h3").innerText().catch(() => null);
+  result.reopenedValue = await page.getByLabel("New value").inputValue().catch(() => null);
 } finally {
   await browser.close();
   server.kill();
@@ -139,16 +158,21 @@ const checks = [
   ["the committed head carries the SPA's edited value", result.title === "edited-via-server-ui"],
   ["the 'also here' presence WebSocket connected (Jetty + presence enabled — no handshake failure)",
     Array.isArray(result.presenceFailures) && result.presenceFailures.length === 0],
+  ["Forget on the project open in the editor, with an edit pending, closed the editor and removed its catalog row",
+    result.forgetClosed === true && result.forgetRowGone === true],
+  ["the forgotten workspace is really gone: re-opening checks out fresh at the server head with nothing pending (the edit pending before Forget does not come back)",
+    typeof result.reopenedHeading === "string" && new RegExp(`base\\s+${result.head}\\b`).test(result.reopenedHeading)
+      && !/pending/.test(result.reopenedHeading) && result.reopenedValue === "edited-via-server-ui"],
 ];
 console.log("\n=== assertions ===");
 // A count nobody reads is not a check. Proven necessary: truncating this list to a single entry left this
 // runner printing `1/1 checks pass` and exiting 0, with the success text below still claiming everything the
 // exercise covers. MINIMUM is the count this exercise had when the floor was written — adding checks never
 // trips it, losing them does. Raise it deliberately; never lower it to match a loss.
-const MINIMUM = 4;
+const MINIMUM = 6; // raised from 4 when the two forget checks were added
 let exitCode = 0;
 if (checks.length < MINIMUM) {
-  console.log(`\nFAILED: only ${checks.length} check(s) were assembled; this exercise has 4. A shorter list\n` + "reports a shorter green, which is indistinguishable from a pass to anything reading the exit code.");
+  console.log(`\nFAILED: only ${checks.length} check(s) were assembled; this exercise has 6. A shorter list\n` + "reports a shorter green, which is indistinguishable from a pass to anything reading the exit code.");
   exitCode = 1;
 }
 for (const [name, ok] of checks) {
@@ -160,8 +184,8 @@ console.log(
   exitCode === 0
     ? `\nserver-serves-UI exercise: ${checks.length}/${checks.length} checks pass — the real Vellum server served the built\n` +
         "SPA (index + assets + engine bundles) at / off its own origin, the app booted the offline engine same-origin and\n" +
-        "drove a real edit → commit that advanced the live head, and the 'also here' presence WebSocket connected (Jetty)\n" +
-        "— the packaged-desktop model, without file:// ✓"
+        "drove a real edit → commit that advanced the live head, the 'also here' presence WebSocket connected (Jetty), and\n" +
+        "Forget on the open project really deleted its workspace — the packaged-desktop model, without file:// ✓"
     : "\nFAILED",
 );
 // The map publishes this tier's count; this is where the number that was published gets compared with the

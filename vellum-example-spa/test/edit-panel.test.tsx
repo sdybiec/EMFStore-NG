@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceFacade } from "@vellum/client";
 import { EditPanel } from "../src/components/EditPanel";
@@ -65,6 +65,30 @@ const asFacade = (f: FakeFacade) => f as unknown as WorkspaceFacade;
 afterEach(() => cleanup());
 
 describe("EditPanel", () => {
+  it("registers its binding's forget with the app, and that forget empties the panel; unmounting clears it", async () => {
+    // The app forgets the project open in the editor through this registration: the editor's worker is the only one
+    // allowed to hold its workspace. Before, the app forgot through another worker on the wrong branch, and nothing
+    // was deleted.
+    const facade = Object.assign(new FakeFacade(), {
+      forgot: 0,
+      async forget(): Promise<void> {
+        facade.forgot++;
+      },
+    });
+    const seen: Array<(() => Promise<void>) | null> = [];
+    const { unmount } = render(<EditPanel facade={asFacade(facade)} onEditorForget={(f) => seen.push(f)} />);
+    await waitFor(() => expect(screen.getByText(/base v0/)).toBeDefined());
+    const registered = [...seen].reverse().find((f) => f !== null);
+    expect(typeof registered).toBe("function");
+    await act(async () => {
+      await registered!();
+    });
+    expect(facade.forgot).toBe(1);
+    await waitFor(() => expect(screen.getByText(/base —/)).toBeDefined());
+    unmount();
+    expect(seen[seen.length - 1]).toBeNull();
+  });
+
   it("shows the base version and the derived string-attribute target", async () => {
     render(<EditPanel facade={asFacade(new FakeFacade())} />);
     // Wait on the value being asserted, not on a different signal that lands earlier: `base v0` and the input

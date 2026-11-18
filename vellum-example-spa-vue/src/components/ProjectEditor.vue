@@ -14,6 +14,8 @@ const props = defineProps<{
   branch: string;
   remoteEvent?: VersionEvent | null;
   recorder?: DiagnosticsRecorder | null;
+  /** Receives the editor's binding `forget` while the editor is mounted, and null after. */
+  onEditorForget?: ((forget: (() => Promise<void>) | null) => void) | null;
 }>();
 const emit = defineEmits<{ committed: [] }>();
 
@@ -34,5 +36,11 @@ const { facade, status, error } = useEngineWorkspace(
     Offline editor unavailable{{ error instanceof Error ? `: ${error.message}` : "" }}. Build the engine with
     <code>mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package</code>.
   </p>
-  <EditPanel v-else :facade="facade" :remote-event="remoteEvent" @committed="emit('committed')" />
+  <EditPanel
+    v-else
+    :facade="facade"
+    :remote-event="remoteEvent"
+    :on-editor-forget="onEditorForget"
+    @committed="emit('committed')"
+  />
 </template>

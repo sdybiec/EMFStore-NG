@@ -19,6 +19,7 @@ import {
   connectMergeCoreWorker,
   workspaceFacade,
   recordingRpc,
+  DEFAULT_BRANCH,
 } from "@vellum/client";
 import { provideVellumClient } from "@vellum/vue";
 import { ENGINE_BUNDLE_URLS } from "./engine-bundles";
@@ -92,6 +93,11 @@ async function runAdmin(action: (admin: WorkspaceAdmin) => Promise<unknown>): Pr
   if (!live || !reg || !st) return;
   const workers: Worker[] = [];
   const facadeFor = async (projectId: string): Promise<WorkspaceFacade> => {
+    // The workspace's own branch, as the editor registered it. This was the literal "main", while the editor opens the
+    // project's first branch, normally the default ("trunk"), and a branch is part of a workspace's storage name. So
+    // Forget opened, and forgot, a workspace that did not exist; it removed the catalog entry and left the real one,
+    // pending edits included, on disk to come back on the next open. Found in a real browser.
+    const branch = (await reg.get(projectId))?.branch ?? DEFAULT_BRANCH;
     const worker = new Worker(new URL("./engine.worker.ts", import.meta.url));
     workers.push(worker);
     const rpc = await connectMergeCoreWorker(worker, {
@@ -99,7 +105,7 @@ async function runAdmin(action: (admin: WorkspaceAdmin) => Promise<unknown>): Pr
       projectId,
       baseUrl: live.baseUrl(),
       sessionId: live.session(),
-      branch: "main",
+      branch,
     });
     // Registry-aware so `forget` atomically drops the worker state *and* the catalog entry.
     return workspaceFacade(props.recorder ? recordingRpc(rpc, props.recorder, projectId) : rpc, { registry: reg, projectId });
@@ -117,9 +123,47 @@ async function runAdmin(action: (admin: WorkspaceAdmin) => Promise<unknown>): Pr
   }
 }
 
+/**
+ * The open editor's binding `forget`, registered by `EditPanel` while it is mounted. The project open in the editor can
+ * only be forgotten through it: its worker holds the workspace's single-writer handle, so the transient worker
+ * `runAdmin` would open for that project is refused. Forgetting through the binding also empties the editor's display
+ * rather than leaving it on a deleted workspace.
+ */
+let editorForget: (() => Promise<void>) | null = null;
+function registerEditorForget(forget: (() => Promise<void>) | null): void {
+  editorForget = forget;
+}
+
+/** Forgets the project open in the editor through its binding, then drops its catalog entry and closes it. */
+async function forgetOpen(): Promise<boolean> {
+  const forgetEditor = editorForget;
+  const open = selected.value;
+  if (!forgetEditor || !open) return false;
+  adminBusy.value = true;
+  try {
+    await forgetEditor();
+    await registry.value?.remove(open);
+    editorForget = null;
+    selected.value = null;
+  } finally {
+    adminBusy.value = false;
+    reloadRecent();
+    reloadReport();
+  }
+  return true;
+}
+
 async function forget(projectId: string): Promise<void> {
+  if (projectId === selected.value && (await forgetOpen())) return;
   await runAdmin((admin) => admin.forget(projectId));
   if (selected.value === projectId) selected.value = null;
+}
+
+/** Forget-all and reset: the open project first, through its binding, then the admin takes the rest. */
+async function forgetOpenThen(action: (admin: WorkspaceAdmin) => Promise<unknown>): Promise<void> {
+  await forgetOpen();
+  await runAdmin(action);
+  selected.value = null;
 }
 
 </script>
@@ -142,8 +186,8 @@ async function forget(projectId: string): Promise<void> {
           :report="report"
           :entries="recent"
           :busy="adminBusy"
-          @forget-all="() => runAdmin((admin) => admin.forgetAll()).then(() => (selected = null))"
-          @reset="() => runAdmin((admin) => admin.reset()).then(() => (selected = null))"
+          @forget-all="() => forgetOpenThen((admin) => admin.forgetAll())"
+          @reset="() => forgetOpenThen((admin) => admin.reset())"
           @clear-caches="() => runAdmin((admin) => admin.clearCaches())"
         />
         <DiagnosticsPanel v-if="props.recorder" :recorder="props.recorder" />
@@ -154,6 +198,7 @@ async function forget(projectId: string): Promise<void> {
         :registry="registry"
         :me="props.username"
         :recorder="props.recorder"
+        :on-editor-forget="registerEditorForget"
         @registered="reloadRecent"
       />
       <section v-else class="panel empty">

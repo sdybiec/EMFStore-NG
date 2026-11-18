@@ -17,12 +17,15 @@ export function ProjectDetail({
   onRegistered,
   me,
   recorder = null,
+  onEditorForget,
 }: {
   projectId: string;
   registry: WorkspaceRegistry | null;
   onRegistered: () => void;
   /** The Sync Trace recorder in dev mode, threaded to the engine worker so commits are recorded too. */
   recorder?: DiagnosticsRecorder | null;
+  /** Receives the open editor's binding `forget` while it is mounted, and null after. */
+  onEditorForget?: (forget: (() => Promise<void>) | null) => void;
   /** The logged-in username, so "Also here" can exclude this session (the server snapshot is self-inclusive). */
   me: string | null;
 }) {
@@ -154,6 +157,7 @@ export function ProjectDetail({
             remoteEvent={event}
             onCommitted={load}
             recorder={recorder}
+            onEditorForget={onEditorForget}
           />
         </div>
       ) : null}
