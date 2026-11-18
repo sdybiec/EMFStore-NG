@@ -7,11 +7,14 @@
  * must land on top. The converged head carries **B's value** (PreferLocal won the same-attribute conflict) at a new
  * version above A's, driven through two real browser UIs over the server-serves-UI (same-origin) model.
  *
- * <p>How B gets there is no longer one path, and the checks do not say which. This was written when B's engine stayed at
- * the stale base, so its first commit hit a **real HTTP 409** and the commit-first `commitWithRebase` loop reconciled
- * and retried. Since the example apps' editors run `update` on a version event, B may instead pull A's commit before it
- * commits, reconciling under PreferLocal there, and then commit over the merged base with no 409. Both converge on B's
- * value; neither is asserted.
+ * <p>B can get there by two paths, and each app runs both, each asserting the one it took. **Stale:** the server
+ * runs without version events, so B never hears of A's commit and commits from the seed base; its first commit is
+ * refused with a real **HTTP 409**, and the commit-first `commitWithRebase` loop reconciles (PreferLocal) and retries.
+ * **Pull-first:** version events are on, and the example editors run `update` on one, so B pulls A's commit and
+ * reconciles under PreferLocal before it commits; its commit then lands with no 409. The run waits for B's editor to
+ * show A's version before B commits, so the path is chosen, not raced. The tier was written for the first path. The
+ * second appeared when the editors began pulling on a version event, and until each was asserted the tier could not
+ * say which one a run had taken.
  *
  * <p>Run against each of the three example apps, React, Svelte and Vue (`spa-apps.mjs`), each with its own fresh server
  * and its own browser contexts. Until then every SPA tier drove the React app alone.
@@ -45,6 +48,7 @@ const BASE = {
 const PROJECT = "spa-conflict";
 const BRANCH = "trunk"; // the server's default branch (Branch.DEFAULT), where a shared project lands
 const A_VALUE = "conflict-A";
+const escapeRegExp = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const B_VALUE = "conflict-B";
 
 /** Records an edit into the offline editor's pending log (does not commit): fill "New value", click "Record edit". */
@@ -62,26 +66,35 @@ async function commit(page) {
   await page.getByText(/\d+ pending/).waitFor({ state: "detached", timeout: 30000 });
 }
 
-/** One app's scenario: a fresh server serving that app; two clients edit the same attribute and both commit. */
-async function runApp(browser, app) {
+/** B's commit requests in a context, as statuses: `POST /projects/<id>/commit` or `/commit-stream`. */
+const COMMIT_URL = /\/projects\/[^/?]+\/commit(-stream)?(\?|$)/;
+
+/**
+ * One app, one path. `path` is "stale" (no version events: B commits from the seed base and must ride a 409) or
+ * "pulled" (events on: the run waits until B's editor has pulled A's commit, then B commits with no 409).
+ */
+async function runPath(browser, app, path) {
   const server = await startServer({
     VELLUM_UI_DIR: app.dist,
-    VELLUM_EVENTS_ENABLED: "true",
-    VELLUM_PRESENCE_ENABLED: "true",
+    ...(path === "pulled" ? { VELLUM_EVENTS_ENABLED: "true" } : {}),
   });
   const seed = VellumClient.open(server.serverUrl);
   await seed.login("e2e", "e2epass");
   const shared = await seed.endpoint.share(PROJECT, BASE, { author: "e2e", timestamp: null, message: "init" });
-  console.log(`[${app.label}] server ${server.serverUrl} serving UI + API (one origin); seeded ${PROJECT}@${shared.version}`);
+  console.log(`[${app.label} ${path}] server ${server.serverUrl} (events ${path === "pulled" ? "on" : "off"}); seeded ${PROJECT}@${shared.version}`);
 
   /** Opens one client in its own isolated context (its own OPFS + IndexedDB), logs in, opens the project, and waits
-   *  for its offline editor to be ready. */
+   *  for its offline editor to be ready. Records the statuses of the context's commit requests, worker ones included. */
   const contexts = [];
   async function openClient(label) {
     const context = await browser.newContext();
     contexts.push(context);
+    const commits = [];
+    context.on("response", (response) => {
+      if (response.request().method() === "POST" && COMMIT_URL.test(response.url())) commits.push(response.status());
+    });
     const page = await context.newPage();
-    page.on("pageerror", (e) => console.log(`[${app.label} ${label} pageerror]`, e.message));
+    page.on("pageerror", (e) => console.log(`[${app.label} ${path} ${label} pageerror]`, e.message));
     await page.goto(server.serverUrl + "/");
     await page.getByLabel("Username").fill("e2e");
     await page.getByLabel("Password").fill("e2epass");
@@ -90,10 +103,10 @@ async function runApp(browser, app) {
     try {
       await page.getByText(/base .*(trunk|v)/i).waitFor({ timeout: 60000 });
     } catch (e) {
-      console.log(`[${app.label} ${label} detail]\n` + (await page.locator(".detail").innerText().catch(() => "(no .detail)")));
+      console.log(`[${app.label} ${path} ${label} detail]\n` + (await page.locator(".detail").innerText().catch(() => "(no .detail)")));
       throw e;
     }
-    return { page };
+    return { page, commits };
   }
 
   const result = { server };
@@ -116,13 +129,23 @@ async function runApp(browser, app) {
     const aCheckout = await seed.endpoint.checkout(PROJECT, BRANCH);
     result.aTitle = ((aCheckout.project?.elements ?? []).find((e) => e.id === "book")?.attributes?.title ?? {}).v;
 
-    // Client B commits second. Its engine may still sit at the seed base, or A's version event may have pulled A's
-    // commit in through `update` and reconciled B's pending edit already; either way B's commit must land its value on
-    // top, through commitWithRebase (a real 409, then PreferLocal and a retry) or a plain commit over the merged base.
-    // The pending badge clearing with no error is the UI-visible proof.
-    await commit(b.page);
-    result.bCommitted = true;
+    // Choose the path rather than race it. Pulled: wait until B's editor shows A's version, its own edit still pending.
+    // Stale: give an event the time it would need to arrive, so a pull that should not happen has the chance to.
+    if (path === "pulled") {
+      await b.page.locator(".editor h3").getByText(new RegExp("base\\s+" + escapeRegExp(result.aHead)))
+        .waitFor({ timeout: 30000 }).catch(() => undefined);
+    } else {
+      await b.page.waitForTimeout(3000);
+    }
+    result.bHeadingBeforeCommit = await b.page.locator(".editor h3").innerText().catch(() => null);
+
+    // Client B commits second, through commitWithRebase. The pending badge clearing with no error is the UI-visible
+    // proof that it landed; the commit statuses say how. Recorded rather than thrown: a commit that never lands must
+    // fail its own checks and leave the statuses and heading recorded above, not discard the run. It used to throw,
+    // and a falsification that broke only the retry erased every check for that app, both paths included.
+    result.bCommitted = await commit(b.page).then(() => true, () => false);
     result.bErrorText = (await b.page.locator(".editor .error").innerText().catch(() => "")) || "";
+    result.bCommitStatuses = [...b.commits];
     result.finalHead = await seed.endpoint.headOf(PROJECT, BRANCH);
     const finalCheckout = await seed.endpoint.checkout(PROJECT, BRANCH);
     result.finalTitle = ((finalCheckout.project?.elements ?? []).find((e) => e.id === "book")?.attributes?.title ?? {}).v;
@@ -133,6 +156,12 @@ async function runApp(browser, app) {
   return result;
 }
 
+/** One app's scenario: the conflict twice, once down each path. Each path is caught on its own, so one cannot erase the other. */
+async function runApp(browser, app) {
+  const caught = (path) => runPath(browser, app, path).catch((error) => ({ error: String(error?.stack ?? error) }));
+  return { stale: await caught("stale"), pulled: await caught("pulled") };
+}
+
 const browser = await chromium.launch({ executablePath: resolveHeadlessShell(), args: ["--no-sandbox"] });
 let results;
 try {
@@ -141,29 +170,55 @@ try {
   await browser.close();
 }
 
-const checks = apps.flatMap(({ label }) => {
-  const result = results[label] ?? {};
+/** Whether an editor heading shows `base <version>` with exactly one edit pending. */
+const at = (heading, version) =>
+  typeof heading === "string" && new RegExp(`base\\s+${escapeRegExp(version ?? "?")}\\b`).test(heading) && /\b1 pending\b/.test(heading);
+const ok = (status) => status >= 200 && status < 300;
+
+/** One path's seven checks: the five the tier always had, and two that say which path B took. */
+function pathChecks(label, path, result = {}) {
+  const tag = `${label} ${path}`;
+  const statuses = Array.isArray(result.bCommitStatuses) ? result.bCommitStatuses : [];
+  const which = path === "stale"
+    ? [
+      [`${tag}: B committed from the STALE seed base (its editor still read base ${result.seedVersion}, its edit pending)`,
+        at(result.bHeadingBeforeCommit, result.seedVersion)],
+      [`${tag}: B's first commit was refused with a real HTTP 409, and commitWithRebase's retry landed (statuses ${statuses.join(",") || "none seen"})`,
+        statuses[0] === 409 && statuses.length >= 2 && ok(statuses[statuses.length - 1])],
+    ]
+    : [
+      [`${tag}: B PULLED A's commit before committing (its editor read base ${result.aHead}, its own edit still pending)`,
+        at(result.bHeadingBeforeCommit, result.aHead)],
+      [`${tag}: B's commit was seen and none was refused: no 409 on this path (statuses ${statuses.join(",") || "none seen"})`,
+        statuses.length >= 1 && statuses.every(ok)],
+    ];
   return [
-    [`${label}: both clients opened the project and the offline editor in isolated contexts`, result.bothOpened === true],
-    [`${label}: client A's commit landed first, advancing the head past the seed with A's value`,
+    [`${tag}: both clients opened the project and the offline editor in isolated contexts`, result.bothOpened === true],
+    [`${tag}: client A's commit landed first, advancing the head past the seed with A's value`,
       !!result.aHead && result.aHead !== result.seedVersion && result.aTitle === A_VALUE],
-    [`${label}: client B's same-attribute commit succeeded through the UI despite the stale base (no error, pending cleared)`,
+    [`${tag}: client B's same-attribute commit succeeded through the UI (no error, pending cleared)`,
       result.bCommitted === true && result.bErrorText === ""],
-    [`${label}: B's commit produced a NEW head above A's (the rebase committed on top, not a no-op or clobber)`,
+    [`${tag}: B's commit produced a NEW head above A's (committed on top, not a no-op or clobber)`,
       !!result.finalHead && result.finalHead !== result.aHead && result.finalHead !== result.seedVersion],
-    [`${label}: the converged head carries B's value — PreferLocal resolved the same-attribute conflict in B's favor`,
+    [`${tag}: the converged head carries B's value — PreferLocal resolved the same-attribute conflict in B's favor`,
       result.finalTitle === B_VALUE],
+    ...which,
   ];
+}
+
+const checks = apps.flatMap(({ label }) => {
+  const r = results[label] ?? {};
+  return [...pathChecks(label, "stale", r.stale), ...pathChecks(label, "pulled", r.pulled)];
 });
 console.log("\n=== assertions ===");
 // A count nobody reads is not a check. Proven necessary: truncating this list to a single entry left this
 // runner printing `1/1 checks pass` and exiting 0, with the success text below still claiming everything the
 // exercise covers. MINIMUM is the count this exercise had when the floor was written — adding checks never
 // trips it, losing them does. Raise it deliberately; never lower it to match a loss.
-const MINIMUM = 15; // 5 per app; raised from 5 when the Svelte and Vue apps joined
+const MINIMUM = 42; // 5 → 15 for the Svelte and Vue apps; 15 → 42 for both paths per app, each asserting which it took
 let exitCode = 0;
 if (checks.length < MINIMUM) {
-  console.log(`\nFAILED: only ${checks.length} check(s) were assembled; this exercise has 15. A shorter list\n` + "reports a shorter green, which is indistinguishable from a pass to anything reading the exit code.");
+  console.log(`\nFAILED: only ${checks.length} check(s) were assembled; this exercise has 42. A shorter list\n` + "reports a shorter green, which is indistinguishable from a pass to anything reading the exit code.");
   exitCode = 1;
 }
 for (const [name, ok] of checks) {
@@ -172,18 +227,19 @@ for (const [name, ok] of checks) {
 }
 if (exitCode !== 0) {
   for (const { label } of apps) {
-    const { server, ...r } = results[label] ?? {};
-    console.log(`\n${label} result:\n` + JSON.stringify(r, null, 2));
-    if (server) console.log(`\n${label} server tail:\n` + server.logTail());
+    for (const path of ["stale", "pulled"]) {
+      const { server, ...r } = results[label]?.[path] ?? results[label] ?? {};
+      console.log(`\n${label} ${path} result:\n` + JSON.stringify(r, null, 2));
+      if (server) console.log(`\n${label} ${path} server tail:\n` + server.logTail());
+    }
   }
 }
 console.log(
   exitCode === 0
     ? `\ntwo-client conflict exercise: ${checks.length}/${checks.length} checks pass — in each of the React, Svelte and Vue\n` +
-        "example apps, two independent Chromium clients\n" +
-        "edited the same attribute offline; A committed first, then B's stale commit rode a real 409 → commitWithRebase\n" +
-        "(PreferLocal) → retry to land on top, the converged head carrying B's value — the commit-first optimistic push\n" +
-        "resolving a same-attribute conflict across two real browser UIs ✓"
+        "example apps, two Chromium clients edited the same attribute offline and A committed first, twice over: once with\n" +
+        "B stale (no version events), riding a real 409 → commitWithRebase (PreferLocal) → retry, and once with B pulling\n" +
+        "A's commit first and committing with no 409 — each run asserting the path it took, both converging on B's value ✓"
     : "\nFAILED",
 );
 // The map publishes this tier's count; this is where the number that was published gets compared with the

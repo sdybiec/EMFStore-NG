@@ -37890,3 +37890,64 @@ Driving each app on a fresh server multiplies servers rather than sharing one, w
 no timing baseline was taken for the change. None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 18 ledger entries ago.
+
+## 2026-11-18 — The conflict tier runs both paths and asserts which one it took; it found Vue's editor heading wrong
+
+The previous entry left `run-spa-conflict` unable to say which way client B's same-attribute commit landed. It was
+written for B committing from a stale base and riding a real 409. Since the example editors pull on a version event,
+B may instead merge A's commit first and commit with no 409. The tier now chooses each path rather than racing them,
+runs both for every app, and asserts the one it took.
+
+**Two runs per app.**
+
+- **Stale:** the server runs without `VELLUM_EVENTS_ENABLED`, so B cannot hear of A's commit. The run waits 3 s, the
+  time an event would need, so a pull that should not happen has the chance to.
+- **Pull-first:** events are on, and the run waits until B's editor shows A's version before B commits.
+
+Each run keeps the five checks the tier always had and adds two that name the path:
+
+- B's editor heading just before it commits: `base <seed>` with its edit pending on the stale run, `base <A's
+  head>` with it still pending on the pull-first run;
+- the statuses of B's commit requests, read from the browser context's responses: `409` then a 2xx on the stale
+  run, at least one request seen and every one a 2xx on the pull-first run.
+
+"At least one seen" is there because a list Playwright never filled would otherwise pass "no 409" vacuously. It does
+fill it: B's commits come from the engine's Web Worker, and the context reports them, `409,200` on the stale runs and
+`200` on the pull-first ones.
+
+**It found a defect on its first run: Vue's editor heading read "base v01 pending".** React and Svelte read "base v0
+1 pending". In Vue's template the separating space is a leading space inside the badge `<span>`, and Vue's whitespace
+condensing drops it, so the version ran into the pending count. It is now an interpolated `{{ " " }}` between the
+spans. No earlier check could see it. `run-spa-two-client` matches `base\s+v1` with no word boundary, so "base v11"
+satisfied it. `run-spa-server-ui` reads headings only with nothing pending. This was the first check to read a Vue
+heading with an edit pending, and the first with a boundary after the count.
+
+**The tier also stopped losing results to a throw.** The first falsification of the stale path (F-b below) failed
+every Svelte check, "both clients opened" included. The wait for B's pending badge to clear threw, which discarded
+the whole run, and the two paths shared one `runApp`, so the pull-first run was discarded too. B's commit is now
+recorded as `bCommitted: false` rather than thrown, and each path is caught on its own.
+
+**Counts.** Seven checks per path, two paths per app: 15 → 42. The floor, the map's row (now "stale and pull-first
+paths"), the live-browser total (331 → 358), the arithmetic beside it (254 → 281) and the
+`browser-total-is-what-ci-runs` falsification row moved together; the row replays red.
+
+**Falsified in the products, from a local commit, reverted from `HEAD`, one injection per path.**
+
+- **F-a,** the React editor back to `refresh()` on a version event: only React's two pull-first path checks failed.
+  B's heading read the seed, and its statuses read `409,200`, so it committed stale and was rescued by the retry.
+- **F-b,** the Svelte panel committing with `commit` instead of `commitWithRebase`, re-run after the throw was fixed:
+  only four Svelte stale-run checks failed. They were the commit, the new head, B's value, and 409-with-retry, whose
+  statuses read just `409`. The stale-base check passed, correctly, and Svelte's pull-first run passed all seven,
+  since a plain commit over a merged base needs no retry.
+
+All three app `dist`s were rebuilt afterwards from the clean tree, and a grep found no injected text in them.
+
+**Verified:** `run-spa-conflict` 42/42 in real Chromium, taking 207 s inside the full workflow, since it now starts
+six servers. Through the runner, `browser-e2e` passed 17 of 17 checks and `web-ci` 19 of 19, nothing skipped. The Vue
+example suite passed 21 tests and typechecks. `staleArtifacts` printed `[]`. The docs-tagged tests passed.
+
+**What this cannot say.** The stale run proves B was stale and was refused; it cannot prove no event would ever have
+arrived later than 3 s. The two-client tier's `base\s+v1` regex still has no word boundary, so it would still accept
+"base v11"; that is noted, not fixed here. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 19 ledger entries ago.
