@@ -37835,3 +37835,58 @@ the React app. The remote-commit auto-update fixed in the Svelte and Vue panels 
 them by unit tests only. None of it has run on Windows.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 17 ledger entries ago.
+
+## 2026-11-18 — Every SPA tier now runs against the React, Svelte and Vue apps
+
+The previous entry put the Svelte and Vue example apps through the server-UI tier only. The four other SPA tiers now
+run against all three apps as well:
+
+- `run-spa-live`, the offline editor behind a single-origin proxy;
+- `run-spa-two-client`, live auto-update across two browsers;
+- `run-spa-conflict`, a same-attribute conflict;
+- `run-spa-presence`, two users in "Also here".
+
+Each app gets its own fresh server and its own browser contexts. The workflow and the gate's tier count are unchanged.
+
+**One module for what the five shared.** `e2e/spa-apps.mjs` holds the three apps and the labels in which they differ.
+`prepareApps()` does the prerequisite and freshness check, the per-app `node_modules` check, the build, and the
+`dist/engine/` check. It keeps `run-spa-live`'s rule that a missing engine is a failure while the others skip.
+`forEachApp()` records one app's error instead of throwing, so the other apps still run and every check prints. Each
+runner now builds three apps where it built one; the five used to repeat that code verbatim.
+
+**Counts, per tier: live 2 → 6, two-client 7 → 21, conflict 5 → 15, presence 4 → 12;** server-UI stays at 36. Each
+runner's floor and map row moved, and the rows were relabelled "React, Svelte, Vue apps". The live-browser total moved
+295 → 331 and the arithmetic beside it 218 → 254. The `browser-total-is-what-ci-runs` falsification row moved and
+replays red. The map's SPA sentence now says each exercise runs against all three apps, and the server-UI clause that
+called it the Svelte and Vue apps' only real-browser coverage was removed, because it no longer is.
+
+**Two assertions changed, both raised here rather than slipped in.**
+
+- **Presence's "does NOT see itself" checks now also require the read to have happened.** They passed on an empty
+  string. That did not matter while a failed scenario crashed the runner, but `forEachApp` now records the failure and
+  carries on, so a crashed app's read is empty. F2 below is that case exactly: without the tightening, Vue's two
+  self-exclusion checks would have passed.
+- **The conflict tier's prose no longer claims a real HTTP 409.** It was written when B's engine stayed at the stale
+  base. Since the example editors run `update` on a version event, B may pull A's commit and reconcile before
+  committing, with no 409. The checks never asserted which path was taken, and still do not; the docblock now says
+  both converge on B's value.
+
+**Falsified in the real browser, from a local commit, reverted from `HEAD`.**
+
+- **F1,** the Svelte editor back to `refresh()` on a version event: only Svelte's two offline-editor checks failed in
+  `run-spa-two-client`; 19 passed, Svelte's online panels among them.
+- **F2,** the Vue app no longer excluding the current user from "Also here": all four of Vue's presence checks failed,
+  and React's and Svelte's 8 passed. Each user saw "Also here (2)", so the wait for "(1)" timed out.
+
+All three app `dist`s were rebuilt afterwards from the clean tree, and a grep found no injected text in them.
+
+**Verified:** the five SPA tiers passed 6/6, 21/21, 15/15, 12/12 and 36/36 in real Chromium. A suspiciously short wall
+time (10–11 s for three builds and three scenarios) was checked against the logs: each tier built three apps, started
+three servers and printed per-app checks. Through the runner, `browser-e2e` passed 17 of 17 checks and `web-ci` 19 of
+19, nothing skipped. `staleArtifacts` printed `[]`. The docs-tagged tests passed.
+
+**What this cannot say.** The conflict tier cannot say whether a run took the 409 path or the pull-first path.
+Driving each app on a fresh server multiplies servers rather than sharing one, which is slower but isolates the apps;
+no timing baseline was taken for the change. None of it has run on Windows.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 18 ledger entries ago.

@@ -17,63 +17,14 @@
  * Same prerequisites as `run-spa-live.mjs` (a JDK; the server dist; the transpiled engine bundle; Playwright's
  * Chromium), plus each app's installed node_modules. Self-skips (exit 2) if any are absent.
  */
-import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { requirePrereqs, resolveHeadlessShell, startServer } from "./harness.mjs";
+import { resolveHeadlessShell, startServer } from "./harness.mjs";
+import { forEachApp, prepareApps } from "./spa-apps.mjs";
 import { VellumClient } from "../dist/index.js";
 import { assertDeclaredCount } from "../declared-count.mjs";
 
-// Exit 2 for a genuine "prerequisite absent" skip, matching `harness.mjs`'s convention. A human running
-// this by hand reads the SKIP: line and does not look at the code; CI reads only the code, and a skip there
-// means the workflow's build steps did not produce what they claim to — which must not read as a pass.
-const SKIP = 2;
-const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO = resolve(HERE, "../..");
-
-/**
- * The three apps, and the labels in which they differ. The React app confirms with "Confirm — …" and calls its reset
- * "Reset…"; the Svelte and Vue ports confirm with "Really …?" and call it "Factory reset". Everything else the scenario
- * touches is shared: the login form, the project list, the editor, and each catalog row's "Forget <project>" title.
- */
-const APPS = [
-  { label: "React", dir: "vellum-example-spa",
-    forgetAll: ["Forget all", /Confirm — forget all/], reset: ["Reset…", /Confirm — factory reset/] },
-  { label: "Svelte", dir: "vellum-example-spa-svelte",
-    forgetAll: ["Forget all", /Really forget all/], reset: ["Factory reset", /Really factory-reset/] },
-  { label: "Vue", dir: "vellum-example-spa-vue",
-    forgetAll: ["Forget all", /Really forget all/], reset: ["Factory reset", /Really factory-reset/] },
-].map((app) => ({ ...app, path: join(REPO, app.dir) }));
-
-function skip(msg) {
-  console.log(`SKIP: ${msg}`);
-  process.exit(SKIP);
-}
-
-// Shared with every other live tier: presence of a JDK, the server dist and the transpiled engine — and,
-// the part these runners never had, a FRESHNESS check that fails when an artifact is older than the
-// sources it was built from. Rolling their own existence checks meant a stale dist was used in silence.
-requirePrereqs({ reads: APPS.map((app) => app.path) });
-for (const app of APPS) {
-  if (!existsSync(join(app.path, "node_modules"))) skip(`${app.dir} deps not installed — run \`npm --prefix ${app.dir} install\``);
-}
-
-for (const app of APPS) {
-  console.log(`building ${app.dir} (vite build)…`);
-  const build = spawnSync("npm", ["run", "build"], { cwd: app.path, encoding: "utf8" });
-  if (build.status !== 0) {
-    console.log(build.stdout ?? "", build.stderr ?? "");
-    // Not a skip: a build that FAILS is a defect, not an absent prerequisite, and exiting 0 on it reported
-    // success for a tier that never ran.
-    console.log(`FAILED: ${app.dir} did not build`);
-    process.exit(1);
-  }
-  if (!existsSync(join(app.path, "dist", "engine")) || readdirSync(join(app.path, "dist", "engine")).length === 0) {
-    skip(`${app.dir}'s build produced no dist/engine/ bundles`);
-  }
-}
+// The three apps, with the labels in which they differ (`spa-apps.mjs`), built and checked for prerequisites.
+const APPS = prepareApps();
 
 const BASE = {
   elements: [
@@ -101,7 +52,7 @@ async function runApp(browser, app) {
   // version-event SSE (auto-update) + the "also here" presence WebSocket (which needs the auto-selected Jetty
   // provider). This mirrors `desktopConfigFromResources` — the packaged-desktop model, one origin for UI + API.
   const server = await startServer({
-    VELLUM_UI_DIR: join(app.path, "dist"),
+    VELLUM_UI_DIR: app.dist,
     VELLUM_EVENTS_ENABLED: "true",
     VELLUM_PRESENCE_ENABLED: "true",
   });
@@ -224,12 +175,10 @@ async function runApp(browser, app) {
 }
 
 const browser = await chromium.launch({ executablePath: resolveHeadlessShell(), args: ["--no-sandbox"] });
-const results = {};
+let results;
 try {
-  for (const app of APPS) {
-    // One app's failure must not hide the others' results: record it, and let its checks fail.
-    results[app.label] = await runApp(browser, app).catch((error) => ({ error: String(error?.stack ?? error) }));
-  }
+  // One app's failure must not hide the others' results: it is recorded, and its checks fail.
+  results = await forEachApp(APPS, (app) => runApp(browser, app));
 } finally {
   await browser.close();
 }
