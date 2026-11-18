@@ -3078,6 +3078,7 @@ public final class com.humanfactor.emf.repository.client.workspace.FilesystemWor
   public void deleteProject(java.lang.String);
   public void enableDurability(com.humanfactor.emf.repository.client.ProjectSpace, com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle);
   public com.humanfactor.emf.repository.client.ProjectSpace open(com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle);
+  public com.humanfactor.emf.repository.client.ProjectSpace open(com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle, com.humanfactor.emf.repository.client.workspace.ProjectProjection);
 }
 public final class com.humanfactor.emf.repository.client.workspace.MergePreview extends java.lang.Record {
   public com.humanfactor.emf.repository.client.workspace.MergePreview(com.humanfactor.emf.repository.merge.MergeResult$Status, java.util.List<com.humanfactor.emf.repository.merge.Decision>, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
@@ -3088,6 +3089,11 @@ public final class com.humanfactor.emf.repository.client.workspace.MergePreview 
   public com.humanfactor.emf.repository.merge.MergeResult$Status status();
   public java.util.List<com.humanfactor.emf.repository.merge.Decision> decisions();
   public java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation> mergedPending();
+}
+public interface com.humanfactor.emf.repository.client.workspace.ProjectProjection {
+  public static final com.humanfactor.emf.repository.client.workspace.ProjectProjection NEUTRAL;
+  public abstract com.humanfactor.emf.repository.model.Project project(com.humanfactor.emf.repository.model.Project);
+  public default void opened(com.humanfactor.emf.repository.client.ProjectSpace);
 }
 public final class com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle extends java.lang.Record {
   public com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle(java.lang.String, java.lang.String, com.humanfactor.emf.repository.client.workspace.ServerRef, com.humanfactor.emf.repository.version.VersionId, java.lang.String);
@@ -3287,6 +3293,7 @@ public final class com.humanfactor.emf.repository.client.workspace.WorkspaceCli 
 }
 public final class com.humanfactor.emf.repository.client.workspace.WorkspaceLocator {
   public com.humanfactor.emf.repository.client.workspace.WorkspaceLocator(com.humanfactor.emf.repository.client.workspace.WorkspaceStore);
+  public void useProjection(com.humanfactor.emf.repository.client.workspace.ProjectProjection);
   public static com.humanfactor.emf.repository.client.workspace.WorkspaceLocator atRoot(java.nio.file.Path);
   public com.humanfactor.emf.repository.client.workspace.Workspace locate();
   public void persist(com.humanfactor.emf.repository.client.workspace.Workspace);
@@ -3364,6 +3371,7 @@ public interface com.humanfactor.emf.repository.client.workspace.WorkspaceStore 
   public abstract void writeSnapshot(java.lang.String, com.humanfactor.emf.repository.model.Project);
   public abstract java.util.Optional<com.humanfactor.emf.repository.model.Project> readSnapshot(java.lang.String);
   public abstract com.humanfactor.emf.repository.client.ProjectSpace open(com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle);
+  public default com.humanfactor.emf.repository.client.ProjectSpace open(com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle, com.humanfactor.emf.repository.client.workspace.ProjectProjection);
   public default void enableDurability(com.humanfactor.emf.repository.client.ProjectSpace, com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle);
   public abstract java.lang.String projectSlot(java.lang.String, java.lang.String);
   public default void deleteProject(java.lang.String);
@@ -3849,6 +3857,7 @@ public final class com.humanfactor.emf.repository.clientkit.WorkspaceUsage exten
 public final class com.humanfactor.emf.repository.clientkit.WorkspaceView {
   public com.humanfactor.emf.repository.clientkit.WorkspaceView(com.humanfactor.emf.repository.client.workspace.WorkspaceLocator);
   public static com.humanfactor.emf.repository.clientkit.WorkspaceView atRoot(java.nio.file.Path);
+  public void useProjection(com.humanfactor.emf.repository.client.workspace.ProjectProjection);
   public void restore();
   public void persist();
   public boolean isLoaded();
@@ -5901,6 +5910,7 @@ public final class com.humanfactor.emf.repository.clientkit.emf.StaleEditExcepti
 public final class com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject implements com.humanfactor.emf.repository.model.Project {
   public com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject(java.util.List<org.eclipse.emf.ecore.EPackage>);
   public static com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject of(com.humanfactor.emf.repository.model.Project, java.util.List<org.eclipse.emf.ecore.EPackage>);
+  public void confine(java.lang.Thread, java.util.function.Consumer<java.lang.IllegalStateException>);
   public org.eclipse.emf.ecore.xmi.XMIResource resourceFor(org.eclipse.emf.ecore.EPackage);
   public java.util.Collection<org.eclipse.emf.ecore.xmi.XMIResource> resources();
   public java.util.List<com.humanfactor.emf.repository.model.ModelElementId> notInTheirModel();
