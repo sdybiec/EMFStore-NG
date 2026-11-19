@@ -39396,3 +39396,32 @@ results.
   failure, and it is not silenced.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 40 ledger entries ago.
+
+## 2026-11-19 — The design index called a built note "proposed"
+
+Found while answering "what's left in the implementation inventory?". It is the same pattern the 2026-11-14 entry
+recorded for ADR 0011, where an index row said less than the record it summarizes. Here the row said the
+opposite of its note.
+
+`docs/design/README.md` listed `projection-cache-reference-implementations.md` as *proposed*. It described the
+note's original argument, building two implementations rather than seven, and a prerequisite still to be met:
+`ModelFollower`'s lock discipline reaching the kit. The note's own status line says phases 1–6 are built, and the
+heading of its second audit is "all seven built". The code agrees:
+- `ProjectionCache<T>`, `GuardedReplica`, `VersionKeyedMemo`, `IncrementalProjection`, `BufferedProjection`,
+  `BufferedIncrementalProjection` and the oracle `RebuildingProjectionCache` are in `clientkit.projection`;
+- the EMF forms are in `repository-clientkit-emf`;
+- the conformance contracts are in the testkit.
+
+So the prerequisite was met by `GuardedReplica`, and the recommendation was overtaken. The entry now says *built,
+phases 1–6*, names where the seam, the oracle and the seven options live, and keeps what the note is still worth
+reading for: the D+F justification that was wrong three times, the swap hazard, and the three audits.
+
+**The rendered twin.** `RenderedTwinsTest` refused, because the index has a rendered twin,
+`design-notes-index.html`. The twin was read against this diff and has no entry for this note at all, so it
+contradicts nothing. Only its lock row moved. That is the guard's second step, done and found empty.
+
+**What this cannot say.** No guard compares an index row's status with its note's status line. `AdrIndexTest`
+does this for ADRs, by lead word, and design notes have no equivalent. This is the fourth time this pattern has
+been found by reading rather than by a check, and nobody has swept the rest of the design index for it.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 41 ledger entries ago.

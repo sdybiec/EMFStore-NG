@@ -584,12 +584,17 @@ same six-point structural contract (identity, type, features, containment, order
   ~93 µs per operation and the option set earns its keep; without one, 0.4–0.7 µs, and a single live projection is
   the whole answer. Runnable companion: `ModelFollower` / `ReadOnlyFollowerTour` in `vellum-sdk-emf-sample`, with
   `TypicalModelCostBenchmark` and `BufferedProjectionCeilingBenchmark -Dshape=` behind that split.
-- **[projection-cache-reference-implementations.md](projection-cache-reference-implementations.md)** — *proposed.*
-  What to build so an adopter can depend on those caching patterns rather than reimplement them: the three
-  placement options (sample code, kit API, or a seam plus a conformance contract), and the argument for building
-  two implementations rather than seven. The deliverable that matters is the rebuild-and-compare oracle, because
-  the stateful options can diverge from the replica silently. Names one prerequisite: `ModelFollower` is sample
-  code, and its lock discipline has to reach the kit before any kit-level projection can build on it.
+- **[projection-cache-reference-implementations.md](projection-cache-reference-implementations.md)** — *built,
+  phases 1–6.* How those caching patterns became code an adopter depends on rather than reimplements: one seam,
+  `ProjectionCache<T>` in `clientkit.projection`, with a conformance contract in the testkit and the
+  rebuild-and-compare oracle (`RebuildingProjectionCache`) it checks against — the deliverable that matters,
+  because the stateful options can diverge from the replica silently. The note recommended two implementations
+  rather than seven; **all seven exist** — A as `GuardedReplica` (the lock discipline that had to leave the
+  `ModelFollower` sample first, and that sample is now one of its callers), the rest as kit classes with EMF
+  forms in `repository-clientkit-emf`, and E as a base class plus twenty lines of the adopter's own. Also how the
+  reason for not building D+F was wrong three times before anyone checked it against the page, and the swap
+  hazard that turned out to be the real difficulty; and three audits — cards against code, the options against
+  each other (which found a missing single-flight in shipped option C), and the note against the code.
 - **[presence-websocket-channel.md](presence-websocket-channel.md)** — the server-side WebSocket channel for
   presence: the READ-gated endpoint, the hub/relay, and the per-element/character location frames behind the
   "also here" co-editing decoration.
