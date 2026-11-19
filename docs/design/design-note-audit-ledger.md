@@ -39658,3 +39658,22 @@ checked by nothing but its lock, which records a reading. The cards' badges, and
 checked.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 46 ledger entries ago.
+
+## 2026-11-19 — The IDE found a cost of the single reactor: `workbench-sdk-jars` must be in the workspace
+
+Reported from the Windows workspace while it was being reset to `5d391eea`: three m2e errors, `Missing artifact
+com.humanfactor.emf:workbench-sdk-jars:pom:0.2.3`, on `com.vellum.workbench.feature`, `.product` and
+`.minimal.product`. Every workbench module depends on that `pom` module since the single-reactor commit, and on the
+command line it is in the reactor. m2e resolves a dependency only from the workspace or `~/.m2`, and a root
+`-Ptycho clean verify` installs nothing. A workspace that never imported the module has nowhere to find it.
+
+**Not a build defect, and not caught by anything here.** No test exercises an IDE import, and the one-reactor entry's
+"what this cannot say" named the IDE target file as untested but not the workspace's view of the new module. That was
+the nearer gap, and the IDE found it in under a day.
+
+The remedy is in `repository-rcp/README.md`, beside the other IDE notes: import the module, or install it once. A
+standalone `mvn -f repository-rcp/workbench-sdk-jars/pom.xml validate` was run here to confirm the install route works
+on its own. Why m2e flags only those three projects and not the bundles is not established; the README says what was
+reported rather than guessing.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 47 ledger entries ago.

@@ -231,6 +231,27 @@ bundles only after `mvn -pl repository-rcp/com.vellum.rcp.ui install -DskipTests
 real cost of publishing the kit as a Maven artifact and it was not written down anywhere when the change was
 made.
 
+### `Missing artifact com.humanfactor.emf:workbench-sdk-jars:pom`
+
+Reported from a Windows workspace the day the single-reactor build landed, on exactly three projects:
+
+```
+Missing artifact com.humanfactor.emf:workbench-sdk-jars:pom:0.2.3   com.vellum.workbench.feature
+Missing artifact com.humanfactor.emf:workbench-sdk-jars:pom:0.2.3   com.vellum.workbench.product
+Missing artifact com.humanfactor.emf:workbench-sdk-jars:pom:0.2.3   com.vellum.workbench.minimal.product
+```
+
+Every workbench module now depends on `workbench-sdk-jars`, the `pom` module that declares the Vellum jars the
+Maven build takes from its reactor. On the command line it *is* in the reactor. m2e resolves a dependency from the
+workspace or from `~/.m2` only, and a root `mvn -Ptycho clean verify` installs nothing, so a workspace that never
+imported the module has nowhere to find it. The command-line build is unaffected. Which projects show it depends on
+how m2e handles each packaging; three is what was reported, and the fix is the same for all of them.
+
+**Import it**: *File → Import → Existing Maven Projects*, **Root Directory** `repository-rcp/workbench-sdk-jars` (the
+module, for the reason under the next heading). m2e prefers a workspace project to a repository artifact, so it stays
+right as the module changes. Or install it once: `mvn -B install -DskipTests` at the root, so that the jars it
+lists exist, then `mvn -B -f repository-rcp/workbench-sdk-jars/pom.xml install`, then *Maven → Update Project*.
+
 ### A plain-Maven module's API changed and the workspace is a build behind
 
 Also not in this directory, and here because this is the section somebody reads with the Problems view open.
