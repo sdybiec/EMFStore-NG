@@ -39425,3 +39425,62 @@ does this for ADRs, by lead word, and design notes have no equivalent. This is t
 been found by reading rather than by a check, and nobody has swept the rest of the design index for it.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 41 ledger entries ago.
+
+## 2026-11-19 — A guard holds the design index to its notes' statuses, and its first runs found five more
+
+The entry before this one ended by noting that no check compares a design-index entry's status with its note's.
+The user asked for one. It is `DesignIndexStatusTest`, tagged `docs`.
+
+**What it compares, and why so little.** The ADR index has a status column. The design index has prose, and states
+status in several shapes or not at all. So the guard compares one fact, **whether the thing exists**:
+- The note's side is the lead of its `Status:` line.
+- The index's side is the parenthetical straight after the entry's title, its de facto status slot, or failing
+  that the entry's first emphasised phrase that says built or not built. A plain mention elsewhere in the summary
+  is not a status: an entry can name "a designed-but-unbuilt path" over a note that is built.
+- Each side is classified BUILT, NOT_BUILT or UNKNOWN. It fails only when one side says BUILT and the other
+  NOT_BUILT. "Partly built" counts as BUILT, and UNKNOWN never fails. This is `AdrIndexTest`'s lead-word argument,
+  applied to the one distinction that matters here.
+- The classifier and the index-claim reader each have a test of fixed examples, both ways. There is a floor of 8
+  compared pairs; the tree has **15** of 90 entries where both sides say something, read off a deliberately
+  impossible floor rather than estimated.
+
+**The first run found two**, both in the same direction: the index said *not built*, the note said built.
+- `dangling-references.md` was "An assessment, nothing built". The note says "assessment, then a decision, then
+  built", and the boundary was changed to `THROW`.
+- `rubric-emf-fidelity.md` was "analysis, not built". The note says Built: `transient`, `readOnly`, the enum wire
+  spelling, and `EcoreToRubric`.
+
+**The first version had a blind spot, and the second run found the third.** It read emphasis only, and
+`emfjson-binding-seam.md`'s whole index status was a plain `(proposal)`, over a note saying Built. It also did not
+know the word "proposal". It now reads the status slot first and knows the word, unless negated: "Guidance, not a
+design proposal" is a note saying what it is not. A fixed example holds the slot reading.
+
+**Two more were found by reading what the guard printed, and the guard still cannot see one of them.**
+- `scoping-an-ecore-conformance-validator.md` was "(scope and decision; the answer is no)". The answer was no,
+  until ADR 0019 made enforcement optional per writer and built this scope as its slice 2. "The answer is no"
+  classifies UNKNOWN, so this kind of staleness, a decision later reversed, is outside the guard by construction.
+- The rendered twin, `design-notes-index.html`, carried non-built badges on exactly three notes: emfjson
+  `proposal`, the scoping note `scope & decision`, rubric `analysis`. All three notes say built. The twin had
+  dangling-references right, so there only the Markdown was stale. All three badges now say `built`, and the
+  scoping paragraph no longer opens with a flat "No". Nothing checks the twin's badges either; its lock only
+  records that someone read it.
+
+**Falsified** by hand, because the manifest's replay budget is full and raising it is the user's call. Each
+injection was made after the commit and reverted from `HEAD`:
+- the index side: dangling-references put back to "nothing built". Red, naming both phrases;
+- the note side: emfjson-binding-seam's status changed to "Proposed". Red, the other direction;
+- the floor: set to 9999. Red with "compared only 15", which is also where the real count came from.
+
+The pre-fix tree is the fourth falsification, and the most convincing one: it failed on two real entries, then on
+a third, before anything had been injected.
+
+**What this cannot say.**
+- 75 of the 90 entries are not compared: 45 notes have no status line, and many entries state none.
+- It sees built against not built only. A reversed decision, a wrong phase count, or "proposal" spelled some new way
+  passes.
+- The twin's badges are hand-maintained and unchecked. They were wrong three times out of three.
+- Five stale status claims in one index, every one understating rather than overstating, says something about how
+  this repository updates a note when it builds what the note proposed: the note's status line moves and its index
+  entry does not.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 42 ledger entries ago.

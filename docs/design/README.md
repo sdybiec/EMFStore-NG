@@ -51,10 +51,11 @@ single choice decides what a client can do (§3.2). These two notes are a pair; 
   that does not record, delta render, and the two gestures that are not what they look like — container drop is
   a reparent, palette create is two facts in one bracket.
 - **[dangling-references.md](dangling-references.md)** — *Configurable behaviour for dangling references.* **An
-  assessment, nothing built.** EMF's `THROW`/`DISCARD`/`RECORD` switch sits at one moment; Vellum has five, and
+  assessment, then a decision, then built.** EMF's `THROW`/`DISCARD`/`RECORD` switch sits at one moment; Vellum has five, and
   already implements all three behaviours without any of them being a choice. The one boundary where a switch
   would be coherent, the unchecked reference targets that made it a real question, and what closing that gap cost
-  — three corrections, each forced by a test rather than by review.
+  — three corrections, each forced by a test rather than by review. That boundary was then changed to `THROW`, on
+  request and against the note's own recommendation.
 - **[bidirectional-references.md](bidirectional-references.md)** — *Bidirectional references.* **Mostly built,
   and unreached.** The `eOpposite` name is already carried on every recorded reference operation and a conflict
   dimension already reads it — and that dimension is switched off. Why `apply` not maintaining the inverse
@@ -159,7 +160,7 @@ same six-point structural contract (identity, type, features, containment, order
   omits; the layered binding sources (`x-vellum-*` annotations, JSON:API profile, explicit config, positional
   fallback) that make plain JSON a first-class mapper target.
 - **[emfjson-binding-seam.md](emfjson-binding-seam.md)** — *An EMF-free JSON metamodel from the emfjson shape*
-  (proposal). Whether a variant of Eclipse EMF.cloud's emfjson format can be a Vellum JSON metamodel: it already
+  (**proposed, since built** — `EmfJson` and `EmfJsonLower` in `repository-clientkit-jsonld`). Whether a variant of Eclipse EMF.cloud's emfjson format can be a Vellum JSON metamodel: it already
   answers the six-point contract in-band, so the work is severing two Ecore couplings (type-URI naming, positional
   refs) and supplying a Rubric companion schema — landing as one more source in the `JsonBinding` chain.
   · [rendered one-page version](rendered/emfjson-binding-seam.html) · [live ↗](https://claude.ai/code/artifact/202a872d-a51b-4e88-a766-4e7200ee6f3e)
@@ -180,7 +181,8 @@ same six-point structural contract (identity, type, features, containment, order
   and the opt-in incremental server trust boundary); see [vellum-sdk.md §5.4](vellum-sdk.md) and
   [ADR 0013](../adr/0013-enforcing-the-rubric-grammar.md).
 - **[scoping-an-ecore-conformance-validator.md](scoping-an-ecore-conformance-validator.md)** — *Should an embedder's
-  Ecore be enforced on the commit path?* (**scope and decision; the answer is no**). Scopes an `EcoreModelValidator`
+  Ecore be enforced on the commit path?* (**scope and decision — the answer was no — and since built**, when
+  ADR 0019 made enforcement optional per writer: `EcoreConformance` and `EcoreModelValidator`, slice 2). Scopes an `EcoreModelValidator`
   against the promotion constraint — the audit finds every existing integrity walker reaching for `element(id)`, which
   promotes into the overlay and would undo ADR 0017's laziness — then settles the premise it was written to serve:
   Sonoteca does not need governance, because `CommitValidator` is already the structural trust boundary and generated
@@ -192,7 +194,8 @@ same six-point structural contract (identity, type, features, containment, order
   want (`Diagnostician.VALIDATE_RECURSIVELY`, a couple of microseconds an object against better than half of a
   100 ms budget for one whole-tree call over 5,000 tracks).
 - **[rubric-emf-fidelity.md](rubric-emf-fidelity.md)** — *What a production Ecore loses in Rubric, and what to do
-  about it* (**analysis, not built**). The grammar above, measured against a metamodel nobody here wrote: two
+  about it* (**written as analysis; since built** — `transient`, `readOnly` and the enum wire spelling are in the
+  grammar, and `EcoreToRubric` is the converter). The grammar above, measured against a metamodel nobody here wrote: two
   production `.ecore` files (103 classes, 56 enums, **525 features**) plus the external package they inherit from.
   Enumerates every Ecore construct the metamodel uses and where each landed — multiplicity, ordering, containment,
   `eOpposite`, defaults, `eKeys` and identity all converted with no loss — then scores four options (grow the core
