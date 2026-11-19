@@ -49,6 +49,13 @@ class DesignIndexStatusTest {
 
     private static final Path INDEX = Path.of("docs/design/README.md");
 
+    /** The index's rendered twin, whose badges restate the slots by hand. */
+    private static final Path TWIN = Path.of("docs/design/rendered/design-notes-index.html");
+
+    /** A twin card's source note, and the badge beside it if it has one. */
+    private static final Pattern TWIN_CARD = Pattern.compile(
+            "<span class=\"src\">([^<]+)</span>\\s*(?:<span class=\"v (\\w+)\">([^<]*)</span>)?");
+
     /** An index entry: the linked note, then its summary, up to the next entry or heading. */
     private static final Pattern ENTRY =
             Pattern.compile("(?m)^- \\*\\*\\[[^\\]]+\\.md]\\(([^)]+\\.md)\\)\\*\\*(.*(?:\\n  .*)*)");
@@ -77,6 +84,7 @@ class DesignIndexStatusTest {
     /** Far below the real figures; guard a parse that matched nothing, which would agree with any index. */
     private static final int FEWEST_PLAUSIBLE_ENTRIES = 60;
     private static final int FEWEST_PLAUSIBLE_PAIRS = 25;
+    private static final int FEWEST_PLAUSIBLE_BADGES = 15;
 
     @Test
     void everyEntryStatesItsStatusInTheSlot() throws IOException {
@@ -132,6 +140,61 @@ class DesignIndexStatusTest {
                         + "line is authoritative: fix the slot, or the note if the note is what went stale. The rendered "
                         + "twin of the index may carry the same claim as a badge (rendered/rendered.lock).\n  "
                         + String.join("\n  ", contradictions));
+    }
+
+    /**
+     * <b>The rendered twin's badges say what the slots say.</b>
+     *
+     * <p>The twin restates the index as a page, and some of its cards carry a status badge typed by hand. Nothing
+     * read them, and they were the worst-kept statement of status in the tree: of 22 badges, eight were wrong, every
+     * one claiming built for a note that was not, or was a proposal, or was a guide. Its lock
+     * ({@code rendered/rendered.lock}) records that someone read the page against the index's diff, which is a claim
+     * about a reading and not about a badge.
+     *
+     * <p>A badge is optional; one that is there must carry the slot's word exactly, in the style that word takes
+     * ({@code v built} for built, the caution style {@code v prop} for partly built and not built), and a note whose
+     * slot says <i>reference</i> carries none, because reference says nothing about building. A card whose source
+     * is not an index entry (the twin also links an ADR directory) is not compared.
+     */
+    @Test
+    void theTwinsBadgesSayWhatTheSlotsSay() throws IOException {
+        java.util.Map<String, String> slots = new java.util.HashMap<>();
+        Matcher entry = ENTRY.matcher(index());
+        while (entry.find()) {
+            slot(entry.group(2)).ifPresent(word -> slots.put(fileName(entry.group(1)), word));
+        }
+        String twin = Files.readString(repoRoot().resolve(TWIN), StandardCharsets.UTF_8);
+        Matcher card = TWIN_CARD.matcher(twin);
+        List<String> wrong = new ArrayList<>();
+        int badges = 0;
+        while (card.find()) {
+            String note = fileName(card.group(1));
+            String word = slots.get(note);
+            if (word == null || card.group(2) == null) {
+                continue;
+            }
+            badges++;
+            String style = card.group(2);
+            String text = card.group(3).strip();
+            String wantedStyle = word.equals("built") ? "built" : "prop";
+            if (word.equals("reference")) {
+                wrong.add(note + ": badge \"" + text + "\" on a note whose slot is reference; remove it");
+            } else if (!text.equals(word) || !style.equals(wantedStyle)) {
+                wrong.add(note + ": badge \"" + text + "\" (v " + style + "), slot \"" + word + "\" (wants v "
+                        + wantedStyle + ")");
+            }
+        }
+        assertTrue(badges >= FEWEST_PLAUSIBLE_BADGES,
+                "read only " + badges + " badges from " + TWIN + ", under the floor of " + FEWEST_PLAUSIBLE_BADGES
+                        + "; the card pattern stopped matching the page");
+        assertEquals(List.of(), wrong,
+                TWIN + " badges disagree with the index slots they restate. The slot is authoritative here, being "
+                        + "the checked one: correct the badge, then re-lock the twin's row in rendered/rendered.lock "
+                        + "after reading the page against the index.\n  " + String.join("\n  ", wrong));
+    }
+
+    private static String fileName(String path) {
+        return Path.of(path).getFileName().toString();
     }
 
     /** The classifier on the status lines this tree actually writes, both ways, so it cannot pass by recognising nothing. */

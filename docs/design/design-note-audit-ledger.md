@@ -39584,3 +39584,36 @@ above four subsections each headed *built*. It now says which are.
 - The twin's badges are still hand-copied and unchecked.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 44 ledger entries ago.
+
+## 2026-11-19 — The guard reads the rendered twin's badges
+
+The entry before this one ended on the remaining gap: the rendered twin, `design-notes-index.html`, restates some
+slots as hand-typed badges, and nothing read them. The user asked for the check, and it is a third test in
+`DesignIndexStatusTest`, `theTwinsBadgesSayWhatTheSlotsSay`.
+
+**The rule.** A badge is optional. A badge that is there must carry the slot's word exactly, in that word's style:
+`v built` for *built*, the caution style `v prop` for *partly built* and *not built*. A note whose slot is
+*reference* carries no badge. A card whose source is not an index entry (one card links an ADR directory) is not
+compared. The slot wins any disagreement because it is the checked statement, held to the note by the test beside
+this one. The badge is a copy.
+
+**What it reads.** 21 badges across 81 cards, read off a deliberately impossible floor; the floor is set at 15. It
+passed on its first run, because the previous entry had already corrected the five badges it would have caught. So
+its first run proved nothing, and the falsifications below are its whole evidence. Before those corrections it would
+have reported eight wrong badges out of 22.
+
+**Falsified** by hand, after the commit, each reverted from `HEAD`:
+- rubric-emf-fidelity's old `analysis` badge restored: red, naming the badge, the slot, and the style it wants;
+- model-evolution's badge given the right word in the `built` style: red, on style alone;
+- a `built` badge added to the change-recorder guide, whose slot is *reference*: red, "remove it". The first reading
+  of this run's output matched nothing, because the message has a different shape from the other two, so it was run
+  again and read before being counted;
+- the floor set to 9999: red, "read only 21 badges".
+
+**What this cannot say.**
+- That the twin covers the index. It has 81 cards against 90 entries, and which entries are missing is not checked.
+- That the twin's prose agrees. Its paragraphs restate the index's summaries, and the scoping note's paragraph led
+  with a flat "No" over a built note until two entries ago. The lock is still the only control on the prose, and it
+  records a reading, not a result.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 45 ledger entries ago.
