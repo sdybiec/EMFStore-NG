@@ -70,6 +70,14 @@ public final class AutoUpdateManager implements AutoCloseable {
         return thread;
     });
 
+    // Retries fetch, and are asked for from the writer loop, so they run here. One thread, so two retries of one
+    // project cannot race each other's apply; a daemon, so it never keeps the host alive.
+    private final ExecutorService retrier = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "vellum-autoupdate-retry");
+        thread.setDaemon(true);
+        return thread;
+    });
+
     public AutoUpdateManager(WorldSource world, UiExecutor ui, AutoUpdateReactions reactions,
                              ConflictResolution conflicts, ConflictStatus status) {
         this(world, ui, reactions, conflicts, status, projectId -> false);
@@ -177,17 +185,23 @@ public final class AutoUpdateManager implements AutoCloseable {
         return watches.containsKey(projectId);
     }
 
-    /** Re-attempt a deferred auto-update for one project if the admission gate has since opened. Writer loop. */
+    /**
+     * Re-attempt a deferred auto-update for one project if the admission gate has since opened. Returns at once: the
+     * attempt fetches, so it runs on this manager's own thread and only its apply comes back through the host's
+     * executor. Called from the writer loop, it used to make that round trip there.
+     */
     public void retryDeferred(String projectId) {
         Watch watch = watches.get(projectId);
         if (watch != null) {
-            watch.updater().retryDeferred();
+            retrier.execute(() -> watch.updater().retryDeferred());
         }
     }
 
     /** Re-attempt every project's deferred auto-update (each re-checks admission, so still-dirty ones stay held). */
     public void retryDeferredAll() {
-        watches.values().forEach(watch -> watch.updater().retryDeferred());
+        for (Watch watch : watches.values()) {
+            retrier.execute(() -> watch.updater().retryDeferred());
+        }
     }
 
     /** Fires on the notifier delivery thread after an update attempt; marshal the reaction onto the writer loop. */
@@ -251,6 +265,7 @@ public final class AutoUpdateManager implements AutoCloseable {
     @Override
     public synchronized void close() {
         opener.shutdownNow(); // stop the background watch-opener; in-flight opens are abandoned
+        retrier.shutdownNow(); // a retry not yet started is dropped; the next remote commit triggers another
         stopAll();
     }
 }
