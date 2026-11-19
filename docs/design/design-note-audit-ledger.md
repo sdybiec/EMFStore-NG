@@ -39617,3 +39617,44 @@ have reported eight wrong badges out of 22.
   records a reading, not a result.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 45 ledger entries ago.
+
+## 2026-11-19 — The rendered twin covers every index entry, and the guard says so
+
+**The ten missing cards.** The twin, `design-notes-index.html`, had 81 cards for the index's 90 entries; the 81st card
+is the ADR directory, so ten entries had none. Five of them were five of the eight notes in *Keeping these notes
+honest*: the ledger, the falsification method, testing the apparatus, the verification map and the tour-scene
+matrix. The page had no section of that name. The three honesty notes it did carry sat under *Testing*, so a reader
+of the page got almost none of how this repository checks itself. The other five were
+`emf-extlibrary-sample-app`, `workspace-admin-parity`, `read-only-model-followers`,
+`projection-cache-reference-implementations` and `spa-offline-torture-test-harness`.
+
+All ten are now cards. They sit in the sections the index puts them in, in the index's order, each with the badge its
+slot calls for (none for *reference*). Each title is the note's own heading, and each summary is cut from the index
+entry. The twin gained a section, *Keeping these notes honest*, holding all eight of the index's honesty notes: the
+three that were under *Testing* moved, and five are new. The markup balances, with 212 `div`s and 12 sections opened
+and closed, and one screenshot of the new section showed it rendering in the page's own style. The index did not
+change, so the twin's lock row holds.
+
+**The guard.** `theTwinHasACardForEveryIndexEntry` is the fourth test in `DesignIndexStatusTest`. Every index entry
+needs a card, unless it is named in `NOT_IN_THE_TWIN` with its reason. That map is empty, because none of the ten
+was left out on purpose. An exclusion naming a note that has a card, or that the index no longer lists, also fails,
+so the map cannot rot. The badge check from the previous entry only looks where a card exists, and that is what made
+the omission invisible to it as well.
+
+**Falsified** by hand, after the commit, each reverted from `HEAD`:
+- the verification-map card removed: red, naming it;
+- `lease-renewal.md` added to `NOT_IN_THE_TWIN`: red, as a stale exclusion.
+
+**The Windows report, not recorded as an anchor.** The user reported the Windows build green at `03d5c95`. That hash
+is not in this clone, is not the tip of any branch or tag the remote advertises, and GitHub's commit API answers
+*No commit found for SHA: 03d5c95* for the repository. It may be a local commit on that machine, such as a merge made
+by a pull, or a mistyped hash. `LAST_GREEN` is unchanged until the commit can be named. An anchor that cannot be
+checked out is the failure the "green means whatever the reported build ran" rule exists for. It is still the first
+report of a green Windows build since the live-models default and the single-reactor build, both of which it would
+cover.
+
+**What this cannot say.** The ten summaries are condensed from the index by hand, so the twin's prose is still
+checked by nothing but its lock, which records a reading. The cards' badges, and that each entry has a card, are now
+checked.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 46 ledger entries ago.

@@ -193,6 +193,47 @@ class DesignIndexStatusTest {
                         + "after reading the page against the index.\n  " + String.join("\n  ", wrong));
     }
 
+    /**
+     * <b>The twin has a card for every index entry.</b>
+     *
+     * <p>It had 81 cards for 90 entries, and which were missing was not something anyone could see from either page:
+     * five of the eight notes in <i>Keeping these notes honest</i>, the section that says how this repository checks
+     * itself, were among them, so a reader of the page got almost none of it. The badges above are checked only where
+     * a card exists, which made the omission invisible to that check too.
+     *
+     * <p>{@link #NOT_IN_THE_TWIN} is where a deliberate omission goes, with its reason. It is empty: none of the ten
+     * missing cards had been left out on purpose.
+     */
+    @Test
+    void theTwinHasACardForEveryIndexEntry() throws IOException {
+        List<String> entries = new ArrayList<>();
+        Matcher entry = ENTRY.matcher(index());
+        while (entry.find()) {
+            entries.add(fileName(entry.group(1)));
+        }
+        java.util.Set<String> cards = new java.util.HashSet<>();
+        Matcher card = TWIN_CARD.matcher(Files.readString(repoRoot().resolve(TWIN), StandardCharsets.UTF_8));
+        while (card.find()) {
+            cards.add(fileName(card.group(1)));
+        }
+        List<String> missing = entries.stream()
+                .filter(note -> !cards.contains(note) && !NOT_IN_THE_TWIN.containsKey(note)).toList();
+        List<String> staleExclusions = NOT_IN_THE_TWIN.keySet().stream()
+                .filter(note -> cards.contains(note) || !entries.contains(note)).sorted().toList();
+        assertTrue(entries.size() >= FEWEST_PLAUSIBLE_ENTRIES && cards.size() >= FEWEST_PLAUSIBLE_ENTRIES,
+                "read " + entries.size() + " index entries and " + cards.size() + " twin cards; one of the two "
+                        + "patterns stopped matching");
+        assertEquals(List.of(), missing,
+                TWIN + " has no card for these " + INDEX + " entries. Add one in the section the index puts the "
+                        + "entry in, with the badge its slot calls for (none for reference), then re-lock the twin; or, "
+                        + "if leaving it out is deliberate, add it to NOT_IN_THE_TWIN with the reason.");
+        assertEquals(List.of(), staleExclusions,
+                "NOT_IN_THE_TWIN names notes that now have a card, or that the index no longer lists: remove them");
+    }
+
+    /** Index entries deliberately left off the twin, each with the reason. None, at the commit that added this. */
+    private static final java.util.Map<String, String> NOT_IN_THE_TWIN = java.util.Map.of();
+
     private static String fileName(String path) {
         return Path.of(path).getFileName().toString();
     }
