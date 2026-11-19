@@ -39396,3 +39396,191 @@ results.
   failure, and it is not silenced.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 40 ledger entries ago.
+
+## 2026-11-19 — The design index called a built note "proposed"
+
+Found while answering "what's left in the implementation inventory?". It is the same pattern the 2026-11-14 entry
+recorded for ADR 0011, where an index row said less than the record it summarizes. Here the row said the
+opposite of its note.
+
+`docs/design/README.md` listed `projection-cache-reference-implementations.md` as *proposed*. It described the
+note's original argument, building two implementations rather than seven, and a prerequisite still to be met:
+`ModelFollower`'s lock discipline reaching the kit. The note's own status line says phases 1–6 are built, and the
+heading of its second audit is "all seven built". The code agrees:
+- `ProjectionCache<T>`, `GuardedReplica`, `VersionKeyedMemo`, `IncrementalProjection`, `BufferedProjection`,
+  `BufferedIncrementalProjection` and the oracle `RebuildingProjectionCache` are in `clientkit.projection`;
+- the EMF forms are in `repository-clientkit-emf`;
+- the conformance contracts are in the testkit.
+
+So the prerequisite was met by `GuardedReplica`, and the recommendation was overtaken. The entry now says *built,
+phases 1–6*, names where the seam, the oracle and the seven options live, and keeps what the note is still worth
+reading for: the D+F justification that was wrong three times, the swap hazard, and the three audits.
+
+**The rendered twin.** `RenderedTwinsTest` refused, because the index has a rendered twin,
+`design-notes-index.html`. The twin was read against this diff and has no entry for this note at all, so it
+contradicts nothing. Only its lock row moved. That is the guard's second step, done and found empty.
+
+**What this cannot say.** No guard compares an index row's status with its note's status line. `AdrIndexTest`
+does this for ADRs, by lead word, and design notes have no equivalent. This is the fourth time this pattern has
+been found by reading rather than by a check, and nobody has swept the rest of the design index for it.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 41 ledger entries ago.
+
+## 2026-11-19 — A guard holds the design index to its notes' statuses, and its first runs found five more
+
+The entry before this one ended by noting that no check compares a design-index entry's status with its note's.
+The user asked for one. It is `DesignIndexStatusTest`, tagged `docs`.
+
+**What it compares, and why so little.** The ADR index has a status column. The design index has prose, and states
+status in several shapes or not at all. So the guard compares one fact, **whether the thing exists**:
+- The note's side is the lead of its `Status:` line.
+- The index's side is the parenthetical straight after the entry's title, its de facto status slot, or failing
+  that the entry's first emphasised phrase that says built or not built. A plain mention elsewhere in the summary
+  is not a status: an entry can name "a designed-but-unbuilt path" over a note that is built.
+- Each side is classified BUILT, NOT_BUILT or UNKNOWN. It fails only when one side says BUILT and the other
+  NOT_BUILT. "Partly built" counts as BUILT, and UNKNOWN never fails. This is `AdrIndexTest`'s lead-word argument,
+  applied to the one distinction that matters here.
+- The classifier and the index-claim reader each have a test of fixed examples, both ways. There is a floor of 8
+  compared pairs; the tree has **15** of 90 entries where both sides say something, read off a deliberately
+  impossible floor rather than estimated.
+
+**The first run found two**, both in the same direction: the index said *not built*, the note said built.
+- `dangling-references.md` was "An assessment, nothing built". The note says "assessment, then a decision, then
+  built", and the boundary was changed to `THROW`.
+- `rubric-emf-fidelity.md` was "analysis, not built". The note says Built: `transient`, `readOnly`, the enum wire
+  spelling, and `EcoreToRubric`.
+
+**The first version had a blind spot, and the second run found the third.** It read emphasis only, and
+`emfjson-binding-seam.md`'s whole index status was a plain `(proposal)`, over a note saying Built. It also did not
+know the word "proposal". It now reads the status slot first and knows the word, unless negated: "Guidance, not a
+design proposal" is a note saying what it is not. A fixed example holds the slot reading.
+
+**Two more were found by reading what the guard printed, and the guard still cannot see one of them.**
+- `scoping-an-ecore-conformance-validator.md` was "(scope and decision; the answer is no)". The answer was no,
+  until ADR 0019 made enforcement optional per writer and built this scope as its slice 2. "The answer is no"
+  classifies UNKNOWN, so this kind of staleness, a decision later reversed, is outside the guard by construction.
+- The rendered twin, `design-notes-index.html`, carried non-built badges on exactly three notes: emfjson
+  `proposal`, the scoping note `scope & decision`, rubric `analysis`. All three notes say built. The twin had
+  dangling-references right, so there only the Markdown was stale. All three badges now say `built`, and the
+  scoping paragraph no longer opens with a flat "No". Nothing checks the twin's badges either; its lock only
+  records that someone read it.
+
+**Falsified** by hand, because the manifest's replay budget is full and raising it is the user's call. Each
+injection was made after the commit and reverted from `HEAD`:
+- the index side: dangling-references put back to "nothing built". Red, naming both phrases;
+- the note side: emfjson-binding-seam's status changed to "Proposed". Red, the other direction;
+- the floor: set to 9999. Red with "compared only 15", which is also where the real count came from.
+
+The pre-fix tree is the fourth falsification, and the most convincing one: it failed on two real entries, then on
+a third, before anything had been injected.
+
+**What this cannot say.**
+- 75 of the 90 entries are not compared: 45 notes have no status line, and many entries state none.
+- It sees built against not built only. A reversed decision, a wrong phase count, or "proposal" spelled some new way
+  passes.
+- The twin's badges are hand-maintained and unchecked. They were wrong three times out of three.
+- Five stale status claims in one index, every one understating rather than overstating, says something about how
+  this repository updates a note when it builds what the note proposed: the note's status line moves and its index
+  entry does not.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 42 ledger entries ago.
+
+## 2026-11-19 — The first Windows run of the one-reactor build: everything built, seven UI tests lost to the foreground
+
+The user ran the single-reactor build on Windows. **It is the first evidence from another OS**, and it says more than
+its red summary:
+- all 52 modules up to the UI tests built, the integration module's tests included (8 min 31 s);
+- `workbench-sdk-jars`, the target platform, the products and the p2 repository built;
+- `com.vellum.workbench.tests` ran 168 tests: 1 failure and 6 errors, so the rest of the reactor was skipped.
+
+**Every one of the seven traces to one cause: the workbench was not the foreground window.**
+- `ADraggedReorderSurvivesCommitAndCheckoutTest` and `ANativeCancelStopsAbandonableWorkTest` said so in their own
+  messages: no control of this workbench is under the pointer, Windows does not let a background process take
+  the foreground, and nothing was pressed.
+- `ANativeEnterOpensTheModelEditorTest` found keyboard focus on the shell, not the tree. Same cause.
+- **The other four are a cascade from the cancel test, and it reproduces here.** That test starts work behind a
+  modal *Progress Information* dialog and stops it with a native click on Cancel. When the click never lands, the
+  test errors at once, but the work runs on for its whole patience of 30 seconds. Windows lists test classes
+  alphabetically, ignoring case, so the next three classes ran inside that window. `ANativeEnter`'s and
+  `AnEditorsEdits`' `resetBot` each timed out waiting for the dialog to close, and so did the cancel test's own.
+  `ARemoteCommitReachesTheOpenEditorTest`'s generated-editor case needs a viewer pane to take focus, which it forces
+  with `forceActive()`. Windows refuses that to a background process, and the dialog was holding focus as well.
+  The case failed with "the editor never showed a viewer".
+
+**The fix is to the cancel test's hygiene, not to what it asserts.** In a `finally`, if the work is still running,
+it presses Cancel with SWTBot's synthetic click. That needs no foreground and posts no OS input. A passing run is
+untouched, and nothing new is asserted.
+
+**Falsified both ways on Linux, with the native click replaced by the exception Windows produced:**
+- the previous version reproduced the cascade line for line: its own `resetBot` timed out waiting for *Progress
+  Information*, and `ANativeEnterOpensTheModelEditorTest`, the next class, errored after 30.6 s;
+- the fixed version contained it: the cancel test errored on the injection alone, and the next class passed.
+
+**Selecting UI tests now takes two flags.** The runs above used `-Dtest=… -DfailIfNoTests=false` on the Tycho
+reactor, as rcp-resolve's comment describes. The uninjected confirmation run passed both classes and still exited 1,
+because `workbench-scan-tests` is a plain-Maven module in that reactor and its surefire rejects a filter that matches
+nothing unless given `-Dsurefire.failIfNoSpecifiedTests=false` as well. That is a cost of the scans having moved
+there, and the workflow comment now says so.
+
+**What this cannot say.**
+- That `ARemoteCommitReachesTheOpenEditorTest` passes on Windows. With the workbench in front it should, but that
+  case also forces focus and has not run on Windows with the foreground right. If it fails then, it is a real
+  finding.
+- Anything about the 161 other workbench tests beyond that they passed with the window behind, which is mildly
+  reassuring and nothing more.
+- Windows is not green. This run had tests, and they failed. The anchor stays where it is.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 43 ledger entries ago.
+
+## 2026-11-19 — Every design-index entry states its status in one slot
+
+The user's follow-up to the guard two entries up, which had ended by observing that every stale claim it found was
+the index lagging its note: give every index entry a status slot, as the ADR index has a column.
+
+**The slot.** It is a parenthetical straight after an entry's italic title, or straight after the dash when the
+entry has no title. Its first element is one bold word from a fixed vocabulary: **built**, **partly built**,
+**not built** or **reference**, the last for documents not about building anything (the ledger, the testing
+vocabulary, the verification map, the RCP index). Detail follows a dash. Existing status parentheticals were folded
+in rather than duplicated: *(built: options B and C)* became *(**built** — options B and C)*.
+
+**Filling 90 slots was a reading job, and it is the part to distrust.** 45 notes have a status line, and those
+slots are taken from it. The other 45 were read for what they say they built:
+- **built**: most of them, because most describe shipped behaviour.
+- **partly built**: `adding-a-backend-database.md` (the forcing filesystem shipped, another engine did not),
+  `finding-retention-defects.md` (option A only), `testing-the-apparatus.md` (§3.1–§3.4 of six) and
+  `model-evolution.md` (re-baselining shipped, full-fidelity migration designed, not built).
+- **not built**: `the-config-schema-fallback.md` (no `withSchema` in the code) and `the-durability-default.md`
+  (the note says "It is not built").
+
+A slot on a note with no status line is a judgement the guard can require but not check.
+
+**The guard became two checks.** `everyEntryStatesItsStatusInTheSlot` requires the slot on every entry, with a
+floor of 60 entries; there are 90. `theSlotDoesNotContradictTheNotesOwnStatus` compares the slot with the note's
+status line on the one fact the earlier version compared, built or not built. *Partly built* reads as built, and
+*reference* compares with nothing. Reading the slot instead of the prose dropped the emphasis heuristics. The note
+side also became stricter about shape: the status-line pattern now accepts `**Status: built.**`, colon inside the
+bold, which two notes use and the first version silently skipped.
+**41** pairs compare, from 15. That count was read off a deliberately impossible floor, and the floor is set at 25.
+
+**The rendered twin was wrong five more times.** Its badges marked five notes built that are not. The config
+fallback and the durability default are not built. The backend database and model evolution are partly built. The
+change-recorder guide is reference, which carries no badge. The page had only two badge styles, so non-built states
+use the caution style with the slot's word as text. Eight of the twin's 22 badges have now been wrong, all
+overclaiming, and nothing checks them; that is the remaining gap in this area.
+
+**One stale line inside a note, found on the way.** `testing-the-apparatus.md` §3 opened "None of it is built"
+above four subsections each headed *built*. It now says which are.
+
+**Falsified** by hand (the manifest's budget is full), after the commit, each reverted from `HEAD`:
+- a slot removed from the conflict-inbox entry: `everyEntryStatesItsStatusInTheSlot` red;
+- detecting-model-drift's slot set to *not built*: red, quoting the note, which the first version could not read at
+  all;
+- emfjson-binding-seam's note changed to "Proposed": red, from the other side;
+- the floor set to 9999: red, "compared only 41 slots".
+
+**What this cannot say.**
+- The 45 slots on notes without a status line are one reading each, unreviewed.
+- *Partly built* against *built* is tolerated, so a partly-built slot over a note that is now wholly built passes.
+- The twin's badges are still hand-copied and unchecked.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 44 ledger entries ago.

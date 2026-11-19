@@ -98,6 +98,14 @@ public final class ANativeCancelStopsAbandonableWorkTest extends WorkbenchBotTes
         assertTrue("the work never started, so there is no dialog to cancel",
                 working.await(PATIENCE_SECONDS, TimeUnit.SECONDS));
 
+        try {
+            nativeCancelStopsTheWork(thrown, ranToCompletion);
+        } finally {
+            stopTheWorkIfItIsStillRunning(thrown, ranToCompletion);
+        }
+    }
+
+    private void nativeCancelStopsTheWork(AtomicReference<Throwable> thrown, AtomicBoolean ranToCompletion) {
         SWTBotButton cancel = bot.button("Cancel");
         Button button = cancel.widget;
         org.eclipse.swt.graphics.Point at = onUiThread((Result<org.eclipse.swt.graphics.Point>) () -> {
@@ -119,6 +127,30 @@ public final class ANativeCancelStopsAbandonableWorkTest extends WorkbenchBotTes
                 failure instanceof OperationAbandoned);
         assertEquals("the stop was reported at a different safe point than the one the work was sitting at",
                 SafePoint.BETWEEN_ATTACHMENT_UPLOADS, ((OperationAbandoned) failure).safePoint());
+    }
+
+    /**
+     * When the native click never landed, the work is still running behind a modal progress dialog, and it runs for
+     * the whole of its patience. That is not this test's business any more; it is the next tests'. A Windows run
+     * with the workbench behind another window lost the native click here and then lost three more classes to the
+     * dialog it left: each one's {@code resetBot} timed out waiting for <i>Progress Information</i> to close, and an
+     * editor that needed focus inside the same thirty seconds never got it. So the test cancels its own work on the
+     * way out, with SWTBot's synthetic click, which needs no foreground and posts no OS input. It does this only when
+     * the work is still running, so a passing run is untouched, and it asserts nothing: whatever failed above has
+     * already failed.
+     */
+    private void stopTheWorkIfItIsStillRunning(AtomicReference<Throwable> thrown, AtomicBoolean ranToCompletion) {
+        if (thrown.get() != null || ranToCompletion.get()) {
+            return;
+        }
+        try {
+            bot.button("Cancel").click();
+            bot.waitUntil(until(() -> thrown.get() != null || ranToCompletion.get(),
+                    () -> "the work outlived a synthetic Cancel too"), PATIENCE_SECONDS * 1000);
+        } catch (RuntimeException leftRunning) {
+            System.err.println("[vellum] could not stop the abandonable work this test started; the next test may "
+                    + "find its progress dialog open: " + leftRunning);
+        }
     }
 
     // ---------------------------------------------------------------------------------------------------------

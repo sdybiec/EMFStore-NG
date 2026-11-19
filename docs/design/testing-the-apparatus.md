@@ -150,7 +150,7 @@ audit, when `ServerLauncher.java` had moved and the built server dist had not.
 
 ## 3. What formalizing this would look like
 
-Roughly in value-per-cost order. None of it is built.
+Roughly in value-per-cost order. §3.1–§3.4 are built, as each heading says; §3.5 and §3.6 are not, as described here.
 
 ### 3.1 A falsification manifest — **built**
 
