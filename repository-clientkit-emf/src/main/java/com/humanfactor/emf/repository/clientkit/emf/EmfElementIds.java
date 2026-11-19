@@ -62,4 +62,17 @@ public final class EmfElementIds {
         remembered.put(eo, elementId);
         return elementId;
     }
+
+    /**
+     * The id {@code eo} is known by, put back on the resource if a detach cleared it, or {@code null} for an object
+     * this memo has never seen. Unlike {@link #of} it mints nothing, so it can be asked of anything an EMF walk turns
+     * up, such as a map entry, without giving that object an id it never had.
+     */
+    ModelElementId known(EObject eo) {
+        ModelElementId known = remembered.get(eo);
+        if (known != null && resource.getID(eo) == null) {
+            resource.setID(eo, known.value());
+        }
+        return known;
+    }
 }

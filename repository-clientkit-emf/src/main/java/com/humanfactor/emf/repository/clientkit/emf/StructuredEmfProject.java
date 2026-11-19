@@ -114,11 +114,15 @@ public final class StructuredEmfProject implements Project {
             Project part = structured.partFor(element);
             structured.where.put(element.id(), part);
             if (part instanceof EmfProject model) {
+                model.deferRoots(); // every containment is written below, so only then is a root known
                 model.reserve(element);
             }
         }
         for (ModelElement element : elements) {
             structured.addElement(element);
+        }
+        for (EmfProject model : structured.models.values()) {
+            model.rootTheUncontained();
         }
         return structured;
     }

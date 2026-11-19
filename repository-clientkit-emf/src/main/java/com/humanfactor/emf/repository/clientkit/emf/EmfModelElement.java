@@ -202,11 +202,14 @@ public final class EmfModelElement implements ModelElement {
         private final EList<EObject> list;
         private final EmfProject project;
         private final boolean unique;
+        /** Whether a write here can adopt or orphan an element, so it must {@link EmfProject#settle} what it moved. */
+        private final boolean parents;
 
         ManyReferenceList(EObject eo, EReference reference, EmfProject project) {
             this.list = EmfProject.eList(eo, reference);
             this.project = project;
             this.unique = reference.isUnique();
+            this.parents = reference.isContainment();
         }
 
         @Override
@@ -255,18 +258,32 @@ public final class EmfModelElement implements ModelElement {
             }
             list.add(index, target);
             modCount++;
+            if (parents) {
+                project.settle(target);
+            }
         }
 
         @Override
         public ModelElementId remove(int index) {
             EObject removed = list.remove(index);
             modCount++;
-            return project.idOf(removed);
+            ModelElementId id = project.idOf(removed);
+            if (parents) {
+                project.settle(removed);
+            }
+            return id;
         }
 
         @Override
         public ModelElementId set(int index, ModelElementId id) {
-            return project.idOf(list.set(index, project.resolve(id)));
+            EObject target = project.resolve(id);
+            EObject old = list.set(index, target);
+            ModelElementId oldId = project.idOf(old);
+            if (parents) {
+                project.settle(old);
+                project.settle(target);
+            }
+            return oldId;
         }
     }
 
@@ -294,6 +311,8 @@ public final class EmfModelElement implements ModelElement {
         public MapValue put(Object key, MapValue value) {
             MapValue previous = get(key);
             EmfMaps.put(eo, mapFeature, key, value, project::resolve);
+            settle(project, previous);
+            settle(project, value);
             return previous;
         }
 
@@ -301,7 +320,15 @@ public final class EmfModelElement implements ModelElement {
         public MapValue remove(Object key) {
             MapValue previous = get(key);
             EmfMaps.removeKey(eo, mapFeature, key, project::resolve);
+            settle(project, previous);
             return previous;
+        }
+    }
+
+    /** Settles the element {@code value} names, if it names one; a map or feature-map write may have moved it. */
+    private static void settle(EmfProject project, MapValue value) {
+        if (value != null && value.isReference()) {
+            project.settle(project.resolve(value.reference()));
         }
     }
 
@@ -343,6 +370,7 @@ public final class EmfModelElement implements ModelElement {
             if (size() != before) {
                 modCount++;
             }
+            settle(project, entry.value());
         }
 
         @Override
@@ -350,6 +378,7 @@ public final class EmfModelElement implements ModelElement {
             FeatureMapEntry previous = get(index);
             EmfFeatureMaps.removeAt(eo, fmFeature, index);
             modCount++;
+            settle(project, previous.value());
             return previous;
         }
     }
@@ -431,8 +460,10 @@ public final class EmfModelElement implements ModelElement {
         public void add(int index, ModelElementId id) {
             EObject target = project.resolve(id);
             if (target != null) {
+                EObject old = current();
                 eo.eSet(reference, target);
                 modCount++;
+                settle(old, target);
             }
         }
 
@@ -441,14 +472,32 @@ public final class EmfModelElement implements ModelElement {
             EObject old = current();
             eo.eUnset(reference);
             modCount++;
-            return old == null ? null : project.idOf(old);
+            ModelElementId oldId = old == null ? null : project.idOf(old);
+            settle(old, null);
+            return oldId;
         }
 
         @Override
         public ModelElementId set(int index, ModelElementId id) {
             EObject old = current();
-            eo.eSet(reference, project.resolve(id));
-            return old == null ? null : project.idOf(old);
+            EObject target = project.resolve(id);
+            eo.eSet(reference, target);
+            ModelElementId oldId = old == null ? null : project.idOf(old);
+            settle(old, target);
+            return oldId;
+        }
+
+        /**
+         * A containment write moves the old and new values; a write to a container reference (a containment's
+         * {@code eOpposite}, held by the child) moves this element and nothing else.
+         */
+        private void settle(EObject old, EObject target) {
+            if (reference.isContainment()) {
+                project.settle(old);
+                project.settle(target);
+            } else if (reference.isContainer()) {
+                project.settle(eo);
+            }
         }
     }
 }

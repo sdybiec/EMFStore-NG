@@ -5,10 +5,14 @@ import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
 import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
 import com.humanfactor.emf.repository.clientkit.emf.MetamodelRegistry;
+import com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -62,6 +66,31 @@ class SampleLibraryTest {
         assertEquals(1, top.size(), "one model node under the project root");
         assertEquals(NodeKind.MODEL, top.get(0).kind());
         assertEquals(SampleLibrary.MODEL_NAME, top.get(0).name());
+    }
+
+    /**
+     * Opened as a live model, which is how the workbench shows it, the sample's resource has one root: the library.
+     * It used to have 30,292, every writer, book and patron also standing beside the library that contains it,
+     * because the sample's metamodels are loaded from {@code .ecore} files and their containments resolve proxies.
+     * See {@code ALiveModelsRootsAreOnlyWhatNothingContainsTest} for the mechanism.
+     */
+    @Test
+    void opensAsALiveModelWhoseOnlyRootIsTheLibrary() {
+        SampleLibrary sample = new SampleLibrary();
+        MetamodelRegistry registry = new MetamodelRegistry();
+        sample.register(registry);
+        Project project = sample.toProject(registry);
+
+        XMIResource resource = StructuredEmfProject.of(project, List.of(
+                        registry.resolve(SampleLibrary.LIBRARY_NS).orElseThrow(),
+                        registry.resolve(SampleLibrary.PERSON_NS).orElseThrow()))
+                .resourceFor(SampleLibrary.LIBRARY_NS);
+
+        List<String> roots = new ArrayList<>();
+        for (EObject root : resource.getContents()) {
+            roots.add(root.eClass().getName());
+        }
+        assertEquals(List.of("Library"), roots, "the live sample's roots");
     }
 
     @Test

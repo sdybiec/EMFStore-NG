@@ -8,12 +8,15 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 
 import org.eclipse.emf.common.util.EList;
+import org.eclipse.emf.common.util.TreeIterator;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.InternalEObject;
+import org.eclipse.emf.ecore.util.InternalEList;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 
@@ -79,6 +82,9 @@ public final class EmfProject implements Project {
 
     /** Facets waiting for the id they are keyed by; see {@link PendingFacet}. */
     private final Map<ModelElementId, List<PendingFacet>> facetsWaitingFor = new LinkedHashMap<>();
+
+    /** Whether {@link #reserve} leaves new objects out of the resource for now; see {@link #deferRoots}. */
+    private boolean rootsDeferred;
 
     public EmfProject(XMIResource resource, EPackage metamodel) {
         this.resource = resource;
@@ -174,7 +180,7 @@ public final class EmfProject implements Project {
 
     /**
      * Creates {@code element}'s object, featureless, if this project does not hold it yet; a root until a containment
-     * reference re-parents it. {@link #addElement} then writes its features.
+     * reference re-parents it, unless {@link #deferRoots} has been called. {@link #addElement} then writes its features.
      *
      * <p>Separate so a bulk build can create every object before writing any feature ({@link StructuredEmfProject#of}).
      * Element by element, an owner written before its targets waits for each of them, and a waiting feature map is
@@ -192,11 +198,81 @@ public final class EmfProject implements Project {
             }
             eo = EcoreUtil.create(eClass);
             resource.setID(eo, element.id().value());
+            ids.of(eo); // remembered, so a detach that clears it can be undone; see settle
             byId.put(element.id(), eo);
             structuralVersion++; // a new id joined the project
-            resource.getContents().add(eo); // a root until a containment reference re-parents it
+            if (!rootsDeferred) {
+                contents().addUnique(eo); // a root until a containment reference re-parents it; see settle
+            }
         }
         return eo;
+    }
+
+    /**
+     * Stops {@link #reserve} making each new object a root, for a bulk build that writes every containment before
+     * anything needs to be in the resource; {@link #rootTheUncontained} ends it. Rooting each object and taking it out
+     * again when its container adopts it would cost a search of the resource's contents per object, and a library has
+     * tens of thousands of them.
+     */
+    void deferRoots() {
+        rootsDeferred = true;
+    }
+
+    /** Makes a root of every object nothing contains, in the order they were added, and ends {@link #deferRoots}. */
+    void rootTheUncontained() {
+        rootsDeferred = false;
+        List<EObject> roots = new ArrayList<>();
+        for (EObject eo : byId.values()) {
+            InternalEObject internal = (InternalEObject) eo;
+            if (internal.eInternalContainer() == null && internal.eDirectResource() == null) {
+                roots.add(eo);
+            }
+        }
+        contents().addAllUnique(roots);
+    }
+
+    /**
+     * Makes {@code o} a root of the resource exactly when nothing contains it, after a write that may have adopted or
+     * orphaned it.
+     *
+     * <p>EMF does this itself only for a containment that does not resolve proxies. One that does, which is every
+     * containment of a metamodel loaded from an {@code .ecore} unless it says otherwise, may hold a child that is the
+     * root of another resource, so EMF leaves an adopted object in its resource's contents and an orphaned one
+     * attached to nothing. A workbench user's Gutenberg library showed every writer, book and patron twice, inside the
+     * library and beside it (ALiveModelsRootsAreOnlyWhatNothingContainsTest).
+     *
+     * <p>Moving an object in or out of the contents detaches it, and an XMI resource clears the id of everything it
+     * detaches, so the ids of the object and of everything under it are put back afterwards.
+     */
+    void settle(EObject o) {
+        if (o == null) {
+            return;
+        }
+        InternalEObject internal = (InternalEObject) o;
+        if (internal.eInternalContainer() != null) {
+            if (internal.eDirectResource() == resource) {
+                resource.getContents().remove(o);
+                restoreIds(o);
+            }
+        } else if (!rootsDeferred && internal.eDirectResource() == null) {
+            ModelElementId id = ids.known(o);
+            if (id != null && byId.get(id) == o) {
+                contents().addUnique(o);
+                restoreIds(o);
+            }
+        }
+    }
+
+    private void restoreIds(EObject top) {
+        ids.known(top);
+        for (TreeIterator<EObject> all = top.eAllContents(); all.hasNext(); ) {
+            ids.known(all.next());
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private InternalEList<EObject> contents() {
+        return (InternalEList<EObject>) resource.getContents();
     }
 
     @Override
@@ -398,7 +474,21 @@ public final class EmfProject implements Project {
         EObject eo = byId.remove(id);
         if (eo != null) {
             structuralVersion++;
+            // A child this removal does not name stays in the project, where nothing contains it now, so it is a root.
+            // A delete names a subtree parent first, so its children are rooted here and removed a moment later; that
+            // is the cost of a removal that cannot see the rest of its operation.
+            List<EObject> staying = new ArrayList<>();
+            for (EObject child : eo.eContents()) {
+                ModelElementId childId = ids.known(child);
+                if (childId != null && byId.get(childId) == child) {
+                    staying.add(child);
+                }
+            }
             EcoreUtil.remove(eo);
+            for (EObject child : staying) {
+                EcoreUtil.remove(child);
+                settle(child);
+            }
         }
     }
 
