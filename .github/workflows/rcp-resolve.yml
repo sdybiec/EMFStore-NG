@@ -163,6 +163,14 @@ jobs:
       # before the bundle that does has run, so the output says "No tests found" and nothing about the
       # class under test.
       #
+      # -Dtest DOES WORK WITH -DfailIfNoTests=false, AND SINCE workbench-scan-tests JOINED THE REACTOR IT
+      # ALSO NEEDS -Dsurefire.failIfNoSpecifiedTests=false. That module is plain Maven, so its surefire reads
+      # the second flag and not the first: a run whose named classes all passed in the bundle exited 1 on
+      # "No tests matching pattern" from the scans. Both flags, then:
+      #
+      #   xvfb-run -a mvn -B -ntp -Ptycho -f repository-rcp/pom.xml verify -Dtest=SomeTest \
+      #     -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false
+      #
       # WHAT TO USE INSTEAD IS -pl, AND IT MUST NAME com.vellum.workbench.target EXPLICITLY. Selecting the
       # bundle under test plus its dependencies runs one tier in seconds:
       #

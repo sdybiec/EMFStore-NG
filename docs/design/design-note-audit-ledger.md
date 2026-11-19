@@ -39484,3 +39484,50 @@ a third, before anything had been injected.
   entry does not.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 42 ledger entries ago.
+
+## 2026-11-19 — The first Windows run of the one-reactor build: everything built, seven UI tests lost to the foreground
+
+The user ran the single-reactor build on Windows. **It is the first evidence from another OS**, and it says more than
+its red summary:
+- all 52 modules up to the UI tests built, the integration module's tests included (8 min 31 s);
+- `workbench-sdk-jars`, the target platform, the products and the p2 repository built;
+- `com.vellum.workbench.tests` ran 168 tests: 1 failure and 6 errors, so the rest of the reactor was skipped.
+
+**Every one of the seven traces to one cause: the workbench was not the foreground window.**
+- `ADraggedReorderSurvivesCommitAndCheckoutTest` and `ANativeCancelStopsAbandonableWorkTest` said so in their own
+  messages: no control of this workbench is under the pointer, Windows does not let a background process take
+  the foreground, and nothing was pressed.
+- `ANativeEnterOpensTheModelEditorTest` found keyboard focus on the shell, not the tree. Same cause.
+- **The other four are a cascade from the cancel test, and it reproduces here.** That test starts work behind a
+  modal *Progress Information* dialog and stops it with a native click on Cancel. When the click never lands, the
+  test errors at once, but the work runs on for its whole patience of 30 seconds. Windows lists test classes
+  alphabetically, ignoring case, so the next three classes ran inside that window. `ANativeEnter`'s and
+  `AnEditorsEdits`' `resetBot` each timed out waiting for the dialog to close, and so did the cancel test's own.
+  `ARemoteCommitReachesTheOpenEditorTest`'s generated-editor case needs a viewer pane to take focus, which it forces
+  with `forceActive()`. Windows refuses that to a background process, and the dialog was holding focus as well.
+  The case failed with "the editor never showed a viewer".
+
+**The fix is to the cancel test's hygiene, not to what it asserts.** In a `finally`, if the work is still running,
+it presses Cancel with SWTBot's synthetic click. That needs no foreground and posts no OS input. A passing run is
+untouched, and nothing new is asserted.
+
+**Falsified both ways on Linux, with the native click replaced by the exception Windows produced:**
+- the previous version reproduced the cascade line for line: its own `resetBot` timed out waiting for *Progress
+  Information*, and `ANativeEnterOpensTheModelEditorTest`, the next class, errored after 30.6 s;
+- the fixed version contained it: the cancel test errored on the injection alone, and the next class passed.
+
+**Selecting UI tests now takes two flags.** The runs above used `-Dtest=… -DfailIfNoTests=false` on the Tycho
+reactor, as rcp-resolve's comment describes. The uninjected confirmation run passed both classes and still exited 1,
+because `workbench-scan-tests` is a plain-Maven module in that reactor and its surefire rejects a filter that matches
+nothing unless given `-Dsurefire.failIfNoSpecifiedTests=false` as well. That is a cost of the scans having moved
+there, and the workflow comment now says so.
+
+**What this cannot say.**
+- That `ARemoteCommitReachesTheOpenEditorTest` passes on Windows. With the workbench in front it should, but that
+  case also forces focus and has not run on Windows with the foreground right. If it fails then, it is a real
+  finding.
+- Anything about the 161 other workbench tests beyond that they passed with the window behind, which is mildly
+  reassuring and nothing more.
+- Windows is not green. This run had tests, and they failed. The anchor stays where it is.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 43 ledger entries ago.
