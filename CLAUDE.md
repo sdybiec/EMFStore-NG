@@ -39,17 +39,21 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
   hand for jdk 21 at `$JAVA_HOME`. **A Tycho tier dying inside that band is not always this — read the log.**
   One sweep lost both tiers at 10.0 s and 6.8 s with a correct `toolchains.xml` already in place, written two
   days earlier; the cause was the jar guard below, and the band is what made the wrong diagnosis look settled.
-- **A `repository-core` (or `-client`, `-server`, `-clientkit`, `-clientkit-emf`) jar older than its sources in
-  `~/.m2`** → both Tycho tiers refuse in seconds. This is a **fourth** freshness guard — `repository-rcp`'s
-  antrun `require-fresh-vellum-jars`, an `<uptodate>` over each module's `src/main` against the installed jar —
-  and it exists because **the RCP bundles resolve those five from the local repository, not from the reactor**,
-  so without it the tier would test the installed copy and pass. `mvn -B -ntp install -DskipTests`, which is
-  the first provisioning line above and also the guard's own remedy.
+- **A `repository-core` (or `-client`, `-server`, `-clientkit`, `-clientkit-emf`, …) jar older than its sources in
+  `~/.m2`** → the **partial** workbench build (`-Ptycho -f repository-rcp/pom.xml`, which is what `rcp-resolve`
+  runs after its install) refuses in seconds. This is a **fourth** freshness guard, now in
+  `repository-rcp/workbench-sdk-jars`: an `<uptodate>` of each module's sources against the jar Maven *resolved*,
+  plus a check that the jar is a bundle. **From the root it cannot fire** — `mvn -Ptycho clean verify` puts those
+  modules in the reactor and the bundles take them from there (`pomDependencies=consider`), so the one-command build
+  needs no install at all. The partial build still reads `~/.m2`, and `mvn -B -ntp install -DskipTests`, the first
+  provisioning line above, is still its remedy. (Until the commit that added `workbench-sdk-jars` this was
+  `require-fresh-vellum-jars` in the aggregator, and every workbench build read `~/.m2` through the target
+  definition.)
 
   **`staleArtifacts([])` does not cover it.** That pre-flight returned `[]` in the same minute this guard
   refused: it knows the engine bundle, the server dist and the `file:`-linked JS dists, and nothing about
   `~/.m2`. So the cheap check is two commands, not one — `staleArtifacts` for the three build outputs and an
-  `install` for the jars — and an inject-and-revert round in any of those five modules owes the `install` as
+  `install` for the jars — and an inject-and-revert round in any of those modules owes the `install` as
   well as the dist rebuild, for the same `cp`-updates-mtimes reason recorded below.
 - **`playwright` missing** → eight browser tiers fail in under a second. `vellum-client-web/e2e` has its **own**
   `package.json` and is the one that declares playwright; installing in the parent directory succeeds and fixes
@@ -173,8 +177,9 @@ into a refusal, and a Windows checkout then refused eleven times on a plain `mvn
 build whose right use depended on knowing the order of two others. `DisplayThreadTransportCallsTest`,
 `SessionListenerCallbacksMarshalTest` and the bundles' half of the ghost and missing-auxiliary checks now live in
 `repository-rcp/workbench-scan-tests`, the **last** module of the Tycho reactor, after the bundles they read.
-So `mvn clean install` checks only what it builds, and `mvn -Ptycho -f repository-rcp/pom.xml verify` checks
-the workbench. On their own, after a Tycho compile: `… verify -pl workbench-scan-tests`, about nine seconds.
+So `mvn clean install` checks only what it builds, and **`mvn -Ptycho clean verify` at the root builds and checks
+everything in one reactor**, the workbench and its scans last. On their own, after a Tycho compile:
+`mvn -Ptycho -f repository-rcp/pom.xml verify -pl workbench-scan-tests`, about nine seconds.
 
 **The guard is narrower than its name.** It compares a module's classes against *its own* sources, so it does
 **not** catch a module that is stale relative to a **dependency's** sources. That is a real and separate
@@ -313,8 +318,8 @@ test). Believe the list, not the docstring.
 
 Cambium's shape, so both projects are bumped the same way. `tycho-versions-plugin` does the 62 structural files
 (every pom, 13 `MANIFEST.MF`, 6 `feature.xml`/`.product`) and Ant does the 16 the gate lists and no plugin owns
-(this project's own coordinates in the target definition, the engine-bundle directory in the scripts, the server
-jar's name in `ChildProcessLauncherTest`). Ant runs inside Maven, so no `sed`, no `sh`, no second `mvn`. It
+(this project's own coordinates in the IDE's target definition, the engine-bundle directory in the scripts, the
+server jar's name in `ChildProcessLauncherTest`). Ant runs inside Maven, so no `sed`, no `sh`, no second `mvn`. It
 refuses a missing `-Dnewversion` and a version this project already states, both before anything is rewritten.
 Then run the gate: it is the check that the bump was complete, and this is what makes it complete.
 
@@ -344,7 +349,8 @@ Three things bite in order:
   reproducible-build input, not a version number. The `bump` profile above does not use `versions:set` at all, so
   this bites only if you bump some other way. Keeping the new value is fine; not noticing is not.
 - **Stale artifacts survive a version bump.** Renaming an artifact leaves the old file behind, and
-  `mvn clean install` does not reach `repository-rcp` — the Tycho modules are outside the default reactor. Clear
+  `mvn clean install` does not reach `repository-rcp` — the Tycho modules are outside the default reactor (a root
+  `mvn -Ptycho clean install` does). Clear
   those `target/` directories by hand or `ContainerBuildTest` fails on the *previous* version's jars.
 - Rehearse with `workflow_dispatch` (`DRY_RUN`) before tagging. It cannot cover `mvn deploy` or
   `gh release create` — a rehearsal cannot prove a publish without publishing — but it covers everything else.

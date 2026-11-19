@@ -17,4 +17,13 @@
   <name>Vellum Workbench (developer bundle)</name>
   <description>The Developer perspective and diagnostics (milestone M10, drill-down
     vellum-rcp-developer-perspective.md). Scaffolding only in this pass.</description>
+  <!-- The Vellum jars this module is built on, from the reactor in a root build: see workbench-sdk-jars/pom.xml. -->
+  <dependencies>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>workbench-sdk-jars</artifactId>
+      <version>0.2.3</version>
+      <type>pom</type>
+    </dependency>
+  </dependencies>
 </project>

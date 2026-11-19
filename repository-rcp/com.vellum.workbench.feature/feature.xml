@@ -55,7 +55,8 @@
    <plugin id="com.vellum.workbench.samples.extlibrary" download-size="0" install-size="0" version="0.0.0" unpack="false"/>
 
    <!-- Vellum SDK. These are REAL OSGi bundles now, not wrapped here: bnd-maven-plugin generates each manifest in
-        the module that owns the packages, and the target platform reads it (missingManifest="error"). Their
+        the module that owns the packages, and the build takes the jars from its reactor (workbench-sdk-jars, which
+        refuses one with no Bundle-SymbolicName). Their
         symbolic names are groupId.artifactId, so a hyphen (repository-client) and not a dot — the same names the
         workbench bundles Require-Bundle.
 

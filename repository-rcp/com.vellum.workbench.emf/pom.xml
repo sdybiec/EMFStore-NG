@@ -17,4 +17,13 @@
   <name>Vellum Workbench (emf bundle)</name>
   <description>Reflective editor glue and EMF model onboarding (milestone M2). Scaffolding only in this pass:
     the reflective editors, MetamodelRegistry, and StructuredEmfRepository wiring land with M2.</description>
+  <!-- The Vellum jars this module is built on, from the reactor in a root build: see workbench-sdk-jars/pom.xml. -->
+  <dependencies>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>workbench-sdk-jars</artifactId>
+      <version>0.2.3</version>
+      <type>pom</type>
+    </dependency>
+  </dependencies>
 </project>

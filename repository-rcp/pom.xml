@@ -67,6 +67,9 @@
       <id>tycho</id>
 
       <modules>
+        <!-- The Vellum jars every bundle below is built on, declared once. See its pom: it is what lets the root
+             build take them from the reactor instead of from ~/.m2, and it carries the guard for when it cannot. -->
+        <module>workbench-sdk-jars</module>
         <module>com.vellum.workbench.target</module>
         <!-- Before every workbench bundle, because four of them consume it: the reusable SWT/JFace thread
              discipline (ADR 0020 tier 1). It requires no workbench bundle and no org.eclipse.ui. -->
@@ -115,104 +118,14 @@
       <build>
         <plugins>
           <!--
-            Refuse to build against a stale Vellum jar in the local repository.
-
-            The documented invocation is `-pl repository-rcp -amd` — this tree and its *dependents*. Its
-            dependencies are deliberately not in that set, so every `com.humanfactor.emf.repository-*` bundle the
-            RCP MANIFESTs require is resolved from `~/.m2` rather than built from source. Edit one of those modules,
-            run the Tycho build without installing, and it compiles and tests the previously installed jar while
-            reporting a confident BUILD SUCCESS about code that is not in the working tree.
-
-            That happened: a fix to repository-clientkit was two days newer than the installed jar, and the RCP UI
-            tests — which require that bundle — would have exercised the old one. Nothing would have said so. This
-            is the same skew the browser harnesses guard (`vellum-client-web/e2e/harness.mjs`), in the dimension
-            that guard cannot see: it compares two prebuilt browser artifacts to their sources, not the Maven local
-            repository to the reactor. Here the failure is worse, because a stale browser artifact eventually shows
-            up as a missing route while a stale jar just quietly passes.
-
-            Runs in `validate` on the aggregator, which is the first project in the Tycho reactor, so it fails
-            before anything compiles. Each module is checked in two directions: its source tree must exist (or the
-            uptodate check would compare against nothing and pass vacuously), and the installed jar must be newer
-            than every file under it. A missing jar leaves the property unset and fails too, which is right — it
-            means the module was never installed.
+            No stale-jar guard here any more. It was require-fresh-vellum-jars, an antrun <uptodate> of each Vellum
+            module's sources against its jar in ~/.m2, run in this aggregator's validate phase, because the bundles
+            resolved those jars from ~/.m2 through the target definition whatever the build had just compiled. They
+            now come in as Maven dependencies (workbench-sdk-jars, pomDependencies=consider below), from the reactor
+            when the build is run from the root, and the guard moved to that module, where it checks the jar Maven
+            actually resolved. Here it also could not have run in a one-command build: this aggregator's validate
+            comes before com.vellum.rcp.ui, whose parent it is, has been built.
           -->
-          <plugin>
-            <groupId>org.apache.maven.plugins</groupId>
-            <artifactId>maven-antrun-plugin</artifactId>
-            <!--
-              Aggregator only. Plugins declared here are inherited by every bundle beneath, and in a child
-              `${project.basedir}/../repository-core` resolves inside repository-rcp/ where no such directory
-              exists. The check needs to run exactly once, first, and running it in the aggregator does that.
-              (Found by running the real build: validating the aggregator alone cannot see child inheritance,
-              and the missing-source guard below is what failed rather than the check quietly passing.)
-            -->
-            <inherited>false</inherited>
-            <executions>
-              <execution>
-                <id>require-fresh-vellum-jars</id>
-                <phase>validate</phase>
-                <goals><goal>run</goal></goals>
-                <configuration>
-                  <target>
-                    <macrodef name="requireFresh">
-                      <attribute name="module"/>
-                      <!-- Where that module's sources are. Defaulted to the shape every entry had when this
-                           macro was written - a top-level module beside this aggregator, Maven layout - and
-                           overridable because com.vellum.rcp.ui is neither: it sits INSIDE repository-rcp and
-                           keeps the PDE `src` layout it had as a bundle (ADR 0020). Hard-coding the path meant
-                           the one jar whose module lives here could not be watched, which is exactly the
-                           direction SdkJarsAreBundlesTest calls "the bad direction and silent". -->
-                      <attribute name="src" default="${project.basedir}/../@{module}/src/main"/>
-                      <sequential>
-                        <available file="@{src}" type="dir"
-                                   property="src.present.@{module}"/>
-                        <fail unless="src.present.@{module}"
-                              message="@{module}'s sources are not at @{src}, so its freshness cannot be judged - this check would pass on nothing. Update the module list in repository-rcp/pom.xml."/>
-                        <uptodate property="fresh.@{module}"
-                                  targetfile="${settings.localRepository}/com/humanfactor/emf/@{module}/${project.version}/@{module}-${project.version}.jar">
-                          <srcfiles dir="@{src}" includes="**/*"/>
-                        </uptodate>
-                        <fail unless="fresh.@{module}"
-                              message="@{module} is newer in the working tree than the jar installed in the local repository, or was never installed. The RCP bundles resolve it from there, not from the reactor, so this build would test the installed copy and pass. Run:  mvn -B install -DskipTests"/>
-                      </sequential>
-                    </macrodef>
-                    <!-- Every com.humanfactor.emf artifact the target definition wraps as one of OUR bundles -
-                         that is, the first Maven location in com.vellum.workbench.target, the one with
-                         missingManifest="error". Those are the jars the RCP bundles resolve from the local
-                         repository rather than from the reactor, which is the whole reason this check exists.
-                         SdkJarsAreBundlesTest#theFreshnessGuardWatchesEveryJarTheTargetPlatformWraps derives the
-                         list from that location and fails if it disagrees with this one; do not edit either half
-                         alone.
-
-                         The comment here used to say "named by a Require-Bundle header", which described
-                         neither the rule nor the tree: the RCP bundles name Vellum by Import-Package almost
-                         throughout (36 packages across nine modules, one of which is a six-way split package),
-                         and exactly two Require-Bundle headers mention it. Deriving from the manifests
-                         therefore over-attributes; the target definition is the authority, because it is what
-                         decides which jars exist as bundles at all. repository-clientkit-samples was missing
-                         from this list for as long as it has been in that location. -->
-                    <requireFresh module="repository-core"/>
-                    <requireFresh module="repository-client"/>
-                    <requireFresh module="repository-server"/>
-                    <requireFresh module="repository-clientkit"/>
-                    <requireFresh module="repository-clientkit-emf"/>
-                    <requireFresh module="repository-clientkit-samples"/>
-                    <!-- The RCP integration kit, which this aggregator contains and does not build: it is a
-                         plain-Maven module in the default reactor (ADR 0020), so the Tycho tier resolves it
-                         from ~/.m2 like the six above and is just as blind to an edit that was never
-                         installed. Its sources are at `src`, not `src/main`. -->
-                    <requireFresh module="com.vellum.rcp.ui"
-                                  src="${project.basedir}/com.vellum.rcp.ui/src"/>
-                    <!-- The UI host seams (ADR 0020 step 6). A root-level plain-Maven module with Maven
-                         layout, so the macro's default src path is right for it and only the name is
-                         needed. -->
-                    <requireFresh module="com.vellum.ui.host"/>
-                  </target>
-                </configuration>
-              </execution>
-            </executions>
-          </plugin>
-
           <!-- The Tycho build extension: teaches Maven the eclipse-plugin / -feature / -repository /
                -test-plugin / -target-definition packagings the modules above declare. -->
           <plugin>
@@ -241,6 +154,10 @@
                    osgi.ee JavaSE-21 requirement, so the resolution context must offer Java 21 or the target will
                    not resolve. Build the RCP tree with a JDK 21. The plain-Maven SDK stays release 17 (17 bytecode
                    loads on a 21 runtime; Tycho wraps those jars unchanged). -->
+              <!-- The Vellum jars enter each bundle's target platform as its Maven dependencies (workbench-sdk-jars),
+                   not through the target definition: from the reactor in a root build, so one command builds and
+                   tests the whole product against the tree. See workbench-sdk-jars/pom.xml. -->
+              <pomDependencies>consider</pomDependencies>
               <executionEnvironment>JavaSE-21</executionEnvironment>
               <!-- macosx/cocoa/aarch64 is intentionally omitted: the pinned platform's
                    org.eclipse.equinox.executable feature does not supply an aarch64 macOS launcher fragment

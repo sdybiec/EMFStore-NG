@@ -21,6 +21,16 @@
 
   <name>Vellum Workbench (minimal product)</name>
 
+  <!-- The Vellum jars this module is built on, from the reactor in a root build: see workbench-sdk-jars/pom.xml. -->
+  <dependencies>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>workbench-sdk-jars</artifactId>
+      <version>0.2.3</version>
+      <type>pom</type>
+    </dependency>
+  </dependencies>
+
   <build>
     <plugins>
       <!-- Assemble a self-contained p2 repository (feature + all its bundles, incl. the wrapped SDK). -->

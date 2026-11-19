@@ -20,4 +20,62 @@
 
   <name>Extended Library sample (editor)</name>
   <description>EMF-generated editor + model wizard for the Extended Library sample; content-type-bound to extendedLibrary.</description>
+  <!--
+    The Vellum jars, declared HERE rather than through workbench-sdk-jars like every other workbench module, and all
+    eight rather than the one this bundle requires. Tycho maps the bundles it finds through a dependency back to Maven
+    coordinates, and for a module whose own version is not the reactor's (this one is 1.0.0-SNAPSHOT, after the
+    genmodel) it used THIS module's version for any it found indirectly: the build asked for
+    repository-client:1.0.0-SNAPSHOT and stopped. Declared directly, each carries its own. SdkJarsAreBundlesTest holds
+    this list equal to workbench-sdk-jars'.
+  -->
+  <dependencies>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>com.vellum.ui.host</artifactId>
+      <version>0.2.3</version>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-core</artifactId>
+      <version>0.2.3</version>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-client</artifactId>
+      <version>0.2.3</version>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-server</artifactId>
+      <version>0.2.3</version>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit</artifactId>
+      <version>0.2.3</version>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-emf</artifactId>
+      <version>0.2.3</version>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-samples</artifactId>
+      <version>0.2.3</version>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>com.vellum.rcp.ui</artifactId>
+      <version>0.2.3</version>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+  </dependencies>
 </project>

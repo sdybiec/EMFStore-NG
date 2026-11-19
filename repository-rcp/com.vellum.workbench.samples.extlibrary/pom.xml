@@ -19,4 +19,13 @@
     wizard that provisions the generated model as a LOCAL Vellum project (mirroring the Gutenberg "Load Example"
     flow). Unlike the dynamic-ecore Gutenberg sample, this one exercises EMF-generated model/edit/editor code, so
     the model-production seam is wired once the org.eclipse.emf.examples.library bundle is generated and committed.</description>
+  <!-- The Vellum jars this module is built on, from the reactor in a root build: see workbench-sdk-jars/pom.xml. -->
+  <dependencies>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>workbench-sdk-jars</artifactId>
+      <version>0.2.3</version>
+      <type>pom</type>
+    </dependency>
+  </dependencies>
 </project>

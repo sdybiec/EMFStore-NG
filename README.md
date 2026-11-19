@@ -59,8 +59,8 @@ mvn -pl repository-dist -am package          # + the runnable server distributio
 ```
 
 The root `pom.xml` is a Maven **aggregator**, not a jar: each module below produces its own artifact.
-The RCP workbench builds separately under Tycho (`-pl repository-rcp`), and the browser tier is npm, outside
-the reactor. One build-time plugin comes from a sibling project and needs
+The RCP workbench joins the reactor under the `tycho` profile — `mvn -Ptycho clean verify` at the root builds
+and tests the whole product in one command — and the browser tier is npm, outside the reactor. One build-time plugin comes from a sibling project and needs
 [a one-time install](#one-out-of-reactor-dependency) on a machine that has never built it.
 
 | | |
@@ -302,8 +302,7 @@ To build it from source instead — which is what you want while Vellum and its 
 `com.vellum.sdk.repository` produces it under the `tycho` profile:
 
 ```sh
-mvn -B install -DskipTests                                   # the SDK jars the bundles resolve from ~/.m2
-mvn -Ptycho -pl repository-rcp -amd clean verify
+mvn -Ptycho clean verify                                     # at the root: one reactor, no install first
 # → repository-rcp/com.vellum.sdk.repository/target/repository/          (a p2 site)
 #   repository-rcp/com.vellum.sdk.repository/target/*.zip                (the same, as one file)
 ```

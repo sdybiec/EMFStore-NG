@@ -73,26 +73,18 @@ jobs:
           java-version: "21"
           cache: maven
 
-      # The .target's Maven location wraps the Vellum SDK jars from the local repository, so they must
-      # be installed before Tycho resolves. The module list is NOT free choice: repository-rcp's own
-      # `require-fresh-vellum-jars` guard names five modules (core, client, server, clientkit,
-      # clientkit-emf) and fails `validate` if any is missing or stale, because the RCP bundles
-      # resolve them from the local repository rather than from the reactor.
+      # The later steps build the workbench on its own (-f repository-rcp/pom.xml), which leaves the Vellum
+      # jars out of the reactor, so they resolve from the local repository and must be installed first.
+      # workbench-sdk-jars' guard fails `validate` if one is missing, stale or not a bundle. The step after
+      # this one does NOT need it: it builds from the root, where the jars come from the reactor.
       #
-      # This step used to list only `clientkit-emf,clientkit-samples -am`, and **repository-server is
-      # not in that closure** — so on a runner with no previously-installed jar the resolve below
-      # failed at `validate` with "repository-server ... was never installed", before the check this
-      # workflow calls authoritative ever ran. Verified by removing repository-server from a local
-      # repository and running this workflow's exact command.
-      #
-      # The list is now the whole reactor, which is both less to maintain and a requirement rather than
-      # a tidy-up. `DisplayThreadTransportCallsTest` builds a call graph across every module to decide
-      # which workbench entry points reach the network, and a module missing from that graph does not
-      # make its answer visibly smaller — an implementation absent from the hierarchy is an edge that is
-      # never drawn, so the inventory comes out shorter and nothing says so. The merge wizard's path runs
-      # through repository-transport-hessian. That check fails on any declared module it finds
-      # uncompiled, and this is the step that satisfies it; the five-module list it replaces was flagged
-      # in this very comment as something to keep in step with a guard, which is the drift it invited.
+      # The whole reactor rather than a module list, and that is a requirement rather than a tidy-up.
+      # An earlier list (`clientkit-emf,clientkit-samples -am`) left repository-server out of its
+      # closure, and the resolve failed at `validate` with "repository-server ... was never installed"
+      # before anything this workflow calls authoritative had run. And `DisplayThreadTransportCallsTest`
+      # builds a call graph across every module: a module missing from it does not make its answer
+      # visibly smaller, it makes an edge that is never drawn. The merge wizard's path runs through
+      # repository-transport-hessian.
       - name: Install the reactor into the local repository
         run: mvn -B -e -ntp -DskipTests install
 
@@ -101,8 +93,14 @@ jobs:
       # import, or a broken supertype hierarchy fails HERE, before any test runs — which is the point
       # of keeping -DskipTests on this step: a resolve break and a test break are different defects
       # and should not share a red step.
-      - name: Tycho resolve + compile (split-package / import guard)
-        run: mvn -B -e -ntp -DskipTests -Ptycho -f repository-rcp/pom.xml verify
+      #
+      # FROM THE ROOT, which is the one command a developer runs: the client tiers and the workbench in
+      # one reactor, the bundles taking the Vellum jars from it (workbench-sdk-jars,
+      # pomDependencies=consider) rather than from the install above. It was
+      # `-f repository-rcp/pom.xml verify` until then, which tested the bundles against the installed
+      # copies and left the one-command build exercised by nothing.
+      - name: Tycho resolve + compile, one reactor (split-package / import guard)
+        run: mvn -B -e -ntp -DskipTests -Ptycho verify
 
       # The workbench is the half of this project that runs on the SWT display thread, and the only
       # place its compiled output exists is after the step above. It reads bytecode rather than source
