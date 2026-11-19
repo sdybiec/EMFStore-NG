@@ -13,6 +13,7 @@ import com.humanfactor.emf.repository.clientkit.emf.ShowMore;
 import com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.vellum.emf.ui.VellumReflectiveItemProviderAdapterFactory;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import com.vellum.workbench.ui.providers.WorkspaceViewEditor;
@@ -322,11 +323,12 @@ public final class ReflectiveModelEditor extends EditorPart
      * parent, so a domain object's nested adaptations still route back through this factory (reflective/resource
      * included) for anything the generated code does not cover.
      */
-    private static ComposedAdapterFactory newAdapterFactory() {
+    public static ComposedAdapterFactory newAdapterFactory() { // public for the friend test bundle; see the manifest
         ComposedAdapterFactory composed =
                 new ComposedAdapterFactory(ComposedAdapterFactory.Descriptor.Registry.INSTANCE);
         composed.addAdapterFactory(new ResourceItemProviderAdapterFactory());
-        composed.addAdapterFactory(new ReflectiveItemProviderAdapterFactory());
+        // EMF's reflective providers, with removal of a feature-map row that works on a dynamic model; see the class.
+        composed.addAdapterFactory(new VellumReflectiveItemProviderAdapterFactory());
         return composed;
     }
 
