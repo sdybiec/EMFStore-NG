@@ -39727,3 +39727,34 @@ first item.
   here, and this anchor does not depend on it.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested, see above), 0 ledger entries ago.
+
+## 2026-11-19 — Automatic upload of client diagnostics: from "argued against" to deferred, with conditions
+
+The user asked for a review of the decision not to build automatic upload. Nothing formal had decided it: no ADR,
+only option §4 D of `client-diagnostics-and-metrics.md` and two sentences there, *"Turns a diagnostic into an egress
+path. Not without an explicit per-deployment opt-in, and arguably not at all"*. The status line carried it as
+*"which this note argues against"*.
+
+**What the review found.**
+- **The egress objection assumed a third-party destination.** Vellum is self-hosted. Every client already talks to
+  its deployment's own server, and that server already holds the audit record, the metrics and the trace
+  correlation. Sending incidents there is not a new egress path.
+- **The records the client already keeps are nearly content-free.** An `IncidentRecord` is a kind, a site, facts
+  (project, version, digests), first and last seen, and an occurrence count, deduplicated. The exception is the
+  `summary`: it is an exception's message, truncated to 400 characters, and nothing guarantees a message carries no
+  model content or user names.
+- **What held up:** §5.2's data-protection rule, and the per-deployment opt-in. Both stay.
+
+**The user decided: deferred, with conditions.** §4 D now lists six conditions: opt-in per deployment and able to
+say so; the deployment's own server only; content-free records with the summary dropped or scrubbed; deduplicated
+and bounded at both ends; queued offline through the pluggable sink; never able to affect the client. It also says
+what would make it worth building (a support case stalled for want of an exported bundle, or more deployments than
+hand-collected bundles can serve) and what it costs (a new published endpoint accepting client-written data, and
+days of work). The old wording is quoted in the note, as the note's status line already does for its own earlier
+claim. The index entry and the rendered twin's card say the same, and the twin is re-locked after being read
+against the diff.
+
+**What this cannot say.** Whether the trigger has already happened. That is a question about this project's users
+and support, which the repository cannot answer.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 1 ledger entries ago.
