@@ -193,6 +193,17 @@ public final class SyncHandler extends AbstractHandler {
             CommitViewModel commit, ProjectSpace space, SyncGateway gateway) {
         final Display display = shell.getDisplay();
         String base = space.baseVersion().value(); // the version this attempt applies onto (M10 §5 range)
+        // Marked so an auto-update holds off until this is over; see AutoUpdater#whileSyncing.
+        SyncEngineService.get().markSyncing(projectId);
+        try {
+            return attempt(shell, display, base, projectId, author, message, commit, space, gateway);
+        } finally {
+            SyncEngineService.get().clearSyncing(projectId);
+        }
+    }
+
+    private static VersionId attempt(Shell shell, Display display, String base, String projectId, String author,
+            String message, CommitViewModel commit, ProjectSpace space, SyncGateway gateway) {
         return BackgroundWork.reporting(shell, "Syncing " + projectId + "…", progress ->
                 WorkbenchSession.tracedVersioned("sync", projectId, base,
                         () -> commit.push(author, message, space.baseVersion(), () -> {

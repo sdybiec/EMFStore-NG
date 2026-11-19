@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
 
 /**
  * Auto-updates a checked-out project when someone else commits (spec: real-time updates). It watches a project's
@@ -36,6 +37,7 @@ public final class AutoUpdater implements AutoCloseable {
 
     private volatile UpdateAdmission admission = UpdateAdmission.applyImmediately();
     private volatile EditActivity activity = EditActivity.NONE;
+    private volatile BooleanSupplier syncing = () -> false;
 
     private final Object deferralLock = new Object();
     private VersionEvent deferredTrigger; // non-null ⇒ an update is held back awaiting the admission gate
@@ -63,6 +65,23 @@ public final class AutoUpdater implements AutoCloseable {
     public AutoUpdater withAdmission(UpdateAdmission admission, EditActivity activity) {
         this.admission = Objects.requireNonNull(admission, "admission");
         this.activity = Objects.requireNonNull(activity, "activity");
+        return this;
+    }
+
+    /**
+     * Holds every update while {@code inFlight} says this project's own commit, update or sync is talking to the
+     * server, whatever the admission policy, and lets {@link #retryDeferred()} run it once that is over.
+     *
+     * <p>Not an admission policy, because it is not a preference. A commit announces itself to every watcher,
+     * including the one in the client that made it, and the announcement can arrive while the commit is still in
+     * flight. An update run then fetches against the base the commit is about to move: if the commit lands first the
+     * apply refuses ("the workspace moved … fetch again"), and if it lands second the update brings the user's own
+     * commit back as an incoming change. The workbench saw the first, as an unhandled event-loop exception after
+     * moving writers and committing. The host owns the signal, because only the host knows when its own server
+     * conversations start and end.
+     */
+    public AutoUpdater whileSyncing(BooleanSupplier inFlight) {
+        this.syncing = Objects.requireNonNull(inFlight, "inFlight");
         return this;
     }
 
@@ -132,18 +151,28 @@ public final class AutoUpdater implements AutoCloseable {
      * the UI thread cannot deadlock; the worst case is two applies racing, and the second finds nothing to update.
      */
     private void attempt(VersionEvent trigger) {
-        if (!admits()) {
-            synchronized (deferralLock) {
-                deferredTrigger = trigger; // keep only the latest; a catch-up update subsumes the earlier ones
-            }
-            fire(new AutoUpdateEvent(projectId, trigger, null)); // deferred — nothing applied
+        if (syncing.getAsBoolean() || !admits()) {
+            defer(trigger);
             return;
         }
         synchronized (deferralLock) {
             deferredTrigger = null; // we are about to apply; clear any pending deferral for this project
         }
-        UpdateResult result = guard.applyUpdate(gateway::update);
+        // Asked again where the update runs: the guard may marshal onto a UI thread, and a commit can start there
+        // between the check above and this. Null means held, and nothing was applied.
+        UpdateResult result = guard.applyUpdate(() -> syncing.getAsBoolean() ? null : gateway.update());
+        if (result == null) {
+            defer(trigger);
+            return;
+        }
         fire(new AutoUpdateEvent(projectId, trigger, result));
+    }
+
+    private void defer(VersionEvent trigger) {
+        synchronized (deferralLock) {
+            deferredTrigger = trigger; // keep only the latest; a catch-up update subsumes the earlier ones
+        }
+        fire(new AutoUpdateEvent(projectId, trigger, null)); // deferred — nothing applied
     }
 
     /** Consult the admission policy with the current pending/editor signals. */

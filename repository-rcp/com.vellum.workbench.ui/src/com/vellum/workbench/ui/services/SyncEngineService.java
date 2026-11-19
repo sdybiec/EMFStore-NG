@@ -177,6 +177,11 @@ public final class SyncEngineService {
         }
     }
 
+    /** Whether a commit, update, sync or outbox push of {@code projectId} is in flight; false while not connected. */
+    public synchronized boolean isSyncing(String projectId) {
+        return engine != null && engine.isSyncing(projectId);
+    }
+
     public synchronized void clearSyncing(String projectId) {
         if (engine != null) {
             engine.clearSyncing(projectId);

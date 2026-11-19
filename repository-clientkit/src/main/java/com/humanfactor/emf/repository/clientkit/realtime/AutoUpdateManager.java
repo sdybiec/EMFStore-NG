@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Predicate;
 
 /**
  * The headless orchestration behind realtime auto-update (ADR&nbsp;0006; ADR&nbsp;0011). While connected it keeps one
@@ -55,6 +56,7 @@ public final class AutoUpdateManager implements AutoCloseable {
     private final AutoUpdateReactions reactions;
     private final ConflictResolution conflicts;
     private final ConflictStatus status;
+    private final Predicate<String> syncing;
 
     private final Map<String, Watch> watches = new ConcurrentHashMap<>();
     // Project ids whose watch is being set up on the background opener — so resync does not schedule a second start
@@ -70,6 +72,17 @@ public final class AutoUpdateManager implements AutoCloseable {
 
     public AutoUpdateManager(WorldSource world, UiExecutor ui, AutoUpdateReactions reactions,
                              ConflictResolution conflicts, ConflictStatus status) {
+        this(world, ui, reactions, conflicts, status, projectId -> false);
+    }
+
+    /**
+     * As above, with {@code syncing}: whether the host's own commit, update or sync of a project is talking to the
+     * server now. Its updates are held while it is, and the host calls {@link #retryDeferred} when it ends. See
+     * {@link AutoUpdater#whileSyncing}.
+     */
+    public AutoUpdateManager(WorldSource world, UiExecutor ui, AutoUpdateReactions reactions,
+                             ConflictResolution conflicts, ConflictStatus status, Predicate<String> syncing) {
+        this.syncing = Objects.requireNonNull(syncing, "syncing");
         this.world = Objects.requireNonNull(world, "world");
         this.ui = Objects.requireNonNull(ui, "ui");
         this.reactions = Objects.requireNonNull(reactions, "reactions");
@@ -114,7 +127,8 @@ public final class AutoUpdateManager implements AutoCloseable {
             SyncGateway sync = new ControllerSyncGateway(client, space);
             AutoUpdater updater = new AutoUpdater(node.projectId(), Branch.DEFAULT, sync,
                     new SseCommitNotifier(client), uiThreadGuard())
-                    .withAdmission(admission, EditActivity.NONE);
+                    .withAdmission(admission, EditActivity.NONE)
+                    .whileSyncing(() -> syncing.test(node.projectId()));
             updater.addListener(this::onAutoUpdate);
             updater.start();
             return new Watch(updater, sync, space);

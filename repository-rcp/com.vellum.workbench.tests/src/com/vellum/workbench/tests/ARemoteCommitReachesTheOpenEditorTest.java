@@ -1,6 +1,7 @@
 package com.vellum.workbench.tests;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -32,6 +33,7 @@ import com.vellum.workbench.emf.ModelEditorOpener;
 import com.vellum.workbench.emf.ReflectiveModelEditorInput;
 import com.vellum.workbench.ui.actions.ShareActions;
 import com.vellum.workbench.ui.services.AutoUpdateService;
+import com.vellum.workbench.ui.services.SyncEngineService;
 import com.vellum.workbench.ui.session.RepositoryConnector;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -206,6 +208,43 @@ public final class ARemoteCommitReachesTheOpenEditorTest extends WorkbenchBotTes
                 () -> assertTrue("the editor lost its selection of book b4, which the commit did not touch",
                         seen.b4StillSelected()));
     }
+
+    // --- this workbench's own sync in flight: the update waits for it ------------------------------------------
+
+    /**
+     * A commit announces itself to every watcher, this workbench included, and the announcement can arrive while the
+     * commit is still in flight. The update it set off then fetched against the base the commit was about to move,
+     * and the user saw "the workspace moved from v0 to v1 between fetching this update and applying it" as an
+     * unhandled event-loop exception after moving writers and committing. A peer's commit is the same event, so it
+     * stands in for one here: while the project is marked as syncing, which the Commit, Update and Sync handlers now
+     * all do, the update is held, and it applies once the mark is cleared. The headless half of the rule, including
+     * the check repeated on the UI thread, is AutoUpdaterTest's; this is the wiring.
+     */
+    @Test
+    public void anUpdateArrivingDuringTheProjectsOwnSyncWaitsForItThenApplies() {
+        Opened opened = open(Editor.REFLECTIVE, false);
+        String projectId = opened.projectId();
+        onUiThread((VoidResult) () -> SyncEngineService.get().markSyncing(projectId));
+        try {
+            assertTrue("marking the project as syncing did not take, so this test cannot hold anything",
+                    onUiThread((Result<Boolean>) () -> SyncEngineService.get().isSyncing(projectId)));
+            VersionId peerVersion = commitAsThePeer(projectId);
+
+            assertFalse("the update ran while this workbench's own sync of the project was in flight",
+                    eventually(() -> peerVersion.equals(onUiThread((Result<VersionId>) opened.space()::baseVersion)),
+                            HELD_MILLIS));
+
+            onUiThread((VoidResult) () -> SyncEngineService.get().clearSyncing(projectId));
+            awaitUntil(() -> peerVersion.equals(onUiThread((Result<VersionId>) opened.space()::baseVersion)),
+                    () -> "the held update never ran once the sync was over; the base is "
+                            + onUiThread((Result<VersionId>) opened.space()::baseVersion).value());
+        } finally {
+            onUiThread((VoidResult) () -> SyncEngineService.get().clearSyncing(projectId));
+        }
+    }
+
+    /** How long a held update is watched for not applying. The follow tests above see an update land well inside it. */
+    private static final long HELD_MILLIS = 3_000;
 
     // --- an edit of the editor's own pending: today the update does not apply at all --------------------------
 

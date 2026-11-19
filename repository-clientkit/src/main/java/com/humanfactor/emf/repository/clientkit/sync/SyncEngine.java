@@ -158,6 +158,11 @@ public final class SyncEngine implements AutoCloseable {
         }
     }
 
+    /** Whether a commit, update or push of {@code projectId} is talking to the server now; see {@link #markSyncing}. */
+    public boolean isSyncing(String projectId) {
+        return syncing.contains(projectId);
+    }
+
     public void clearSyncing(String projectId) {
         if (syncing.remove(projectId)) {
             fire(projectId);

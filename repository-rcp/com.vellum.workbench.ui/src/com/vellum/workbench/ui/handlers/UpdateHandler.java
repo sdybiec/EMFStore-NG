@@ -88,6 +88,9 @@ public final class UpdateHandler extends AbstractHandler {
         }
 
         UpdateResult result;
+        // Marked so an auto-update holds off until this is over: one that ran between this fetch and this apply
+        // would move the base under it, and the apply would refuse. See AutoUpdater#whileSyncing.
+        SyncEngineService.get().markSyncing(project.projectId());
         try {
             String base = space.baseVersion().value(); // the version this update applies onto (M10 §5 range)
             final UpdateViewModel updating = updates;
@@ -116,6 +119,8 @@ public final class UpdateHandler extends AbstractHandler {
             MessageDialog.openError(shell, "Update failed",
                     "Could not update " + project.projectId() + ".\n\n" + failed.getMessage());
             return null;
+        } finally {
+            SyncEngineService.get().clearSyncing(project.projectId());
         }
 
         switch (result.status()) {
