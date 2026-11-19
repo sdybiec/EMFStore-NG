@@ -39531,3 +39531,56 @@ there, and the workflow comment now says so.
 - Windows is not green. This run had tests, and they failed. The anchor stays where it is.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 43 ledger entries ago.
+
+## 2026-11-19 — Every design-index entry states its status in one slot
+
+The user's follow-up to the guard two entries up, which had ended by observing that every stale claim it found was
+the index lagging its note: give every index entry a status slot, as the ADR index has a column.
+
+**The slot.** It is a parenthetical straight after an entry's italic title, or straight after the dash when the
+entry has no title. Its first element is one bold word from a fixed vocabulary: **built**, **partly built**,
+**not built** or **reference**, the last for documents not about building anything (the ledger, the testing
+vocabulary, the verification map, the RCP index). Detail follows a dash. Existing status parentheticals were folded
+in rather than duplicated: *(built: options B and C)* became *(**built** — options B and C)*.
+
+**Filling 90 slots was a reading job, and it is the part to distrust.** 45 notes have a status line, and those
+slots are taken from it. The other 45 were read for what they say they built:
+- **built**: most of them, because most describe shipped behaviour.
+- **partly built**: `adding-a-backend-database.md` (the forcing filesystem shipped, another engine did not),
+  `finding-retention-defects.md` (option A only), `testing-the-apparatus.md` (§3.1–§3.4 of six) and
+  `model-evolution.md` (re-baselining shipped, full-fidelity migration designed, not built).
+- **not built**: `the-config-schema-fallback.md` (no `withSchema` in the code) and `the-durability-default.md`
+  (the note says "It is not built").
+
+A slot on a note with no status line is a judgement the guard can require but not check.
+
+**The guard became two checks.** `everyEntryStatesItsStatusInTheSlot` requires the slot on every entry, with a
+floor of 60 entries; there are 90. `theSlotDoesNotContradictTheNotesOwnStatus` compares the slot with the note's
+status line on the one fact the earlier version compared, built or not built. *Partly built* reads as built, and
+*reference* compares with nothing. Reading the slot instead of the prose dropped the emphasis heuristics. The note
+side also became stricter about shape: the status-line pattern now accepts `**Status: built.**`, colon inside the
+bold, which two notes use and the first version silently skipped.
+**41** pairs compare, from 15. That count was read off a deliberately impossible floor, and the floor is set at 25.
+
+**The rendered twin was wrong five more times.** Its badges marked five notes built that are not. The config
+fallback and the durability default are not built. The backend database and model evolution are partly built. The
+change-recorder guide is reference, which carries no badge. The page had only two badge styles, so non-built states
+use the caution style with the slot's word as text. Eight of the twin's 22 badges have now been wrong, all
+overclaiming, and nothing checks them; that is the remaining gap in this area.
+
+**One stale line inside a note, found on the way.** `testing-the-apparatus.md` §3 opened "None of it is built"
+above four subsections each headed *built*. It now says which are.
+
+**Falsified** by hand (the manifest's budget is full), after the commit, each reverted from `HEAD`:
+- a slot removed from the conflict-inbox entry: `everyEntryStatesItsStatusInTheSlot` red;
+- detecting-model-drift's slot set to *not built*: red, quoting the note, which the first version could not read at
+  all;
+- emfjson-binding-seam's note changed to "Proposed": red, from the other side;
+- the floor set to 9999: red, "compared only 41 slots".
+
+**What this cannot say.**
+- The 45 slots on notes without a status line are one reading each, unreviewed.
+- *Partly built* against *built* is tolerated, so a partly-built slot over a note that is now wholly built passes.
+- The twin's badges are still hand-copied and unchecked.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 44 ledger entries ago.

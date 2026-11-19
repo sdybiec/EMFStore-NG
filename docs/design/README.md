@@ -24,39 +24,39 @@ drill-downs under [vellum-rcp-index.md](vellum-rcp-index.md), and the rendered o
 The spec sorts clients into three tiers by one structural fact — **where the EMF runtime lives** — because that
 single choice decides what a client can do (§3.2). These two notes are a pair; read them together.
 
-- **[tier-a-client.md](tier-a-client.md)** — *Building a Tier A client.* The offline, EMF-native tier: the
+- **[tier-a-client.md](tier-a-client.md)** — *Building a Tier A client.* (**built**) The offline, EMF-native tier: the
   reusable **Client Core SDK** (change tracking, ProjectSpace, sync, merge/rerecording, server access) and the
   thin frontends over it (RCP, CLI, IDEs, bots). Covers the six SDK responsibilities and the fork inside each,
   the four `ChangeRecorder` backends (API, notification, command-stack, and the transaction-boundary
   `TransactionalChangeRecorder` — one net composite per committed transaction), and a chooser mapping every
   frontend to its recorder backend and merge policy.
   · [rendered one-page version](rendered/tier-a-client.html) · [live ↗](https://claude.ai/code/artifact/33d36035-d187-439c-8ee2-f362b54a6a66)
-- **[tier-bc-client.md](tier-bc-client.md)** — *Building Tier B/C clients.* The connectivity-dependent tiers
+- **[tier-bc-client.md](tier-bc-client.md)** — *Building Tier B/C clients.* (**built**) The connectivity-dependent tiers
   behind the REST/JSON gateway: **Tier C** (read / query / mining / admin — built) as a thin skin over the
   gateway, and **Tier B** (server-hosted browser editing) — what it required and why it was a v1 non-goal,
   since built as an extension (see [tier-b-buildout.md](tier-b-buildout.md)).
   · [rendered one-page version](rendered/tier-bc-client.html) · [live ↗](https://claude.ai/code/artifact/66015d44-518d-4833-857a-27e2562d2edc)
-- **[tier-b-buildout.md](tier-b-buildout.md)** — *Tier B build-out (server-hosted editing).* The build order
+- **[tier-b-buildout.md](tier-b-buildout.md)** — *Tier B build-out (server-hosted editing).* (**built**) The build order
   and net-new components to bring Tier B up given Tier A: what's reused from the SDK and fleet server, what's
   genuinely new (session multiplex, push channel, thin view), and why the multiplex is proven headless first.
   · [rendered one-page version](rendered/tier-b-buildout.html) · [live ↗](https://claude.ai/code/artifact/601a7699-fff2-487a-a767-2c59b4ca560d)
 - **[emfcloud-modelserver-api.md](emfcloud-modelserver-api.md)** — *Adapting the EMF.cloud Model Server REST
-  API.* **An assessment, nothing built.** Their API against ours: the three organising ideas that collide with
+  API.* (**not built**) **An assessment, nothing built.** Their API against ours: the three organising ideas that collide with
   decisions already enforced here (`modeluri` has nowhere to put a version, `save`/`undo` are a different
   persistence model, and the schema endpoints would need server-side EMF), what maps cleanly, and three options
   with the reason to prefer the narrow one.
-- **[tier-b-diagram.md](tier-b-diagram.md)** — *Diagram editing over the Tier B view protocol.* **A design, not
+- **[tier-b-diagram.md](tier-b-diagram.md)** — *Diagram editing over the Tier B view protocol.* (**not built**) **A design, not
   built.** What a canvas needs beyond the tree-editing protocol that exists: where notation lives (and why the
   split is recommended on *this* codebase's conflict semantics rather than on precedent), an ephemeral channel
   that does not record, delta render, and the two gestures that are not what they look like — container drop is
   a reparent, palette create is two facts in one bracket.
-- **[dangling-references.md](dangling-references.md)** — *Configurable behaviour for dangling references.* **An
+- **[dangling-references.md](dangling-references.md)** — *Configurable behaviour for dangling references.* (**built**) **An
   assessment, then a decision, then built.** EMF's `THROW`/`DISCARD`/`RECORD` switch sits at one moment; Vellum has five, and
   already implements all three behaviours without any of them being a choice. The one boundary where a switch
   would be coherent, the unchecked reference targets that made it a real question, and what closing that gap cost
   — three corrections, each forced by a test rather than by review. That boundary was then changed to `THROW`, on
   request and against the note's own recommendation.
-- **[bidirectional-references.md](bidirectional-references.md)** — *Bidirectional references.* **Mostly built,
+- **[bidirectional-references.md](bidirectional-references.md)** — *Bidirectional references.* (**partly built**) **Mostly built,
   and unreached.** The `eOpposite` name is already carried on every recorded reference operation and a conflict
   dimension already reads it — and that dimension is switched off. Why `apply` not maintaining the inverse
   decides the options, the delete scan that has the scaling shape the EMF advice warns about, and four ways
@@ -86,14 +86,14 @@ Packaging the client tiers into an embeddable SDK, and the framework-neutral `Mo
 lets a metamodel — EMF, JSON-LD, plain JSON — project onto Vellum's operation-versioned core. All four turn on the
 same six-point structural contract (identity, type, features, containment, ordering, metamodel id).
 
-- **[choosing-a-change-recorder.md](choosing-a-change-recorder.md)** — *Which recorder, and what each cannot do.*
+- **[choosing-a-change-recorder.md](choosing-a-change-recorder.md)** — *Which recorder, and what each cannot do.* (**reference**)
   The selection guide the four-backend reference in [tier-a-client.md](tier-a-client.md) does not try to be: one
   question decides it (does your code make every edit, or does somebody else's code edit your model too), a table,
   and the bounded limit of each recorder including the JSON-LD ones, which are not `ChangeRecorder`s. Also states
   the two things commonly assumed backwards — that recording needs no command framework, and that
   `VellumCommandStack` is required of command stacks rather than of recording.
 
-- **[managing-metamodels.md](managing-metamodels.md)** — *Managing metamodels.* A versioned project is a graph of
+- **[managing-metamodels.md](managing-metamodels.md)** — *Managing metamodels.* (**built**) A versioned project is a graph of
   ids and values — enough to merge, version and store, and not enough to render, validate or edit. So a schema
   needs an identity, a way to travel, and a way to be found again by someone who has never seen it. Covers the
   invariant everything rests on (**the server stores a metamodel as opaque bytes and never parses it**); why the
@@ -106,7 +106,7 @@ same six-point structural contract (identity, type, features, containment, order
   four client-side pieces and why the store copies a schema and its siblings rather than remembering a path; why
   "skip when unbound" was a hole shaped like the framework's own absence; and the browser's two endpoints, whose
   differing permissions are the design rather than an accident.
-- **[model-evolution.md](model-evolution.md)** — *Model evolution.* The sequel to the note above: what happens to
+- **[model-evolution.md](model-evolution.md)** — *Model evolution.* (**partly built**) The sequel to the note above: what happens to
   stored models when the Ecore itself changes. Separates the three unrelated upgrades all called *migration*
   here (database schema, version format, metamodel); why the version stamp living *inside* the serialized bytes
   is a design choice rather than a detail, since the obvious alternative is a side table that can disagree with
@@ -121,7 +121,7 @@ same six-point structural contract (identity, type, features, containment, order
   the tests prove the adapter and not the upgrader, and nothing in production can start a migration — and three
   consequences a future operator surface will own: the recorded metamodel is not updated, maintenance mode is an
   assertion rather than a quiesce, and a client offline across the cut is not reconciled.
-- **[operation-capture.md](operation-capture.md)** — *Operation capture.* The layer below the recorder chooser:
+- **[operation-capture.md](operation-capture.md)** — *Operation capture.* (**built**) The layer below the recorder chooser:
   what *any* recorder has to get right, whichever backend you pick. Vellum versions operations rather than
   snapshots, so merge, rebase, undo, diff and convergence are all consequences of the operations being right —
   and **right is stronger than "produces the correct new state"**. Covers the three-sentence contract, including
@@ -133,7 +133,7 @@ same six-point structural contract (identity, type, features, containment, order
   claim about the families it ran over; the two scope questions, and why a vocabulary that cannot say "all of it"
   gets lied to; canonization as three reductions that each correspond to something a user did, semantics-preserving
   and run to a fixpoint; and why a new recorder is a new *observer* rather than a new algebra.
-- **[do-undo-redo.md](do-undo-redo.md)** — *Do, undo, redo.* Undo in an ordinary EMF editor is a stack operation;
+- **[do-undo-redo.md](do-undo-redo.md)** — *Do, undo, redo.* (**built**) Undo in an ordinary EMF editor is a stack operation;
   undo in an **offline-first** one is not, because the edit being undone is already in a durable pending log and
   may already have been sent. Everything here follows from that. Why the recorder demands a
   `VellumCommandStack` rather than listening to any stack — the three things listening gets wrong are *wrong*
@@ -144,7 +144,7 @@ same six-point structural contract (identity, type, features, containment, order
   inverse is a very likely value-match for an earlier entry, so the danger is an *accepted* pop that removes the
   wrong operation; how the label now says which of the three is about to happen, and why it neither disables the
   action nor changes the behaviour; and what an editor's author does to adopt it.
-- **[vellum-sdk.md](vellum-sdk.md)** — *A headless, offline, metamodel-agnostic client API* (ADR 0011). The living
+- **[vellum-sdk.md](vellum-sdk.md)** — *A headless, offline, metamodel-agnostic client API* (**built** — ADR 0011). The living
   status doc for extracting the existing client tiers into one embeddable SDK — the `WorkspaceSdk` façade, the
   de-static/inject/relocate refactor of the UI-coupled services, the `MetamodelBinding` bundle, and the `vellum-sdk`
   aggregate. All four implementation phases complete; §3.3 cross-links the runnable example gallery. §5.4 adds the
@@ -152,19 +152,19 @@ same six-point structural contract (identity, type, features, containment, order
   repair-vs-reject rule (posture follows the merge horizon), and the five seams from lint to the opt-in, self-provisioned,
   incremental server trust boundary.
   · [rendered one-page version](rendered/vellum-sdk.html) · [live ↗](https://claude.ai/code/artifact/77b39d8b-6894-4fd8-9569-05ea05518be5)
-- **[jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md)** — *`ModelMapper<JsonLdDocument>`* (ADR 0009). The
+- **[jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md)** — *`ModelMapper<JsonLdDocument>`* (**built** — ADR 0009). The
   identity-first JSON binding: `@id`/`@type`/`@context`/embedding/`@list` mapped onto the neutral graph, and the RDF
   set-default vs Vellum's ordered-default reconciliation.
 - **[jsonschema-binding-seam.md](jsonschema-binding-seam.md)** — *Making plain JSON Schema first-class (the
-  `JsonBinding` seam).* Where JSON-LD declares identity/type/reference, a schema is the place to declare what raw JSON
+  `JsonBinding` seam).* (**built**) Where JSON-LD declares identity/type/reference, a schema is the place to declare what raw JSON
   omits; the layered binding sources (`x-vellum-*` annotations, JSON:API profile, explicit config, positional
   fallback) that make plain JSON a first-class mapper target.
 - **[emfjson-binding-seam.md](emfjson-binding-seam.md)** — *An EMF-free JSON metamodel from the emfjson shape*
-  (**proposed, since built** — `EmfJson` and `EmfJsonLower` in `repository-clientkit-jsonld`). Whether a variant of Eclipse EMF.cloud's emfjson format can be a Vellum JSON metamodel: it already
+  (**built** — proposed, then built: `EmfJson` and `EmfJsonLower` in `repository-clientkit-jsonld`). Whether a variant of Eclipse EMF.cloud's emfjson format can be a Vellum JSON metamodel: it already
   answers the six-point contract in-band, so the work is severing two Ecore couplings (type-URI naming, positional
   refs) and supplying a Rubric companion schema — landing as one more source in the `JsonBinding` chain.
   · [rendered one-page version](rendered/emfjson-binding-seam.html) · [live ↗](https://claude.ai/code/artifact/202a872d-a51b-4e88-a766-4e7200ee6f3e)
-- **[rubric-metamodel-grammar.md](rubric-metamodel-grammar.md)** — *The Rubric metamodel grammar.* The
+- **[rubric-metamodel-grammar.md](rubric-metamodel-grammar.md)** — *The Rubric metamodel grammar.* (**built**) The
   concrete draft of the companion JSON metamodel option B above rests on: a small, EMF-free plain-JSON schema language
   (document / datatypes / enums / classes + features) that declares exactly the six facts ADR 0008's contract needs and
   refuses to grow past them, with a worked ExtendedLibrary example, a per-feature conflict-policy hook, and an
@@ -181,7 +181,7 @@ same six-point structural contract (identity, type, features, containment, order
   and the opt-in incremental server trust boundary); see [vellum-sdk.md §5.4](vellum-sdk.md) and
   [ADR 0013](../adr/0013-enforcing-the-rubric-grammar.md).
 - **[scoping-an-ecore-conformance-validator.md](scoping-an-ecore-conformance-validator.md)** — *Should an embedder's
-  Ecore be enforced on the commit path?* (**scope and decision — the answer was no — and since built**, when
+  Ecore be enforced on the commit path?* (**built** — a scope, and a decision of no until
   ADR 0019 made enforcement optional per writer: `EcoreConformance` and `EcoreModelValidator`, slice 2). Scopes an `EcoreModelValidator`
   against the promotion constraint — the audit finds every existing integrity walker reaching for `element(id)`, which
   promotes into the overlay and would undo ADR 0017's laziness — then settles the premise it was written to serve:
@@ -194,7 +194,7 @@ same six-point structural contract (identity, type, features, containment, order
   want (`Diagnostician.VALIDATE_RECURSIVELY`, a couple of microseconds an object against better than half of a
   100 ms budget for one whole-tree call over 5,000 tracks).
 - **[rubric-emf-fidelity.md](rubric-emf-fidelity.md)** — *What a production Ecore loses in Rubric, and what to do
-  about it* (**written as analysis; since built** — `transient`, `readOnly` and the enum wire spelling are in the
+  about it* (**built** — written as analysis; `transient`, `readOnly` and the enum wire spelling are in the
   grammar, and `EcoreToRubric` is the converter). The grammar above, measured against a metamodel nobody here wrote: two
   production `.ecore` files (103 classes, 56 enums, **525 features**) plus the external package they inherit from.
   Enumerates every Ecore construct the metamodel uses and where each landed — multiplicity, ordering, containment,
@@ -232,7 +232,7 @@ same six-point structural contract (identity, type, features, containment, order
   reaches up into the façade.
   · [rendered one-page version](rendered/vellum-sdk-golden-paths.html) · [live ↗](https://claude.ai/code/artifact/974f2a47-f3d0-428b-8b13-60b704f31b26)
 - **[workspace-admin-parity.md](workspace-admin-parity.md)** — *WorkspaceAdmin parity checklist — Java kit ↔ web kit*
-  (companion to [ADR 0016](../adr/0016-workspace-admin-facade.md)). The living contract pinning the two client kits'
+  (**built** — companion to [ADR 0016](../adr/0016-workspace-admin-facade.md)). The living contract pinning the two client kits'
   local-state management surfaces (inspect / reset / bound / session / config) to one shape: a capability-by-capability
   map of what each kit exposes, the deliberate divergences (browser credential threat model; footprint metric), and the
   numbered follow-ons (Java usage/reset accounting; web commit-token introspection; the unifying `WorkspaceAdmin`
@@ -258,12 +258,12 @@ same six-point structural contract (identity, type, features, containment, order
 
 ## Conflict detection & merge
 
-- **[customizing-conflict-detection.md](customizing-conflict-detection.md)** — adapting conflict detection to
+- **[customizing-conflict-detection.md](customizing-conflict-detection.md)** — (**built**) adapting conflict detection to
   domain rules via a `FeatureConflictPolicy`: a *relaxed* order-insensitivity rule and a *stricter*
   keyed-uniqueness rule, the latter enforced in two venues (the client merge-time pair rule and the server-side
   `KeyedUniquenessConstraint` over materialized state), the metamodel-derived policy, and the unified sync wiring.
   · [rendered one-page version](rendered/customizing-conflict-detection.html) · [live ↗](https://claude.ai/code/artifact/b314a262-278e-4284-b9bc-0db7d4b98b9f)
-- **[reservation-conflict-detection.md](reservation-conflict-detection.md)** — an alternative detection *engine*
+- **[reservation-conflict-detection.md](reservation-conflict-detection.md)** — (**built**) an alternative detection *engine*
   (EMFStore's reservation-map idea): find conflicts by intersecting operation footprints instead of pairwise
   comparison, with the two domain rules expressed as reservation granularity, an O(n) inverted-index candidate
   finder, and an exhaustive oracle proving it bit-identical to the pairwise strategy — now wired into the sync
@@ -273,7 +273,7 @@ same six-point structural contract (identity, type, features, containment, order
   · *"Reservation" here* = a **conflict-detection footprint** (what state an operation claims); distinct from the
   **quota reservations** below (the fleet server's two-phase reserve→confirm/cancel accounting) — same word, two
   unrelated subsystems (`conflict` vs `quota`).
-- **[the-conflict-inbox.md](the-conflict-inbox.md)** — *The conflict inbox.* What a client hands back when an
+- **[the-conflict-inbox.md](the-conflict-inbox.md)** — *The conflict inbox.* (**built**) What a client hands back when an
   update cannot merge cleanly, and the UI-free layer under the Workbench's
   [Merge Wizard](vellum-rcp-merge-wizard.md). Why hard and soft are not two intensities of one thing — soft
   conflicts are *already auto-merged* by the time you see them, so asking about them is asking a question with no
@@ -286,13 +286,13 @@ same six-point structural contract (identity, type, features, containment, order
   but can only answer it with one rule for the whole merge, and **an inbox of one decision cannot demonstrate a
   per-element choice**.
 - **[join-merge-policy-seam.md](join-merge-policy-seam.md)** — *The `JoinMergePolicy` seam
-  (CvRDT-on-selected-features).* An opt-in, per-feature convergent-merge policy that resolves selected features by a
+  (CvRDT-on-selected-features).* (**partly built**) An opt-in, per-feature convergent-merge policy that resolves selected features by a
   join (CvRDT semilattice) instead of flagging a conflict — the auto-resolution complement to the detection engines
   above.
 
 ## Persistence, versioning & history
 
-- **[adding-a-backend-database.md](adding-a-backend-database.md)** — *Adding a backend database.* What it
+- **[adding-a-backend-database.md](adding-a-backend-database.md)** — *Adding a backend database.* (**partly built**) What it
   actually costs to support another SQL engine, written while answering "could we use SQLite?". The first
   question is never durability but **which profile** — the fleet coordinator's per-project `SELECT … FOR UPDATE`
   row lock is what lets different projects commit in parallel, so an engine with a database-wide write lock does
@@ -306,7 +306,7 @@ same six-point structural contract (identity, type, features, containment, order
   blockers, one of them the *prescribed* portable spelling, since **every portable spelling is portable across
   the engines it was measured on**), why `BYTEA` works there by accident, and why the durability premise should
   be measured before it is acted on.
-- **[the-durability-setting.md](the-durability-setting.md)** — *The durability setting.* One boolean out of 76,
+- **[the-durability-setting.md](the-durability-setting.md)** — *The durability setting.* (**built**) One boolean out of 76,
   and why it behaves unlike the rest: **it changes a guarantee rather than a behaviour**, so a node with it on
   and one with it off are indistinguishable — same throughput, metrics and tests — until a machine loses
   power. Every design choice follows from having to make an invisible setting legible by other means. Covers why
@@ -322,7 +322,7 @@ same six-point structural contract (identity, type, features, containment, order
   it — derived from the URL the node actually opened rather than from the setting, because **a report that
   alters what it reports is not a report** and a banner that re-read the key could announce a setting that never
   took effect.
-- **[the-config-schema-fallback.md](the-config-schema-fallback.md)** — *The config schema fallback.* The remedy
+- **[the-config-schema-fallback.md](the-config-schema-fallback.md)** — *The config schema fallback.* (**not built**) The remedy
   the default note left owed: let `Config` fall back to `ConfigSchema` so a default is stated once. Opens by
   noting **it already exists** — `MutableConfig.entries()` resolves a mutable key's effective value as
   `find(key).orElse(k.defaultValue())`, so the repository already believes the schema default is the value a key
@@ -338,7 +338,7 @@ same six-point structural contract (identity, type, features, containment, order
   been wrong for long enough stops being a documentation bug and becomes a data format**. Ends with the three
   kinds of default that share one word — documented, literal and *live* — and why the fallback must unify the
   first two and never touch the third.
-- **[the-durability-default.md](the-durability-default.md)** — *The durability default.* Why
+- **[the-durability-default.md](the-durability-default.md)** — *The durability default.* (**not built**) Why
   `vellum.db.force-writes` defaults to `false`, tested against the other 72 defaults in this schema. Opens with
   a finding: **the default is written down twice and only one copy runs** — `Config.getBoolean(key, fallback)`
   never consults the schema, so `ConfigKey`'s default is documentation and the effective default is the literal
@@ -354,7 +354,7 @@ same six-point structural contract (identity, type, features, containment, order
   for a different reason is what makes a safe `auto` possible: **you cannot safely degrade until you can
   announce that you degraded**. Ends with what changing a default actually cost the one time it happened here —
   documentation, not latency.
-- **[the-storage-durability-spi.md](the-storage-durability-spi.md)** — *The storage-durability SPI.* The seam
+- **[the-storage-durability-spi.md](the-storage-durability-spi.md)** — *The storage-durability SPI.* (**built**) The seam
   the forcing filesystem plugs into, and the part that outlives the mechanism. It exists to protect a
   portability claim nothing else was guarding — adding one H2 import to `repository-server` would have broken no
   build and failed no test, because **a dependency is the quietest place for an architectural commitment to
@@ -369,7 +369,7 @@ same six-point structural contract (identity, type, features, containment, order
   only, so it reaches production by construction); why there is deliberately no durability *level*; and **an
   edge the current design gets wrong** — `force-writes=true` against PostgreSQL refuses to start, because
   `supports` conflates "nothing can do this" with "the engine already does it".
-- **[the-forcing-filesystem.md](the-forcing-filesystem.md)** — *The forcing filesystem.* Making a database
+- **[the-forcing-filesystem.md](the-forcing-filesystem.md)** — *The forcing filesystem.* (**built**) Making a database
   durable from underneath, after the measurement that H2 issues no `fsync` while committing. A `FilePath` layer
   sees bytes at offsets, not transactions, so **the only policy expressible at that seam is fsync after every
   write** — and the tempting inference that this trivially solves durability is wrong: forcing makes every
@@ -383,7 +383,7 @@ same six-point structural contract (identity, type, features, containment, order
   for the same guarantee) and why group commit is not available at this seam; what shipping one costs — a
   JVM-wide static registry, a second mandatory URL token wanting the same guard `WRITE_DELAY=0` has; and what
   it still does not buy, since a model that proves loss cannot certify its absence.
-- **[resolving-a-version.md](resolving-a-version.md)** — *Resolving a version.* How a stored version becomes a
+- **[resolving-a-version.md](resolving-a-version.md)** — *Resolving a version.* (**built**) How a stored version becomes a
   project state, and the design layer under the [snapshot-cache operator guide](../snapshot-cache.md). Separates
   the **two costs inside one `resolve`** — the walk back to the nearest snapshot, and the replay forward — which
   grow with the same number and are relieved by different levers, so a deep replay gets nothing from a bigger
@@ -399,16 +399,16 @@ same six-point structural contract (identity, type, features, containment, order
   low hit ratio has two causes with opposite remedies**, so the ratio is a symptom and the reuse-distance
   profiler is the diagnosis; why snapshot cadence is safe to get wrong when a re-baseline is not; and why
   `resolve` holds its read lock across the whole ancestor walk rather than per hop.
-- **[persistence-and-fleet-coordination.md](persistence-and-fleet-coordination.md)** — the commit write path,
+- **[persistence-and-fleet-coordination.md](persistence-and-fleet-coordination.md)** — (**built**) the commit write path,
   fleet coordination, and the checkout read path. (Home of the *other* "reservation": **quota reservations** —
   the two-phase reserve→confirm/cancel that keeps concurrent commits from overrunning a limit — unrelated to the
   conflict-detection reservations above.)
   · [rendered one-page version](rendered/persistence-and-fleet-coordination.html) · [live ↗](https://claude.ai/code/artifact/dc82d92e-0fbb-40c0-838e-ca491ca4e519)
-- **[version-format-migration.md](version-format-migration.md)** — how a stored version/snapshot blob's on-disk
+- **[version-format-migration.md](version-format-migration.md)** — (**built**) how a stored version/snapshot blob's on-disk
   format is versioned (Java-serialization → binary FORMAT_1 → FORMAT_2 + CRC32), how `decode` dispatches and
   fails closed, the golden format-lock, the readers-first flip, and the two migration paths (eager `reencode`,
   lazy opt-in reencode-on-read) that upgrade a store without ever forcing a rewrite before a read.
-- **[attachments-and-blob-storage.md](attachments-and-blob-storage.md)** — *Attachments and blob storage.* An
+- **[attachments-and-blob-storage.md](attachments-and-blob-storage.md)** — *Attachments and blob storage.* (**built**) An
   attachment is two things kept deliberately apart — a versioned `File` node carrying a hash, and the bytes in a
   separate content-addressed store — and almost everything else falls out of that split: lean change packages,
   free deduplication, attachments that branch and merge with no special case, and a cached blob that can never go
@@ -420,7 +420,7 @@ same six-point structural contract (identity, type, features, containment, order
   unions across *all* retained versions so history never finds a dangling attachment; why removing an attachment
   correctly does not free space; the narrow shape a file conflict is allowed to be; and streaming on both ends,
   where a torn upload leaves a temp file rather than a corrupt blob under a name claiming to be its hash.
-- **[branching-and-tagging.md](branching-and-tagging.md)** — *Branching and tagging.* A branch is a named line of
+- **[branching-and-tagging.md](branching-and-tagging.md)** — *Branching and tagging.* (**built**) A branch is a named line of
   versions with a mutable head and a tag is a movable label; what is not small is what a second branch does to a
   **client**. Covers why the default branch is interop rather than a preference — disagreeing produces a 404 on
   every read of a project that plainly exists, plus an event filter that silently matches nothing, and four sites
@@ -432,8 +432,7 @@ same six-point structural contract (identity, type, features, containment, order
   confirmations; tags as labels rather than governance, and the durability story that was not one — a release tag
   that vanished when its node bounced, the third store found behind a promise like that, and the check derived
   from the tree that finds them all; and what is absent, since branches are never deleted.
-- **[detecting-model-drift.md](detecting-model-drift.md)** — *Detecting model drift* (**built: options B and
-  C**, status dated in the note). EMFStore checksums a client's project state against the server's after
+- **[detecting-model-drift.md](detecting-model-drift.md)** — *Detecting model drift* (**built** — options B and C, status dated in the note). EMFStore checksums a client's project state against the server's after
   an update; Vellum has no equivalent, and this says precisely what it has instead. The gap is narrow and real:
   the commit validator checks **the package against the base**, not the client's own model, so a client whose
   state silently diverged but still emits *applicable* operations commits and propagates the divergence. The
@@ -452,7 +451,7 @@ same six-point structural contract (identity, type, features, containment, order
   empty** — "cannot compute a digest" and "digests to nothing" must not arrive as the same value — and an
   upgraded old blob gains the format without gaining a digest, because recomputing one now and storing it as
   though it were taken at capture is the one claim a drift detector must not make about itself.
-- **[the-browser-digest.md](the-browser-digest.md)** — *The browser digest* (**built: the obligation is met**).
+- **[the-browser-digest.md](the-browser-digest.md)** — *The browser digest* (**built** — the obligation is met).
   The one sentence the
   drift note left unsatisfied — *the transpiled engine must produce the identical digest* — decomposed into the
   two problems it actually is, and then both of them measured. The visible half is the missing hash, and it had
@@ -544,7 +543,7 @@ same six-point structural contract (identity, type, features, containment, order
   engine-soak needed a change to the seed *model* rather than to the probabilities, and the soak then overturned a
   measurement the base run had settled: see the torture-tiers note for both, and for the keyed-map scrub that
   looked like unfalsifiable code over 19 scenarios and was named by three of the next forty.
-- **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* The central fact is that **a diff
+- **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* (**built**) The central fact is that **a diff
   here is not computed, it is read**: the store holds operations rather than successive snapshots, so the
   difference between two versions already exists and asking what changed is a fetch. Covers what that buys — a
   compare is a read of a span, a move stays a move rather than becoming a delete plus an add, and attribution
@@ -556,12 +555,12 @@ same six-point structural contract (identity, type, features, containment, order
   staleness window rather than closing it; the version-graph geometry kept as a pure reduction outside the paint
   callbacks, so every row draws independently and the layout is testable without a display; why the inspector
   shows both a semantic rendering and the raw wire bytes; and why a history export carries its own metamodel.
-- **[history-audit-projection.md](history-audit-projection.md)** — a history/audit read-model projection (a
+- **[history-audit-projection.md](history-audit-projection.md)** — (**not built**) a history/audit read-model projection (a
   first CQRS query side).
 
 ## Real-time & presence
 
-- **[realtime-collaboration.md](realtime-collaboration.md)** — *What is live, and what is not.* The two notes
+- **[realtime-collaboration.md](realtime-collaboration.md)** — *What is live, and what is not.* (**built**) The two notes
   below cover a channel each; this covers how they compose and the boundary they jointly define. **This is not
   live co-editing** — the authoritative path is commit, merge, version, and everything real-time is awareness
   around it; the opt-in convergent-merge policy is a *merge* policy at reconcile time, not a live transport.
@@ -577,9 +576,9 @@ same six-point structural contract (identity, type, features, containment, order
   the first channel here for which losing a frame is not free; what that overlay actually *shows* in a tree editor,
   and the premise about needing a different editor that nearly left the best part of it unbuilt; and why the other
   two are safe to lose because pull stays authoritative.
-- **[realtime-pubsub-notifications.md](realtime-pubsub-notifications.md)** — real-time pub/sub for
+- **[realtime-pubsub-notifications.md](realtime-pubsub-notifications.md)** — (**partly built**) real-time pub/sub for
   version-event delivery (the fan-out behind auto-update).
-- **[read-only-model-followers.md](read-only-model-followers.md)** — serving high-volume, near-realtime reads of a
+- **[read-only-model-followers.md](read-only-model-followers.md)** — (**built**) serving high-volume, near-realtime reads of a
   model without the CQRS projection: check out once and tail the deltas. The cost model, the per-node follower
   ceilings (a thread *and* a shedder permit per open event stream), the lock-vs-snapshot choice for serving reads,
   and why pull staying authoritative is what makes a dropped stream a non-event. Ends with the caching decision,
@@ -587,8 +586,7 @@ same six-point structural contract (identity, type, features, containment, order
   ~93 µs per operation and the option set earns its keep; without one, 0.4–0.7 µs, and a single live projection is
   the whole answer. Runnable companion: `ModelFollower` / `ReadOnlyFollowerTour` in `vellum-sdk-emf-sample`, with
   `TypicalModelCostBenchmark` and `BufferedProjectionCeilingBenchmark -Dshape=` behind that split.
-- **[projection-cache-reference-implementations.md](projection-cache-reference-implementations.md)** — *built,
-  phases 1–6.* How those caching patterns became code an adopter depends on rather than reimplements: one seam,
+- **[projection-cache-reference-implementations.md](projection-cache-reference-implementations.md)** — (**built** — phases 1–6) How those caching patterns became code an adopter depends on rather than reimplements: one seam,
   `ProjectionCache<T>` in `clientkit.projection`, with a conformance contract in the testkit and the
   rebuild-and-compare oracle (`RebuildingProjectionCache`) it checks against — the deliverable that matters,
   because the stateful options can diverge from the replica silently. The note recommended two implementations
@@ -598,39 +596,39 @@ same six-point structural contract (identity, type, features, containment, order
   reason for not building D+F was wrong three times before anyone checked it against the page, and the swap
   hazard that turned out to be the real difficulty; and three audits — cards against code, the options against
   each other (which found a missing single-flight in shipped option C), and the note against the code.
-- **[presence-websocket-channel.md](presence-websocket-channel.md)** — the server-side WebSocket channel for
+- **[presence-websocket-channel.md](presence-websocket-channel.md)** — (**built**) the server-side WebSocket channel for
   presence: the READ-gated endpoint, the hub/relay, and the per-element/character location frames behind the
   "also here" co-editing decoration.
 
 ## Modeling & project structure
 
-- **[reserved-structure-metamodel.md](reserved-structure-metamodel.md)** — naming & hierarchy for models within
+- **[reserved-structure-metamodel.md](reserved-structure-metamodel.md)** — (**built**) naming & hierarchy for models within
   a project (the reserved directory-like structure over the neutral graph).
   · [rendered one-page version](rendered/reserved-structure-metamodel.html) · [live ↗](https://claude.ai/code/artifact/67819873-a151-4531-9d52-d6c2b611ee83)
-- **[partition-scoped-reads.md](partition-scoped-reads.md)** — §14.4 against the build: every type partitioning
+- **[partition-scoped-reads.md](partition-scoped-reads.md)** — (**partly built**) §14.4 against the build: every type partitioning
   names exists and no read reaches one, so this is the ask written down — what is built, what is not, and the
   order the four remaining steps have to arrive in. Includes the consumer's measurement that asks for it, the
   skew and index-cost measurements it said step 1 was waiting on, the decision rule that settles the whole
   feature from one number (a dominant partition of share `s` caps the saving at `1/s²`), and the consumer's
   answers to it — 0.029% and 11,090 effective partitions, which overturns this note's own worst row, and a
   fan-out of 3 everywhere but the model root, whose partition points at all 21,828 of the others.
-- **[addressable-partition-membership.md](addressable-partition-membership.md)** — the design for step 1 of that
+- **[addressable-partition-membership.md](addressable-partition-membership.md)** — (**built**) the design for step 1 of that
   note: a fifth `int[]` in the snapshot index holding each element's partition-root slot, FORMAT_5, and the two
   ways it would go silently wrong (a stale declaration, and ADR 0017's copy-forward reusing bytes for an element
   whose partition moved because an edge elsewhere did).
 
 ## Keeping these notes honest
 
-- **[design-note-audit-ledger.md](design-note-audit-ledger.md)** — which notes have been read against the code,
+- **[design-note-audit-ledger.md](design-note-audit-ledger.md)** — (**reference**) which notes have been read against the code,
   what each audit found, and what is still unaudited. Nothing compiles a design note, so drift is silent; this
   is the record that makes auditing a schedule rather than a suspicion.
 
-- **[proving-a-test-earns-its-place.md](proving-a-test-earns-its-place.md)** — the method behind the two documents
+- **[proving-a-test-earns-its-place.md](proving-a-test-earns-its-place.md)** — (**reference**) the method behind the two documents
   below: falsification as the primary instrument, the vacuity failure mode it does not catch, the metrics that
   make a green legible (two-way tallies, reconciled totals, distributions, clocks and exit codes), and the
   structural properties that make a suite hard to fool. Written for developers adding or reviewing a test here.
 
-- **[the-falsification-manifest.md](the-falsification-manifest.md)** — the *machinery* under the practice above:
+- **[the-falsification-manifest.md](the-falsification-manifest.md)** — (**built**) the *machinery* under the practice above:
   a tab-separated file of proven injections, one row per falsification, that a tool can replay so "we watched
   this fail" survives the afternoon it was true. Covers what a row is and why the last column — the date the
   replay last passed — is the point of the file; why a replay reports three outcomes rather than two, since a
@@ -640,7 +638,7 @@ same six-point structural contract (identity, type, features, containment, order
   forever — and the test for whether it earns them; and the skip rule, the one place in the apparatus where
   being wrong produces silence rather than a failure, which is why it is checked directly rather than trusted.
 
-- **[testing-the-apparatus.md](testing-the-apparatus.md)** — the same question one layer out: the falsification
+- **[testing-the-apparatus.md](testing-the-apparatus.md)** — (**partly built**) the same question one layer out: the falsification
   harness, the scans that pick what to probe, the doc guards, the freshness gates and the CI commands that invoke
   them are untested code whose output is a verdict about correctness. Records the classes of wrong verdict this
   repository's apparatus actually produced — the experiment that did not run, the detector that consumed its own
@@ -651,7 +649,7 @@ same six-point structural contract (identity, type, features, containment, order
   reports none. Five are populated by instances from one fortnight; the last two were found in the note's own
   earlier table while that table was being written, which is the section's most useful result about itself.
 
-- **[finding-retention-defects.md](finding-retention-defects.md)** — a third failure class, from the
+- **[finding-retention-defects.md](finding-retention-defects.md)** — (**partly built**) a third failure class, from the
   out-of-memory failure that a 44,400-file import produced: a check that *could* fail, did its job, and whose
   **subject did not contain the property**. The suite exercised the leaking path on every commit of every run
   and never failed, because a token store that retains whole projects satisfies "which version did this token
@@ -662,7 +660,7 @@ same six-point structural contract (identity, type, features, containment, order
   with it (a hand-written forbidden set, the decay mode this repo has documented three times) and a live
   recurrence found while writing: a dialect tier reporting PASS with all five tests skipped.
 
-- **[the-testing-vocabulary.md](the-testing-vocabulary.md)** — the names this apparatus coined, and the failure
+- **[the-testing-vocabulary.md](the-testing-vocabulary.md)** — (**reference**) the names this apparatus coined, and the failure
   each one was coined for. *Seam, probe, canary, anchor, oracle, harness, fixture, corpus floor, anti-vacuity,
   positive witness, facet control, falsification, the skip rule, contract and TCK, double, twin, drift guard,
   freshness guard, substrate ladder, shrink, scrub, closure, cross-order, span, soak, tier, actor, fault axes,
@@ -674,24 +672,24 @@ same six-point structural contract (identity, type, features, containment, order
   that this tree does not use (*unasserted workload*, *closure guard*). Vocabulary, not coverage: it points at
   the three notes below rather than restating them.
 
-- **[verification-map.md](verification-map.md)** — the complete verification surface in one table: what CI runs on
+- **[verification-map.md](verification-map.md)** — (**reference**) the complete verification surface in one table: what CI runs on
   every PR, what is gated behind a system property, an environment variable or a Maven profile (with the exact
   invocation for each), and what substantial tiers — the RCP workbench suite, every live-server browser exercise,
   the merge-parity gates — run only when a person chooses to run them. Written because "the build is green" and
   "the system is verified" were easy to confuse, and nothing in the tree distinguished them.
 
-- **[tour-scene-browser-matrix.md](tour-scene-browser-matrix.md)** — the same question asked by *scenario* rather
+- **[tour-scene-browser-matrix.md](tour-scene-browser-matrix.md)** — (**reference**) the same question asked by *scenario* rather
   than by API: one row per Java tour scene, and whether a browser user can do that thing. Every other coverage
   view here is organised by surface (which verb, which seam, which tier), and a scene can be undoable in a browser
   with every verb it needs present. The scene axis is guarded against the tours; the status column is a judgement.
 
 ## Package structure (decompositions)
 
-- **[server-package-structure.md](server-package-structure.md)** — how the `server` package was decomposed
+- **[server-package-structure.md](server-package-structure.md)** — (**built**) how the `server` package was decomposed
   from a 72-file catch-all into a six-file service facade over eight cohesive sub-packages
   (`quota`, `persistence`, `commit`, `codec`, `lock`, `snapshot`, `resolver`, `tag`), the rule for what stays
   at the top level, and how the two-way persistence coupling is kept as explicit back-imports.
-- **[transport-package-structure.md](transport-package-structure.md)** — the sibling decomposition: how
+- **[transport-package-structure.md](transport-package-structure.md)** — (**built**) the sibling decomposition: how
   `transport` was split by protocol binding into a nine-file shared wire core over `http`, `jetty`, and
   `hessian` (each sub-split by role where a module cut runs through it), the `top ← http ← jetty ← hessian`
   dependency DAG, the `ServerExchange` provider seam including its optional `detach()`, and why the Hessian
@@ -699,14 +697,14 @@ same six-point structural contract (identity, type, features, containment, order
   reachability ledger — which of its classes a launched node actually runs — and what happened when writing that
   down turned an invisible gap into one somebody could read: the hybrid streaming dialect was adopted, and two
   of the claims in this note had to be deleted because they had stopped being true.
-- **[low-bandwidth-transport.md](low-bandwidth-transport.md)** — what a slow, high-latency link actually
+- **[low-bandwidth-transport.md](low-bandwidth-transport.md)** — (**built**) what a slow, high-latency link actually
   charges, measured on real payloads rather than argued: round trips (already pinned as protocol invariants),
   connection reuse (already HTTP/2 with the Hessian port sharing the pool), and bytes, which nothing addressed.
   A 200-operation change package is 29,668 bytes of JSON and 1,177 gzipped, so gzipped JSON beats *uncompressed*
   Hessian six times over and compression dominates the transport choice. Records the gzip implementation on the
   JSON port, why the event stream is excluded for flushing rather than chunking, and why the request-size
   ceiling had to move underneath the decompressor before any of it was safe.
-- **[admin-package-structure.md](admin-package-structure.md)** — the third decomposition: how `admin` was
+- **[admin-package-structure.md](admin-package-structure.md)** — (**built**) the third decomposition: how `admin` was
   split from a 39-file catch-all into a three-file control surface over six operator subsystems (`audit`,
   `retention`, `job`, `health`, `event`, `tenant`), why `audit` was extracted first as the dependency hub, and
   the three package-private test seams whose white-box tests moved with the code.
@@ -714,7 +712,7 @@ same six-point structural contract (identity, type, features, containment, order
 ## Operations & readiness
 
 - **[what-access-control-protects.md](what-access-control-protects.md)** — *What access control protects — and what
-  it cannot.* The design half of [authentication-and-access-control.md](../authentication-and-access-control.md),
+  it cannot.* (**built**) The design half of [authentication-and-access-control.md](../authentication-and-access-control.md),
   which covers the providers, recipes and postures. Here: why the vocabulary is deliberately three cumulative
   levels with no negative grants or per-verb exceptions, since an unreadable permission system is one nobody can
   audit; and the consequence an offline-first platform cannot avoid — **enforcement granularity is not transport
@@ -726,7 +724,7 @@ same six-point structural contract (identity, type, features, containment, order
   reach clients as stale-base rejections; the three correct enforcement patterns in the secured facade and the
   fourth case nothing distinguishes them from; why model-level permissions are proposed rather than built, and the
   shape worth copying — **widen the subject, not the vocabulary**; and why the operator tier is kept separate.
-- **[the-operator-surface.md](the-operator-surface.md)** — *The operator surface.*
+- **[the-operator-surface.md](the-operator-surface.md)** — *The operator surface.* (**built**)
   [Admin control](../admin-control.md) documents the commands, the CLI and the routes; this is the shape
   underneath, and the failure mode an operator control is uniquely exposed to — **nobody exercises it until the
   day it matters**. Covers one API with thin bindings, so a command means the same thing however it is invoked;
@@ -740,7 +738,7 @@ same six-point structural contract (identity, type, features, containment, order
   the two things a split composition root would silently lose — an admin surface reconciling a *copy* of the
   quotas the commit path enforces, and a drain that gates nothing.
 - **[client-diagnostics-and-metrics.md](client-diagnostics-and-metrics.md)** — *Client diagnostics and
-  metrics* (**§6 steps 1–5 built**; automatic upload argued against and not built). What a Vellum client can tell an application, a
+  metrics* (**built** — §6 steps 1–5; automatic upload argued against and not built). What a Vellum client can tell an application, a
   developer and a support engineer when something goes wrong — and the two facts that decide the shape:
   `repository-client` and `repository-clientkit` contain **no logging and no counters at all**, and the
   diagnostics that do exist (`clientkit/diag`'s Sync Trace and export bundle, built for the Workbench's
@@ -753,7 +751,7 @@ same six-point structural contract (identity, type, features, containment, order
   and never the form; that a capture which throws destroys the failure it was capturing; and that *nobody was
   looking* must stay distinguishable from *nothing went wrong*.
 - **[client-progress-and-cancellation.md](client-progress-and-cancellation.md)** — *Client progress and
-  cancellation* (**§6 all five steps built; §6a–§6e written after each one**). What a user sees while a long
+  cancellation* (**built** — §6 all five steps; §6a–§6e written after each one). What a user sees while a long
   client action runs, and what they can do about it. Opens with the fact that reframes the question: the
   Workbench's Commit, Update and Sync handlers called through **on the UI thread**, so a slow sync did not draw
   a bad progress bar — it froze the workbench, and a monitor threaded into a call that still blocks the event
@@ -772,9 +770,9 @@ same six-point structural contract (identity, type, features, containment, order
   own workers. The browser (§6g) takes the design and **refuses the type**: an `AbortSignal`, because the
   platform has one and it composes, with the safe point's words carried on the error and checked character for
   character against the Java enum — §5's rule about a second vocabulary, applied to types.
-- **[admin-operator-ui.md](admin-operator-ui.md)** — the operator UI over the admin control surface (see also
+- **[admin-operator-ui.md](admin-operator-ui.md)** — (**partly built**) the operator UI over the admin control surface (see also
   [`../admin-control.md`](../admin-control.md)).
-- **[configuration.md](configuration.md)** — *Configuration.* [The reference](../config-reference.md) lists the
+- **[configuration.md](configuration.md)** — *Configuration.* (**built**) [The reference](../config-reference.md) lists the
   keys; this is the machinery around them, and **the two ways a setting can exist without working** — both of
   which this repository shipped and then caught. The key table is *generated* from a schema and pinned by
   containment, so a key added and never documented fails the build (which is exactly what happened when browser
@@ -789,7 +787,7 @@ same six-point structural contract (identity, type, features, containment, order
   anyway; and the drift pin that located its document by a fixed relative path and **skipped** when it could not
   find it, so a moved file turned the guard off silently — **a pin that cannot find what it pins is not a passing
   pin**.
-- **[quotas-and-tenancy.md](quotas-and-tenancy.md)** — *Quotas and tenancy.* Three mechanisms refuse work and get
+- **[quotas-and-tenancy.md](quotas-and-tenancy.md)** — *Quotas and tenancy.* (**built**) Three mechanisms refuse work and get
   confused for one another because all three produce a rejection: the rate limiter counts requests, the load
   shedder reads node state, and **only a quota weighs what a commit contains** — so one commit carrying a thousand
   edits is one request and a thousand units of budget. Lays out the seven scopes and what each keys on, including
@@ -803,7 +801,7 @@ same six-point structural contract (identity, type, features, containment, order
   scope, since the remedy differs and a status code cannot carry it; and why **the tenant is two different
   things** — a quota subject and a lifecycle object — meeting at the one point where suspension must be enforced
   rather than merely recorded.
-- **[server-topologies.md](server-topologies.md)** — *Server topologies.* The step between
+- **[server-topologies.md](server-topologies.md)** — *Server topologies.* (**reference**) The step between
   [deployment.md](../deployment.md) (the artifacts) and [sizing and tuning](deployment-sizing-and-tuning.md) (the
   dials): **what shapes a deployment can take, and what each gives up.** Four shapes — in-process, local server,
   single node, fleet — which are not a ladder from worse to better; what an in-process service lacks is precisely
@@ -815,9 +813,9 @@ same six-point structural contract (identity, type, features, containment, order
   shared, and why that uniformity is what later let one check ask every seam whether it survives a restart; and
   the sizing mistake the shape invites — **adding nodes buys availability, not commit capacity**, because all
   nodes serialise on the same per-project row.
-- **[production-readiness.md](production-readiness.md)** — production-readiness assessment, with the tracked
+- **[production-readiness.md](production-readiness.md)** — (**built**) production-readiness assessment, with the tracked
   backlog in **[production-readiness-checklist.md](production-readiness-checklist.md)**.
-- **[deployment-sizing-and-tuning.md](deployment-sizing-and-tuning.md)** — *Sizing and tuning a deployment.* The
+- **[deployment-sizing-and-tuning.md](deployment-sizing-and-tuning.md)** — *Sizing and tuning a deployment.* (**reference**) The
   operator-facing rules the benchmark suite produced: size the connection pool strictly above the concurrent
   writer count (demand tracks writers and nothing else — not pool size, fleet width, model size, package size or
   network distance); monitor peak-in-use rather than pool errors, because there is a band with zero errors and
@@ -827,7 +825,7 @@ same six-point structural contract (identity, type, features, containment, order
   measurements stay in the benchmarks it cites, and
   [`SizingGuideTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/SizingGuideTest.java)
   fails the build when the few values it does quote stop matching their source.
-- **[errors-across-the-worker.md](errors-across-the-worker.md)** — *Errors across the worker boundary.* Every
+- **[errors-across-the-worker.md](errors-across-the-worker.md)** — *Errors across the worker boundary.* (**built**) Every
   workspace verb in the browser runs in a Web Worker, and `postMessage` structured-clones its payload, so an
   error used to arrive on the main thread as a bare `Error`: every `instanceof` false, every field the class
   carried gone. Covers why nothing caught it — the locked-path tests drive the host in-process, where the object
@@ -835,7 +833,7 @@ same six-point structural contract (identity, type, features, containment, order
   `WorkspaceBusyError`'s own documentation that was really an admission, what the wire form carries now
   (including the correlation id, which is what lets a browser error report be joined to a server trace), and why
   the mapping is a registry table rather than a chain of checks.
-- **[sync-and-rebase.md](sync-and-rebase.md)** — *Sync, and the rebase loop.* Pushing to a server someone else is
+- **[sync-and-rebase.md](sync-and-rebase.md)** — *Sync, and the rebase loop.* (**built**) Pushing to a server someone else is
   writing to is one loop with four decisions; the waiting is in the note below and the disagreement is in the
   conflict inbox, so this covers the two where a reasonable implementation is wrong in ways nothing reports.
   What a rebase actually does — rewind, apply incoming, re-apply kept, with rejected operations dropping
@@ -849,7 +847,7 @@ same six-point structural contract (identity, type, features, containment, order
   retrying them turns a clear failure into a timeout. Ends with the three policies and their three different
   owners, and why *rejected* and *invalid* must stay distinct — one is "try again", the other is "this will never
   work".
-- **[sync-retry-backoff.md](sync-retry-backoff.md)** — *How a Vellum client waits.* `SyncRetry`, the waiting
+- **[sync-retry-backoff.md](sync-retry-backoff.md)** — *How a Vellum client waits.* (**built**) `SyncRetry`, the waiting
   policy for a refused sync, and why it belongs in the SDK rather than in every adopter's retry loop: all three
   of its decisions were made badly in the benchmark suite first, and the wrong answers read as findings about
   the system rather than about the harness. Holds the measurements — a no-wait loop reporting 98 of 100 clients
@@ -857,7 +855,7 @@ same six-point structural contract (identity, type, features, containment, order
   a deadline set below honest waiting reporting a system limit that was its own — plus why a holder's remaining
   lease is a ceiling and never a delay, what the give-up report's two numbers distinguish, and how to pick a
   deadline for an interactive save against a background agent.
-- **[browser-locked-sync.md](browser-locked-sync.md)** — *Locked sync in the browser.* `WorkspaceHost.syncLocked`
+- **[browser-locked-sync.md](browser-locked-sync.md)** — *Locked sync in the browser.* (**built**) `WorkspaceHost.syncLocked`
   and the gap it closes: the facade's ordinary `sync` runs update and commit as two separate worker RPC calls, so
   a peer can land a commit between them and the pair is not atomic even locally. Covers when to reach for it
   rather than `commitWithRebase` (which stays the default, because committing first is what makes crash recovery
@@ -865,7 +863,7 @@ same six-point structural contract (identity, type, features, containment, order
   the worker-boundary fix that makes `instanceof` work on an error thrown in the worker, and the backoff the
   optimistic loop grew. Written for the application developer and the operator behind them.
 - **[the-workbench-sync-lock.md](the-workbench-sync-lock.md)** — *The workbench's Sync holds a lock on the
-  display thread.* The one remaining entry on `display-thread-transport-calls.txt` that a fix could remove, taken
+  display thread.* (**built**) The one remaining entry on `display-thread-transport-calls.txt` that a fix could remove, taken
   as far as it goes without taking the decision: why running it on a worker races editing and why hopping the
   apply back is ruled out by an invariant the kit already enforces, how the browser tier settled the same
   trade-off in the opposite direction and for a crash-recovery reason rather than a latency one, why the
@@ -873,7 +871,7 @@ same six-point structural contract (identity, type, features, containment, order
   not on, and the in-tree benchmark that runs both modes side by side. **Decided and implemented** — §9 records
   what was built, including the one thing the options did not anticipate. Carries its own correction too: the
   first version claimed the composition did not exist in Java, and it did.
-- **[lease-renewal.md](lease-renewal.md)** — *Lease renewal on the sync lock.* Why a lock a live client is still
+- **[lease-renewal.md](lease-renewal.md)** — *Lease renewal on the sync lock.* (**built**) Why a lock a live client is still
   using can expire underneath it, and what both clients now do about it. Covers the argument for a heartbeat
   rather than one extension at the end (by the end the lease is gone, and a lapsed lease is deliberately not
   renewable), the three conditions the server requires before it will extend a tenure, why the token id is
@@ -885,7 +883,7 @@ same six-point structural contract (identity, type, features, containment, order
 
 The reference Tier A frontend. This family has its own sub-index:
 
-- **[vellum-rcp-index.md](vellum-rcp-index.md)** — the specification index: the master
+- **[vellum-rcp-index.md](vellum-rcp-index.md)** — (**reference**) the specification index: the master
   [vellum-rcp-application.md](vellum-rcp-application.md) plus one drill-down per milestone (M0–M11 — scaffolding,
   EMF onboarding, local server + ACL, share/checkout, commit/update, merge wizard, history browser, file
   attachments, developer perspective, packaging & tests), and the standalone notes
@@ -895,9 +893,9 @@ The reference Tier A frontend. This family has its own sub-index:
 
 ## Specifications & references
 
-- **[vellum-offline-client.md](vellum-offline-client.md)** — *Specification: Vellum Offline Client.* The
+- **[vellum-offline-client.md](vellum-offline-client.md)** — *Specification: Vellum Offline Client.* (**built**) The
   offline-first client architecture (ADR 0006) the SDK notes build on.
-- **[the-pending-log.md](the-pending-log.md)** — *The pending log.* The durability seam under that
+- **[the-pending-log.md](the-pending-log.md)** — *The pending log.* (**built**) The durability seam under that
   specification: an offline client holds a base snapshot and a log of uncommitted operations, and keeping them
   apart is why a corrupt base is repairable without losing uncommitted work. Covers the contract, which is
   narrower than "it persists" — `append` is durable before it returns, and `readAll` must **drop a torn trailing
@@ -909,14 +907,14 @@ The reference Tier A frontend. This family has its own sub-index:
   power loss* are different claims; and the fact most worth carrying elsewhere — **the synchronous contract
   chooses the browser's storage**, since IndexedDB is async-only and cannot honour it, which is why the log is on
   OPFS, why the engine runs in a Worker, and why a refused second sync handle doubles as the single-writer check.
-- **[../EMFStore-NG-Specification.md](../EMFStore-NG-Specification.md)** — the master specification these notes
+- **[../EMFStore-NG-Specification.md](../EMFStore-NG-Specification.md)** — (**built**) the master specification these notes
   sit beside.
 - **[../adr/](../adr/)** — the architecture decision records the notes are the companion detail to.
 
 ## Testing
 
-- **[emfstore-test-harvest.md](emfstore-test-harvest.md)** — harvesting EMFStore's client test coverage.
-- **[benchmark-harness-failure-shapes.md](benchmark-harness-failure-shapes.md)** — *How a benchmark lies.* The
+- **[emfstore-test-harvest.md](emfstore-test-harvest.md)** — (**built**) harvesting EMFStore's client test coverage.
+- **[benchmark-harness-failure-shapes.md](benchmark-harness-failure-shapes.md)** — *How a benchmark lies.* (**reference**) The
   companion to [testing-the-apparatus.md](testing-the-apparatus.md), which catalogues the ways a test can be
   green and wrong; this does the same for a measurement that is reproducible, internally consistent, and
   describing the harness rather than the system. Eight shapes, each with the case that produced it and the wrong
@@ -925,7 +923,7 @@ The reference Tier A frontend. This family has its own sub-index:
   contradicting its own number, a substrate too fast to show the defect, and an assertion that does not check the
   thing the table shows. Of every wrong conclusion the performance suite produced, all were the harness and none
   was a defect in Vellum.
-- **[the-performance-harness.md](the-performance-harness.md)** — *The performance harness.* The companion the two
+- **[the-performance-harness.md](the-performance-harness.md)** — *The performance harness.* (**built**) The companion the two
   notes above did not cover: not the rules the benchmarks produced, nor the ways they lied, but **the suite
   itself**. The twenty-four classes and what each area measures; the three gates (`-Dvellum.bench=true` at ~6m30s,
   `-Dvellum.pg.url` for a real PostgreSQL, and one benchmark deliberately behind neither) plus the
@@ -938,7 +936,7 @@ The reference Tier A frontend. This family has its own sub-index:
   do — nothing is written anywhere, so there is no regression detection, the gate never runs in CI, and the suite's
   own index diagram has drifted five classes without anything noticing.
 - **[offline-torture-test-harness.md](offline-torture-test-harness.md)** — *An offline multi-user torture / stress
-  test harness* (built). A configurable, seed-deterministic harness that stresses the offline client and server across
+  test harness* (**built**). A configurable, seed-deterministic harness that stresses the offline client and server across
   eight axes (op-type variety, interleaving, offline↔online, divergence depth, merge policy, access patterns,
   crash/recovery, scale). **All four substrate tiers are realized** and run the *same* actors and scenario behind a
   one-interface `Backend` seam: **A** — in-process direct SDK (the default engine); **B** — EMF-driven, edits through a
@@ -951,7 +949,7 @@ The reference Tier A frontend. This family has its own sub-index:
   correctness bugs (delete-vs-reference integrity, value-vs-index fidelity, merge-commit invertibility, reference
   uniqueness, and a torn in-process read) — each at its source, with no OT and no CRDT.
   · [rendered one-page version](rendered/offline-torture-test-harness.html) · [live ↗](https://claude.ai/code/artifact/9f9b6f47-06c4-4bb4-8818-a0dd98327573)
-- **[the-torture-harness.md](the-torture-harness.md)** — *Using* the harness above, as opposed to the design note's
+- **[the-torture-harness.md](the-torture-harness.md)** — (**built**) *Using* the harness above, as opposed to the design note's
   record of how it was chosen: what a run consists of (a `ScenarioSpec` and a seed — and **a run is a pure function
   of that seed**, which is what makes a failure something you can hand to someone else); why there are two runners
   that cannot find the same bugs, since the deterministic scheduler runs one step at a time and therefore *cannot*
@@ -963,7 +961,7 @@ The reference Tier A frontend. This family has its own sub-index:
   that keep the faults honest (a fault a substrate cannot inject is a no-op that the tally reports, and a new axis
   at probability zero draws nothing so old seeds still replay); and how to get from a soak failure to something
   debuggable — take the seed, shrink at a fixed seed, read *which* layer fired, check the tally.
-- **[the-merge-parity-gates.md](the-merge-parity-gates.md)** — the gates that answer the one question nothing else
+- **[the-merge-parity-gates.md](the-merge-parity-gates.md)** — (**built**) the gates that answer the one question nothing else
   in the tree can: *is the engine users run in a browser the engine the reactor proved correct?* A transpile-level
   divergence is invisible to every Java test, which never sees the transpiled output, and to every browser unit
   suite, which runs against a fake. Covers why the gate has **two sides** and either alone proves nothing — the
@@ -977,7 +975,7 @@ The reference Tier A frontend. This family has its own sub-index:
   produce first, which is live for the first time now that something does compare text; and
   the diagonal nobody covers — no gate runs the corpus through the real TypeScript runtime and the real engine at
   once.
-- **[the-browser-torture-tiers.md](the-browser-torture-tiers.md)** — the built tiers behind the SPA design note
+- **[the-browser-torture-tiers.md](the-browser-torture-tiers.md)** — (**built**) the built tiers behind the SPA design note
   below: what each can see that no other can, and what the apparatus still does not do. The fact the whole
   exercise turns on (the SPA's engine **is** the Java engine, transpiled and parity-proven, so the job is
   torturing what wraps it — async stores, the worker boundary, Web Locks, the transport, multi-tab); engine-soak in Node
@@ -995,8 +993,7 @@ The reference Tier A frontend. This family has its own sub-index:
   list is a no-op that still reports as driven), and the **soak overturned a measurement the base run had
   settled** — a keyed-map delete scrub that changed no outcome across 19 scenarios, with it or without it, was
   named by three of the next forty. *A measurement over a workload is a claim about that workload.*
-- **[spa-offline-torture-test-harness.md](spa-offline-torture-test-harness.md)** — *Torturing the SPA client* (design
-  note + **the engine-soak tier spine built and green**, at [`vellum-client-web/torture/`](../../vellum-client-web/torture/)). How to
+- **[spa-offline-torture-test-harness.md](spa-offline-torture-test-harness.md)** — *Torturing the SPA client* (**built** — design note, and the engine-soak tier spine green, at [`vellum-client-web/torture/`](../../vellum-client-web/torture/)). How to
   apply the harness above to the **browser tier** of [ADR 0015](../adr/0015-vellum-in-the-browser-offline-first-spas.md).
   The reframing fact: the SPA's merge engine **is** the Java engine transpiled by J2CL (parity-proven by value on every
   runner, and by text on the first — see [the browser digest](the-browser-digest.md) §6), so

@@ -190,7 +190,7 @@
       <p>Packaging the client tiers into an embeddable SDK, and the <code>ModelMapper</code> seam (ADR 0008) that lets a metamodel — EMF, JSON-LD, plain JSON — project onto Vellum's operation-versioned core. All turn on the same six-point structural contract: identity, type, features, containment, ordering, metamodel id.</p>
       <div class="notes">
         <div class="note">
-          <div class="top"><span class="name"><a href="../choosing-a-change-recorder.md">Which recorder, and what each cannot do</a></span><span class="src">choosing-a-change-recorder.md</span> <span class="v built">built</span></div>
+          <div class="top"><span class="name"><a href="../choosing-a-change-recorder.md">Which recorder, and what each cannot do</a></span><span class="src">choosing-a-change-recorder.md</span></div>
           <p>The selection guide the four-backend reference does not try to be. One question decides it — does your code make every edit, or does somebody else's code edit your model too — and the rest is a table and the bounded limit of each recorder, including the JSON-LD ones, which are not <code>ChangeRecorder</code>s. States the two things commonly assumed backwards: recording needs no command framework, and <code>VellumCommandStack</code> is required of command stacks rather than of recording.</p>
         </div>
         <div class="note spot">
@@ -206,7 +206,7 @@
           framework&rsquo;s own absence.</p>
         </div>
         <div class="note spot">
-          <div class="top"><span class="name"><a href="../model-evolution.md">Model evolution</a></span><span class="src">model-evolution.md</span> <span class="v built">built</span></div>
+          <div class="top"><span class="name"><a href="../model-evolution.md">Model evolution</a></span><span class="src">model-evolution.md</span> <span class="v prop">partly built</span></div>
           <p>The sequel to the note above: what happens to stored models when the Ecore itself changes. Separates
           the three unrelated upgrades all called <em>migration</em> here; why the version stamp living inside the
           serialized bytes beats a side table that can disagree with the data it describes; and the seam that
@@ -323,7 +323,7 @@
       <h2>The write path, the store, the read model</h2>
       <div class="notes">
         <div class="note spot">
-          <div class="top"><span class="name"><a href="../adding-a-backend-database.md">Adding a backend database</a></span><span class="src">adding-a-backend-database.md</span> <span class="v built">built</span></div>
+          <div class="top"><span class="name"><a href="../adding-a-backend-database.md">Adding a backend database</a></span><span class="src">adding-a-backend-database.md</span> <span class="v prop">partly built</span></div>
           <p>What it costs to support another SQL engine, written while answering &ldquo;could we use
           SQLite?&rdquo;. The first question is never durability but <strong>which profile</strong>: the fleet
           coordinator's per-project <code>SELECT &hellip; FOR UPDATE</code> row lock is what lets different
@@ -353,7 +353,7 @@
           the setting &mdash; <strong>a report that alters what it reports is not a report</strong>.</p>
         </div>
         <div class="note spot">
-          <div class="top"><span class="name"><a href="../the-config-schema-fallback.md">The config schema fallback</a></span><span class="src">the-config-schema-fallback.md</span> <span class="v built">built</span></div>
+          <div class="top"><span class="name"><a href="../the-config-schema-fallback.md">The config schema fallback</a></span><span class="src">the-config-schema-fallback.md</span> <span class="v prop">not built</span></div>
           <p>The remedy the default note left owed: let <code>Config</code> fall back to
           <code>ConfigSchema</code> so a default is stated once. It <em>already exists</em> &mdash;
           <code>MutableConfig.entries()</code> resolves a mutable key that way, in the one place where the belief
@@ -368,7 +368,7 @@
           enough stops being a documentation bug and becomes a data format</strong>.</p>
         </div>
         <div class="note spot">
-          <div class="top"><span class="name"><a href="../the-durability-default.md">The durability default</a></span><span class="src">the-durability-default.md</span> <span class="v built">built</span></div>
+          <div class="top"><span class="name"><a href="../the-durability-default.md">The durability default</a></span><span class="src">the-durability-default.md</span> <span class="v prop">not built</span></div>
           <p>Why <code>vellum.db.force-writes</code> defaults to <code>false</code>, tested against the other 72
           defaults in this schema. Opens with a finding: <strong>the default is written down twice and only one
           copy runs</strong> &mdash; <code>Config.getBoolean(key, fallback)</code> never consults the schema, so
