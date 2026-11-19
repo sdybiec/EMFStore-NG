@@ -94,8 +94,13 @@ public final class ReleaseGate {
    */
   private static final String BAD_NUMBER = "0.9.9";
 
+  /**
+   * The target platform that still names this project's jars by coordinate: the IDE's. The build's own
+   * target file stopped carrying them when the workbench began taking them from the reactor
+   * ({@code repository-rcp/workbench-sdk-jars}); the IDE has no reactor and keeps the location.
+   */
   private static final String TARGET_FILE =
-      "repository-rcp/com.vellum.workbench.target/com.vellum.workbench.target.target";
+      "repository-rcp/com.vellum.workbench.target/com.vellum.workbench.ide.target";
 
   /** Directories a version surface never lives in, and that cost minutes to walk. */
   private static final Set<String> PRUNED = Set.of("target", "node_modules", "dist", ".git", "third-party");
@@ -232,6 +237,33 @@ public final class ReleaseGate {
       }
       if (!stated.equals(version)) {
         found.add(new Disagreement(TARGET_FILE + " (" + artifact + ")", stated, version));
+      }
+    }
+
+    // 4b. A dependency on one of this project's own modules, written with a literal version.
+    //    `${project.version}` is the usual spelling and needs nothing, but the workbench declares the Vellum jars
+    //    with literals (repository-rcp/workbench-sdk-jars and the EMF example editor say why: Tycho maps a
+    //    property in the wrong project's context), and a literal is exactly the surface that drifts. Read as a
+    //    rule over every pom rather than a list of two files, so the next literal is covered before anyone
+    //    knows to add it. repository-rcp/pom.xml is rule 5's.
+    Set<String> ownModules = new LinkedHashSet<>();
+    for (String relative : tree.walk("pom.xml")) {
+      Matcher module = MODULE_ARTIFACT.matcher(tree.read(relative));
+      if (module.find()) {
+        ownModules.add(module.group(1));
+      }
+    }
+    for (String relative : tree.walk("pom.xml")) {
+      if (relative.equals("repository-rcp/pom.xml")) {
+        continue;
+      }
+      Matcher reference = OUR_COORDINATE.matcher(tree.read(relative));
+      while (reference.find()) {
+        String artifact = reference.group(1);
+        String stated = reference.group(2).trim();
+        if (ownModules.contains(artifact) && !stated.startsWith("${") && !stated.equals(version)) {
+          found.add(new Disagreement(relative + " (" + artifact + ")", stated, version));
+        }
       }
     }
 
@@ -391,6 +423,8 @@ public final class ReleaseGate {
         new Case("the target-platform artifact reference", "repository-rcp/pom.xml",
             "<artifactId>com\\.vellum\\.workbench\\.target</artifactId>\\s*<version>"
                 + mavenVersion + "</version>"),
+        new Case("a literal dependency on our own module", "repository-rcp/workbench-sdk-jars/pom.xml",
+            "<artifactId>repository-clientkit</artifactId>\\s*<version>" + mavenVersion + "</version>"),
         new Case("the target platform's coordinates", TARGET_FILE,
             "<artifactId>repository-clientkit</artifactId>\\s*<version>" + mavenVersion + "</version>"));
 

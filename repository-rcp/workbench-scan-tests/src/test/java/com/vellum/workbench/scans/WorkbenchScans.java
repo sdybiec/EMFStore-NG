@@ -62,12 +62,12 @@ final class WorkbenchScans {
     /**
      * Refuse before grading anything when the scan library or any of {@code modules} is older than its sources.
      *
-     * <p>The library check exists because of where this module sits. Inside the Tycho reactor it resolves
-     * {@code repository-buildscan} from the local repository, not from source, so an edit to the call graph that
-     * was never installed would be graded by the previous one, and pass. That is the same skew
-     * {@code repository-rcp}'s {@code require-fresh-vellum-jars} refuses for the bundles' own dependencies; it is
-     * checked here rather than added to that list because that list is derived from the target definition, and
-     * this library is deliberately not in it.
+     * <p>The library check exists because of where this module sits. Built from the repository root, the reactor
+     * holds {@code repository-buildscan} and Maven resolves it to that module's fresh output. Built on its own
+     * ({@code -f repository-rcp/pom.xml}) it resolves the library from the local repository, so an edit to the call
+     * graph that was never installed would be graded by the previous one, and pass. That is the skew
+     * {@code workbench-sdk-jars}' guard refuses for the bundles' own dependencies; it is checked here rather than
+     * added to that list because that list is the jars the workbench is built on, and this library is not one.
      */
     static void requireFresh(List<Path> modules) throws IOException {
         Path root = repoRoot();

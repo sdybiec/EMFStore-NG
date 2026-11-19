@@ -49,6 +49,16 @@
 
   <name>Vellum Workbench (app in-package tests)</name>
 
+  <!-- The Vellum jars this module is built on, from the reactor in a root build: see workbench-sdk-jars/pom.xml. -->
+  <dependencies>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>workbench-sdk-jars</artifactId>
+      <version>0.2.3</version>
+      <type>pom</type>
+    </dependency>
+  </dependencies>
+
   <build>
     <plugins>
       <!-- Pin the test runtime to a real JDK 21 (same rationale as com.vellum.workbench.tests): the host bundle

@@ -38,9 +38,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * `default-jar` execution below is the line that prevents it, and it is easy to drop while editing a pom for
  * unrelated reasons.
  *
- * <p>Both mistakes are caught a second time, later and more expensively, by {@code missingManifest="error"} in the
- * target file — but only under the Tycho profile, which is off by default and runs in its own CI tier. This check
- * costs milliseconds in the ordinary build, which is where the pom was edited.
+ * <p>Both mistakes are caught a second time, later and more expensively, by {@code workbench-sdk-jars}' guard, which
+ * refuses a jar with no {@code Bundle-SymbolicName} by name — but only under the Tycho profile, which is off by
+ * default and runs in its own CI tier. This check costs milliseconds in the ordinary build, which is where the pom
+ * was edited. (That second catch was {@code missingManifest="error"} in the build's target file until the workbench
+ * began taking the jars from its reactor; the IDE's target file still carries it.)
  *
  * <h2>Why a source scan rather than reading the jars</h2>
  * Reading the built jars would prove more — that the manifest is correct, not merely configured — but it can only
@@ -67,8 +69,26 @@ class SdkJarsAreBundlesTest {
     /** The wiring that makes maven-jar-plugin ship bnd's manifest rather than its own. */
     private static final String SHIPS_BND_MANIFEST = "${project.build.outputDirectory}/META-INF/MANIFEST.MF";
 
+    /**
+     * The IDE's target platform, which still wraps the Vellum jars as a {@code missingManifest="error"} Maven
+     * location. The build's own target file stopped doing so when the workbench began taking them from the reactor.
+     */
     private static final Path TARGET_FILE =
+            Path.of("repository-rcp", "com.vellum.workbench.target", "com.vellum.workbench.ide.target");
+
+    /** The build's target platform: the IDE's, less the Vellum jars. */
+    private static final Path BUILD_TARGET_FILE =
             Path.of("repository-rcp", "com.vellum.workbench.target", "com.vellum.workbench.target.target");
+
+    /** Where the workbench's Maven build declares the Vellum jars, once, for every workbench module but one. */
+    private static final Path WORKBENCH_JARS = Path.of("repository-rcp", "workbench-sdk-jars", "pom.xml");
+
+    /** The one workbench module that declares them itself. See its pom for why. */
+    private static final Path EDITOR_SAMPLE = Path.of("repository-rcp", "org.eclipse.emf.examples.library.editor", "pom.xml");
+
+    /** A com.humanfactor.emf dependency, read as groupId-then-artifactId so a parent block is not one. */
+    private static final Pattern OWN_DEPENDENCY = Pattern.compile(
+            "(?s)<dependency>\\s*<groupId>com\\.humanfactor\\.emf</groupId>\\s*<artifactId>([^<]+)</artifactId>");
 
     /** An artifactId inside the target file's owned-jars location. */
     private static final Pattern ARTIFACT = Pattern.compile("<artifactId>([^<]+)</artifactId>");
@@ -155,9 +175,96 @@ class SdkJarsAreBundlesTest {
         bndArtifacts.sort(String::compareTo);
         demanded.sort(String::compareTo);
         assertEquals(bndArtifacts, demanded,
-                "the modules that generate an OSGi manifest and the ones the target platform refuses to wrap are "
-                        + "different sets. Wire both or neither: a module in the first list only is a bundle "
-                        + "nobody checks, and one in the second list only fails Tycho resolution by name.");
+                "the modules that generate an OSGi manifest and the ones the IDE's target platform refuses to wrap "
+                        + "are different sets. Wire both or neither: a module in the first list only is a bundle the "
+                        + "IDE never resolves, and one in the second list only fails the IDE's resolution by name.");
+    }
+
+    /**
+     * <b>The workbench's Maven build is built on exactly those modules</b>, in both places it names them.
+     *
+     * <p>The build takes the Vellum jars from its own reactor: every workbench module depends on
+     * {@code workbench-sdk-jars}, whose dependencies are the jars, and {@code pomDependencies=consider} turns them into
+     * bundles in the target platform. One module cannot go through that pom, the EMF example editor, because Tycho
+     * maps an indirectly found bundle to the requiring module's version and that module's is 1.0.0. So the list exists
+     * twice, and two lists in two poms is the drift this class was written for.
+     *
+     * <p>A bnd module missing from the pom is a bundle the workbench no longer receives from the reactor; an extra
+     * entry is a jar the guard would refuse for having no manifest. Either way an equality, not a containment.
+     */
+    @Test
+    void theWorkbenchIsBuiltOnExactlyThoseModules() throws IOException {
+        Path root = repoRoot();
+        List<String> bndArtifacts = new ArrayList<>();
+        for (Path pom : modulePoms(root)) {
+            if (declaresPlugin(Files.readString(pom, StandardCharsets.UTF_8), BND)) {
+                bndArtifacts.add(pom.getParent().getFileName().toString());
+            }
+        }
+        bndArtifacts.sort(String::compareTo);
+
+        List<String> shared = ownDependencies(root.resolve(WORKBENCH_JARS));
+        List<String> editor = ownDependencies(root.resolve(EDITOR_SAMPLE));
+        assertTrue(shared.size() >= 5 && editor.size() >= 5,
+                "found only " + shared + " in " + WORKBENCH_JARS + " and " + editor + " in " + EDITOR_SAMPLE
+                        + "; the scan stopped matching and would agree with anything");
+        assertEquals(bndArtifacts, shared,
+                "the modules that generate an OSGi manifest and the jars " + WORKBENCH_JARS + " gives the workbench "
+                        + "are different sets. Wire both or neither.");
+        assertEquals(shared, editor,
+                EDITOR_SAMPLE + " declares a different set of Vellum jars from " + WORKBENCH_JARS + ". It keeps its "
+                        + "own copy only because Tycho cannot map them for a module at another version; the two must "
+                        + "say the same thing.");
+    }
+
+    /**
+     * <b>The IDE's target platform is the build's plus the Vellum jars, and nothing else.</b>
+     *
+     * <p>Two files, because two consumers. The build resolves the Vellum jars from its reactor and must not read
+     * {@code ~/.m2} for them, which is what a target-definition location does; PDE has no reactor and needs exactly
+     * that location. Every other location must be the same, or the IDE resolves a different platform from the one
+     * the build tests. Compared location by location with comments and whitespace removed, and the build's file must
+     * carry no {@code missingManifest="error"} location at all, because that is the one this split took out.
+     */
+    @Test
+    void theIdeTargetIsTheBuildTargetPlusTheVellumJars() throws IOException {
+        Path root = repoRoot();
+        String build = Files.readString(root.resolve(BUILD_TARGET_FILE), StandardCharsets.UTF_8);
+        String ide = Files.readString(root.resolve(TARGET_FILE), StandardCharsets.UTF_8);
+        assertTrue(!build.contains("missingManifest=\"error\""),
+                BUILD_TARGET_FILE + " has a missingManifest=\"error\" location again. The build would read the Vellum "
+                        + "jars from ~/.m2 instead of its own reactor, and fail on a machine that has never installed.");
+
+        List<String> buildLocations = locations(build);
+        List<String> ideLocations = new ArrayList<>(locations(ide));
+        ideLocations.removeIf(location -> location.contains("missingManifest=\"error\""));
+        assertTrue(buildLocations.size() >= 3, "read only " + buildLocations.size() + " locations from "
+                + BUILD_TARGET_FILE + "; the scan stopped matching");
+        assertEquals(buildLocations, ideLocations,
+                TARGET_FILE + " and " + BUILD_TARGET_FILE + " differ in a location other than the Vellum jars, so the "
+                        + "IDE resolves a different platform from the one the build tests. Make the change in both.");
+    }
+
+    /** Each {@code <location>} element, comments removed and whitespace collapsed, in order. */
+    private static List<String> locations(String target) {
+        String bare = target.replaceAll("(?s)<!--.*?-->", "");
+        Matcher location = Pattern.compile("(?s)<location\\b.*?</location>").matcher(bare);
+        List<String> found = new ArrayList<>();
+        while (location.find()) {
+            found.add(location.group().replaceAll("\\s+", " ").trim());
+        }
+        return found;
+    }
+
+    /** The com.humanfactor.emf artifacts {@code pom} declares as dependencies, sorted. */
+    private static List<String> ownDependencies(Path pom) throws IOException {
+        Matcher dependency = OWN_DEPENDENCY.matcher(Files.readString(pom, StandardCharsets.UTF_8));
+        List<String> found = new ArrayList<>();
+        while (dependency.find()) {
+            found.add(dependency.group(1));
+        }
+        found.sort(String::compareTo);
+        return found;
     }
 
     /**
@@ -221,79 +328,56 @@ class SdkJarsAreBundlesTest {
     }
 
     /**
-     * <b>And the freshness guard watches exactly those jars — a third set, in a fourth file.</b>
+     * <b>And the freshness guard watches exactly those jars.</b>
      *
-     * <h2>What this found</h2>
+     * <h2>What this found, when the guard lived elsewhere</h2>
      *
-     * {@code repository-rcp/pom.xml} runs an antrun {@code <uptodate>} per module in its {@code validate} phase,
-     * refusing the Tycho build when a module's {@code src/main} is newer than the jar installed in
-     * {@code ~/.m2}. Its own message says why that matters: *"The RCP bundles resolve it from there, not from the
-     * reactor, so this build would test the installed copy and pass."* It listed <b>five</b> modules. The target
-     * platform's owned-jars location wraps <b>six</b>, and the sixth —
-     * {@code repository-clientkit-samples}, whose {@code com.humanfactor.emf.repository.clientkit.samples}
-     * package {@code com.vellum.workbench.emf} imports — was unguarded for as long as it has been in that
-     * location. Edit that module, run the Tycho tier, and the tier resolves the installed jar and passes.
+     * The guard was {@code require-fresh-vellum-jars} in {@code repository-rcp/pom.xml}, refusing the Tycho build
+     * when a module's sources were newer than its jar in {@code ~/.m2}, because the bundles resolved the jars from
+     * there through the target definition. It listed <b>five</b> modules while the target platform wrapped <b>six</b>,
+     * and the sixth, {@code repository-clientkit-samples}, was unguarded for as long as it had been there: edit it,
+     * run the Tycho tier, and the tier resolved the installed jar and passed.
      *
-     * <h2>Why the target file is the authority and the manifests are not</h2>
+     * <h2>Where it is now, and why it still matters</h2>
      *
-     * The pom's comment said the list was "every {@code com.humanfactor.emf.*} bundle named by a
-     * {@code Require-Bundle} header under {@code repository-rcp}", which describes neither the rule nor the tree.
-     * The RCP bundles name Vellum by {@code Import-Package} almost throughout — 36 packages, and resolving them
-     * to owning modules yields <em>nine</em>, because {@code com.humanfactor.emf.repository.clientkit} is a
-     * six-way split package and directory ownership over-attributes it. Exactly two {@code Require-Bundle}
-     * headers mention Vellum at all.
+     * The guard moved to {@code workbench-sdk-jars} with the jars, and checks the file Maven <em>resolved</em>
+     * rather than a fixed path. In the one-command build that is the reactor's own output and passes by
+     * construction; in the partial build ({@code -f repository-rcp/pom.xml}, which CI and release run after an
+     * install) it is the {@code ~/.m2} copy, and the old failure is exactly as possible as it was. It also checks
+     * each jar is a bundle, which {@code missingManifest="error"} used to do by name.
      *
-     * <p>So the derivation is from the target definition, which is the file that decides which jars exist as
-     * bundles in the first place — the same source the test above already reconciles against, read with the same
-     * helper rather than a second copy of it.
-     *
-     * <h2>Which direction this catches</h2>
-     *
-     * The pom already defends removal: a module whose {@code src/main} has gone fails with *"Update the module
-     * list in repository-rcp/pom.xml"*. Nothing defended <b>addition</b>, which is the direction that goes
-     * silent — a new SDK module added to the target platform and not to the guard leaves the Tycho tier
-     * resolving an installed copy of it, green. An equality rather than a containment, so a stale entry left
-     * behind after a module is dropped fails too.
-     *
-     * <p>The floor's <b>5</b> is hand-maintained and does one job: catch the scan matching nothing, which would
-     * otherwise compare the wrapped jars against an empty list and read as "the guard was deleted". It is not a
-     * claim about the population — the equality is, and it is what catches a single entry going missing, which
-     * is the realistic drift and the historical defect. Ordered floor-first here rather than finding-first
-     * because removing one entry leaves five and reaches the equality, so the floor cannot steal the blame the
-     * way {@code EnvGatedSuitesAreWiredTest}'s did.
+     * <p>The pom already defends removal: a module whose sources have gone fails with <i>"Update the list"</i>.
+     * Nothing else defends <b>addition</b>, the direction that goes silent, so this is an equality against the
+     * dependencies beside it. The floor's <b>5</b> catches the scan matching nothing and is no claim about the
+     * population.
      */
     @Test
-    void theFreshnessGuardWatchesEveryJarTheTargetPlatformWraps() throws IOException {
+    void theFreshnessGuardWatchesEveryJarTheWorkbenchIsBuiltOn() throws IOException {
         Path root = repoRoot();
-        List<String> wrapped = ownedJarsInTargetPlatform(root);
-        assertTrue(!wrapped.isEmpty(),
-                "no missingManifest=\"error\" location found, so this comparison has nothing on one side");
+        List<String> declared = ownDependencies(root.resolve(WORKBENCH_JARS));
+        assertTrue(!declared.isEmpty(), "no Vellum dependency found in " + WORKBENCH_JARS
+                + ", so this comparison has nothing on one side");
 
-        String rcpPom = Files.readString(root.resolve(Path.of("repository-rcp", "pom.xml")), StandardCharsets.UTF_8);
-        // Not anchored on "/>" any more. It was, and that quietly coupled this scan to the macro taking
-        // exactly ONE attribute: com.vellum.rcp.ui passes a second (its sources are at `src`, not
-        // `src/main`, because it lives inside repository-rcp -- ADR 0020), and the entry became invisible
-        // here while reading perfectly well in the POM. The failure was this test's own "the bad direction
-        // and it is silent", reported against a guard that was in fact watching. What this asserts is
-        // unchanged; it just no longer depends on how many attributes the entry happens to carry.
-        Matcher guarded = Pattern.compile("<requireFresh module=\"([^\"]+)\"").matcher(rcpPom);
+        String pom = Files.readString(root.resolve(WORKBENCH_JARS), StandardCharsets.UTF_8);
+        // Not anchored on "/>": com.vellum.rcp.ui's entry carries a second attribute (its sources are at `src`,
+        // ADR 0020), and an entry with two attributes once became invisible here while reading perfectly well in
+        // the POM.
+        Matcher guarded = Pattern.compile("<requireFresh module=\"([^\"]+)\"").matcher(pom);
         List<String> watched = new ArrayList<>();
         while (guarded.find()) {
             watched.add(guarded.group(1));
         }
         assertTrue(watched.size() >= 5,
-                "found only " + watched + " requireFresh entries in repository-rcp/pom.xml — either the guard was "
-                        + "removed, in which case the Tycho tier can test installed jars and pass, or this scan "
-                        + "stopped matching its spelling, in which case it agrees with anything");
+                "found only " + watched + " requireFresh entries in " + WORKBENCH_JARS + " — either the guard was "
+                        + "removed, in which case the partial workbench build can test installed jars and pass, or "
+                        + "this scan stopped matching its spelling, in which case it agrees with anything");
 
-        wrapped.sort(String::compareTo);
         watched.sort(String::compareTo);
-        assertEquals(wrapped, watched,
-                "the jars the target platform wraps as our own bundles and the modules repository-rcp checks for "
-                        + "freshness are different sets. A jar wrapped but unwatched is the bad direction and it "
-                        + "is silent: the RCP bundles resolve that module from ~/.m2, so an edit to it leaves the "
-                        + "Tycho tier testing the installed copy and reporting a pass. Wrapped: " + wrapped
-                        + ", watched: " + watched);
+        assertEquals(declared, watched,
+                "the jars the workbench is built on and the modules " + WORKBENCH_JARS + " checks for freshness are "
+                        + "different sets. A jar declared but unwatched is the bad direction and it is silent: the "
+                        + "partial build resolves it from ~/.m2, so an edit to it leaves the workbench testing the "
+                        + "installed copy and reporting a pass. Declared: " + declared + ", watched: " + watched);
     }
 
     private static Path repoRoot() {

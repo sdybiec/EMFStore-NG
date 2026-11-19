@@ -737,7 +737,7 @@ Import-Package:       ${bnd.optional.imports}*
                                tools/ReleaseGate.java's FOREIGN_VERSIONS is protecting.
 
         antrun                 the places no plugin owns, which the gate lists and nothing fixed: this
-                               project's own coordinates in com.vellum.workbench.target.target (a Maven
+                               project's own coordinates in com.vellum.workbench.ide.target (a Maven
                                location cannot interpolate a property), the engine-bundle file name in
                                the parity/e2e/scaffold scripts, and the server jar's name in
                                ChildProcessLauncherTest. CARRY NO NUMBERS HERE. This paragraph said
@@ -794,7 +794,7 @@ Import-Package:       ${bnd.optional.imports}*
                          version, and the round trip that was supposed to come back byte-identical is
                          what caught it. The list mirrors tools/ReleaseGate.java rule 4, which is also
                          the check that catches the two drifting apart. -->
-                    <replaceregexp file="${project.basedir}/repository-rcp/com.vellum.workbench.target/com.vellum.workbench.target.target"
+                    <replaceregexp file="${project.basedir}/repository-rcp/com.vellum.workbench.target/com.vellum.workbench.ide.target"
                                    flags="gs"
                                    match="(&lt;groupId&gt;com\.humanfactor\.emf&lt;/groupId&gt;\s*&lt;artifactId&gt;(?!emodel&lt;|partitioning&lt;)[^&lt;]*&lt;/artifactId&gt;\s*&lt;version&gt;)[^&lt;]*(&lt;/version&gt;)"
                                    replace="\1${newversion}\2"/>

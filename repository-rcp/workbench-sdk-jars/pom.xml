@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-rcp</artifactId>
+    <version>0.2.3</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>workbench-sdk-jars</artifactId>
+  <!--
+    THE VELLUM JARS THE WORKBENCH IS BUILT ON, declared once, as Maven dependencies.
+
+    Every Tycho module of the workbench depends on this pom, and `target-platform-configuration` in
+    repository-rcp/pom.xml is set to pomDependencies=consider, so these jars enter each bundle's target platform as
+    bundles. In the one-command build - `mvn -Ptycho clean verify` (or install) at the repository root - they come
+    from the REACTOR: Maven resolves a dependency on a module of the same build to that module's own output, built
+    seconds earlier from the tree. That is what makes one command enough. It replaced a Maven location in
+    com.vellum.workbench.target.target, which read these jars from ~/.m2 whatever the build had just compiled, so the
+    workbench needed an `install` first and a guard to refuse when that install was stale.
+
+    The partial build, `mvn -Ptycho -f repository-rcp/pom.xml verify` (what rcp-resolve and release.yml run after
+    their own install), has none of these modules in its reactor and resolves them from ~/.m2 as before. The guard
+    below is for that case and is harmless in the other.
+
+    Literal versions, not ${project.version}: Tycho maps the bundles it finds through these dependencies back to
+    Maven coordinates, and for the three org.eclipse.emf.examples.library* bundles - 1.0.0-SNAPSHOT, after the
+    genmodel - it used the REQUIRING project's version and asked for repository-client:1.0.0-SNAPSHOT. A property
+    did no better. So the editor sample, the one of the three that requires a Vellum bundle, declares all eight
+    directly instead of depending on this pom, and the other two declare nothing. SdkJarsAreBundlesTest holds the
+    two lists equal. The release gate reads these versions and -Pbump rewrites them.
+
+    Transitive dependencies are excluded: these are the bundles, and what they need from elsewhere (emodel,
+    partitioning, slf4j) the target definition still wraps, because those are not this project's to change.
+  -->
+  <packaging>pom</packaging>
+
+  <name>Vellum Workbench (the SDK jars it is built on)</name>
+
+  <properties>
+    <maven.deploy.skip>true</maven.deploy.skip>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>com.vellum.ui.host</artifactId>
+      <version>0.2.3</version>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-core</artifactId>
+      <version>0.2.3</version>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-client</artifactId>
+      <version>0.2.3</version>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-server</artifactId>
+      <version>0.2.3</version>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit</artifactId>
+      <version>0.2.3</version>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-emf</artifactId>
+      <version>0.2.3</version>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-samples</artifactId>
+      <version>0.2.3</version>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>com.vellum.rcp.ui</artifactId>
+      <version>0.2.3</version>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <!-- Where Maven resolved each of the jars above: a property per dependency, named groupId:artifactId:type,
+           holding the file. In the one-command build that is the reactor module's own target/ output; in the
+           partial build it is the copy in ~/.m2. Declared before antrun because two executions bound to one phase
+           run in declaration order. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>locate-vellum-jars</id>
+            <phase>validate</phase>
+            <goals><goal>properties</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+      <!--
+        Refuse to build the workbench against a stale Vellum jar, and against one that is not a bundle.
+
+        FRESHNESS. This used to be require-fresh-vellum-jars in repository-rcp/pom.xml, an <uptodate> of each module's
+        sources against the jar in ~/.m2, because every build of the workbench read the jars from there. Now only the
+        partial build does, so the check asks about the file Maven RESOLVED instead of a fixed path: a stale ~/.m2 copy
+        in the partial build refuses exactly as before, and a jar the reactor just built is newer than its sources by
+        construction and passes. It happened once that a fix to repository-clientkit was two days newer than the
+        installed jar and the RCP UI tests would have exercised the old one with nothing to say so.
+
+        A DIRECTORY instead of a jar means a goal short of `package` in the reactor (`compile`, say), where Maven
+        resolves a module to its target/classes. That is this build's own output and is not checked for age.
+
+        BUNDLE. The target definition's location used missingManifest="error", which failed resolution BY NAME if a jar
+        lost its manifest. Under pomDependencies=consider a jar with no manifest is skipped with a warning and the
+        failure arrives later, as an unresolved import naming a package. So each jar must carry a Bundle-SymbolicName,
+        checked here, where the message can name the module and say why.
+
+        SdkJarsAreBundlesTest holds the requireFresh list below equal to the dependencies above.
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <version>3.1.0</version>
+        <executions>
+          <execution>
+            <id>require-fresh-vellum-bundles</id>
+            <phase>validate</phase>
+            <goals><goal>run</goal></goals>
+            <configuration>
+              <!-- ant:if makes each manifest read run only for the form Maven resolved; reading the other one
+                   logs an [ERROR] line on every successful build. -->
+              <target xmlns:if="ant:if">
+                <macrodef name="requireFresh">
+                  <attribute name="module"/>
+                  <!-- A top-level module with Maven layout, unless overridden: com.vellum.rcp.ui sits inside
+                       repository-rcp and keeps the PDE `src` layout it had as a bundle (ADR 0020). -->
+                  <attribute name="src" default="${project.basedir}/../../@{module}/src/main"/>
+                  <sequential>
+                    <property name="resolved.@{module}" value="${com.humanfactor.emf:@{module}:jar}"/>
+                    <available file="@{src}" type="dir" property="src.present.@{module}"/>
+                    <fail unless="src.present.@{module}"
+                          message="@{module}'s sources are not at @{src}, so its freshness cannot be judged - this check would pass on nothing. Update the list in repository-rcp/workbench-sdk-jars/pom.xml."/>
+                    <available file="${resolved.@{module}}" type="file" property="jar.@{module}"/>
+                    <available file="${resolved.@{module}}" type="dir" property="dir.@{module}"/>
+                    <fail message="@{module} did not resolve to a file (${resolved.@{module}}).">
+                      <condition><not><or><isset property="jar.@{module}"/><isset property="dir.@{module}"/></or></not></condition>
+                    </fail>
+                    <condition property="fresh.@{module}">
+                      <or>
+                        <isset property="dir.@{module}"/>
+                        <uptodate targetfile="${resolved.@{module}}"><srcfiles dir="@{src}" includes="**/*"/></uptodate>
+                      </or>
+                    </condition>
+                    <fail unless="fresh.@{module}"
+                          message="@{module} is newer in the working tree than the jar this build resolved (${resolved.@{module}}). Built that way the workbench would compile and test the old copy and pass. Build it in the same reactor - mvn -Ptycho clean verify at the repository root - or install it first: mvn -B install -DskipTests"/>
+                    <loadresource property="manifest.@{module}" failonerror="false" if:set="jar.@{module}">
+                      <zipentry zipfile="${resolved.@{module}}" name="META-INF/MANIFEST.MF"/>
+                    </loadresource>
+                    <loadresource property="manifest.@{module}" failonerror="false" if:set="dir.@{module}">
+                      <file file="${resolved.@{module}}/META-INF/MANIFEST.MF"/>
+                    </loadresource>
+                    <fail message="@{module} (${resolved.@{module}}) is not an OSGi bundle: its manifest has no Bundle-SymbolicName. Its bnd wiring is missing or maven-jar-plugin is shipping its own manifest instead of bnd's (SdkJarsAreBundlesTest names the line). The workbench would skip it and fail later on an unresolved import.">
+                      <condition><not><contains string="${manifest.@{module}}" substring="Bundle-SymbolicName"/></not></condition>
+                    </fail>
+                  </sequential>
+                </macrodef>
+                <requireFresh module="com.vellum.ui.host"/>
+                <requireFresh module="repository-core"/>
+                <requireFresh module="repository-client"/>
+                <requireFresh module="repository-server"/>
+                <requireFresh module="repository-clientkit"/>
+                <requireFresh module="repository-clientkit-emf"/>
+                <requireFresh module="repository-clientkit-samples"/>
+                <requireFresh module="com.vellum.rcp.ui" src="${project.basedir}/../com.vellum.rcp.ui/src"/>
+              </target>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

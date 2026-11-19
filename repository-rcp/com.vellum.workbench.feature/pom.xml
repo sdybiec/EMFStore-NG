@@ -23,6 +23,16 @@
     JDK HTTP provider, so the minimal runtime is just three jars: repository-server + repository-core + slf4j-api
     (jetty is `provided`, h2/ldap are optional). Verified: this trio boots the server to /readyz=200.
   -->
+  <!-- The Vellum jars this module is built on, from the reactor in a root build: see workbench-sdk-jars/pom.xml. -->
+  <dependencies>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>workbench-sdk-jars</artifactId>
+      <version>0.2.3</version>
+      <type>pom</type>
+    </dependency>
+  </dependencies>
+
   <build>
     <plugins>
       <plugin>

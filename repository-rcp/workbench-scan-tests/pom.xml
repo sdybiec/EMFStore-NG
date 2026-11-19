@@ -25,10 +25,10 @@
     Tycho build had left: after any pull that moved a workbench source they refused, correctly, and the default
     build failed over output it does not produce. Moving them here means each build checks only what it builds.
 
-    What this module reads that the Tycho build does NOT compile - the client tiers in the default reactor - comes
-    from an earlier `mvn install`, which the Tycho build already demands (repository-rcp's
-    require-fresh-vellum-jars). The scans refuse stale output there too, and refuse a stale copy of the scan
-    library itself, which this reactor resolves from the local repository (WorkbenchScans.requireFresh).
+    It also reads the client tiers' compiled output. Built from the repository root (`mvn -Ptycho clean verify`)
+    those are compiled earlier in the same reactor, and so is the scan library this module runs on. Built on its own
+    (`-f repository-rcp/pom.xml`) they come from an earlier `mvn install`, and the scans refuse stale output there and
+    a stale copy of the scan library itself (WorkbenchScans.requireFresh).
   -->
   <packaging>jar</packaging>
 

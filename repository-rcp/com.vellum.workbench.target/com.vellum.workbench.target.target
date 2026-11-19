@@ -6,21 +6,9 @@
      vellum-rcp-packaging-and-tests.md §3, §9). Fixed release URLs so bundle resolution is reproducible.
      Update deliberately, never with a floating "latest".
 
-     The Vellum SDK jars are supplied by the Maven location below: Tycho bnd-wraps the plain-Maven
-     client-tier artifacts (repository-core / repository-client / repository-clientkit / repository-clientkit-emf)
-     into OSGi bundles (missingManifest="generate"), so the workbench bundles' Import-Package headers for
-     com.humanfactor.emf.repository.* resolve in both the PDE target editor and the Tycho command-line build — no
-     separate p2-wrap step. The server-coupled repository-emf (cambium/tessera → server migration/partition engines)
-     is deliberately NOT wrapped here: it is not on the RCP client path (the reflective editor uses
-     repository-clientkit-emf), the feature omits it (ADR 0001 — the client never links the server), and wrapping it
-     would surface unsatisfiable Import-Package constraints on the server-only migration/partition packages.
-
-     Resolving the Maven location needs those artifacts in the local Maven repository; build them once with
-     `mvn -q -pl repository-clientkit-emf,repository-clientkit-samples -am install` from the repository root (this
-     pulls core + client + clientkit + clientkit-emf + clientkit-samples — every non-external artifact this location
-     wraps; emodel / partitioning / slf4j-api are fetched from the configured Maven repositories during the resolve).
-     In the IDE this location requires the PDE "m2e Maven target" support (bundle org.eclipse.m2e.pde.target,
-     shipped with the Eclipse IDE for RCP/Committers); reload the target after installing the artifacts.
+     The Vellum SDK jars are NOT in this file. The build takes them from the reactor (repository-rcp/workbench-sdk-jars,
+     with pomDependencies=consider), and the IDE from com.vellum.workbench.ide.target, which is this file plus the
+     Maven location that used to be here. Keep the two identical otherwise; SdkJarsAreBundlesTest checks it.
 
      Split-package firewall (ADR 0010). Consume Eclipse platform packages by Import-Package; add capability as
      specific IUs and exclude the known *.compatibility* offenders, so no feature silently widens the closure with a
@@ -111,104 +99,11 @@
          <unit id="org.hamcrest.core" version="0.0.0"/>
       </location>
 
-      <!--
-           THE VELLUM SDK AND SERVER JARS, which carry their own OSGi manifests.
-
-           They used to be bnd-wrapped here: missingManifest="generate" plus a block of instructions naming the
-           exports. That put the rule about which packages Vellum publishes in the file of whoever CONSUMES it, so
-           every consumer kept a copy and a package moved here told none of them. The instructions now live in the
-           modules that own the packages (bnd-maven-plugin, wired in the reactor parent's pluginManagement), and
-           this location simply reads the result.
-
-           missingManifest="error" IS THE POINT, not caution. It is the difference between "these are bundles" and
-           "we can make bundles of these": if anyone removes the bnd wiring from an SDK module, target resolution
-           fails here by name instead of silently falling back to generating a manifest that happens to work. The
-           claim and its check are the same line.
-
-           The server tier is in this set for the UI test bundle (com.vellum.workbench.tests), which boots an
-           in-process JDK-HttpServer repository and drives the real Share -> Commit flow. It is still referenced by
-           no product bundle and no feature, so the shipped client never links the server (ADR 0001) - this makes
-           the classes RESOLVABLE for a test, nothing more. Its non-com.humanfactor imports (Jetty, servlet, H2,
-           Postgres, LDAP, com.sun.net.httpserver) are optional in the manifest bnd generates, for the same reason
-           they were optional here: the test touches only RepositoryService / InMemoryPersistence /
-           RepositoryHttpServer, so those classes are never loaded and their absence is harmless.
-      -->
-	   <location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" missingManifest="error" type="Maven">
-		   <dependencies>
-			   <dependency>
-				   <groupId>com.humanfactor.emf</groupId>
-				   <artifactId>repository-core</artifactId>
-				   <version>0.2.3</version>
-				   <type>jar</type>
-			   </dependency>
-			   <dependency>
-				   <groupId>com.humanfactor.emf</groupId>
-				   <artifactId>repository-client</artifactId>
-				   <version>0.2.3</version>
-				   <type>jar</type>
-			   </dependency>
-			   <dependency>
-				   <groupId>com.humanfactor.emf</groupId>
-				   <artifactId>repository-clientkit</artifactId>
-				   <version>0.2.3</version>
-				   <type>jar</type>
-			   </dependency>
-			   <dependency>
-				   <groupId>com.humanfactor.emf</groupId>
-				   <artifactId>repository-clientkit-emf</artifactId>
-				   <version>0.2.3</version>
-				   <type>jar</type>
-			   </dependency>
-			   <dependency>
-				   <groupId>com.humanfactor.emf</groupId>
-				   <artifactId>repository-clientkit-samples</artifactId>
-				   <version>0.2.3</version>
-				   <type>jar</type>
-			   </dependency>
-			   <dependency>
-				   <groupId>com.humanfactor.emf</groupId>
-				   <artifactId>repository-server</artifactId>
-				   <version>0.2.3</version>
-				   <type>jar</type>
-			   </dependency>
-			   <!--
-			        The RCP integration kit, which joined this set when it stopped being a Tycho bundle and
-			        became a plain-Maven one (ADR 0020's delivery half). It is the first entry here that the
-			        workbench bundles consume by Import-Package for its OWN packages rather than for
-			        com.humanfactor.emf.repository.*, and the only one whose Bundle-SymbolicName its bnd block
-			        states by hand — com.vellum.rcp.ui, because com.vellum.sdk.feature names it and five
-			        bundles resolve it.
-
-			        missingManifest="error" above is doing real work for this entry in particular: the kit's
-			        manifest used to be written by hand and is now bnd's, so if that wiring is ever dropped
-			        this resolves by name instead of quietly generating something that happens to work.
-			   -->
-			   <dependency>
-				   <groupId>com.humanfactor.emf</groupId>
-				   <artifactId>com.vellum.rcp.ui</artifactId>
-				   <version>0.2.3</version>
-				   <type>jar</type>
-			   </dependency>
-			   <!--
-			        The UI host seams (ADR 0020 step 6): UiExecutor, DirectUiExecutor and OneReadAtATime, which
-			        were com.humanfactor.emf.repository.clientkit.host's until that package name turned out to
-			        be what stopped an embedder reusing them. Wrapped here for the same reason the kit above is
-			        — com.vellum.workbench.ui and .tests import com.vellum.ui.host by package, and
-			        com.vellum.rcp.ui binds the seam — and it is the second entry whose Bundle-SymbolicName its
-			        own bnd block states by hand, because the shared rule would have prefixed it with the very
-			        groupId this bundle exists to keep out of an adopter's compile unit.
-
-			        It carries no dependency of its own. The whole jar imports java.util.function and
-			        java.util.Objects, so this entry widens the target platform's closure by nothing.
-			   -->
-			   <dependency>
-				   <groupId>com.humanfactor.emf</groupId>
-				   <artifactId>com.vellum.ui.host</artifactId>
-				   <version>0.2.3</version>
-				   <type>jar</type>
-			   </dependency>
-		   </dependencies>
-	   </location>
+      <!-- THE VELLUM SDK AND SERVER JARS ARE NOT HERE. The build takes them from its own reactor, as Maven
+           dependencies of every workbench module (repository-rcp/workbench-sdk-jars, pomDependencies=consider), so
+           one command at the root builds the whole product against the tree. This file carried them as a Maven
+           location reading ~/.m2 until then; that location lives on in com.vellum.workbench.ide.target, for PDE,
+           which has no reactor. -->
 
       <!-- THIRD-PARTY jars that are not bundles and are not ours to change, so they are still wrapped here. The
            instructions are the ones this file has always used; what has left is everything they used to say about

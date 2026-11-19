@@ -39305,3 +39305,94 @@ with an IDE, and not against a cold Tycho p2 cache: the separate local repositor
 held the platform.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 39 ledger entries ago.
+
+## 2026-11-19 — One reactor for the whole product: landed, with the profile kept
+
+The user's decision, from the prototypes two entries up: land prototype B and keep the `tycho` profile. So
+`mvn -Ptycho clean verify` (or `install`) at the repository root now builds and tests the whole product in one
+reactor. The workbench bundles take the Vellum jars from that reactor, not from `~/.m2`. Plain `mvn clean install`
+is unchanged and still needs no Eclipse platform. Making the profile the default was left for after the Windows
+results.
+
+**What landed, and how it differs from the prototype.**
+- **`repository-rcp/workbench-sdk-jars`**, a `pom`-packaged module that declares the eight Vellum jars once, with
+  their transitive dependencies excluded. Seventeen workbench modules (bundles, test bundles, features,
+  repositories) depend on it, and `target-platform-configuration` has `pomDependencies=consider`. The prototype
+  repeated the eight dependencies in all twenty POMs; the shared module is what it said a landed version would do.
+- **The Tycho mapping quirk has a second face.** Through the shared module, the three
+  `org.eclipse.emf.examples.library*` bundles failed exactly as the prototype's editor had: Tycho asked for
+  `repository-client:1.0.0-SNAPSHOT`. Literal versions in the shared module did no better than
+  `${project.version}`, so this is not interpolation. Tycho takes the requiring module's version for any reactor
+  bundle it finds *indirectly*, and that matters only for a module whose version is not the reactor's. Two of the
+  three require no Vellum bundle and now declare nothing. The editor requires one, and it must declare **all
+  eight** directly: with five, it failed on the three it had left out, because every reactor bundle is in its
+  target platform. With declared dependencies it keeps its own 1.0.0 version, which the prototype had changed.
+- **The guard moved with the jars and checks more.** `require-fresh-vellum-jars` left the aggregator. That
+  aggregator's `validate` runs before `com.vellum.rcp.ui`, its own child, is built, so a root build could never pass
+  it. `workbench-sdk-jars` now runs `dependency:properties` and then an `<uptodate>` against the file Maven
+  *resolved*. In a root build that is the reactor's own fresh output. In the partial `-f repository-rcp/pom.xml`
+  build, which CI and release still run after their install, it is the `~/.m2` copy, so the original exposure is
+  still covered. It also refuses a jar whose manifest has no `Bundle-SymbolicName`. That restores the by-name
+  failure `missingManifest="error"` used to give: under `consider`, a jar without a manifest is skipped with a
+  warning, and the failure only surfaces later as an unresolved import.
+- **Two target files.** The build's `com.vellum.workbench.target.target` lost the Vellum location. The new
+  `com.vellum.workbench.ide.target` is the old file, location included, because PDE has no reactor and the
+  README's IDE workflow (install, then Reload Target Platform) depends on it. Tycho resolves only the `.target`
+  named after the module, which was checked rather than assumed: a second file naming a nonexistent artifact was
+  ignored by a passing build. The README now says which file to set active, because a workspace with the build's
+  file active resolves no Vellum bundle at all.
+- **CI.** rcp-resolve's resolve step is now the root build, `mvn -DskipTests -Ptycho verify`, so CI exercises the
+  command developers will run. The later steps stay partial after the install. That replaced one check, so the count
+  stays 55 and `ci-tiers.test.ts` is unchanged.
+
+**What changed in what is asserted, by the user's decision.**
+- `SdkJarsAreBundlesTest`. `theTargetPlatformDemandsAManifestFromExactlyThoseModules` now reads the IDE target, the
+  file that still carries `missingManifest="error"`; its manifest row moved with it and replayed red.
+  `theFreshnessGuardWatchesEveryJarTheTargetPlatformWraps` became `…TheWorkbenchIsBuiltOn` and compares the
+  guard's list with the shared module's dependencies. Two are new: `theWorkbenchIsBuiltOnExactlyThoseModules`
+  (the bnd modules, the shared list and the editor's copy are one set) and
+  `theIdeTargetIsTheBuildTargetPlusTheVellumJars` (every other location identical, comments and whitespace
+  removed, and the build file carries no `missingManifest="error"` location at all).
+- `tools/ReleaseGate.java`. Rule 4 reads the IDE target. A new rule 4b covers every POM dependency on one of this
+  project's own modules written with a literal version, over every POM rather than a list, so the next literal is
+  covered before anyone knows to add it. The self-test gained a case for it, and both pass. The bump's Ant step
+  rewrites the IDE target.
+
+**Falsified** (after the commit, each reverted from `HEAD`):
+- partial build, a `repository-clientkit-samples` source touched: refused, naming the `~/.m2` jar. The same state
+  built from the root passed, because the reactor rebuilt it;
+- root build, `repository-clientkit-samples` without its `<manifestFile>` line: refused, *"is not an OSGi bundle"*,
+  naming the jar;
+- a location in the build target edited and not the IDE's: `theIdeTargetIsTheBuildTargetPlusTheVellumJars` red.
+  **The first attempt proved nothing**: the `sed` matched a comment, which the check strips, and the test stayed
+  green. The second attempt, on the release repository's own line, went red. A green after an injection is the
+  injection's result before it is the check's;
+- one dependency removed from the editor's copy: `theWorkbenchIsBuiltOnExactlyThoseModules` red;
+- one `requireFresh` entry removed: `theFreshnessGuardWatchesEveryJarTheWorkbenchIsBuiltOn` red;
+- the manifest row `sdk-bundle-lists-agree`, replayed: red, naming the injected defect;
+- **the bump round trip**: `-Pbump` to 0.2.4 rewrote every new literal (the shared module's eight, the editor's
+  eight, each consumer's dependency, the IDE target), and the gate agreed on v0.2.4. Back to 0.2.3, the gate agreed
+  and the tree was byte-identical.
+
+**Verified**, all on this commit's tree:
+- **the one command**: `xvfb-run -a mvn -Ptycho clean verify` from a fresh worktree, against a local repository
+  holding no Vellum artifact. 4,698 surefire tests with no failure, the workbench suite 165 of 165, the scans 13 of
+  13, in 10 min 33 s. **No Vellum jar was in that repository at the end**, so every bundle came from the reactor;
+- a root `mvn clean install` with tests: 4,685 tests, no failures, in 7 min 24 s. The integration module ran 1,521,
+  which is the 1,519 of the entry before last plus this commit's two new assertions;
+- rcp-resolve, 5 of 5, its resolve step now the root build (62.5 s). The scans: 13. The default (live, strict)
+  workbench run: 165, no skips, the only breach the control's. The off-switch run: 165, 6 skipped, no breach;
+- `ReleaseGate` and `--self-test`; the docs pass, 116 (114 and the two new tests).
+
+**What this cannot say.**
+- The IDE target was not opened in an IDE. It is the previous file plus a header, and the test holds it to the build
+  file, but no PDE has resolved it here.
+- Two Tycho behaviours are relied on and not explained: the version mapping above, and Tycho ignoring a second
+  `.target`. Each was observed on Tycho 4.0.8 and is pinned by a build that fails if it changes, not by a test of its
+  own.
+- The one-command build was run on one Linux container with a warm p2 cache. Not on Windows or macOS.
+- Tycho logs a `DependencyResolutionException` stack per workbench module during project setup in a root build. It
+  is trying the declared dependencies before the reactor has built them, then carrying on. That is noise, not a
+  failure, and it is not silenced.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 40 ledger entries ago.

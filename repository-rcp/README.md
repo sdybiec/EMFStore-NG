@@ -78,7 +78,8 @@ repository-rcp/
 Every bundle is **manifest-first**: it carries a checked-in `META-INF/MANIFEST.MF` rather than having one
 generated, and imports the Vellum SDK bundles (`com.humanfactor.emf.repository-*`) from the target platform.
 Those are no longer wrapped here — each SDK jar now carries a manifest bnd generates in the module that owns its
-packages, and `com.vellum.workbench.target.target` reads it with `missingManifest="error"`. Every `com.vellum.*`
+packages. The build takes those jars from its reactor (`workbench-sdk-jars`, which refuses one with no
+`Bundle-SymbolicName`), and the IDE's `com.vellum.workbench.ide.target` reads them with `missingManifest="error"`. Every `com.vellum.*`
 manifest here is hand-authored (`ls -d com.vellum.*/META-INF/MANIFEST.MF | wc -l` counts them; this sentence used
 to say "the six", which stopped being true some bundles ago); the three `org.eclipse.emf.examples.library*` ones
 come from the upstream EMF example and are maintained with the generated sources.
@@ -93,12 +94,16 @@ mvn -o test        # at the repo root — builds core/client/server/clientkit/�
 
 ## Tycho build (needs a target platform + a display)
 
-> **Install first.** `-pl repository-rcp -amd` builds this tree and its *dependents*; its **dependencies** are not
-> in that set, so every `com.humanfactor.emf.repository-*` bundle the MANIFESTs require resolves from the Maven
-> local repository rather than the reactor. Edit one of those modules, skip the install, and the build compiles and
-> tests the previously installed jar while reporting BUILD SUCCESS about code that is not in your tree. A
-> `validate`-phase check in `repository-rcp/pom.xml` refuses the build when any of the five is older than its
-> sources, naming the module and this command; it costs about four seconds and fails before anything compiles.
+> **One command, from the repository root.** `mvn -Ptycho clean verify` (or `install`) builds the client tiers,
+> the workbench and every test in one reactor, and the workbench bundles take the Vellum jars from that reactor:
+> every workbench module depends on `workbench-sdk-jars`, whose dependencies are those jars, and
+> `target-platform-configuration` has `pomDependencies=consider`. No install first, and no way for the bundles to
+> see an older jar than the tree.
+>
+> **The partial build still exists and still needs the install.** `-f repository-rcp/pom.xml` (and
+> `-pl repository-rcp -amd`) leave the client tiers out of the reactor, so the jars come from `~/.m2`. CI and the
+> release workflow build this way after their own install. A `validate`-phase check in `workbench-sdk-jars` refuses
+> the build when the jar it resolved is older than its module's sources, or is not a bundle, naming the module.
 
 The `tycho` profile is wired to the Tycho lifecycle: `tycho-maven-plugin` (the build extension that enables the
 `eclipse-plugin` / `-feature` / `-repository` / `-test-plugin` packagings), `target-platform-configuration`
@@ -107,8 +112,7 @@ The `tycho` profile is wired to the Tycho lifecycle: `tycho-maven-plugin` (the b
 smoke tests in a real workbench. Build the product and run the UI tests with:
 
 ```sh
-mvn -B install -DskipTests                        # the SDK jars the RCP bundles resolve from ~/.m2
-xvfb-run mvn -Ptycho -pl repository-rcp -amd clean verify
+xvfb-run mvn -Ptycho clean verify                 # at the repository root: everything, in one reactor
 ```
 
 `xvfb-run` supplies the virtual display SWT/SWTBot need; drop it on a machine with a real display. Each of the two
@@ -175,16 +179,22 @@ projects rather than anything about the projects themselves — the poms are uni
 **`com.vellum.ui.host` is not under `repository-rcp` at all** — it sits at the repository root, because it is
 SWT-free and Eclipse-free and putting it here would say the opposite of the thing it exists to say. It holds the
 three display-thread seams `com.vellum.rcp.ui` binds (`UiExecutor`, `DirectUiExecutor`, `OneReadAtATime`), and it
-reaches the workbench exactly as the client jars do: wrapped by the Maven location in
-`com.vellum.workbench.target.target`, named in both features, and watched by the `requireFresh` list in this
-aggregator's POM. Everything the next section says about reloading the target platform applies to it unchanged.
+reaches the workbench exactly as the client jars do: a dependency in `workbench-sdk-jars` for the build, the Maven
+location in `com.vellum.workbench.ide.target` for the IDE, named in both features, and watched by the
+`requireFresh` list in `workbench-sdk-jars/pom.xml`. Everything the next section says about reloading the target platform applies to it unchanged.
 
 ### The RCP kit is not a plug-in project any more, and the IDE notices first
 
 `com.vellum.rcp.ui` became a **plain-Maven jar** (ADR 0020's delivery half), so its `META-INF/MANIFEST.MF` and
 `build.properties` are gone — bnd generates the manifest into the jar at build time. PDE therefore cannot see it
 as a workspace plug-in project, and the workbench bundles get it from the **target platform** instead, via the
-Maven location in `com.vellum.workbench.target.target`.
+Maven location in `com.vellum.workbench.ide.target`.
+
+> **The IDE's target is `com.vellum.workbench.ide.target`, not `com.vellum.workbench.target.target`.** They were one
+> file until the Maven build began taking the Vellum jars from its own reactor. The build's file no longer lists
+> them, so a workspace with the build's file active resolves no `com.humanfactor.emf.*` bundle at all and every
+> workbench project goes red at once. Open the IDE file and **Set as Active Target Platform**. The two are kept
+> identical otherwise, and `SdkJarsAreBundlesTest` fails if they drift.
 
 The consequence is a workspace full of errors that name everything except the cause:
 
@@ -201,7 +211,7 @@ kit is in your local Maven repository**, so:
 mvn -B -ntp install -DskipTests     # needs network the first time — see the SWT note below
 ```
 
-then, in Eclipse, open `com.vellum.workbench.target.target` and **Reload Target Platform** (or
+then, in Eclipse, open `com.vellum.workbench.ide.target` and **Reload Target Platform** (or
 *Preferences → Plug-in Development → Target Platform → Reload*). Nothing in the workspace fixes itself until the
 target is reloaded, because PDE caches the resolved bundle set.
 
