@@ -39677,3 +39677,53 @@ on its own. Why m2e flags only those three projects and not the bundles is not e
 reported rather than guessing.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 47 ledger entries ago.
+
+## 2026-11-19 — Windows green at `5d391eea`, the single-reactor build, read as tested: live models and the one command on Windows
+
+Reported: the Windows build is green at `5d391eea`. The user reset the workspace to that commit and ran it again
+after the red run recorded in *"The first Windows run of the one-reactor build"*. The command asked for was `mvn -Ptycho -B clean verify` at the
+root, the single reactor: the client tiers, the integration module, every workbench bundle, the products, the UI
+tests and the bytecode scans, in one build.
+
+**Built or tested.** The report says "green", not "with tests". It is read as tested, and the reasoning is stated so
+it can be checked:
+- the previous run of the same command on the same machine failed *in* the UI tests, 168 run, so this command runs
+  them;
+- this run was made in reply to a fix to one of them;
+- the workspace was reset to the exact commit before it.
+
+The summary lines asked for (the workbench suite's and the scans' `Tests run:` counts) were not reported. So the
+counts are not known, and neither is whether the off-switch mode ran: the root command runs the suite once, live and
+strict. If the reading as tested is wrong, this anchor is "built", like `48ac6d4`, and the list below shrinks to its
+first item.
+
+### What this green is evidence for, read as tested
+
+- **The single-reactor build on Windows**: one command, no install first, the bundles taking the Vellum jars from the
+  reactor (`workbench-sdk-jars`, `pomDependencies=consider`). Until now it had run only in one Linux container.
+- **Live models as the default, on Windows.** The workbench suite now runs with live spaces and strict confinement,
+  so every workbench test that touches a model ran on the shared live model, on the model thread, with a breach
+  throwing rather than logging. Slices 2 to 5 of the shared-model work, F1/F2's finer conflict detection, and the
+  editors of a removed project closing had not run on Windows before.
+- **`ARemoteCommitReachesTheOpenEditorTest` passed on Windows.** Its generated-editor case was the one failure in
+  the red run that was not plainly the foreground. That run's entry said that if it still failed with the window in
+  front, it would be a real finding. It did not fail, so it was the cascade.
+- **The bytecode scans' new home**, at the end of the Tycho reactor, on the platform whose refusal moved them there.
+- **The integration module with the design-index guards**, which read `docs/` with `Path.of("docs/design/…")`, on a
+  file system with the other separator.
+
+### What this cannot say
+
+- The off-switch mode, `-Dvellum.structuredSpaces=false`, has not run on Windows. rcp-resolve runs it on Linux.
+- Whether the cascade fix was exercised. It acts only when a native click misses, and a clean pass means none
+  did.
+- The 55-check gate, the browser tiers and the gated torture classes did not run on Windows.
+- **The IDE target file has now been opened in an actual Eclipse IDE**, reported alongside this green. That retires
+  the one-reactor entry's "the IDE target was not opened in an IDE". Whether it resolved every Vellum bundle was not
+  reported. The three `workbench-sdk-jars` errors in the entry above came from the same workspace, and they are about
+  the Maven view, not the target.
+- `8cabf1c0` and the commits after it are not covered. `8cabf1c0` is documents only.
+- The report of green at `03d5c95`, two entries up, is still unexplained. That hash is in no repository visible
+  here, and this anchor does not depend on it.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested, see above), 0 ledger entries ago.
