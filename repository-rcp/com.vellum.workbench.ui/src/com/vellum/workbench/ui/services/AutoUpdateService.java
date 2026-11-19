@@ -35,6 +35,8 @@ public final class AutoUpdateService {
     private final WorkbenchContext context;
     private final AutoUpdateReactions reactions; // kept for the externally-driven reloadProjectEditors (Revert)
     private final AutoUpdateManager manager;
+    private final UiExecutor ui;
+    private AutoCloseable syncStatus; // retries a held update when the project's own sync ends; see start()
 
     private final SessionListener sessionListener = this::onChanged;
     // A local model change may have opened the admission gate (a commit/revert cleared the pending edits), so re-attempt
@@ -51,8 +53,10 @@ public final class AutoUpdateService {
     public AutoUpdateService(WorkbenchContext context, UiExecutor ui, AutoUpdateReactions reactions) {
         this.context = Objects.requireNonNull(context, "context");
         this.reactions = Objects.requireNonNull(reactions, "reactions");
-        this.manager = new AutoUpdateManager(this::world, Objects.requireNonNull(ui, "ui"), reactions,
-                new WorkbenchConflictResolution(), conflictStatus());
+        this.ui = Objects.requireNonNull(ui, "ui");
+        this.manager = new AutoUpdateManager(this::world, ui, reactions,
+                new WorkbenchConflictResolution(), conflictStatus(),
+                projectId -> SyncEngineService.get().isSyncing(projectId));
     }
 
     /** The workbench-wide singleton, bootstrapped over the installed {@link WorkbenchContext} and SWT bindings. */
@@ -100,6 +104,12 @@ public final class AutoUpdateService {
         if (workspace != null) {
             workspace.addListener(workspaceListener);
         }
+        // An update that arrived during this client's own commit, update or sync of the project is held, not
+        // dropped, and the end of that sync is a change of the project's status. Any status change retries it; one
+        // that is still syncing just holds it again. Marshalled, because a handler clears its mark in a finally on
+        // the UI thread and the retried update should not run nested inside that handler.
+        syncStatus = SyncEngineService.get().addStatusListener(
+                (projectId, status) -> ui.async(() -> manager.retryDeferred(projectId)));
         manager.resync();
     }
 
@@ -110,6 +120,14 @@ public final class AutoUpdateService {
         WorkspaceView workspace = context.workspaceView();
         if (workspace != null) {
             workspace.removeListener(workspaceListener);
+        }
+        if (syncStatus != null) {
+            try {
+                syncStatus.close();
+            } catch (Exception ignored) {
+                // a listener-set removal; nothing to report
+            }
+            syncStatus = null;
         }
         manager.close();
     }

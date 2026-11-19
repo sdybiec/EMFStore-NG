@@ -117,6 +117,61 @@ class AutoUpdaterTest {
         assertEquals(1, gateway.updateCalls);
     }
 
+    /**
+     * A commit's own announcement arrives while the commit is still in flight, and the update it triggered used to run
+     * then: in the workbench it fetched against the old base on the UI thread, the commit's worker moved the base
+     * meanwhile, and the apply refused with "the workspace moved from v0 to v1 between fetching this update and
+     * applying it", logged as an unhandled event-loop exception. With a slower answer the refusal would not even have
+     * fired: the update would have brought the user's own commit back as an incoming change. So while a local sync is
+     * in flight the update is held, under every admission policy, and runs once the sync is over.
+     */
+    @Test
+    void anUpdateIsHeldWhileALocalSyncIsInFlightThenRuns() {
+        FakeGateway gateway = new FakeGateway(new UpdateResult(UpdateResult.Status.UPDATED, VersionId.of("v2")));
+        FakeNotifier notifier = new FakeNotifier();
+        List<AutoUpdateEvent> events = new ArrayList<>();
+        boolean[] syncing = {true};
+
+        try (AutoUpdater updater = new AutoUpdater("P", "trunk", gateway, notifier)
+                .whileSyncing(() -> syncing[0])) {
+            updater.addListener(events::add);
+            updater.start();
+
+            notifier.emit(commit("P", "trunk", "v2"));
+            assertEquals(0, gateway.updateCalls, "an update ran while the project's own sync was in flight");
+            assertTrue(updater.hasDeferredUpdate());
+            assertTrue(events.get(0).isDeferred());
+
+            syncing[0] = false;
+            updater.retryDeferred();
+            assertEquals(1, gateway.updateCalls, "the held update did not run once the sync was over");
+            assertFalse(updater.hasDeferredUpdate());
+        }
+    }
+
+    /**
+     * The check is made again where the update runs, because the workbench's guard marshals onto the UI thread and a
+     * commit can start there between the check on the notifier's thread and the update.
+     */
+    @Test
+    void aSyncThatStartsWhileTheUpdateWaitsForTheGuardStillHoldsIt() {
+        FakeGateway gateway = new FakeGateway(new UpdateResult(UpdateResult.Status.UPDATED, VersionId.of("v2")));
+        FakeNotifier notifier = new FakeNotifier();
+        boolean[] syncing = {false};
+        UpdateGuard guard = update -> {
+            syncing[0] = true; // the user pressed Commit while the update was queued for the UI thread
+            return update.get();
+        };
+
+        try (AutoUpdater updater = new AutoUpdater("P", "trunk", gateway, notifier, guard)
+                .whileSyncing(() -> syncing[0]).start()) {
+            notifier.emit(commit("P", "trunk", "v2"));
+
+            assertEquals(0, gateway.updateCalls, "the update ran inside a sync that began after the first check");
+            assertTrue(updater.hasDeferredUpdate());
+        }
+    }
+
     @Test
     void deferWhileDirtyHoldsTheUpdateUntilCleanThenReattempts() {
         FakeGateway gateway = new FakeGateway(new UpdateResult(UpdateResult.Status.UPDATED, VersionId.of("v2")));
