@@ -1,8 +1,8 @@
 # Client diagnostics and metrics
 
 **Status:** §6 steps 1–5 built · **Built:** counters and a snapshot, the state and its listener, the incident
-recorder, the pluggable persistent sink, and the fold into `DiagnosticBundle` · **Not built:** automatic upload
-(§4 D), which this note argues against · **Audience:** three of them, and telling them apart is most of the
+recorder, the pluggable persistent sink, and the fold into `DiagnosticBundle` · **Deferred, with conditions:**
+automatic upload (§4 D) · **Audience:** three of them, and telling them apart is most of the
 design.
 
 > That line read *"Built: nothing in this note"* until 2026-09-13, which was true when it was written and stopped
@@ -94,8 +94,34 @@ a bounded, deduplicated ring. Survives a support call; does not survive a restar
 **C. Automatic capture, persisted, with retention** — FFDC proper. Survives the restart, which is the case that
 matters, and brings every question in §5 with it.
 
-**D. Automatic upload.** Turns a diagnostic into an egress path. Not without an explicit per-deployment opt-in,
-and arguably not at all: the tree already refuses to let a diagnostic become the widest read path in the system.
+**D. Automatic upload — deferred, with conditions.** Incidents sent from the client without a person exporting
+them. Not built, and not to be built until there is a reason (below). When it is, it has to meet every one of
+these:
+
+1. **Opt-in per deployment, off by default,** and the client can report whether it is on (§5.7).
+2. **To the deployment's own Vellum server, never a third party.** Every client already talks to that server, and
+   it already holds the audit record, the metrics and the trace correlation, so this adds no new destination.
+3. **Content-free records.** An `IncidentRecord` is a kind, a site, facts (project, version, digests), first and
+   last seen, and a count, and those can travel. Its `summary` is an exception's message, and nothing guarantees a
+   message carries no model content or user names, so it is dropped or scrubbed before it leaves the machine.
+   Model content never travels (§5.2).
+4. **Deduplicated and bounded at both ends:** one row per kind with its count, as the recorder already keeps them
+   (§5.4); a rate limit and a quota on the receiving endpoint; and server retention bounded by size as well as age
+   (§5.5).
+5. **Queued while offline and sent on reconnect,** through the pluggable sink rather than a second implementation for
+   the browser tier (§5.6).
+6. **An upload that fails never affects the client** (§5.3).
+
+**What would make it worth building:** a support case that stalls because a user could not, or would not, export a
+`DiagnosticBundle`; or more deployments than bundles collected by hand can serve. **What it costs:** a server
+endpoint that accepts client-written data, with authentication, rate limit and quota; server-side retention; the
+summary scrub; the offline queue; the browser tier; and a published API. Days, not hours.
+
+> This option read *"Turns a diagnostic into an egress path. Not without an explicit per-deployment opt-in, and
+> arguably not at all"* until 2026-11-19. A review found that the objection assumed a third-party destination, which
+> a self-hosted system need not have, and that the incident records the client already keeps are content-free
+> except for one field. The opt-in it asked for stays, as condition 1. The "arguably not at all" was a position
+> nobody had argued, so it is now a decision waiting on evidence.
 
 ## 5. The considerations that actually decide it
 

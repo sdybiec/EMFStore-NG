@@ -273,9 +273,17 @@
           <p>The grammar above measured against a metamodel nobody here wrote — two production <code>.ecore</code> files, <strong>525 features</strong>. Multiplicity, ordering, containment, <code>eOpposite</code>, defaults, <code>eKeys</code> and identity all converted with no loss; the note enumerates what did not and scores four options against two rules already in force — a declaration must reach a seam, and <em>optional</em> is not <em>backward-compatible</em>. Argues <code>transient</code> is misfiled under the grammar's <em>Behavioural Ecore</em> exclusion, since <code>EmfModelMapper</code> already acts on it and Rubric cannot say it. Records the <code>unique</code> <strong>inverted-default</strong> defect: EMF defaults a many-valued attribute to a set, Rubric to a bag, so conversion silently changes merge behaviour.</p>
         </div>
         <div class="note">
+          <div class="top"><span class="name"><a href="../emf-extlibrary-sample-app.md">A sample EMF application over the Workspace SDK (Extended Library)</a></span><span class="src">emf-extlibrary-sample-app.md</span> <span class="v built">built</span></div>
+          <p>A runnable sample that walks an EMF developer through the whole offline collaboration loop &mdash; share, checkout, offline edit, commit, update, conflict resolution, live auto-update, do/undo, attachments, history &mdash; through the <code>WorkspaceSdk</code> fa&ccedil;ade, on the classic Extended Library metamodel so every rich EMF feature rides the same path. Built as <code>vellum-sdk-emf-sample</code>, all ten scenes running and asserted.</p>
+        </div>
+        <div class="note">
           <div class="top"><span class="name"><a href="../vellum-sdk-golden-paths.md">Golden paths for the Workspace SDK</a></span><span class="src">vellum-sdk-golden-paths.md</span> <span class="v built">built</span></div>
           <p>Reducing developer cognitive load, with the sample as evidence: its hand-rolled <code>Librarian</code> and <code>EmbeddedServer</code> were the missing abstractions. Diagnoses five load sources and <strong>builds the whole convenience layer</strong> above the kit — a <code>WorkspaceProject</code> handle whose <code>push</code> folds the commit-with-rebase loop into one verb; an EMF-aware <code>EmfWorkspaceProject</code> + <code>RecorderManagedController</code> that kill the recorder footgun; a <code>LocalServer</code> server-in-a-box; <code>orThrow()</code> outcomes + a latch-free <code>RemoteChangeWatch</code>; a drift-guarded cookbook of seven tested recipes; and layering/naming discipline with an ArchUnit rule. All six options built, each headless-tested.</p>
           <div class="links"><a href="vellum-sdk-golden-paths.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/974f2a47-f3d0-428b-8b13-60b704f31b26">live ↗</a></div>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../workspace-admin-parity.md">WorkspaceAdmin parity checklist &mdash; Java kit &harr; web kit</a></span><span class="src">workspace-admin-parity.md</span> <span class="v built">built</span></div>
+          <p>The living contract, companion to ADR 0016, that pins the two client kits&rsquo; local-state management surfaces &mdash; inspect, reset, bound, session, config &mdash; to one shape: a capability-by-capability map, the deliberate divergences, and the follow-ons. A change that widens one kit&rsquo;s admin surface without a row here is the drift it exists to catch.</p>
         </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../emf-goldenpaths-sample.md">EMF Golden Paths — a type-safe Extended Library sample</a></span><span class="src">emf-goldenpaths-sample.md</span> <span class="v built">built</span></div>
@@ -594,6 +602,14 @@
           <p>Real-time pub/sub for version-event delivery — the fan-out behind auto-update.</p>
         </div>
         <div class="note">
+          <div class="top"><span class="name"><a href="../read-only-model-followers.md">Read-only model followers</a></span><span class="src">read-only-model-followers.md</span> <span class="v built">built</span></div>
+          <p>Serving high-volume, near-realtime reads without the CQRS projection: check out once and tail the deltas. The cost model, the per-node follower ceilings, the lock-versus-snapshot choice, and why pull staying authoritative makes a dropped stream a non-event. The caching decision turns on one question about your metamodel: with a feature map a typed EMF view costs ~93&nbsp;&micro;s per operation, without one 0.4&ndash;0.7&nbsp;&micro;s.</p>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../projection-cache-reference-implementations.md">Reference implementations for cached projections</a></span><span class="src">projection-cache-reference-implementations.md</span> <span class="v built">built</span></div>
+          <p>How the follower&rsquo;s caching patterns became code an adopter depends on: one seam, <code>ProjectionCache&lt;T&gt;</code>, a conformance contract in the testkit, and the rebuild-and-compare oracle it checks against &mdash; the part that matters, because the stateful options can diverge from the replica silently. The note recommended two implementations; <strong>all seven exist</strong>. Also the reason for not building D+F that was wrong three times, and the swap hazard that was the real difficulty.</p>
+        </div>
+        <div class="note">
           <div class="top"><span class="name"><a href="../presence-websocket-channel.md">Presence WebSocket channel</a></span><span class="src">presence-websocket-channel.md</span></div>
           <p>The server-side WebSocket channel for presence: the READ-gated endpoint, the hub/relay, and the per-element / character location frames behind the "also here" co-editing decoration.</p>
         </div>
@@ -695,7 +711,7 @@
         <div class="note">
           <div class="top"><span class="name"><a href="../client-diagnostics-and-metrics.md">Client diagnostics and metrics</a></span><span class="src">client-diagnostics-and-metrics.md</span></div>
           <p>What a client can tell an application, a developer and a support engineer when something goes
-          wrong &mdash; &sect;6 steps 1&ndash;5 built, automatic upload argued against and not built. Two facts
+          wrong &mdash; &sect;6 steps 1&ndash;5 built, automatic upload deferred until there is a reason, and then only opt-in, to the deployment&rsquo;s own server, and content-free. Two facts
           decided the shape:
           <strong>the client modules contain no logging and no counters at all</strong>, and the diagnostics that
           do exist record only what the application remembered to wrap &mdash; the wrong trade for first-failure
@@ -870,6 +886,77 @@
     </section>
 
     <section>
+      <p class="kicker">Keeping these notes honest</p>
+      <h2>How this repository checks its own checks</h2>
+      <div class="notes">
+        <div class="note">
+          <div class="top"><span class="name"><a href="../design-note-audit-ledger.md">Design-note audit ledger</a></span><span class="src">design-note-audit-ledger.md</span></div>
+          <p>Which notes have been read against the code, what each audit found, and what is still unaudited. Nothing compiles a design note, so drift is silent; this append-only record, wrong turns included, is what makes auditing a schedule rather than a suspicion.</p>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../proving-a-test-earns-its-place.md">Proving a test earns its place</a></span><span class="src">proving-a-test-earns-its-place.md</span></div>
+          <p>The method behind the rest of this section: falsification as the primary instrument, the vacuity failure it does not catch, the metrics that make a green legible, and the structural properties that make a suite hard to fool. Written for anyone adding or reviewing a test here.</p>
+        </div>
+        <div class="note spot">
+          <div class="top"><span class="name"><a href="../the-falsification-manifest.md">The falsification manifest</a></span><span class="src">the-falsification-manifest.md</span></div>
+          <p>The machinery that keeps falsification from evaporating: a tab-separated file of proven injections,
+          one row per falsification, replayable by a tool &mdash; so &ldquo;we watched this fail&rdquo; survives
+          the afternoon it was true. Why a replay reports <em>three</em> outcomes rather than two; why a row stores
+          an anchor rather than a diff (both go stale, but an anchor&rsquo;s decay is cheap to detect, so the build
+          can ask on every commit without compiling anything); what a row costs &mdash; about fifteen seconds of
+          every full replay, forever &mdash; and the test for whether it earns them; and the skip rule, the one
+          place in the apparatus where being wrong produces silence rather than a failure.</p>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../testing-the-apparatus.md">Testing the apparatus</a></span><span class="src">testing-the-apparatus.md</span> <span class="v prop">partly built</span></div>
+          <p>The same question one layer out: the falsification harness, the scans that pick what to probe, the doc guards, the freshness gates and the CI commands are untested code whose output is a verdict about correctness. The wrong verdicts this repository&rsquo;s apparatus actually produced, and what formalizing the response takes &mdash; four of its six proposals built.</p>
+        </div>
+        <div class="note spot">
+          <div class="top"><span class="name"><a href="../finding-retention-defects.md">Finding retention defects</a></span><span class="src">finding-retention-defects.md</span></div>
+          <p>A 44,400-file import died in a 2 GB heap with one commit-token store retaining 495 MB &mdash; and
+          the suite had exercised that path on <em>every commit of every run</em> without failing once. A third
+          failure class, distinct from the ones <code>testing-the-apparatus.md</code> catalogues: not a check
+          that could not fail, but a check that <strong>could</strong> fail, did its job, and whose subject did
+          not contain the property. A store retaining whole projects answers &ldquo;which version did this
+          token produce&rdquo; perfectly. Four candidate explanations, weighed &mdash; it was <em>not</em> a
+          coverage gap &mdash; and the sharpest one is that a retained-heap instrument existed and measured the
+          <code>PersistenceProvider</code> while the leak sat on <code>RepositoryService</code>, outside its
+          boundary by construction. Then seven options with their costs, which one would have caught it without
+          anyone anticipating the mechanism, a criticism of the fix that shipped alongside it (a hand-written
+          forbidden set &mdash; the decay mode this repository has documented three times), and a recurrence
+          found an hour later: a dialect tier reporting PASS with all five of its tests skipped.</p>
+        </div>
+        <div class="note spot">
+          <div class="top"><span class="name"><a href="../the-testing-vocabulary.md">The testing vocabulary</a></span><span class="src">the-testing-vocabulary.md</span></div>
+          <p>The names this apparatus coined, and the failure each one was coined for &mdash; <em>seam, probe,
+          canary, anchor, oracle, harness, fixture, corpus floor, anti-vacuity, positive witness, facet control,
+          falsification, the skip rule, contract, double, twin, drift guard, freshness guard, substrate ladder,
+          shrink, scrub, closure, cross-order, span, soak, tier, actor, fault axes, sweep, ledger</em>. Not a
+          dictionary: almost every entry names a specific green-and-wrong result, so the word exists to make that
+          failure nameable the next time. <strong>Seam</strong> carries a suite that passed <em>because</em> the
+          members were missing from it &mdash; twelve declared, four exercised, the other eight inherited as
+          throwing defaults. The <strong>facet controls</strong> caught an oracle comparing five facets and
+          omitting two &mdash; a divergence read as a convergence, in the two tiers whose whole job is to notice
+          one. The <strong>value-kind floor</strong> exists because ten of thirteen kinds live in one fixture
+          each, and deleting one ordinary-looking fixture left the gate reporting 31/31 &#10003; with two kinds
+          gone. The <strong>skip rule</strong> is the one place in the apparatus where being wrong produces
+          silence rather than a failure. Also disambiguates <em>gate / guard / floor / refusal</em> &mdash; a
+          tier that fails in under a second is usually the last of those and not a red &mdash; the three words
+          that mean two things here (<em>sweep, closure, golden</em>), and the two a newcomer reaches for that
+          this tree does not use (<em>unasserted workload</em>, <em>closure guard</em>).</p>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../verification-map.md">The verification map</a></span><span class="src">verification-map.md</span></div>
+          <p>The complete verification surface in one table: what CI runs on every PR, what is gated behind a property, a variable or a profile, with the exact invocation for each, and what runs only when a person chooses to. Written because &ldquo;the build is green&rdquo; and &ldquo;the system is verified&rdquo; were easy to confuse.</p>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../tour-scene-browser-matrix.md">The tour-scene &harr; browser matrix</a></span><span class="src">tour-scene-browser-matrix.md</span></div>
+          <p>Coverage asked by <em>scenario</em> rather than by API: one row per Java tour scene, and whether a browser user can do that thing. The scene axis is guarded against the tours; the status column is a judgement.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
       <p class="kicker">Testing</p>
       <h2>Stressing the engine to convergence</h2>
       <div class="notes">
@@ -918,6 +1005,10 @@
           across 19 scenarios, with it or without it, was named by three of the next forty.
           <em>A measurement over a workload is a claim about that workload.</em></p>
         </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../spa-offline-torture-test-harness.md">Torturing the SPA client</a></span><span class="src">spa-offline-torture-test-harness.md</span> <span class="v built">built</span></div>
+          <p>The offline harness applied to the browser tier. The SPA&rsquo;s merge engine <em>is</em> the Java engine transpiled by J2CL, so the job is not re-deriving merge correctness but torturing what wraps it &mdash; the IndexedDB and OPFS stores, the Web Worker and Web Locks boundary, crash recovery, and the transport. The engine-soak tier spine is built and green.</p>
+        </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../the-torture-harness.md">Using the torture harness</a></span><span class="src">the-torture-harness.md</span></div>
           <p>The companion to the design note above: not how the harness was chosen, but how to run it and read
@@ -940,50 +1031,6 @@
           trend distinguishable from noise <em>in the output</em>; the substrate ladder that withdrew a published
           conclusion; and what the harness does <em>not</em> do &mdash; nothing is written anywhere, so there is no
           regression detection, and the gate never runs in CI.</p>
-        </div>
-        <div class="note spot">
-          <div class="top"><span class="name"><a href="../the-falsification-manifest.md">The falsification manifest</a></span><span class="src">the-falsification-manifest.md</span></div>
-          <p>The machinery that keeps falsification from evaporating: a tab-separated file of proven injections,
-          one row per falsification, replayable by a tool &mdash; so &ldquo;we watched this fail&rdquo; survives
-          the afternoon it was true. Why a replay reports <em>three</em> outcomes rather than two; why a row stores
-          an anchor rather than a diff (both go stale, but an anchor&rsquo;s decay is cheap to detect, so the build
-          can ask on every commit without compiling anything); what a row costs &mdash; about fifteen seconds of
-          every full replay, forever &mdash; and the test for whether it earns them; and the skip rule, the one
-          place in the apparatus where being wrong produces silence rather than a failure.</p>
-        </div>
-        <div class="note spot">
-          <div class="top"><span class="name"><a href="../finding-retention-defects.md">Finding retention defects</a></span><span class="src">finding-retention-defects.md</span></div>
-          <p>A 44,400-file import died in a 2 GB heap with one commit-token store retaining 495 MB &mdash; and
-          the suite had exercised that path on <em>every commit of every run</em> without failing once. A third
-          failure class, distinct from the ones <code>testing-the-apparatus.md</code> catalogues: not a check
-          that could not fail, but a check that <strong>could</strong> fail, did its job, and whose subject did
-          not contain the property. A store retaining whole projects answers &ldquo;which version did this
-          token produce&rdquo; perfectly. Four candidate explanations, weighed &mdash; it was <em>not</em> a
-          coverage gap &mdash; and the sharpest one is that a retained-heap instrument existed and measured the
-          <code>PersistenceProvider</code> while the leak sat on <code>RepositoryService</code>, outside its
-          boundary by construction. Then seven options with their costs, which one would have caught it without
-          anyone anticipating the mechanism, a criticism of the fix that shipped alongside it (a hand-written
-          forbidden set &mdash; the decay mode this repository has documented three times), and a recurrence
-          found an hour later: a dialect tier reporting PASS with all five of its tests skipped.</p>
-        </div>
-        <div class="note spot">
-          <div class="top"><span class="name"><a href="../the-testing-vocabulary.md">The testing vocabulary</a></span><span class="src">the-testing-vocabulary.md</span></div>
-          <p>The names this apparatus coined, and the failure each one was coined for &mdash; <em>seam, probe,
-          canary, anchor, oracle, harness, fixture, corpus floor, anti-vacuity, positive witness, facet control,
-          falsification, the skip rule, contract, double, twin, drift guard, freshness guard, substrate ladder,
-          shrink, scrub, closure, cross-order, span, soak, tier, actor, fault axes, sweep, ledger</em>. Not a
-          dictionary: almost every entry names a specific green-and-wrong result, so the word exists to make that
-          failure nameable the next time. <strong>Seam</strong> carries a suite that passed <em>because</em> the
-          members were missing from it &mdash; twelve declared, four exercised, the other eight inherited as
-          throwing defaults. The <strong>facet controls</strong> caught an oracle comparing five facets and
-          omitting two &mdash; a divergence read as a convergence, in the two tiers whose whole job is to notice
-          one. The <strong>value-kind floor</strong> exists because ten of thirteen kinds live in one fixture
-          each, and deleting one ordinary-looking fixture left the gate reporting 31/31 &#10003; with two kinds
-          gone. The <strong>skip rule</strong> is the one place in the apparatus where being wrong produces
-          silence rather than a failure. Also disambiguates <em>gate / guard / floor / refusal</em> &mdash; a
-          tier that fails in under a second is usually the last of those and not a red &mdash; the three words
-          that mean two things here (<em>sweep, closure, golden</em>), and the two a newcomer reaches for that
-          this tree does not use (<em>unasserted workload</em>, <em>closure guard</em>).</p>
         </div>
       </div>
     </section>

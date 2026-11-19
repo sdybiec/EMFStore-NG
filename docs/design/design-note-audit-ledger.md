@@ -39584,3 +39584,177 @@ above four subsections each headed *built*. It now says which are.
 - The twin's badges are still hand-copied and unchecked.
 
 **Windows is green** — last green `8cbb13b` (both builds; read as tested), 44 ledger entries ago.
+
+## 2026-11-19 — The guard reads the rendered twin's badges
+
+The entry before this one ended on the remaining gap: the rendered twin, `design-notes-index.html`, restates some
+slots as hand-typed badges, and nothing read them. The user asked for the check, and it is a third test in
+`DesignIndexStatusTest`, `theTwinsBadgesSayWhatTheSlotsSay`.
+
+**The rule.** A badge is optional. A badge that is there must carry the slot's word exactly, in that word's style:
+`v built` for *built*, the caution style `v prop` for *partly built* and *not built*. A note whose slot is
+*reference* carries no badge. A card whose source is not an index entry (one card links an ADR directory) is not
+compared. The slot wins any disagreement because it is the checked statement, held to the note by the test beside
+this one. The badge is a copy.
+
+**What it reads.** 21 badges across 81 cards, read off a deliberately impossible floor; the floor is set at 15. It
+passed on its first run, because the previous entry had already corrected the five badges it would have caught. So
+its first run proved nothing, and the falsifications below are its whole evidence. Before those corrections it would
+have reported eight wrong badges out of 22.
+
+**Falsified** by hand, after the commit, each reverted from `HEAD`:
+- rubric-emf-fidelity's old `analysis` badge restored: red, naming the badge, the slot, and the style it wants;
+- model-evolution's badge given the right word in the `built` style: red, on style alone;
+- a `built` badge added to the change-recorder guide, whose slot is *reference*: red, "remove it". The first reading
+  of this run's output matched nothing, because the message has a different shape from the other two, so it was run
+  again and read before being counted;
+- the floor set to 9999: red, "read only 21 badges".
+
+**What this cannot say.**
+- That the twin covers the index. It has 81 cards against 90 entries, and which entries are missing is not checked.
+- That the twin's prose agrees. Its paragraphs restate the index's summaries, and the scoping note's paragraph led
+  with a flat "No" over a built note until two entries ago. The lock is still the only control on the prose, and it
+  records a reading, not a result.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 45 ledger entries ago.
+
+## 2026-11-19 — The rendered twin covers every index entry, and the guard says so
+
+**The ten missing cards.** The twin, `design-notes-index.html`, had 81 cards for the index's 90 entries; the 81st card
+is the ADR directory, so ten entries had none. Five of them were five of the eight notes in *Keeping these notes
+honest*: the ledger, the falsification method, testing the apparatus, the verification map and the tour-scene
+matrix. The page had no section of that name. The three honesty notes it did carry sat under *Testing*, so a reader
+of the page got almost none of how this repository checks itself. The other five were
+`emf-extlibrary-sample-app`, `workspace-admin-parity`, `read-only-model-followers`,
+`projection-cache-reference-implementations` and `spa-offline-torture-test-harness`.
+
+All ten are now cards. They sit in the sections the index puts them in, in the index's order, each with the badge its
+slot calls for (none for *reference*). Each title is the note's own heading, and each summary is cut from the index
+entry. The twin gained a section, *Keeping these notes honest*, holding all eight of the index's honesty notes: the
+three that were under *Testing* moved, and five are new. The markup balances, with 212 `div`s and 12 sections opened
+and closed, and one screenshot of the new section showed it rendering in the page's own style. The index did not
+change, so the twin's lock row holds.
+
+**The guard.** `theTwinHasACardForEveryIndexEntry` is the fourth test in `DesignIndexStatusTest`. Every index entry
+needs a card, unless it is named in `NOT_IN_THE_TWIN` with its reason. That map is empty, because none of the ten
+was left out on purpose. An exclusion naming a note that has a card, or that the index no longer lists, also fails,
+so the map cannot rot. The badge check from the previous entry only looks where a card exists, and that is what made
+the omission invisible to it as well.
+
+**Falsified** by hand, after the commit, each reverted from `HEAD`:
+- the verification-map card removed: red, naming it;
+- `lease-renewal.md` added to `NOT_IN_THE_TWIN`: red, as a stale exclusion.
+
+**The Windows report, not recorded as an anchor.** The user reported the Windows build green at `03d5c95`. That hash
+is not in this clone, is not the tip of any branch or tag the remote advertises, and GitHub's commit API answers
+*No commit found for SHA: 03d5c95* for the repository. It may be a local commit on that machine, such as a merge made
+by a pull, or a mistyped hash. `LAST_GREEN` is unchanged until the commit can be named. An anchor that cannot be
+checked out is the failure the "green means whatever the reported build ran" rule exists for. It is still the first
+report of a green Windows build since the live-models default and the single-reactor build, both of which it would
+cover.
+
+**What this cannot say.** The ten summaries are condensed from the index by hand, so the twin's prose is still
+checked by nothing but its lock, which records a reading. The cards' badges, and that each entry has a card, are now
+checked.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 46 ledger entries ago.
+
+## 2026-11-19 — The IDE found a cost of the single reactor: `workbench-sdk-jars` must be in the workspace
+
+Reported from the Windows workspace while it was being reset to `5d391eea`: three m2e errors, `Missing artifact
+com.humanfactor.emf:workbench-sdk-jars:pom:0.2.3`, on `com.vellum.workbench.feature`, `.product` and
+`.minimal.product`. Every workbench module depends on that `pom` module since the single-reactor commit, and on the
+command line it is in the reactor. m2e resolves a dependency only from the workspace or `~/.m2`, and a root
+`-Ptycho clean verify` installs nothing. A workspace that never imported the module has nowhere to find it.
+
+**Not a build defect, and not caught by anything here.** No test exercises an IDE import, and the one-reactor entry's
+"what this cannot say" named the IDE target file as untested but not the workspace's view of the new module. That was
+the nearer gap, and the IDE found it in under a day.
+
+The remedy is in `repository-rcp/README.md`, beside the other IDE notes: import the module, or install it once. A
+standalone `mvn -f repository-rcp/workbench-sdk-jars/pom.xml validate` was run here to confirm the install route works
+on its own. Why m2e flags only those three projects and not the bundles is not established; the README says what was
+reported rather than guessing.
+
+**Windows is green** — last green `8cbb13b` (both builds; read as tested), 47 ledger entries ago.
+
+## 2026-11-19 — Windows green at `5d391eea`, the single-reactor build, read as tested: live models and the one command on Windows
+
+Reported: the Windows build is green at `5d391eea`. The user reset the workspace to that commit and ran it again
+after the red run recorded in *"The first Windows run of the one-reactor build"*. The command asked for was `mvn -Ptycho -B clean verify` at the
+root, the single reactor: the client tiers, the integration module, every workbench bundle, the products, the UI
+tests and the bytecode scans, in one build.
+
+**Built or tested.** The report says "green", not "with tests". It is read as tested, and the reasoning is stated so
+it can be checked:
+- the previous run of the same command on the same machine failed *in* the UI tests, 168 run, so this command runs
+  them;
+- this run was made in reply to a fix to one of them;
+- the workspace was reset to the exact commit before it.
+
+The summary lines asked for (the workbench suite's and the scans' `Tests run:` counts) were not reported. So the
+counts are not known, and neither is whether the off-switch mode ran: the root command runs the suite once, live and
+strict. If the reading as tested is wrong, this anchor is "built", like `48ac6d4`, and the list below shrinks to its
+first item.
+
+### What this green is evidence for, read as tested
+
+- **The single-reactor build on Windows**: one command, no install first, the bundles taking the Vellum jars from the
+  reactor (`workbench-sdk-jars`, `pomDependencies=consider`). Until now it had run only in one Linux container.
+- **Live models as the default, on Windows.** The workbench suite now runs with live spaces and strict confinement,
+  so every workbench test that touches a model ran on the shared live model, on the model thread, with a breach
+  throwing rather than logging. Slices 2 to 5 of the shared-model work, F1/F2's finer conflict detection, and the
+  editors of a removed project closing had not run on Windows before.
+- **`ARemoteCommitReachesTheOpenEditorTest` passed on Windows.** Its generated-editor case was the one failure in
+  the red run that was not plainly the foreground. That run's entry said that if it still failed with the window in
+  front, it would be a real finding. It did not fail, so it was the cascade.
+- **The bytecode scans' new home**, at the end of the Tycho reactor, on the platform whose refusal moved them there.
+- **The integration module with the design-index guards**, which read `docs/` with `Path.of("docs/design/…")`, on a
+  file system with the other separator.
+
+### What this cannot say
+
+- The off-switch mode, `-Dvellum.structuredSpaces=false`, has not run on Windows. rcp-resolve runs it on Linux.
+- Whether the cascade fix was exercised. It acts only when a native click misses, and a clean pass means none
+  did.
+- The 55-check gate, the browser tiers and the gated torture classes did not run on Windows.
+- **The IDE target file has now been opened in an actual Eclipse IDE**, reported alongside this green. That retires
+  the one-reactor entry's "the IDE target was not opened in an IDE". Whether it resolved every Vellum bundle was not
+  reported. The three `workbench-sdk-jars` errors in the entry above came from the same workspace, and they are about
+  the Maven view, not the target.
+- `8cabf1c0` and the commits after it are not covered. `8cabf1c0` is documents only.
+- The report of green at `03d5c95`, two entries up, is still unexplained. That hash is in no repository visible
+  here, and this anchor does not depend on it.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested, see above), 0 ledger entries ago.
+
+## 2026-11-19 — Automatic upload of client diagnostics: from "argued against" to deferred, with conditions
+
+The user asked for a review of the decision not to build automatic upload. Nothing formal had decided it: no ADR,
+only option §4 D of `client-diagnostics-and-metrics.md` and two sentences there, *"Turns a diagnostic into an egress
+path. Not without an explicit per-deployment opt-in, and arguably not at all"*. The status line carried it as
+*"which this note argues against"*.
+
+**What the review found.**
+- **The egress objection assumed a third-party destination.** Vellum is self-hosted. Every client already talks to
+  its deployment's own server, and that server already holds the audit record, the metrics and the trace
+  correlation. Sending incidents there is not a new egress path.
+- **The records the client already keeps are nearly content-free.** An `IncidentRecord` is a kind, a site, facts
+  (project, version, digests), first and last seen, and an occurrence count, deduplicated. The exception is the
+  `summary`: it is an exception's message, truncated to 400 characters, and nothing guarantees a message carries no
+  model content or user names.
+- **What held up:** §5.2's data-protection rule, and the per-deployment opt-in. Both stay.
+
+**The user decided: deferred, with conditions.** §4 D now lists six conditions: opt-in per deployment and able to
+say so; the deployment's own server only; content-free records with the summary dropped or scrubbed; deduplicated
+and bounded at both ends; queued offline through the pluggable sink; never able to affect the client. It also says
+what would make it worth building (a support case stalled for want of an exported bundle, or more deployments than
+hand-collected bundles can serve) and what it costs (a new published endpoint accepting client-written data, and
+days of work). The old wording is quoted in the note, as the note's status line already does for its own earlier
+claim. The index entry and the rendered twin's card say the same, and the twin is re-locked after being read
+against the diff.
+
+**What this cannot say.** Whether the trigger has already happened. That is a question about this project's users
+and support, which the repository cannot answer.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 1 ledger entries ago.

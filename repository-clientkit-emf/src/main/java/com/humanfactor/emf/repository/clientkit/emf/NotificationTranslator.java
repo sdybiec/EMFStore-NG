@@ -317,8 +317,15 @@ final class NotificationTranslator {
         switch (n.getEventType()) {
             case Notification.ADD -> sink.accept(new CreateDeleteOperation(
                     subtreeOf((EObject) n.getNewValue()), false));
-            case Notification.REMOVE -> sink.accept(new CreateDeleteOperation(
-                    subtreeOf((EObject) n.getOldValue()), true));
+            case Notification.REMOVE -> {
+                EObject removed = (EObject) n.getOldValue();
+                if (removed.eContainer() == null) {
+                    sink.accept(new CreateDeleteOperation(subtreeOf(removed), true));
+                }
+                // else: it left the roots for a container, so it is still in the model; the containment's own ADD
+                // has said where. EMF sends this for a containment that does not resolve proxies, and EmfProject
+                // sends it for one that does (EmfProject#settle). Recorded as a delete, the replay lost the element.
+            }
             default -> { /* ignore */ }
         }
     }

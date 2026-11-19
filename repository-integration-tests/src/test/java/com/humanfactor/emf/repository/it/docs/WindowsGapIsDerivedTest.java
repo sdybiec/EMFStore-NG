@@ -160,7 +160,13 @@ class WindowsGapIsDerivedTest {
      * green says the workbench's 142 UI tests passed on Windows, if that build ran them. The report said
      * "green", and the ledger entry gives the reasoning for reading it as tested.
      */
-    static final String LAST_GREEN = "`8cbb13b`";
+    /*
+     * And now 5d391eea, the first anchor from the SINGLE-REACTOR build: one `mvn -Ptycho -B clean verify` at the root,
+     * so "both builds" is one build now. It follows a red run at the commit before the cascade fix, whose seven UI
+     * failures all traced to the workbench not being the foreground window; that run proved this command runs the UI
+     * tests, which is why this green is read as tested. The ledger entry headed with it says what it covers.
+     */
+    static final String LAST_GREEN = "`5d391eea`";
 
     /** The heading of the entry that recorded the last green Windows run — the anchor the gap is measured from. */
     static final String ANCHOR = "Windows green at " + LAST_GREEN;

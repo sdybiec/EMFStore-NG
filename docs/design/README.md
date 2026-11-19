@@ -738,7 +738,7 @@ same six-point structural contract (identity, type, features, containment, order
   the two things a split composition root would silently lose — an admin surface reconciling a *copy* of the
   quotas the commit path enforces, and a drain that gates nothing.
 - **[client-diagnostics-and-metrics.md](client-diagnostics-and-metrics.md)** — *Client diagnostics and
-  metrics* (**built** — §6 steps 1–5; automatic upload argued against and not built). What a Vellum client can tell an application, a
+  metrics* (**built** — §6 steps 1–5; automatic upload deferred, with conditions). What a Vellum client can tell an application, a
   developer and a support engineer when something goes wrong — and the two facts that decide the shape:
   `repository-client` and `repository-clientkit` contain **no logging and no counters at all**, and the
   diagnostics that do exist (`clientkit/diag`'s Sync Trace and export bundle, built for the Workbench's
