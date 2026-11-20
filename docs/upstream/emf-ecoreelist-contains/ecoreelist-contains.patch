@@ -1,0 +1,14 @@
+--- a/plugins/org.eclipse.emf.ecore/src/org/eclipse/emf/ecore/util/EcoreEList.java
++++ b/plugins/org.eclipse.emf.ecore/src/org/eclipse/emf/ecore/util/EcoreEList.java
+@@ -336,7 +336,10 @@
+     {
+       if (size > 4)
+       {
+-        if (!isInstance(object))
++        // An object that is not an EObject cannot be an element, and both branches below cast it. A dynamic
++        // class's list has Object as its data class, so isInstance alone does not exclude it.
++        //
++        if (!(object instanceof EObject) || !isInstance(object))
+         {
+           return false;
+         }

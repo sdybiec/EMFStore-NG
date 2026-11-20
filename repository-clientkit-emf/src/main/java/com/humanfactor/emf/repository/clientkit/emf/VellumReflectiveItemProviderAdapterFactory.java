@@ -37,6 +37,11 @@ import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
  * {@code createRemoveCommand} on that feature map, which is what a generated model reaches. Only removal needs this:
  * EMF.Edit's move and add do not search the child lists.
  *
+ * <p><b>Reported upstream, with a fix.</b> The defect is in {@code EcoreEList.contains}, and a one-line guard there fixes
+ * this symptom with EMF.Edit unchanged. The issue text, the patch against EMF master and a test are in
+ * {@code docs/upstream/emf-ecoreelist-contains}. Once an EMF release carries it, this class can go:
+ * {@code AFeatureMapRowOfADynamicModelCanBeRemovedTest} pins EMF's throwing and will fail to say so.
+ *
  * <p>Use it wherever {@link ReflectiveItemProviderAdapterFactory} would be used; it adapts exactly what that does. The
  * workbench's two editors and the SDK's plain-SWT editing session do.
  *

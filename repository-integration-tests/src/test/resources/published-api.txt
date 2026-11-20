@@ -5991,6 +5991,10 @@ public class com.humanfactor.emf.repository.clientkit.emf.VellumCommandStack ext
   public void undo();
   public void redo();
 }
+public class com.humanfactor.emf.repository.clientkit.emf.VellumReflectiveItemProviderAdapterFactory extends org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory {
+  public com.humanfactor.emf.repository.clientkit.emf.VellumReflectiveItemProviderAdapterFactory();
+  public org.eclipse.emf.common.notify.Adapter createAdapter(org.eclipse.emf.common.notify.Notifier);
+}
 public final class com.humanfactor.emf.repository.clientkit.emf.workspace.EmfPushConflictException extends java.lang.RuntimeException {
 }
 public final class com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspace {
