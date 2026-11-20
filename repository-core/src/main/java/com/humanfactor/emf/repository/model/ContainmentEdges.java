@@ -27,10 +27,11 @@ import java.util.Map;
  * reads {@code EReference.isContainment()}, declares the member and never the group. This walk used to ask only
  * about the group, and so found no containment through any EMF feature map at all: a library's borrowed books had
  * no container, the integrity checks could not see one contained twice, and deleting the library left them behind
- * as roots. An entry is now an edge when the policy declares either its group, which is how a policy written by
- * hand for a whole map says it (the JSON-LD rubric's {@code content}), or its member, which is how a metamodel
- * says it. A cross-reference member of a mixed group stays a cross-reference. The edge is reported under the
- * group, because that is where the entry is held and where a consumer would remove it from.
+ * as roots. An entry is now an edge when the policy declares either its group or its member. The group is how
+ * {@code RubricContainmentPolicy} says it, declaring a whole map once any member contains, and how a policy written
+ * by hand for a map says it; the member is how {@code EcoreContainmentPolicy} says it. Under a member-declaring
+ * policy a cross-reference member of a mixed group stays a cross-reference. The edge is reported under the group,
+ * because that is where the entry is held and where a consumer would remove it from.
  *
  * <h2>Occurrences, not distinct children</h2>
  * The returned list preserves duplicates. A child listed twice under one containment feature is two edges, and
