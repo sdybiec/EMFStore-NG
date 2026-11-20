@@ -326,6 +326,25 @@ syntax and fails if a second file contains it. Order-insensitivity and blank-tol
 reader's side too, since a false *mismatch* is the direction that costs the feature everything and reports
 nothing.
 
+## A stale walk, the third way an assignment goes out of date
+
+The fingerprint named the declaration, and an assignment depends on two things: the declaration, and the walk that
+turns it into partitions. On 2026-11-20 the walk changed. `ContainmentFragmentingStrategy` had read
+`allReferences()` alone, so an element held through a feature map or a keyed map was contained by nothing, and every
+book in an EMF library was a partition of its own. It now walks `ContainmentEdges`, as the integrity checks and the
+delete cascade do, and those books are their library's.
+
+An assignment written by the old walk was internally consistent and carried a fingerprint matching the current
+declaration exactly, which is the hazard §"The stale declaration, enforced" describes, arriving from a direction
+the fingerprint could not see. So the fingerprint now names the walk too: `CurrentPartitioning.WALK`, spelled
+`;w=2`. Walk-1 fingerprints carry no walk and match nothing computed now, so they read as stale through the same
+door as a moved declaration. A scoped read over one answers empty and the caller reads the whole project. Nothing
+is rewritten, and each project's next snapshot stores a walk-2 assignment.
+
+**Bump `WALK` whenever the walk changes which partition any element lands in.** Nothing enforces that, and nothing
+can: a test can pin today's walk, not notice tomorrow's. `AStaleAssignmentIsRefusedTest` pins the consequence for
+the walk-1 literal that is actually stored.
+
 ## The copy-forward mode, closed by a test rather than an argument
 
 The second of the two silent failure modes above, and the one that outlasted the first. For four ledger entries

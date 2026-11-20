@@ -40251,3 +40251,84 @@ waits for both, as `TheChangeTreesLabelAsTheEditorsDoTest` waits for the labelle
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 8 ledger entries ago.
+
+## 2026-11-20 — Feature-map containment reaches the shared walk and partitioning
+
+Raised by the presence entry above and fixed on request, in two steps: the shared walk in `365e60bc` (comment
+corrected in `60ab0e9f`), and partitioning in `b8f10d97`.
+
+**The gap.** EMF declares containment on a feature map's *member* (`Library.borrowedBooks`). The group
+(`Library.books`) is an `EFeatureMapEntry` attribute, and a group may mix containment members with
+cross-references. `EcoreContainmentPolicy` reads `EReference.isContainment()`, so it declares members and never
+groups. `ContainmentEdges` asked only about the group, so **no EMF feature map carried any containment**, and every
+consumer of the shared walk was blind to it:
+- `SingleContainerConstraint` passed a book borrowed from two libraries;
+- `ContainmentAcyclicConstraint` passed a cycle through a member;
+- `ApiChangeRecorder`'s delete cascade left a deleted library's books behind as roots, which nothing reports, for
+  the reason `DeleteCascadesThroughContainmentTest` records;
+- presence's rollup needed a walk of its own to find them.
+
+**The walk.** A feature-map entry is now an edge when the policy declares its group or its member.
+`RubricContainmentPolicy` declares the group, once any member contains; `EcoreContainmentPolicy` declares the member.
+The edge is still reported under the group, where the entry is held. `PresenceRollup` drops its own loop.
+`ContainmentEdges` is in the transpiled engine closure, so the JS engine has the same rule from the same source, and
+the sweep below ran its parity harnesses against the rebuilt bundle.
+
+**Partitioning.** `ContainmentFragmentingStrategy` read `allReferences()` alone, which is a wider gap than the one
+above: it missed feature maps and keyed maps entirely, whatever the policy said. It now walks `ContainmentEdges`
+twice, once with a policy that cuts (a fragmenting feature) and once with one that holds (containment that does not
+cut). `TesseraPartitioningStrategy` delegates to it, so it gets the same rule.
+
+**Stored assignments needed a walk version.** Each snapshot's assignment is fingerprinted by the declaration alone,
+so assignments computed by the old walk would have matched the current declaration exactly and been served as
+current: a library partition without its books. `CurrentPartitioning.WALK` (2) now goes into every fingerprint as
+`;w=2`. Walk-1 fingerprints carry no walk, so they read as stale, and a scoped read falls back to the whole project
+by the path that already existed. `addressable-partition-membership.md` gains §"A stale walk" saying so, and that
+`WALK` must be bumped by whoever next changes the walk. Nothing enforces that.
+
+**Two manifest rows had anchored on the code this replaced**, and `FalsificationManifestTest` caught each in the
+full reactor run that followed:
+- `containment-walk-reads-every-edge-kind` was re-anchored in `8f0d9804`;
+- `fragmenting-wins-over-containment` was re-anchored with this entry.
+
+Both keep their injection's intent, and both were replayed red, naming the injected defect.
+
+**Guards and their falsifications.** Every injection was made by hand on the committed tree and reverted from `HEAD`.
+
+| Injection | Broke |
+|---|---|
+| the walk ignores members | `AFeatureMapMemberCanBeContainmentTest` (2), the cascade's feature-map case, `PresenceRollupTest` (2), `AFeatureMapsContainmentReachesTheSharedWalkTest` |
+| the walk ignores groups | `AFeatureMapMemberCanBeContainmentTest.aDeclaredGroupStillOwnsEveryEntry`, and `ContainmentInvariantsTest.aSecondContainerIsCountedThroughEveryEdgeKind` |
+| partitioning holds through reference edges only | `PartitioningTest`'s feature-map and keyed-map cases |
+| partitioning cuts through reference edges only | **nothing** — see below |
+| the fingerprint omits the walk | `AStaleAssignmentIsRefusedTest`'s walk-1 case, and `PartitionsAreAssignedAtCommitTest`'s literal |
+
+**An equivalent mutant, recorded rather than chased.** A fragment target becomes a root, and so does an element
+nothing contains. So dropping a member's *cut* changes no partition, unless the element is also contained somewhere
+else, which no valid model allows and which `SingleContainerConstraint` refuses. What matters is that *holding*
+excludes a fragmenting member, and `fragmenting-wins-over-containment` pins that for every edge kind. A test written
+to kill this mutant would need a twice-contained element, so it would be pinning behaviour on invalid state.
+
+**The JSON-LD rubric did not notice the group branch going.** Its delete runs through `JsonLdEditor`'s own walk, not
+through `ContainmentEdges`. The group branch is guarded by the two tests in the table, not by the rubric.
+
+**Gates.**
+- The shared walk, at `60ab0e9f`: the whole default reactor with tests, all modules green except the stale manifest
+  anchor (integration module 1,527 tests, 59 skipped). After re-anchoring, at `8f0d9804`: the docs pass (122), and
+  the full sweep, **55 of 55 checks**, 0 skipped, run against a rebuilt engine bundle, server dist and JS dists, with
+  Postgres provisioned first.
+- Partitioning, at `b8f10d97`: the whole default reactor with tests, green except the second stale anchor.
+  `repository-server` ran 1,135 tests, up from 1,132, with 23 skipped. The integration module ran 1,527.
+  **The sweep has not been rerun at `b8f10d97`.** The server dist it reads changed with partitioning, so the browser
+  tiers have not seen this change; the next sweep is owed it.
+
+### What this cannot say
+
+- **That an existing deployment's scoped reads recover.** Their stored snapshots now read as stale, and only the next
+  snapshot of each project stores a walk-2 assignment. With the default snapshot interval of 5, that is at most five
+  commits away; a project nobody commits to stays on whole-project reads.
+- **How much partitions changed on real data.** Feature-map containment now holds books inside their libraries, which
+  makes those partitions larger and fewer. No measurement of Gutenberg-sized skew was rerun.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 9 ledger entries ago.
