@@ -287,7 +287,6 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
        itself — which supersedes the two paragraphs above on where "also here" is drawn.
      - Pinned by `PresenceRollupTest` (kit), and `PresenceDecoratorTest` and `EditorPresenceTest` (workbench), the
        last including that start-up installs the editors' listener and gives the rollup the workbench's containment.
-       Not yet: hints in the Commit and Update dialogs, and decorations inside the editors' own trees.
    - **A Collaborators view — done.** Decorations say who is within a row already in view; nothing answered "where
      is Alice?". `CollaboratorsView` lists each server project someone else is in, each person, and where they are in
      words ("Book Dune in Shelf/Library"): the element named by `NameResolver` and the path of the structure node
@@ -297,6 +296,17 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
      it, and the view says so. A project-level announce sends `PresenceManager.PROJECT_ROOT`, now public, so a peer at
      a project row reads "in the project" rather than as being on an unknown element. Pinned by `CollaboratorsTest`
      and `CollaboratorsViewTest`.
+   - **Commit and Update hints — done.** The Commit, Sync and Update dialogs show a line when someone else is
+     working right now where the changes land: "alice is working in Shelf/One right now, which these changes touch".
+     `PresenceHints` names a peer only when their nearest place, the model or folder they are in, is one the changes
+     touch; sharing only a parent folder or the project is too coarse. The UI kit's `CommitDialog` takes the hint as
+     an optional string (`HintLine`), so it stays presence-agnostic. Pinned by `PresenceHintsTest` and
+     `TheChangeDialogsShowAHintTest`.
+   - **Editor-tree decorations — done.** A model editor's tree draws "◂ alice" after the element a peer is on and
+     "alice inside" after a collapsed row that holds one. `EditorTreePresence` paints on the editor's SWT tree
+     (`MeasureItem`/`PaintItem`) instead of replacing its label provider, so it serves every editor offering its tree
+     through `IViewerProvider`, generated or reflective. `EditorPresence` attaches it as parts are shown, and it
+     redraws on each presence refresh. Pinned by `EditorTreePresenceTest`, and checked once by screenshot.
 6. **Cross-node fan-out — done.** A `PresenceRelay` seam (the presence sibling of `AdminEventBus`) carries node-level
    PRESENT/ABSENT updates between hubs: `PresenceRelay.none()` is the single-node default, `JdbcPresenceRelay` is the
    fleet-wide binding (publish appends to a shared `presence_updates` table, each node tails it — the exact shape of

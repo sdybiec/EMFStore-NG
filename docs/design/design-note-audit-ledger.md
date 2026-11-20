@@ -40403,3 +40403,90 @@ id, and the placeholder injection above shows it can tell.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 10 ledger entries ago.
+
+## 2026-11-20 — Presence in the Commit and Update dialogs and in the editors' trees
+
+Steps 3 and 4 of the presence options, asked for one after the other. The hints are in `ecccb282` and the editor
+trees in `9ce3e122`, with the API re-baseline in `2f9a8f9b`.
+
+### Commit and Update hints
+
+**What was missing.** The Commit and Update dialogs are where a user would want to know two things: that they are
+about to hand a colleague a merge, or that an update comes from a place someone is still changing. Nothing in them
+said either.
+
+**What they say now.** A line above the changes, with an information icon:
+- Commit and Sync: "alice is working in Shelf/One right now, which these changes touch."
+- Update: "… where these incoming changes land."
+
+`PresenceHints` decides it. The places a change touches are those of every element it involves, far ends of
+references included, as rolled up by `PresenceRollup`. A peer is named only when their **nearest** place, the model
+or folder they are actually in, is one of those places. Sharing only a parent folder or the project is too coarse
+to act on, and a line that is always there stops being read. `PresenceService.hintFor` asks the manager afresh,
+uses the cached rollup, and never opens a project.
+
+**The UI kit stays presence-agnostic.** `CommitDialog` takes an optional hint string, drawn by a new `HintLine`,
+which `UpdateDialog` uses too. The kit's published API gains those two entries.
+
+### Editor-tree decorations
+
+**What was missing.** Decorations and the Collaborators view say who is in a model. Nothing in the editor said which
+element. A model editor's tree now marks it:
+- "◂ alice" after the element a peer is on;
+- "alice inside" after a collapsed row that holds one;
+- a collapsed resource row says who is anywhere in it.
+
+**Painted on the tree, not put into its labels.** Generated EMF editors build their own label providers, often
+decorating ones, and the reflective editor builds another. `EditorTreePresence` leaves them alone and adds two
+listeners to the editor's SWT tree: `MeasureItem` widens a row by its suffix, and `PaintItem` draws the suffix after
+the row's text. It serves every editor that offers its tree through `IViewerProvider`. Every generated EMF editor
+does; the reflective editor now does too. `EditorPresence` attaches it to each part the selection service reports,
+which includes a part becoming active and a multi-page editor turning a page. It redraws on each presence refresh.
+
+**The screenshot caught what no assertion could.** The first version drew the suffix over the row's own label.
+On GTK, a `PaintItem` event's width is the label's alone, and the suffix was placed back from its end. It is now
+placed after the text's measured width, which does not depend on the platform. Checked by screenshot with two peers
+injected into the presence registry by reflection, in a throwaway test that was not committed: there is no public
+seam for feeding presence, and a committed test reaching into private fields would pin their names, not the
+behaviour.
+
+### Guards and their falsifications
+
+Every injection was made by hand on the committed tree and reverted from `HEAD`. The kit (`com.vellum.rcp.ui`) is
+consumed through `~/.m2`, so its injection and its revert were each installed before the Tycho run that read them.
+
+| Injection | Broke |
+|---|---|
+| a peer sharing any place counts, not only their nearest | `PresenceHintsTest.aPeerInAnotherModelOfTheSameFolderIsNotNamed` |
+| Update says what Commit says | `PresenceHintsTest.aPeerInTheModelTheChangesTouchIsNamed` |
+| `CommitDialog` drops its hint | `TheChangeDialogsShowAHintTest.theCommitDialogShowsItsHint` |
+| `UpdateDialog` drops its hint | `TheChangeDialogsShowAHintTest.theUpdateDialogShowsItsHint` |
+| a collapsed row never says who is inside | `EditorTreePresenceTest.aCollapsedRowSaysWhoIsInside` |
+| a resource row says it expanded too | `EditorTreePresenceTest.aCollapsedResourceRowSaysWhoIsInIt` |
+| `EditorPresence` never attaches the decoration | `EditorTreePresenceTest.bothKindsOfEditorAreDecorated` (the generated editor) |
+| the reflective editor offers no viewer | the same, for the reflective editor |
+
+**Gates at `2f9a8f9b`.**
+- Integration module: 1,527 tests, 59 skipped. Its one failure was the API dump (two additions to the UI kit).
+  Re-baselined.
+- The full sweep: **52 of 55** passed, and the three that failed were one cause. My throwaway screenshot test,
+  deleted from source, left `ZzEditorTreeLooksTest.class` in the test bundle's output.
+  `WorkbenchOutputIsCompleteTest` refused it as a ghost, and the two workbench-suite checks failed with it because each
+  runs the whole Tycho reactor with the scan module last. Both suite runs had passed (204, counting the ghost, which
+  ran as a test because its class was there). After `mvn -Ptycho -f repository-rcp/pom.xml clean`, the rcp-resolve
+  workflow passed **5 of 5**: the workbench suite ran **203** in both runs (6 skipped in the structured-spaces-off run),
+  up from 190 by the 13 here, and the scans ran 13. So the guard caught exactly what it exists for, in a container
+  where the only ghost was my own leftover.
+
+### What this cannot say
+
+- **That the handlers pass the hint.** Commit, Sync and Update each gained one line calling `hintFor`, and nothing
+  exercises it: that needs a live presence server with a peer in it. The pieces on either side are tested.
+- **That the editor decoration paints correctly anywhere but GTK under Xvfb.** The paint position no longer depends
+  on how a platform fills the event's width, but nothing here ran on Windows or macOS.
+- **A row whose own label is wider than the tree** puts its suffix past the edge. The generated editor's resource
+  row, labelled with its whole `vellum:` URI, is one; its elements' rows are not.
+- **The redraw on a presence refresh.** Nothing observes that a tree repainted.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 11 ledger entries ago.
