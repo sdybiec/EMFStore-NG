@@ -73,6 +73,8 @@ public final class EditorPresence implements ISelectionListener {
             @Override public void windowDeactivated(IWorkbenchWindow window) {
             }
         });
+        // Editor trees show who else is on their elements; redraw them whenever presence changes.
+        PresenceService.get().addRefreshListener(() -> EditorTreePresence.redrawAll(workbench.getDisplay()));
         listening = true;
     }
 
@@ -83,6 +85,7 @@ public final class EditorPresence implements ISelectionListener {
 
     @Override
     public void selectionChanged(IWorkbenchPart part, ISelection selection) {
+        EditorTreePresence.attachTo(part); // the tree this part is showing now, decorated the first time it is shown
         Location location = locate(part, selection);
         if (location != null) {
             PresenceService.get().announceHere(location.projectId(), location.element());

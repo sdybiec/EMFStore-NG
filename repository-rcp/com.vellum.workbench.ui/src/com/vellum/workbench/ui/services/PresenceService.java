@@ -234,6 +234,11 @@ public final class PresenceService implements com.vellum.workbench.ui.providers.
                 node -> view.directory().pathOf(node));
     }
 
+    /** The other users present in {@code projectId}, one per user, each with where they are; empty for nobody. */
+    public List<Presence> othersIn(String projectId) {
+        return manager.othersIn(projectId);
+    }
+
     /** Who else is in each server project and where, as of the last refresh; read on any thread. */
     public List<Collaborators.InProject> collaborators() {
         return collaborators;

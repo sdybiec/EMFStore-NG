@@ -1,0 +1,155 @@
+package com.vellum.workbench.tests;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+
+import com.humanfactor.emf.repository.client.workspace.realtime.Presence;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
+import com.humanfactor.emf.repository.clientkit.emf.MetamodelRegistry;
+import com.humanfactor.emf.repository.clientkit.samples.SampleLibrary;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.vellum.workbench.emf.EditorTreePresence;
+import com.vellum.workbench.emf.ModelEditorOpener;
+import com.vellum.workbench.emf.ReflectiveModelEditorInput;
+import com.vellum.workbench.emf.VellumModelUri;
+import com.vellum.workbench.ui.session.WorkbenchSession;
+import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+import org.eclipse.emf.common.ui.viewer.IViewerProvider;
+import org.eclipse.emf.common.util.EList;
+import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
+import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
+import org.eclipse.jface.viewers.TreeViewer;
+import org.eclipse.swt.widgets.Tree;
+import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
+import org.eclipse.ui.IEditorPart;
+import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.PlatformUI;
+import org.junit.Assume;
+import org.junit.Before;
+import org.junit.Test;
+
+/**
+ * <b>A model editor's tree shows who else is on each element</b>: "◂ alice" after the element a peer is on, and
+ * "alice inside" on a collapsed row that holds it. The rules are {@link EditorTreePresence#suffixFor}'s; the wiring is
+ * that both kinds of editor, generated and reflective, have their trees decorated when they are shown.
+ */
+public class EditorTreePresenceTest extends WorkbenchBotTest {
+
+    private static final Instant NOW = Instant.parse("2026-11-20T16:00:00Z");
+
+    private EObject library;
+    private EObject book;
+    private EObject writer;
+
+    /** A library holding a borrowed book through a feature map's member, and a writer, in a {@code vellum:} resource. */
+    @SuppressWarnings("unchecked")
+    @Before
+    public void aLibrary() {
+        MetamodelRegistry registry = new MetamodelRegistry();
+        new SampleLibrary().register(registry);
+        EPackage pkg = registry.resolve(SampleLibrary.LIBRARY_NS).orElseThrow();
+        ResourceSet resources = new ResourceSetImpl();
+        resources.getResourceFactoryRegistry().getExtensionToFactoryMap().put("*", new XMIResourceFactoryImpl());
+        XMIResource resource = (XMIResource) resources.createResource(
+                VellumModelUri.of("p1", "Gutenberg Library", SampleLibrary.LIBRARY_NS));
+        library = EcoreUtil.create((EClass) pkg.getEClassifier("Library"));
+        resource.getContents().add(library);
+        resource.setID(library, "lib");
+        book = EcoreUtil.create((EClass) pkg.getEClassifier("Book"));
+        ((EList<EObject>) library.eGet(library.eClass().getEStructuralFeature("borrowedBooks"))).add(book);
+        resource.setID(book, "b0");
+        writer = EcoreUtil.create((EClass) pkg.getEClassifier("Writer"));
+        ((EList<EObject>) library.eGet(library.eClass().getEStructuralFeature("writers"))).add(writer);
+        resource.setID(writer, "w0");
+    }
+
+    private static Presence at(String user, String pointer) {
+        return new Presence(user, ModelElementId.fromString(pointer), NOW);
+    }
+
+    @Test
+    public void aPeersElementIsMarked() {
+        List<Presence> others = List.of(at("alice", "b0#12")); // a caret within the book is on the book
+        assertEquals("◂ alice", EditorTreePresence.suffixFor(book, true, others));
+        assertNull("nobody is on the writer", EditorTreePresence.suffixFor(writer, true, others));
+    }
+
+    /** Collapsed, a row says who is inside it, so they can be found; expanded, their own rows say it. */
+    @Test
+    public void aCollapsedRowSaysWhoIsInside() {
+        List<Presence> others = List.of(at("alice", "b0"), at("bob", "lib"), at("carol", "w0"));
+        assertEquals("◂ bob; alice, carol inside", EditorTreePresence.suffixFor(library, true, others));
+        assertEquals("◂ bob", EditorTreePresence.suffixFor(library, false, others));
+    }
+
+    /** The top of a generated editor's tree is the resource: collapsed, it says who is anywhere in the model. */
+    @Test
+    public void aCollapsedResourceRowSaysWhoIsInIt() {
+        List<Presence> others = List.of(at("bob", "lib"), at("alice", "b0"), at("dave", "not-in-this-model"));
+        assertEquals("alice, bob inside", EditorTreePresence.insideResource(library.eResource(), true, others));
+        assertNull("expanded, its rows say it", EditorTreePresence.insideResource(library.eResource(), false, others));
+    }
+
+    @Test
+    public void anElementOutsideAnIdentifiedResourceIsNotMarked() {
+        EObject loose = EcoreUtil.create(book.eClass());
+        assertNull(EditorTreePresence.suffixFor(loose, true, List.of(at("alice", "b0"))));
+    }
+
+    /** Both kinds of model editor have their trees decorated once they are shown. */
+    @Test
+    public void bothKindsOfEditorAreDecorated() {
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
+        Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
+        String projectId = "editor-tree-presence-" + System.nanoTime();
+        GeneratedEditorOpenTest.provisionLocalModel(workspace, projectId);
+
+        // One kind of editor at a time: a live model is edited in one kind of editor at once.
+        for (boolean useGenerated : new boolean[] {true, false}) {
+            AtomicReference<IEditorPart> editor = new AtomicReference<>();
+            onUiThread((org.eclipse.swtbot.swt.finder.results.VoidResult) () -> {
+                IWorkbenchPage page = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage();
+                try {
+                    editor.set(useGenerated
+                            ? new ModelEditorOpener().open(page, projectId, "Extended Library",
+                                    EXTLibraryPackage.eNS_URI, null)
+                            : new ModelEditorOpener().openReflective(page, new ReflectiveModelEditorInput(
+                                    projectId, "Extended Library", EXTLibraryPackage.eNS_URI)));
+                } catch (Exception opening) {
+                    throw new IllegalStateException(opening);
+                }
+            });
+            try {
+                bot.waitUntil(new DefaultCondition() {
+                    @Override
+                    public boolean test() {
+                        return onUiThread((org.eclipse.swtbot.swt.finder.results.BoolResult) () ->
+                                EditorTreePresence.isDecorating(treeOf(editor.get())));
+                    }
+
+                    @Override
+                    public String getFailureMessage() {
+                        return editor.get().getSite().getId() + "'s tree was never decorated";
+                    }
+                });
+            } finally {
+                onUiThread((org.eclipse.swtbot.swt.finder.results.VoidResult) () ->
+                        editor.get().getSite().getPage().closeEditor(editor.get(), false));
+            }
+        }
+    }
+
+    private static Tree treeOf(IEditorPart editor) {
+        return editor instanceof IViewerProvider provider && provider.getViewer() instanceof TreeViewer viewer
+                ? viewer.getTree() : null;
+    }
+}

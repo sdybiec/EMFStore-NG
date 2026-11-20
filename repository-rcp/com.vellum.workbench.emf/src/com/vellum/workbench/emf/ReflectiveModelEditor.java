@@ -76,7 +76,8 @@ import org.eclipse.ui.views.properties.PropertySheetPage;
  * the editor never unloads the model, which belongs to the space.
  */
 public final class ReflectiveModelEditor extends EditorPart
-        implements WorkspaceViewEditor, IEditingDomainProvider, IMenuListener {
+        implements WorkspaceViewEditor, IEditingDomainProvider, IMenuListener,
+        org.eclipse.emf.common.ui.viewer.IViewerProvider {
 
     // Above this many elements, opening the editor reveals only the roots (collapsed) instead of expanding to show
     // every child, so a large model does not render tens of thousands of tree rows at open. Small models still
@@ -444,6 +445,12 @@ public final class ReflectiveModelEditor extends EditorPart
         if (getEditorSite().getActionBarContributor() instanceof IMenuListener contributor) {
             contributor.menuAboutToShow(menuManager); // the contributor adds New Child/Sibling + edit actions
         }
+    }
+
+    /** The model tree, as every generated EMF editor offers its viewer; presence decorates it ({@code EditorTreePresence}). */
+    @Override
+    public org.eclipse.jface.viewers.Viewer getViewer() {
+        return viewer;
     }
 
     @Override
