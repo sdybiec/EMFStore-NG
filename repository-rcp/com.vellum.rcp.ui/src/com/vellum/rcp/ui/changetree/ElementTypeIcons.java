@@ -20,6 +20,19 @@ public final class ElementTypeIcons {
         provider = elementIcons;
     }
 
+    /** The icon for an element's own {@code image} (see {@link ElementIcons#imageFor}), or {@code null} (best-effort). */
+    public static ImageDescriptor imageFor(Object image) {
+        ElementIcons current = provider;
+        if (current == null || image == null) {
+            return null;
+        }
+        try {
+            return current.imageFor(image);
+        } catch (RuntimeException failed) {
+            return null; // an image lookup must never break the tree
+        }
+    }
+
     /** The icon for {@code type}, or {@code null} when no provider is installed or it has none (best-effort). */
     public static ImageDescriptor iconFor(String type) {
         ElementIcons current = provider;

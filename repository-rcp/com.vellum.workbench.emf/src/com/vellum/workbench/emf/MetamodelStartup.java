@@ -65,6 +65,16 @@ public final class MetamodelStartup implements IStartup {
         }
 
         try {
+            // Let the change trees name elements, features and values as the editors do, through the same item
+            // providers the reflective model editor uses (generated ones first, through the registry).
+            com.humanfactor.emf.repository.clientkit.sync.ElementLabellers.install(
+                    new com.humanfactor.emf.repository.clientkit.emf.ItemProviderLabeller(
+                            ReflectiveModelEditor.newAdapterFactory(), MetamodelStartup::registeredMetamodels));
+        } catch (RuntimeException failed) {
+            LOG.warn("Could not install item-provider labels for the change trees: " + failed.getMessage());
+        }
+
+        try {
             // Option B(i): let share upload, and checkout fetch-and-register, a project's .ecore metamodel through the
             // workbench registry — without the UI bundle depending on this EMF layer.
             com.humanfactor.emf.repository.clientkit.mapping.MetamodelDistribution.bind(new WorkbenchMetamodelDistribution());
@@ -82,5 +92,15 @@ public final class MetamodelStartup implements IStartup {
         } catch (RuntimeException failed) {
             LOG.warn("Could not install the EMF content-type handler: " + failed.getMessage());
         }
+    }
+
+    /** The workbench's registered metamodels, asked afresh each time so a metamodel registered later is found. */
+    private static java.util.List<org.eclipse.emf.ecore.EPackage> registeredMetamodels() {
+        MetamodelRegistry registry = WorkbenchMetamodels.registry();
+        java.util.List<org.eclipse.emf.ecore.EPackage> metamodels = new java.util.ArrayList<>();
+        for (String nsUri : registry.registeredNsUris()) {
+            registry.resolve(nsUri).ifPresent(metamodels::add);
+        }
+        return metamodels;
     }
 }
