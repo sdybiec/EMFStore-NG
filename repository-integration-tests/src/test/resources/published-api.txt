@@ -4889,6 +4889,7 @@ public final class com.humanfactor.emf.repository.clientkit.realtime.PresenceLoc
   public java.lang.String toString();
 }
 public final class com.humanfactor.emf.repository.clientkit.realtime.PresenceManager implements java.lang.AutoCloseable {
+  public static final com.humanfactor.emf.repository.model.ModelElementId PROJECT_ROOT;
   public com.humanfactor.emf.repository.clientkit.realtime.PresenceManager(com.humanfactor.emf.repository.clientkit.realtime.PresenceManager$WorldSource);
   public synchronized void resync();
   public java.util.List<java.lang.String> peersIn(java.lang.String);
