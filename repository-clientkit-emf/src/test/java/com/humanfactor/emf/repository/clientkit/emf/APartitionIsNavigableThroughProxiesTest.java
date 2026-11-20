@@ -221,7 +221,7 @@ class APartitionIsNavigableThroughProxiesTest {
             String name = member.value();
             if (name.equals("release-1") || name.startsWith("r1-")) {
                 return Optional.of(new PartitionRead(ModelElementId.fromString("release-1"),
-                        "c=contains,releases;f=releases", partitionOf("release-1"), 20));
+                        "c=contains,releases;f=releases;w=2", partitionOf("release-1"), 20));
             }
             return Optional.empty();
         }

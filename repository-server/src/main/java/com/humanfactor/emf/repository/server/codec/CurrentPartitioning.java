@@ -59,6 +59,24 @@ public final class CurrentPartitioning {
     }
 
     /**
+     * The version of the walk that computes an assignment, carried in every fingerprint.
+     *
+     * <p><b>Why a walk needs a version when a declaration already has a fingerprint.</b> An assignment is a function
+     * of two things: the declaration, and the rule that turns it into partitions. The fingerprint used to name the
+     * first alone, so changing the rule left every stored assignment looking current. That happened: walk 1 read
+     * {@code allReferences()} only, and walk 2 ({@code ContainmentFragmentingStrategy} through
+     * {@code ContainmentEdges}) also follows feature maps and keyed maps, so under walk 1 a library's borrowed books
+     * were partitions of their own and under walk 2 they are the library's. A walk-1 assignment served as current
+     * would hand a client a library partition without its books, under a fingerprint saying nothing had changed.
+     *
+     * <p>Walk 1's fingerprints carry no version, so they match no fingerprint computed now and read as stale. A
+     * stale assignment is the case every reader already handles: a partition-scoped read answers empty and the
+     * caller reads the whole project. Nothing is rewritten; the next snapshot of each project stores a walk-2
+     * assignment. <b>Bump this whenever the walk changes which partition any element lands in.</b>
+     */
+    public static final int WALK = 2;
+
+    /**
      * The one spelling of a declaration's fingerprint — <b>the writer's and every reader's.</b>
      *
      * <p>This has to be shared rather than re-derived, and the failure mode if it is not is the quiet kind: a
@@ -66,6 +84,9 @@ public final class CurrentPartitioning {
      * blank — computes a fingerprint that never equals a stored one, so <em>every</em> snapshot reads as
      * partitioned under a stale declaration and every partition-scoped read silently falls back to a whole-project
      * one. Nothing fails; the feature just stops working. One method, called from both sides.
+     *
+     * <p>It names the walk as well as the declaration ({@link #WALK}), so an assignment computed by an earlier
+     * walk reads as stale rather than current.
      *
      * <p>Order-insensitive and blank-tolerant by construction, because a republished declaration naming the same
      * features in another order is the same declaration and must not invalidate stored assignments.
@@ -75,7 +96,8 @@ public final class CurrentPartitioning {
      */
     public static String fingerprintOf(String containmentFeatures, String fragmentingFeatures) {
         return "c=" + String.join(",", new TreeSet<>(featuresOf(containmentFeatures)))
-                + ";f=" + String.join(",", new TreeSet<>(featuresOf(fragmentingFeatures)));
+                + ";f=" + String.join(",", new TreeSet<>(featuresOf(fragmentingFeatures)))
+                + ";w=" + WALK;
     }
 
     /** A declaration's feature names, split and trimmed; empty for null or blank. Shared for {@link #fingerprintOf}'s reason. */

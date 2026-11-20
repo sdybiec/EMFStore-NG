@@ -1,6 +1,8 @@
 package com.humanfactor.emf.repository.partition;
 
 import com.humanfactor.emf.repository.model.ContainmentPolicy;
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
+import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -75,6 +77,52 @@ class PartitioningTest {
         assertEquals(Set.of(book), find(parts, book).members(), why);
         assertEquals(Set.of(ch1, sec), find(parts, ch1).members(), why);
         assertEquals(Set.of(ch2), find(parts, ch2).members(), why);
+    }
+
+    /**
+     * A library holds its borrowed books through the {@code borrowedBooks} member of its {@code books} feature map,
+     * and an EMF-derived policy declares the member. The strategy used to read references alone, so every book was a
+     * partition of its own while the integrity checks and the delete cascade said the library owned it. A
+     * cross-reference member of the same group stays a cross-reference.
+     */
+    @Test
+    void aFeatureMapsContainmentMemberHoldsItsElementInItsPartition() {
+        ModelElementId lib = ModelElementId.fromString("lib");
+        ModelElementId borrowed = ModelElementId.fromString("borrowed");
+        ModelElementId featured = ModelElementId.fromString("featured");
+        InMemoryProject p = new InMemoryProject();
+        ModelElement library = ModelElement.create(lib, "Library");
+        library.featureMap("books").add(FeatureMapEntry.ref("borrowedBooks", borrowed));
+        library.featureMap("books").add(FeatureMapEntry.ref("featuredBooks", featured));
+        p.addElement(library);
+        p.addElement(ModelElement.create(borrowed, "Book"));
+        p.addElement(ModelElement.create(featured, "Book"));
+
+        List<Partition> parts = new ContainmentFragmentingStrategy(
+                ContainmentPolicy.of(Set.of("Library.borrowedBooks")), Set.of()).partition(p);
+        assertEquals(Set.of(lib, borrowed), find(parts, lib).members(), "the borrowed book is the library's");
+        assertEquals(Set.of(featured), find(parts, featured).members(), "the featured one is only referenced");
+
+        List<Partition> cut = new ContainmentFragmentingStrategy(
+                ContainmentPolicy.of(Set.of("Library.borrowedBooks")), Set.of("borrowedBooks")).partition(p);
+        assertEquals(Set.of(lib), find(cut, lib).members(), "a fragmenting member cuts, as a reference does");
+        assertEquals(Set.of(borrowed), find(cut, borrowed).members());
+    }
+
+    /** A keyed map's element-valued entries are containment too, when the policy says so. */
+    @Test
+    void aKeyedMapsContainedValuesAreInItsOwnersPartition() {
+        ModelElementId shelf = ModelElementId.fromString("shelf");
+        ModelElementId held = ModelElementId.fromString("held");
+        InMemoryProject p = new InMemoryProject();
+        ModelElement owner = ModelElement.create(shelf, "Shelf");
+        owner.mapValues("byIsbn").put("isbn-1", MapValue.ref(held));
+        p.addElement(owner);
+        p.addElement(ModelElement.create(held, "Book"));
+
+        List<Partition> parts = new ContainmentFragmentingStrategy(
+                ContainmentPolicy.of(Set.of("byIsbn")), Set.of()).partition(p);
+        assertEquals(Set.of(shelf, held), find(parts, shelf).members());
     }
 
     /** The neutral policy declares nothing, so nothing is owned and every element is its own root. */

@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.partition;
 
+import com.humanfactor.emf.repository.model.ContainmentEdges;
 import com.humanfactor.emf.repository.model.ContainmentPolicy;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -11,6 +12,7 @@ import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BiPredicate;
 
 /**
  * A worked partitioning example (the Tessera algorithm in miniature, spec §14.4). Given
@@ -40,6 +42,14 @@ import java.util.Set;
  * feature points at, copies those ids into its own sets, and keeps no element at all. What it builds
  * is a {@link Partition} of ids.
  *
+ * <p><b>It walks every structure that can hold a child, through {@link ContainmentEdges}.</b> It used to read
+ * {@code allReferences()} alone, so an element held through a feature map ({@code Library.books}, whose
+ * {@code borrowedBooks} member contains) or a keyed map was contained by nothing here: every borrowed book was a
+ * partition root of its own, while the integrity checks and the delete cascade, which use the shared walk, said the
+ * library owned it. A partitioning that disagrees with the containment the rest of the system sees is not a
+ * partitioning of the model. Assignments stored under the old walk are told apart by
+ * {@code CurrentPartitioning.WALK}, so a reader treats them as stale rather than serving them as current.
+ *
  * <p><b>Fragmenting wins, here rather than in the caller.</b> A feature named as fragmenting is never
  * traversed as containment, even when the policy also calls it containment — which, for a metamodel-derived
  * policy, it always will, since only a containment reference may fragment at all. The adapter used to enforce
@@ -50,12 +60,19 @@ import java.util.Set;
  */
 public final class ContainmentFragmentingStrategy implements PartitioningStrategy {
 
-    private final ContainmentPolicy containment;
-    private final Set<String> fragmentingFeatures;
+    /**
+     * The edges that cut: a fragmenting feature, whether or not the policy also calls it containment. A
+     * feature-map entry cuts when its group or its member is fragmenting ({@link ContainmentEdges} asks both).
+     */
+    private final ContainmentPolicy cuts;
+    /** The edges that hold a partition together: containment that does not cut. */
+    private final ContainmentPolicy holds;
 
     public ContainmentFragmentingStrategy(ContainmentPolicy containment, Set<String> fragmentingFeatures) {
-        this.containment = containment;
-        this.fragmentingFeatures = Set.copyOf(fragmentingFeatures);
+        Set<String> fragmenting = Set.copyOf(fragmentingFeatures);
+        this.cuts = policy((type, feature) -> fragmenting.contains(feature));
+        this.holds = policy((type, feature) -> !fragmenting.contains(feature)
+                && containment.isContainment(type, feature)); // a null type is the policy's to collapse
     }
 
     @Override
@@ -64,13 +81,15 @@ public final class ContainmentFragmentingStrategy implements PartitioningStrateg
         Set<ModelElementId> fragmentTargets = new LinkedHashSet<>();
         for (ModelElementId id : project.elementIds()) {
             ModelElement element = project.elementForReading(id);
-            for (String feature : element.allReferences().keySet()) {
-                if (fragmentingFeatures.contains(feature)) {
-                    containedByAny.addAll(element.references(feature));
-                    fragmentTargets.addAll(element.references(feature));
-                } else if (containment.isContainment(element.type(), feature)) {
-                    containedByAny.addAll(element.references(feature));
-                }
+            if (element == null) {
+                continue;
+            }
+            for (ContainmentEdges.Edge edge : ContainmentEdges.outgoing(element, cuts)) {
+                containedByAny.add(edge.child());
+                fragmentTargets.add(edge.child());
+            }
+            for (ContainmentEdges.Edge edge : ContainmentEdges.outgoing(element, holds)) {
+                containedByAny.add(edge.child());
             }
         }
 
@@ -100,15 +119,27 @@ public final class ContainmentFragmentingStrategy implements PartitioningStrateg
                 if (element == null) {
                     continue;
                 }
-                for (String feature : element.allReferences().keySet()) { // non-fragmenting containment only
-                    if (!fragmentingFeatures.contains(feature)
-                            && containment.isContainment(element.type(), feature)) {
-                        queue.addAll(element.references(feature));
-                    }
+                for (ContainmentEdges.Edge edge : ContainmentEdges.outgoing(element, holds)) {
+                    queue.add(edge.child()); // non-fragmenting containment only
                 }
             }
             partitions.add(new Partition(root, members));
         }
         return partitions;
+    }
+
+    /** A policy answering {@code rule} for both forms of the question; the one-name form asks it with no type. */
+    private static ContainmentPolicy policy(BiPredicate<String, String> rule) {
+        return new ContainmentPolicy() {
+            @Override
+            public boolean isContainment(String feature) {
+                return rule.test(null, feature);
+            }
+
+            @Override
+            public boolean isContainment(String type, String feature) {
+                return rule.test(type, feature);
+            }
+        };
     }
 }

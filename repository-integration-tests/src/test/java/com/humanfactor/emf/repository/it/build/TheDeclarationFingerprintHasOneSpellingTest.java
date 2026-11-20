@@ -43,7 +43,7 @@ class TheDeclarationFingerprintHasOneSpellingTest {
     private static final String OWNER = "CurrentPartitioning.java";
 
     /** Both halves of the syntax, so a partial copy is caught as readily as a whole one. */
-    private static final List<String> SYNTAX = List.of("\"c=\"", "\";f=\"");
+    private static final List<String> SYNTAX = List.of("\"c=\"", "\";f=\"", "\";w=\"");
 
     @Test
     void only_one_main_source_file_builds_a_declaration_fingerprint() throws IOException {

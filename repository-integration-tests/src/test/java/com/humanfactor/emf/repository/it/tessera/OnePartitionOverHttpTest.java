@@ -111,7 +111,7 @@ class OnePartitionOverHttpTest {
         assertEquals(PER_RELEASE + 1, got.partition().size(), "the release and its tracks");
         assertEquals(1 + RELEASES * (PER_RELEASE + 1), got.partition().snapshotElementCount(),
                 "the response reports the whole snapshot's size, so the saving is in the answer");
-        assertEquals("c=contains,releases;f=releases", got.partition().declarationFingerprint());
+        assertEquals("c=contains,releases;f=releases;w=2", got.partition().declarationFingerprint());
         assertEquals("trunk", got.branch());
 
         Set<ModelElementId> expected = new HashSet<>();

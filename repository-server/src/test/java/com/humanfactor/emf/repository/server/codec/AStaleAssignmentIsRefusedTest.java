@@ -142,6 +142,24 @@ class AStaleAssignmentIsRefusedTest {
                 "and so does the containment half: it decides what a partition holds together");
     }
 
+    /**
+     * <b>An assignment computed by an earlier walk is stale under the very same declaration.</b> Walk 1 read
+     * references only, so it put a library's feature-map books in partitions of their own; walk 2 puts them in the
+     * library's. Its fingerprint carried no walk, and is spelled here as it was stored, because that literal is
+     * what every snapshot written before {@link CurrentPartitioning#WALK} carries. If it still matched, those
+     * snapshots would serve the old cut as current.
+     */
+    @Test
+    void an_assignment_from_an_earlier_walk_is_stale_under_the_same_declaration() {
+        String walkOne = "c=contains,releases;f=releases";
+        SnapshotIndex index = CODEC.indexSnapshot("p",
+                CODEC.encodeFormat5("p", versionOf(twoPartitions()), walkOne, assignment()));
+        String now = CurrentPartitioning.fingerprintOf("contains,releases", "releases");
+
+        assertTrue(index.partitioningUnder(now).isEmpty(), "a walk-1 cut was served as the current one");
+        assertTrue(index.partitioningIsStaleUnder(now), "and it is owed a re-partition, not absent");
+    }
+
     // ---- the fixture ----------------------------------------------------------------------------------------
 
     /** A FORMAT_5 blob carrying an assignment made under {@link #WHEN_WRITTEN}. */

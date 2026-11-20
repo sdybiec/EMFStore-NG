@@ -96,7 +96,7 @@ class PartitionsAreAssignedAtCommitTest {
         assertTrue(index.hasPartitions(), "the project declared both halves before this commit, so its "
                 + "snapshot carries a partitioning -- the assertion nothing in this repository could make "
                 + "until the commit path was wired");
-        assertEquals("c=contains,releases;f=releases", index.partitioningFingerprint().orElseThrow(),
+        assertEquals("c=contains,releases;f=releases;w=2", index.partitioningFingerprint().orElseThrow(),
                 "the fingerprint is of the declaration, order-insensitive, so a reordered publish is not a "
                         + "new declaration");
 
