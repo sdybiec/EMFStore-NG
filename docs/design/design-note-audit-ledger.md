@@ -39968,3 +39968,78 @@ Not in the manifest, whose budget is full.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 4 ledger entries ago.
+
+## 2026-11-20 — The feature-map fix moves to the client kit, and the EMF defect goes upstream with a patch
+
+The user asked for both, after the entry above left them open: the factory moved into `repository-clientkit-emf` so the
+SDK's plain-SWT editor gets it, and the EMF project told, with a fix.
+
+**The move, in `2f678aff`.** `VellumReflectiveItemProviderAdapterFactory` now lives in
+`com.humanfactor.emf.repository.clientkit.emf`; only its package changed. All three editors that build an EMF.Edit tree
+use it: the Extended Library editor, the reflective model editor, and `VellumEmfEditingSession`.
+
+EMF.Edit is now a dependency of a core module, but an **optional** one. It is `<optional>true</optional>` in Maven, and
+`resolution:=optional` in the generated manifest through the parent's `bnd.optional.imports`, the convention
+`repository-core` already uses for logback. The generated manifest was read to confirm it: `org.eclipse.emf.edit.command`,
+`.domain` and `.provider`, each with `resolution:=optional`. A client that only maps models pulls nothing new, and every
+caller of the class is building an EMF.Edit editor already.
+
+The behaviour tests moved too. They now run in plain Maven in `repository-clientkit-emf` on `library230.ecore`: EMF's
+providers throw (pinned), and Vellum's remove the book with undo restoring it. The workbench keeps only its two editors'
+wiring, renamed `BothWorkbenchEditorsAdaptADynamicModelForRemovalTest`, and the SDK smoke test gains the session's.
+
+**The first gate after the move failed on the container, not the code.** `WorkbenchOutputIsCompleteTest` named two ghost
+classes: the factory's old `.class` in `com.vellum.emf.ui`, and the old test's in `com.vellum.workbench.tests`. An
+incremental Tycho build leaves both behind. The two UI errors were that ghost test running, and failing with
+`NoClassDefFoundError`, since `com.vellum.emf.ui` no longer imports EMF.Edit. After `clean`, the gate passed. The guard
+did exactly its job: the ghost test would otherwise have kept "passing" against a class that no longer exists in the tree.
+
+**Upstream, in `eb489062`.** `docs/upstream/emf-ecoreelist-contains` holds an issue ready to file, a patch, and a test.
+The user files it; this session's GitHub access is scoped to this repository.
+
+Measured with plain EMF and a dynamic class (no files, no EMF.Edit), the defect is narrower and better placed than the
+editor's stack suggested:
+- `EcoreEList.contains(non-EObject)` answers `false` up to four elements, and throws from the fifth.
+- It throws on a containment list, with or without `resolveProxies`, and on a non-containment list with a single-valued
+  opposite. The second cast is a case the editor never showed.
+- The cause is `EcoreEList.Dynamic`'s data class. `wrapperClassFor` maps a null instance class to `Object.class`, so the
+  `isInstance` guard in front of both casts lets anything through.
+- `indexOf`, `lastIndexOf` and `remove(Object)` answer correctly on the same lists.
+
+The proposed fix is one guard in `contains`, `!(object instanceof EObject) ||`. It was made against EMF master's
+`EcoreEList.java`, fetched on 2026-11-20 (blob `6655d9b2…`), and `git apply --check` passes. It is narrower on purpose
+than changing `isInstance`, which also guards what an add accepts.
+
+The patched class was run ahead of the 2.40 jars. The jars had to be unsigned copies, because the signed ones refuse a
+patched class into their package.
+- Every probe case answers `false`.
+- The Gutenberg delete works through EMF's own unmodified reflective providers, and undo restores it. So the upstream
+  fix alone retires the symptom; EMF.Edit needs no change.
+- The proposed `EcoreEListContainsTest` fails all three tests on 2.40 and passes all three patched.
+
+**Falsifications.**
+
+| Injection | Broke |
+|---|---|
+| the SDK session back on EMF's factory | its wiring test, alone |
+
+The workbench editors' wiring was falsified before the move (both broke the editors test). Only the import changed
+since, and that was not re-run.
+
+**Gates.**
+- `repository-clientkit-emf`: 361 pass.
+- `vellum-sdk-emf-swt-editor`: 11 pass.
+- rcp-resolve after `clean`: all 5 checks, with 167 UI tests in each mode.
+- Integration module: 1,527 tests, 59 skipped, none failing. The published-API baseline gained the moved class
+  (0 removals, 1 addition).
+
+### What this cannot say
+
+- **Whether EMF will take it.** The issue was not filed from here. EMF's CONTRIBUTING.md defers to the Eclipse
+  platform's rules for pull requests, which were not read, so whether a pull request needs a signed ECA is unconfirmed.
+- **Where in EMF's test tree the test belongs, beyond `tests/org.eclipse.emf.test.core`.** That project exists; GitHub's
+  API rate-limited the listing below it, so no package is named.
+- No editor was clicked here; the checks are the commands, headless.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 5 ledger entries ago.
