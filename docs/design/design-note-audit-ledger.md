@@ -40332,3 +40332,74 @@ through `ContainmentEdges`. The group branch is guarded by the two tests in the 
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 9 ledger entries ago.
+
+## 2026-11-20 — A Collaborators view: who else is in each project, and where
+
+Step 2 of the presence options, asked for after the decorator. Done in `4c2691ad`, with the API re-baseline in
+`050bf690`.
+
+**What the decorator could not answer.** Decorations say who is within a row you are already looking at. Nothing
+answered "where is Alice?", and a peer in a collapsed folder or an unopened project was invisible unless you went
+looking.
+
+**The view.** Each server project someone else is in, each person in it, and where they are in words. Double-click a
+person, or choose *Show in Model Explorer*, to select the row holding their place, with the folders above it
+expanded. It sits under the Model Explorer in the Modeling perspective.
+
+**Where, in words** (`Collaborators`, in the workbench's services). A person on a book reads like a change tree:
+the element named by `NameResolver`, so the item providers' labels apply, followed by the path of the structure node
+`PresenceRollup` puts it within ("Book Dune in Shelf/Library"). On a folder or model it reads "at Shelf/Library". It
+also says what it cannot know:
+- A project not open here is never opened to place someone in it: "in the project (open it here to see where)".
+- An element this copy lacks, such as one a peer created and has not committed: "on something not in your copy yet".
+- A project-level announce: "in the project".
+
+**One snapshot, two readers.** `PresenceService` builds the rows in the same UI-thread refresh that builds the
+decorator's snapshot, and tells refresh listeners. So the view and the decorations cannot disagree, and the view
+reads no project.
+
+**Found while writing it: the project-root marker was private.** Selecting a project row announces
+`workbench:root`, which `PresenceManager` held privately. A peer at a project row would have read as "on something
+not in your copy yet". It is now public as `PresenceManager.PROJECT_ROOT`, and the published-API dump gains that one
+field.
+
+**`ModelExplorerView.reveal(projectId, node)`** selects a structure node through a `TreePath`, walking the node's
+path one folder at a time. It reveals as far as the tree goes, and never opens a project to do it.
+
+**An empty view says why.** Nobody else is here, or this server offers no presence: the distinction the decorator's
+"presence unavailable" draws for a project row.
+
+**Guards and their falsifications.** All five injections went into one Tycho run, each aimed at a different test, and
+were reverted from `HEAD`.
+
+| Injection | Broke |
+|---|---|
+| the perspective holds only a placeholder | `CollaboratorsViewTest.theModelingPerspectiveShowsIt` (the reset page listed three views) |
+| the project-root marker is not recognised | `CollaboratorsTest.aPeerAtTheProjectIsInTheProject` |
+| `reveal` stops at the project row | `CollaboratorsViewTest.doubleClickingAPersonRevealsTheirPlace` ("it selected ProjectSpaceView[…]") |
+| the view never says why it is empty | `CollaboratorsViewTest.anEmptyListSaysWhy` |
+| a refresh does not tell its listeners | `CollaboratorsViewTest.itRedrawsWhenPresenceRefreshes` |
+
+**A first version of the perspective test passed for the wrong reason, or failed for one.** `bot.viewByTitle`
+timed out while the persisted workbench model already showed the view in its new stack. The test runtime keeps
+that model in `target/work/data` across runs. The test now resets the page and asks for the view's reference by
+id, and the placeholder injection above shows it can tell.
+
+**Gates at `050bf690`.**
+- `repository-clientkit`: 506 pass.
+- Integration module: 1,527 tests, 59 skipped. Its one failure was the API dump (`PROJECT_ROOT`, one addition).
+  Re-baselined.
+- The full sweep, **55 of 55 checks**, 0 skipped, against a rebuilt server dist, with Postgres checked immediately
+  before. The workbench suite ran **190** tests in both runs (6 skipped in the structured-spaces-off run), up from 179
+  by the 11 here. This sweep also covers partitioning at `b8f10d97`, which the entry above said was owed one: its
+  browser tiers read the rebuilt server dist.
+
+### What this cannot say
+
+- **That two real workbenches see each other in it.** As with the decorator, no test runs two clients against a
+  presence-enabled server. The rows are tested from presences, and the view from rows.
+- **`PresenceService`'s glue between the two:** building the rows from `othersIn` and the directory's paths. The
+  redraw test proves listeners fire, over a service with nobody in it.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 10 ledger entries ago.

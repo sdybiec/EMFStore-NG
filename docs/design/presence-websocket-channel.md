@@ -287,8 +287,16 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
        itself — which supersedes the two paragraphs above on where "also here" is drawn.
      - Pinned by `PresenceRollupTest` (kit), and `PresenceDecoratorTest` and `EditorPresenceTest` (workbench), the
        last including that start-up installs the editors' listener and gives the rollup the workbench's containment.
-       Not yet: a Collaborators view, hints in the Commit and Update dialogs, and decorations inside the editors' own
-       trees.
+       Not yet: hints in the Commit and Update dialogs, and decorations inside the editors' own trees.
+   - **A Collaborators view — done.** Decorations say who is within a row already in view; nothing answered "where
+     is Alice?". `CollaboratorsView` lists each server project someone else is in, each person, and where they are in
+     words ("Book Dune in Shelf/Library"): the element named by `NameResolver` and the path of the structure node
+     `PresenceRollup` puts it within (`Collaborators`). Double-click, or *Show in Model Explorer*, selects that row
+     through `ModelExplorerView.reveal`. It reads rows `PresenceService` builds in the same UI-thread refresh as the
+     decorator's snapshot, so the two cannot disagree. A project not open here is never opened to place someone in
+     it, and the view says so. A project-level announce sends `PresenceManager.PROJECT_ROOT`, now public, so a peer at
+     a project row reads "in the project" rather than as being on an unknown element. Pinned by `CollaboratorsTest`
+     and `CollaboratorsViewTest`.
 6. **Cross-node fan-out — done.** A `PresenceRelay` seam (the presence sibling of `AdminEventBus`) carries node-level
    PRESENT/ABSENT updates between hubs: `PresenceRelay.none()` is the single-node default, `JdbcPresenceRelay` is the
    fleet-wide binding (publish appends to a shared `presence_updates` table, each node tails it — the exact shape of
