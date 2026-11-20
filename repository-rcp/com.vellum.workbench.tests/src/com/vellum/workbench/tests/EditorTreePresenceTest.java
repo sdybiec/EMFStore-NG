@@ -99,16 +99,20 @@ public class EditorTreePresenceTest extends WorkbenchBotTest {
         assertNull("expanded, its rows say it", EditorTreePresence.insideResource(library.eResource(), false, others));
     }
 
-    /** After the label when it fits; otherwise pinned to the visible edge over the label's tail, never off-screen. */
+    /**
+     * After the label when it fits; otherwise pinned to the visible edge over the label's tail, never off-screen, with
+     * an ellipsis just before it saying the label was cut. Widths: suffix 60, ellipsis 12, tree edge at 400.
+     */
     @Test
-    public void aSuffixThatWouldLandPastTheEdgeIsPinnedToIt() {
-        assertEquals(new EditorTreePresence.Placement(108, false), EditorTreePresence.place(20, 100, 60, 400));
+    public void aSuffixThatWouldLandPastTheEdgeIsPinnedToItAfterAnEllipsis() {
+        assertEquals(new EditorTreePresence.Placement(108, false, -1),
+                EditorTreePresence.place(20, 100, 60, 12, 400));
         assertEquals("a label running past the edge, like a vellum: URI",
-                new EditorTreePresence.Placement(336, true), EditorTreePresence.place(20, 900, 60, 400));
-        assertEquals("only just too long", new EditorTreePresence.Placement(336, true),
-                EditorTreePresence.place(20, 330, 60, 400));
-        assertEquals("a tree narrower than the suffix starts it where the label does",
-                new EditorTreePresence.Placement(20, true), EditorTreePresence.place(20, 300, 60, 50));
+                new EditorTreePresence.Placement(336, true, 324), EditorTreePresence.place(20, 900, 60, 12, 400));
+        assertEquals("only just too long", new EditorTreePresence.Placement(336, true, 324),
+                EditorTreePresence.place(20, 330, 60, 12, 400));
+        assertEquals("a tree narrower than the block starts it where the label does",
+                new EditorTreePresence.Placement(32, true, 20), EditorTreePresence.place(20, 300, 60, 12, 50));
     }
 
     @Test

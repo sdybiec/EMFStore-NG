@@ -104,6 +104,8 @@ public final class EditorTreePresence {
 
     private static final int GAP = 8;
     private static final int MARGIN = 4;
+    /** Before a pinned suffix: the label's tail is under it. */
+    private static final String ELLIPSIS = "\u2026 ";
 
     private static void paint(Event event, String projectId) {
         TreeItem item = (TreeItem) event.item;
@@ -116,45 +118,57 @@ public final class EditorTreePresence {
         int textStart = item.getTextBounds(0).x;
         int textEnd = textStart + event.gc.textExtent(item.getText()).x;
         int width = event.gc.textExtent(suffix).x;
+        int ellipsisWidth = event.gc.textExtent(ELLIPSIS).x;
         org.eclipse.swt.graphics.Rectangle visible = item.getParent().getClientArea();
-        Placement placed = place(textStart, textEnd, width, visible.x + visible.width);
+        Placement placed = place(textStart, textEnd, width, ellipsisWidth, visible.x + visible.width);
 
         boolean selected = (event.detail & SWT.SELECTED) != 0;
         Color previousForeground = event.gc.getForeground();
         Color previousBackground = event.gc.getBackground();
+        int height = event.gc.getFontMetrics().getHeight();
+        int textY = event.y + Math.max(0, (event.height - height) / 2);
         if (placed.pinned()) {
             // Over the tail of a label too long to show: on the row's own background, so the label is cut off
-            // rather than overprinted.
+            // rather than overprinted, and an ellipsis in the label's own colour says that it was.
             event.gc.setBackground(selected ? event.display.getSystemColor(SWT.COLOR_LIST_SELECTION)
                     : item.getBackground());
-            event.gc.fillRectangle(placed.x() - GAP / 2, event.y, width + GAP / 2 + MARGIN, event.height);
+            event.gc.fillRectangle(placed.ellipsisX(), event.y, placed.x() - placed.ellipsisX() + width + MARGIN,
+                    event.height);
+            event.gc.setForeground(selected ? event.display.getSystemColor(SWT.COLOR_LIST_SELECTION_TEXT)
+                    : item.getForeground());
+            event.gc.drawText(ELLIPSIS, placed.ellipsisX(), textY, true);
         }
         // Link blue reads as "a person" on a plain row and vanishes on a selected one.
         event.gc.setForeground(event.display.getSystemColor(
                 selected ? SWT.COLOR_LIST_SELECTION_TEXT : SWT.COLOR_LINK_FOREGROUND));
-        int height = event.gc.getFontMetrics().getHeight();
-        event.gc.drawText(suffix, placed.x(), event.y + Math.max(0, (event.height - height) / 2), true);
+        event.gc.drawText(suffix, placed.x(), textY, true);
         event.gc.setForeground(previousForeground);
         event.gc.setBackground(previousBackground);
     }
 
-    /** Where a row's suffix goes: its x, and whether it was pinned to the visible edge over the label's tail. */
-    public record Placement(int x, boolean pinned) {
+    /**
+     * Where a row's suffix goes: its x, whether it was pinned to the visible edge over the label's tail, and where the
+     * ellipsis marking the cut goes ({@code -1} when nothing was cut).
+     */
+    public record Placement(int x, boolean pinned, int ellipsisX) {
     }
 
     /**
      * Where to draw a suffix {@code width} wide on a row whose text runs from {@code textStart} to {@code textEnd},
      * in a tree whose visible area ends at {@code visibleRight}. After the text when it fits. Otherwise pinned to the
      * visible edge, over the label's tail, because a suffix past the edge is one nobody sees: the generated editor's
-     * resource row is labelled with its whole {@code vellum:} URI, which is wider than most editors. Never left of the
-     * row's own text, so in a tree too narrow even for the suffix it starts where the label does.
+     * resource row is labelled with its whole {@code vellum:} URI, which is wider than most editors. A pinned suffix
+     * is preceded by an ellipsis {@code ellipsisWidth} wide, so the cut label reads as cut. The two are placed as one
+     * block, never left of the row's own text, so in a tree too narrow even for the block it starts where the label
+     * does.
      */
-    public static Placement place(int textStart, int textEnd, int width, int visibleRight) {
+    public static Placement place(int textStart, int textEnd, int width, int ellipsisWidth, int visibleRight) {
         int after = textEnd + GAP;
         if (after + width <= visibleRight - MARGIN) {
-            return new Placement(after, false);
+            return new Placement(after, false, -1);
         }
-        return new Placement(Math.max(textStart, visibleRight - MARGIN - width), true);
+        int block = Math.max(textStart, visibleRight - MARGIN - width - ellipsisWidth);
+        return new Placement(block + ellipsisWidth, true, block);
     }
 
     private static String suffixOf(TreeItem item, String projectId) {
