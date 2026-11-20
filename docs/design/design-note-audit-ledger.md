@@ -40490,3 +40490,47 @@ consumed through `~/.m2`, so its injection and its revert were each installed be
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 11 ledger entries ago.
+
+## 2026-11-20 — An editor row's presence no longer lands past the edge
+
+Asked for after the entry above listed it as a limitation. Done in `4fb8c990`.
+
+**What was wrong.** The suffix was drawn after the row's own text. On a row whose label is wider than the tree, it
+landed past the visible edge, where nobody sees it. The generated editor's resource row is one: it is labelled with
+its whole `vellum:` URI, so its "alice, bob inside" was invisible.
+
+**What it does now.** `EditorTreePresence.place` decides where the suffix goes:
+- after the text, when it fits;
+- otherwise pinned to the visible right edge, over the label's tail, on the row's own background, so the label is
+  cut off rather than overprinted;
+- never left of the row's own text, so in a tree narrower than the suffix it starts where the label does.
+
+**A second defect, found in the same screenshots, which the previous entry did not mention.** On a selected row the
+suffix was link blue on the blue selection, and unreadable. A selected row's suffix now uses the selection's text
+colour. That was visible in the first round of screenshots and went unrecorded. It is recorded here because the
+previous entry's "checked once by screenshot" said more than the check had established.
+
+**Guards and their falsifications.** Both injections were reverted from `HEAD`.
+
+| Injection | Broke |
+|---|---|
+| never pin | `EditorTreePresenceTest.aSuffixThatWouldLandPastTheEdgeIsPinnedToIt` ("a label running past the edge") |
+| pin without the floor at the label's start | the same test ("a tree narrower than the suffix", x = −14) |
+
+The colour has no assertion. It was checked by screenshot, selected and unselected, in a throwaway test. This time
+the test's source was removed and the Tycho output cleaned before anything else ran, so the ghost the previous entry
+records did not recur.
+
+**Gates at `4fb8c990`.** rcp-resolve, **5 of 5**: the workbench suite ran **204** in both runs (6 skipped in the
+structured-spaces-off run), up from 203 by the placement test, and the scans passed. Nothing outside the workbench
+changed, so the sweep was not rerun.
+
+### What this cannot say
+
+- **Platforms other than GTK under Xvfb**, as before.
+- **A label cut off by the suffix reads as cut off.** A row whose label is pinned over shows neither an ellipsis nor
+  the hidden text. That is the trade for showing who is there. The full label is still in the status line on
+  selection, as the generated editor already shows it.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 12 ledger entries ago.
