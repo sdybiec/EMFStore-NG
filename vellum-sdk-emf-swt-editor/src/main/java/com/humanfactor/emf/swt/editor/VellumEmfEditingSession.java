@@ -2,6 +2,7 @@ package com.humanfactor.emf.swt.editor;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.emf.VellumReflectiveItemProviderAdapterFactory;
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.VellumCommandStack;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
@@ -15,7 +16,6 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
-import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
 import org.eclipse.emf.edit.provider.resource.ResourceItemProviderAdapterFactory;
 
 /**
@@ -55,7 +55,9 @@ public final class VellumEmfEditingSession implements EditActivity, AutoCloseabl
 
         this.adapterFactory = new ComposedAdapterFactory(ComposedAdapterFactory.Descriptor.Registry.INSTANCE);
         adapterFactory.addAdapterFactory(new ResourceItemProviderAdapterFactory());
-        adapterFactory.addAdapterFactory(new ReflectiveItemProviderAdapterFactory()); // generated .edit jar wins via registry
+        // Generated .edit jars win via the registry. The Vellum variant lets a dynamic model's feature-map rows be
+        // removed, which EMF's own reflective providers throw on (see the class).
+        adapterFactory.addAdapterFactory(new VellumReflectiveItemProviderAdapterFactory());
 
         this.commandStack = new VellumCommandStack();
         this.editingDomain = new AdapterFactoryEditingDomain(adapterFactory, commandStack, resource.getResourceSet());

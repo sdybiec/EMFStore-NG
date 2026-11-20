@@ -13,7 +13,7 @@ import com.humanfactor.emf.repository.clientkit.emf.ShowMore;
 import com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.version.VersionId;
-import com.vellum.emf.ui.VellumReflectiveItemProviderAdapterFactory;
+import com.humanfactor.emf.repository.clientkit.emf.VellumReflectiveItemProviderAdapterFactory;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import com.vellum.workbench.ui.providers.WorkspaceViewEditor;

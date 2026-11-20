@@ -1,4 +1,4 @@
-package com.vellum.emf.ui;
+package com.humanfactor.emf.repository.clientkit.emf;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -37,7 +37,13 @@ import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
  * {@code createRemoveCommand} on that feature map, which is what a generated model reaches. Only removal needs this:
  * EMF.Edit's move and add do not search the child lists.
  *
- * <p>Use it wherever {@link ReflectiveItemProviderAdapterFactory} would be used; it adapts exactly what that does.
+ * <p>Use it wherever {@link ReflectiveItemProviderAdapterFactory} would be used; it adapts exactly what that does. The
+ * workbench's two editors and the SDK's plain-SWT editing session do.
+ *
+ * <p><b>EMF.Edit is optional for this module.</b> Only this class needs it, so the dependency is {@code optional} in
+ * Maven and the import is {@code resolution:=optional} in OSGi: a client that maps models without editing them in an
+ * EMF.Edit tree pulls nothing new, and one that uses this class has EMF.Edit already, because it is building an
+ * EMF.Edit editor.
  */
 public class VellumReflectiveItemProviderAdapterFactory extends ReflectiveItemProviderAdapterFactory {
 
