@@ -40043,3 +40043,79 @@ since, and that was not re-run.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 5 ledger entries ago.
+
+## 2026-11-20 — The change trees say what each change did, in the model's own words
+
+Asked for after the user saw, for the Gutenberg library, a Commit dialog that did not describe its commands. Measured
+with the existing renderer on real Gutenberg operations, it showed:
+- "Moved a value in writers of Library Project Gutenberg eBook Library";
+- "Set author in Book b0 to Writer w0";
+- "1 change to Library …" for a Drag and Drop;
+- "Deleted Book b0".
+
+The user chose both of the options offered: sentences built from what each operation holds, and names from EMF.Edit
+item providers. Both are in `49f0ad8f`. The design note `vellum-rcp-commit-update-dialogs.md` §2 gains "Phase 3" with
+the design.
+
+**What the evidence settled before any code.**
+- EMF's reflective item providers, run over the sample's own files with no generated code, already label it well:
+  "Book A Study of Fairy Tales", "Writer Laura F.", "Birth Year".
+- Vellum's resolver named an element by a `name` attribute, which Book and Writer lack, so they read as ids.
+- The operations already carried every detail the sentences dropped: the moved value and its positions, the
+  feature-map member, the map key, the old and new parent, and the command's label. A `ReparentOperation` was not
+  rendered at all.
+
+**Design choices that matter later.**
+- **The labeller is asked about a temporary object built from the element's attributes, never the live model.** One
+  path then serves local, deleted, incoming and historical elements. No adapter lands on a user's object. Nothing has to
+  run on the thread that owns the live model, which `ALiveModelIsConfinedToTheDisplayThreadTest` would otherwise police.
+  The cost: a provider that labels from a reference falls back.
+- **A registry (`ElementLabellers`), not a parameter**, because resolvers are built in a dozen places across four
+  surfaces, most with no route to EMF tooling. It is the shape `ElementTypeIcons` already has.
+- **The labelling half is package-private** (`LabelledNameResolver`), so a class nested in the interface did not become
+  public API. The first draft nested it, and the published-API dump would have shown it.
+- **An enumeration is stored as its literal's name, a string.** The first draft left every string to the renderer to
+  quote, so an enum read `'ScienceFiction'`. The labeller's own test caught it before commit.
+
+**Guards and their falsifications.**
+- `ElementAwareOperationRendererTest` has one case per new sentence and one for the resolver hooks.
+- `NameResolverTest` covers an installed labeller, for project and captured elements, and one that throws.
+- `ItemProviderLabellerTest`, on a dynamic `.ecore`, runs the Commit dialog's whole path: project resolver, capture
+  overlay, renderer.
+- `TheChangeTreesLabelAsTheEditorsDoTest` checks that start-up installs the labeller, and that a real `ChangeTree` row
+  reads "Book A Study of Fairy Tales" with its own icon.
+
+| Injection | Broke |
+|---|---|
+| the renderer ignores display feature names | the hooks case, and the end-to-end sentence |
+| project elements skip the labeller | the resolver case, and the end-to-end sentence |
+| captured elements skip it | the resolver case, and the end-to-end sentence |
+| composites drop the command label | the composite case, and the end-to-end sentence |
+| strings checked before enums | the enum case, and the end-to-end sentence |
+| a throwing labeller is not caught | the throwing-labeller case |
+| start-up does not install the labeller | the workbench test, after its 30 s wait |
+| the tree ignores the element's own image | the workbench test: "the book's row shows the generic element icon" |
+
+**The last two first came back empty, and that was the container, not the guard.** The six kit injections ran first
+and were reverted from `HEAD`, which moves the kit's source timestamps. The workbench's jar freshness guard
+(`workbench-sdk-jars`) then refused both Tycho runs before any test ran. The script read "no failures" from a build
+that never reached the tests. Rerun after an install, both broke as listed. CLAUDE.md already says an inject-and-revert
+round owes an `install`. Not in the manifest, whose budget is full.
+
+**Gates at `49f0ad8f`.**
+- `repository-clientkit`: 500 pass.
+- `repository-clientkit-emf`: 367 pass.
+- rcp-resolve: all 5 checks pass.
+- Integration module: 1,527 tests, 59 skipped. Its one failure was the published-API dump: 0 removals and 8 additions
+  across the kit, its EMF layer and `com.vellum.rcp.ui`, all of them the new seams. Re-baselined per its header.
+
+### What this cannot say
+
+- **Whether the sentences read well across a real session's commits.** Each kind is pinned by a test, but a person
+  committing a day's work in the Gutenberg library was not watched here.
+- **Labels from references are not reproduced.** The temporary object carries attributes only.
+- **Sentences are English templates around names that may be localized.**
+- **The SDK's plain-SWT session installs no labeller.** A host calls `ElementLabellers.install`.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 6 ledger entries ago.

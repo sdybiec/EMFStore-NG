@@ -5416,6 +5416,16 @@ public final class com.humanfactor.emf.repository.clientkit.sync.ElementAwareOpe
   public com.humanfactor.emf.repository.clientkit.sync.ElementAwareOperationRenderer(com.humanfactor.emf.repository.clientkit.sync.NameResolver);
   public java.lang.String label(com.humanfactor.emf.repository.operation.AbstractOperation);
 }
+public interface com.humanfactor.emf.repository.clientkit.sync.ElementLabeller {
+  public abstract java.lang.String text(com.humanfactor.emf.repository.model.ModelElement);
+  public abstract java.lang.Object image(com.humanfactor.emf.repository.model.ModelElement);
+  public abstract java.lang.String featureName(java.lang.String, java.lang.String);
+  public abstract java.lang.String valueText(java.lang.String, java.lang.String, java.lang.Object);
+}
+public final class com.humanfactor.emf.repository.clientkit.sync.ElementLabellers {
+  public static void install(com.humanfactor.emf.repository.clientkit.sync.ElementLabeller);
+  public static com.humanfactor.emf.repository.clientkit.sync.ElementLabeller current();
+}
 public final class com.humanfactor.emf.repository.clientkit.sync.MessageHistory {
   public com.humanfactor.emf.repository.clientkit.sync.MessageHistory();
   public com.humanfactor.emf.repository.clientkit.sync.MessageHistory(int);
@@ -5425,6 +5435,9 @@ public final class com.humanfactor.emf.repository.clientkit.sync.MessageHistory 
 public interface com.humanfactor.emf.repository.clientkit.sync.NameResolver {
   public abstract java.lang.String nameOf(com.humanfactor.emf.repository.model.ModelElementId);
   public default java.lang.String typeOf(com.humanfactor.emf.repository.model.ModelElementId);
+  public default java.lang.String featureName(java.lang.String, java.lang.String);
+  public default java.lang.String valueText(java.lang.String, java.lang.String, java.lang.Object);
+  public default java.lang.Object imageOf(com.humanfactor.emf.repository.model.ModelElementId);
   public static com.humanfactor.emf.repository.clientkit.sync.NameResolver byId();
   public static com.humanfactor.emf.repository.clientkit.sync.NameResolver forProject(com.humanfactor.emf.repository.model.Project);
   public static com.humanfactor.emf.repository.clientkit.sync.NameResolver withCapturedElements(com.humanfactor.emf.repository.clientkit.sync.NameResolver, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
@@ -5792,6 +5805,14 @@ public final class com.humanfactor.emf.repository.clientkit.emf.HistoryPortabili
   public final boolean equals(java.lang.Object);
   public java.util.Set<java.lang.String> registeredMetamodels();
 }
+public final class com.humanfactor.emf.repository.clientkit.emf.ItemProviderLabeller implements com.humanfactor.emf.repository.clientkit.sync.ElementLabeller {
+  public com.humanfactor.emf.repository.clientkit.emf.ItemProviderLabeller(org.eclipse.emf.common.notify.AdapterFactory, java.util.function.Supplier<? extends java.util.Collection<org.eclipse.emf.ecore.EPackage>>);
+  public com.humanfactor.emf.repository.clientkit.emf.ItemProviderLabeller(org.eclipse.emf.common.notify.AdapterFactory, java.util.List<org.eclipse.emf.ecore.EPackage>);
+  public java.lang.String text(com.humanfactor.emf.repository.model.ModelElement);
+  public java.lang.Object image(com.humanfactor.emf.repository.model.ModelElement);
+  public java.lang.String featureName(java.lang.String, java.lang.String);
+  public java.lang.String valueText(java.lang.String, java.lang.String, java.lang.Object);
+}
 public final class com.humanfactor.emf.repository.clientkit.emf.LazyEmfProjection implements com.humanfactor.emf.repository.clientkit.projection.ProjectionCache<org.eclipse.emf.ecore.xmi.XMIResource> {
   public com.humanfactor.emf.repository.clientkit.emf.LazyEmfProjection(com.humanfactor.emf.repository.model.Project, org.eclipse.emf.ecore.EPackage, com.humanfactor.emf.repository.version.VersionId);
   public com.humanfactor.emf.repository.clientkit.emf.LazyEmfProjection(com.humanfactor.emf.repository.model.Project, org.eclipse.emf.ecore.EPackage, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper);
@@ -6122,9 +6143,11 @@ public interface com.vellum.rcp.ui.changetree.ChangeTreeSettings {
 }
 public interface com.vellum.rcp.ui.changetree.ElementIcons {
   public abstract org.eclipse.jface.resource.ImageDescriptor iconFor(java.lang.String);
+  public default org.eclipse.jface.resource.ImageDescriptor imageFor(java.lang.Object);
 }
 public final class com.vellum.rcp.ui.changetree.ElementTypeIcons {
   public static void set(com.vellum.rcp.ui.changetree.ElementIcons);
+  public static org.eclipse.jface.resource.ImageDescriptor imageFor(java.lang.Object);
   public static org.eclipse.jface.resource.ImageDescriptor iconFor(java.lang.String);
 }
 public final class com.vellum.rcp.ui.dialogs.CommitDialog extends org.eclipse.jface.dialogs.TitleAreaDialog {
