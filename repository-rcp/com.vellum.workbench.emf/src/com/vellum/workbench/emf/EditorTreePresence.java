@@ -50,9 +50,9 @@ public final class EditorTreePresence {
 
     /**
      * On a row whose label the painter cut off with pinned names: {@code Boolean.TRUE}, set as each row is painted and
-     * cleared when it no longer is. Public so a test can mark a row without peers to pin over it.
+     * cleared when it no longer is.
      */
-    public static final String CUT = "com.vellum.workbench.emf.presenceCut";
+    static final String CUT = "com.vellum.workbench.emf.presenceCut";
 
     /** On a tree whose tooltip this class set, so it never clears a tooltip the editor set itself. */
     private static final String OWN_TIP = "com.vellum.workbench.emf.presenceTip";

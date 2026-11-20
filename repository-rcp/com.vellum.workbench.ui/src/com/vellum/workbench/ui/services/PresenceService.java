@@ -88,6 +88,7 @@ public final class PresenceService implements com.vellum.workbench.ui.providers.
     // it (MetamodelStartup installs it); without it a model is flat and only its root reaches the model's row.
     private volatile Supplier<ContainmentPolicy> containment = ContainmentPolicy::defaults;
     private volatile Map<String, ProjectPresence> snapshot = Map.of();
+    private final Map<String, Map<String, Presence>> simulated = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile List<Collaborators.InProject> collaborators = List.of();
     private final List<Runnable> refreshed = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final Map<String, Indexed> rollups = new HashMap<>(); // UI thread only
@@ -187,7 +188,7 @@ public final class PresenceService implements com.vellum.workbench.ui.providers.
                 if (view.state() == ProjectState.LOCAL) {
                     continue;
                 }
-                List<Presence> others = manager.othersIn(view.projectId());
+                List<Presence> others = othersIn(view.projectId());
                 if (others.isEmpty()) {
                     continue;
                 }
@@ -225,7 +226,7 @@ public final class PresenceService implements com.vellum.workbench.ui.providers.
         if (view == null || !view.state().isOnServer()) {
             return null;
         }
-        List<Presence> others = manager.othersIn(view.projectId());
+        List<Presence> others = othersIn(view.projectId());
         ProjectSpace space = view.openedSpace().orElse(null);
         if (others.isEmpty() || space == null) {
             return null;
@@ -236,7 +237,55 @@ public final class PresenceService implements com.vellum.workbench.ui.providers.
 
     /** The other users present in {@code projectId}, one per user, each with where they are; empty for nobody. */
     public List<Presence> othersIn(String projectId) {
-        return manager.othersIn(projectId);
+        Map<String, Presence> simulatedHere = simulated.get(projectId);
+        if (simulatedHere == null || simulatedHere.isEmpty()) {
+            return manager.othersIn(projectId);
+        }
+        Map<String, Presence> merged = new java.util.LinkedHashMap<>();
+        for (Presence real : manager.othersIn(projectId)) {
+            merged.put(real.username(), real);
+        }
+        merged.putAll(simulatedHere); // one location per user: a simulated one stands in for the real one
+        return List.copyOf(merged.values());
+    }
+
+    /**
+     * <b>Presence for a test or a demo, without a server.</b> Until the returned handle is closed, {@code peers} are
+     * present in {@code projectId} as far as everything in the workbench can tell: the Model Explorer's decorations,
+     * the Collaborators view, the Commit and Update hints, and the editors' trees all read them exactly as they read
+     * peers a server reports, through {@link #othersIn}. One location per user: a simulated user stands in for a real
+     * one of the same name. Closing the handle takes away exactly what it added.
+     *
+     * <p><b>Nothing simulated leaves this process.</b> The local user's own announcements are untouched, and no frame
+     * carries a simulated peer, so a server and every other client see nothing.
+     *
+     * <p><b>Why here.</b> Every one of those surfaces reads presence through this service, and the manager below it
+     * learns peers only from a WebSocket. Simulating at the manager would mean a fake transport and a connected
+     * session, which is the whole of presence's machinery for a test that is about what the workbench shows. So the
+     * seam is the one place they all read from, and a test of any of them can drive the real refresh, rollup and
+     * painting behind it.
+     */
+    public AutoCloseable simulate(String projectId, List<Presence> peers) {
+        Objects.requireNonNull(projectId, "projectId");
+        Map<String, Presence> added = new java.util.LinkedHashMap<>();
+        for (Presence peer : peers) {
+            added.put(peer.username(), peer);
+        }
+        simulated.compute(projectId, (id, current) -> {
+            Map<String, Presence> next = current == null ? new java.util.LinkedHashMap<>()
+                    : new java.util.LinkedHashMap<>(current);
+            next.putAll(added);
+            return Map.copyOf(next);
+        });
+        queueRefresh();
+        return () -> {
+            simulated.computeIfPresent(projectId, (id, current) -> {
+                Map<String, Presence> next = new java.util.LinkedHashMap<>(current);
+                added.forEach((user, peer) -> next.remove(user, peer));
+                return next.isEmpty() ? null : Map.copyOf(next);
+            });
+            queueRefresh();
+        };
     }
 
     /** Who else is in each server project and where, as of the last refresh; read on any thread. */
