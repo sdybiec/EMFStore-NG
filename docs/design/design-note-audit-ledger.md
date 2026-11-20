@@ -40534,3 +40534,27 @@ changed, so the sweep was not rerun.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 12 ledger entries ago.
+
+## 2026-11-20 — An ellipsis before an editor row's pinned presence names
+
+Asked for after the entry above recorded, as its cost, that a label cut off by pinned names did not read as cut off.
+Done in `3f713831`.
+
+A pinned suffix now has an ellipsis just before it, in the label's own colour, so the cut label reads as cut:
+"vellum:…XBzZS9… alice, bob inside". `EditorTreePresence.place` places the ellipsis and the names as one block. It is
+still never left of the row's own text, and the names land exactly where they did. The ellipsis takes the width before
+them.
+
+| Injection | Broke |
+|---|---|
+| the block leaves no room for the ellipsis | `EditorTreePresenceTest.aSuffixThatWouldLandPastTheEdgeIsPinnedToItAfterAnEllipsis` (names 12 px right) |
+| the ellipsis is not placed | the same test (ellipsis x = −1) |
+
+The drawing was checked by screenshot, selected and unselected, in a throwaway test removed with its output cleaned.
+**Gates at `3f713831`:** rcp-resolve **5 of 5**, with the workbench suite at 204 in both runs (6 skipped in the
+structured-spaces-off run). The test count did not move because the placement test was rewritten, not added.
+
+This withdraws the previous entry's "neither an ellipsis nor the hidden text". The hidden text is still hidden; the
+full label remains in the status line on selection.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 13 ledger entries ago.
