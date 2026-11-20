@@ -1,5 +1,7 @@
 package com.vellum.workbench.ui.handlers;
 
+import com.vellum.workbench.ui.services.PresenceHints;
+import com.vellum.workbench.ui.services.PresenceService;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.progress.OperationAbandoned;
@@ -72,7 +74,9 @@ public final class CommitHandler extends AbstractHandler {
                 MessageDialog.openInformation(shell, "Commit", "Nothing to commit on " + projectId + ".");
                 return null;
             }
-            CommitDialog dialog = new CommitDialog(shell, commit, "Commit Changes", new PreferredChangeTreeSettings());
+            CommitDialog dialog = new CommitDialog(shell, commit, "Commit Changes", new PreferredChangeTreeSettings(),
+                    PresenceService.get().hintFor(project, commit.preview().operations(),
+                            PresenceHints.Direction.OUTGOING));
             if (dialog.open() != Window.OK) {
                 return null;
             }

@@ -1,5 +1,7 @@
 package com.vellum.workbench.ui.handlers;
 
+import com.vellum.workbench.ui.services.PresenceHints;
+import com.vellum.workbench.ui.services.PresenceService;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
@@ -83,7 +85,8 @@ public final class UpdateHandler extends AbstractHandler {
             MessageDialog.openInformation(shell, "Update", project.projectId() + " is already up to date.");
             return null;
         }
-        if (new UpdateDialog(shell, preview, updates.nameResolver(preview)).open() != Window.OK) {
+        String hint = PresenceService.get().hintFor(project, preview.incoming(), PresenceHints.Direction.INCOMING);
+        if (new UpdateDialog(shell, preview, updates.nameResolver(preview), hint).open() != Window.OK) {
             return null;
         }
 

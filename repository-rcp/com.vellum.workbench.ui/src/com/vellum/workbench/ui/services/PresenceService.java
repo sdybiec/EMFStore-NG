@@ -215,6 +215,25 @@ public final class PresenceService implements com.vellum.workbench.ui.providers.
         }
     }
 
+    /**
+     * The Commit or Update dialog's hint for {@code changes} in {@code view}: who else is working right now where
+     * they land, or {@code null}. Asks the manager afresh rather than the snapshot, since a dialog is about to be
+     * decided on. Never opens a project for it. On the UI thread, because the rollup reads the project.
+     */
+    public String hintFor(ProjectSpaceView view, List<com.humanfactor.emf.repository.operation.AbstractOperation> changes,
+                          PresenceHints.Direction direction) {
+        if (view == null || !view.state().isOnServer()) {
+            return null;
+        }
+        List<Presence> others = manager.othersIn(view.projectId());
+        ProjectSpace space = view.openedSpace().orElse(null);
+        if (others.isEmpty() || space == null) {
+            return null;
+        }
+        return PresenceHints.of(direction, changes, others, rollupOf(view.projectId(), space.project()),
+                node -> view.directory().pathOf(node));
+    }
+
     /** Who else is in each server project and where, as of the last refresh; read on any thread. */
     public List<Collaborators.InProject> collaborators() {
         return collaborators;

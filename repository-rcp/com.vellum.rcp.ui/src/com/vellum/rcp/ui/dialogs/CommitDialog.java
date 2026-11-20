@@ -26,6 +26,7 @@ public final class CommitDialog extends TitleAreaDialog {
     private final CommitViewModel viewModel;
     private final String title;
     private final ChangeTreeSettings settings;
+    private final String hint;
     private Text messageText;
     private String message = "";
 
@@ -47,10 +48,20 @@ public final class CommitDialog extends TitleAreaDialog {
      * no such settings and wrong for the Vellum Workbench — so the workbench passes its own binding.
      */
     public CommitDialog(Shell parentShell, CommitViewModel viewModel, String title, ChangeTreeSettings settings) {
+        this(parentShell, viewModel, title, settings, null);
+    }
+
+    /**
+     * With a line of context above the changes ({@link HintLine}), or none for {@code null}. The Vellum Workbench
+     * passes who else is working where the changes land.
+     */
+    public CommitDialog(Shell parentShell, CommitViewModel viewModel, String title, ChangeTreeSettings settings,
+                        String hint) {
         super(parentShell);
         this.viewModel = viewModel;
         this.title = title;
         this.settings = settings;
+        this.hint = hint;
     }
 
     @Override
@@ -71,6 +82,7 @@ public final class CommitDialog extends TitleAreaDialog {
         form.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
         form.setLayout(new GridLayout(1, false));
 
+        HintLine.create(form, hint);
         new Label(form, SWT.NONE).setText("Changes:");
         // A filterable, lazy tree grouped by composite: each operation carries a kind icon, and expands to its affected
         // element and any nested sub-operations. Preview equals payload — the tree is exactly what commit will send.

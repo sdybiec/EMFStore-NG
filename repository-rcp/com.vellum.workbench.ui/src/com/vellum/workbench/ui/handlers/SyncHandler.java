@@ -1,5 +1,7 @@
 package com.vellum.workbench.ui.handlers;
 
+import com.vellum.workbench.ui.services.PresenceHints;
+import com.vellum.workbench.ui.services.PresenceService;
 import com.humanfactor.emf.repository.client.PendingUpdate;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
@@ -92,7 +94,9 @@ public final class SyncHandler extends AbstractHandler {
                         + ". Use Update to pull incoming changes.");
                 return null;
             }
-            CommitDialog dialog = new CommitDialog(shell, commit, "Sync Changes", new PreferredChangeTreeSettings());
+            CommitDialog dialog = new CommitDialog(shell, commit, "Sync Changes", new PreferredChangeTreeSettings(),
+                    PresenceService.get().hintFor(project, commit.preview().operations(),
+                            PresenceHints.Direction.OUTGOING));
             if (dialog.open() != Window.OK) {
                 return null;
             }

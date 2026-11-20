@@ -27,11 +27,18 @@ public final class UpdateDialog extends TitleAreaDialog {
 
     private final UpdatePreview preview;
     private final NameResolver names;
+    private final String hint;
 
     public UpdateDialog(Shell parentShell, UpdatePreview preview, NameResolver names) {
+        this(parentShell, preview, names, null);
+    }
+
+    /** With a line of context above the changes: who else is working where they land, or none for {@code null}. */
+    public UpdateDialog(Shell parentShell, UpdatePreview preview, NameResolver names, String hint) {
         super(parentShell);
         this.preview = preview;
         this.names = names;
+        this.hint = hint;
     }
 
     @Override
@@ -50,6 +57,7 @@ public final class UpdateDialog extends TitleAreaDialog {
         form.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
         form.setLayout(new GridLayout(1, false));
 
+        com.vellum.rcp.ui.dialogs.HintLine.create(form, hint);
         new Label(form, SWT.NONE).setText(
                 "From " + Hashes.shortHash(idOf(preview.base())) + " → " + Hashes.shortHash(idOf(preview.head())));
 
