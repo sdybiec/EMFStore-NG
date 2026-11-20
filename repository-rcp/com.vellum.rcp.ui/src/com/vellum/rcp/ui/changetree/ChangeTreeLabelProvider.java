@@ -34,6 +34,9 @@ public final class ChangeTreeLabelProvider extends LabelProvider {
     // Per metamodel-type icons from ElementTypeIcons; Optional.empty() caches "this type has no icon" so we do not
     // re-ask the provider on every row.
     private final Map<String, Optional<Image>> typeIcons = new HashMap<>();
+    // Per element-image icons, keyed by the image the resolver gave (an EMF URL or composed image, both with value
+    // equality), so a thousand books share one Image.
+    private final Map<Object, Optional<Image>> elementImages = new HashMap<>();
     private final ChangeTreeSettings settings;
 
     /**
@@ -87,8 +90,21 @@ public final class ChangeTreeLabelProvider extends LabelProvider {
         return null;
     }
 
-    /** The element's metamodel-type icon when one is available (EMF.Edit) and enabled, else the generic element icon. */
+    /**
+     * The element's own icon when its resolver has one (an item provider's image, which a dynamic metamodel has too),
+     * else its metamodel-type icon, else the generic element icon; the first two only when type icons are enabled.
+     */
     private Image elementIcon(AffectedElement element) {
+        Object image = settings.showTypeIcons() ? names.imageOf(element.id()) : null;
+        if (image != null) {
+            Optional<Image> own = elementImages.computeIfAbsent(image, i -> {
+                ImageDescriptor descriptor = ElementTypeIcons.imageFor(i);
+                return Optional.ofNullable(descriptor == null ? null : descriptor.createImage());
+            });
+            if (own.isPresent()) {
+                return own.get();
+            }
+        }
         String type = settings.showTypeIcons() ? names.typeOf(element.id()) : null;
         if (type != null) {
             Optional<Image> typeIcon = typeIcons.computeIfAbsent(type, t -> {
@@ -152,6 +168,10 @@ public final class ChangeTreeLabelProvider extends LabelProvider {
             typeIcon.ifPresent(Image::dispose);
         }
         typeIcons.clear();
+        for (Optional<Image> own : elementImages.values()) {
+            own.ifPresent(Image::dispose);
+        }
+        elementImages.clear();
         super.dispose();
     }
 }

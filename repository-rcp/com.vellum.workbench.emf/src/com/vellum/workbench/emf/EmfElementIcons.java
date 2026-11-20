@@ -43,6 +43,12 @@ public final class EmfElementIcons implements ElementIcons {
         }
     }
 
+    /** An item provider's image (a URL or a composed image) as an icon, through EMF.Edit's own image registry. */
+    @Override
+    public ImageDescriptor imageFor(Object image) {
+        return ExtendedImageRegistry.getInstance().getImageDescriptor(image);
+    }
+
     /** The first {@link EClass} named {@code type} among the workbench's registered metamodels, or {@code null}. */
     private static EClass findEClass(String type) {
         MetamodelRegistry registry = WorkbenchMetamodels.registry();

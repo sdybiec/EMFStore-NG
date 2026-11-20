@@ -754,10 +754,12 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
      * Whether a lone operation from {@code command} says everything the command would have — see {@link #flush}.
      *
      * <h2>Why this asks by name instead of with instanceof</h2>
-     * {@code AbstractOverrideableCommand} lives in {@code org.eclipse.emf.edit}, which this module depends on at
-     * <b>test</b> scope only, deliberately: the recorder itself needs nothing beyond {@code org.eclipse.emf.common},
-     * and promoting the dependency to compile scope to satisfy one {@code instanceof} would put EMF.Edit on the
-     * classpath of every consumer of this kit — a real cost, paid by everyone, for a refinement to how one-operation
+     * {@code AbstractOverrideableCommand} lives in {@code org.eclipse.emf.edit}, which this module depends on only
+     * <b>optionally</b>, deliberately: the recorder itself needs nothing beyond {@code org.eclipse.emf.common}, and a
+     * consumer that records without an EMF.Edit editor need not have EMF.Edit at all. (It was test-scoped when this was
+     * written; it became optional for {@code VellumReflectiveItemProviderAdapterFactory}, the one class that needs it.)
+     * An {@code instanceof} here would load the class on every recorded command, and fail with
+     * {@code NoClassDefFoundError} for exactly that consumer — a real cost for a refinement to how one-operation
      * commands are grouped.
      *
      * <p>The trade is a check that a rename would silently defeat, and the honest mitigation is that it fails in the

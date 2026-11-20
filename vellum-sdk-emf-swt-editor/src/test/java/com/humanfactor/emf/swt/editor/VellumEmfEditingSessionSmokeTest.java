@@ -27,6 +27,7 @@ import org.eclipse.emf.edit.command.SetCommand;
 import org.eclipse.emf.edit.provider.ITreeItemContentProvider;
 import org.eclipse.emf.edit.provider.ItemProviderAdapter;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -67,6 +68,12 @@ class VellumEmfEditingSessionSmokeTest {
 
         space = new ProjectSpace("p", new InMemoryProject());
         session = new VellumEmfEditingSession(space, resource); // installs the recorder
+    }
+
+    /** Closed, as a host closes it: an open session also holds the process's change-tree labels (SessionLabels). */
+    @AfterEach
+    void closeSession() {
+        session.close();
     }
 
     private EObject book() {

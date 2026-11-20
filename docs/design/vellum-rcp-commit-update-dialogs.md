@@ -106,6 +106,39 @@ it finds the `EClass` by name across the registered metamodels and asks a `Compo
 real per-type icons; a dynamic/reflective metamodel (a bare `.ecore`) has no generated provider, so the lookup returns
 `null` and the generic icon stands.
 
+**Phase 3 — done (every sentence specific; the model's own names and icons).** Asked for because the Commit dialog
+did not say what a command had done. For the Gutenberg library it read "Moved a value in writers of …", "Set author in
+Book b0 to Writer w0", and "1 change to …" for a Drag and Drop. Two causes, fixed together.
+
+*The renderer dropped what each operation holds.* `ElementAwareOperationRenderer` now writes:
+- for a reorder, the value and the positions, counted from one;
+- for a `ReparentOperation`, where it came from and where it went. It used to fall back to "ReparentOperation on
+  <id>".
+- for a feature-map edit, the value and its member feature;
+- for a map edit, the key and the old and new values;
+- for a composite, its EMF command's label first ("Drag and Drop: …", "Delete: …"), which `CommandStackChangeRecorder`
+  always kept, then the principal change (the first create or delete, else the first reparent, else the first change)
+  and a count of the rest.
+
+*Names were a `name` attribute, which most classes lack.* The kit gains `ElementLabeller` and an `ElementLabellers`
+registry, the shape of `ElementTypeIcons`. `NameResolver` gains three default hooks — `featureName`, `valueText`,
+`imageOf` — and `forProject` and `withCapturedElements` ask the installed labeller first, keeping `type name` for
+anything it does not answer. The EMF implementation is `ItemProviderLabeller` in `repository-clientkit-emf`. It asks
+the EMF.Edit item providers about a **temporary object** built from the element's attributes, never about the live
+model. So one path serves a local element, a deleted one, an incoming one and a historical one; no adapter lands on the
+user's objects; and nothing must run on the owner thread.
+
+Feature names come from the property descriptor, else from the provider's own `_UI_<Class>_<feature>_feature` string,
+else from the name split at its capitals. The UI bundle stays EMF-free: `ElementIcons.imageFor(Object)` turns a
+provider's image into an icon, implemented by `EmfElementIcons` through `ExtendedImageRegistry`, and the label provider
+paints it before the type icon. A dynamic metamodel now has icons. `MetamodelStartup` installs the labeller over the
+reflective editor's adapter factory.
+
+What it cannot do: references are not copied onto the temporary object, so a provider that builds its text from a
+reference falls back to its class name and attributes. The sentences remain English templates around names that may be
+localized. The SDK's plain-SWT `VellumEmfEditingSession` installs a shared labeller
+while any session is open (`SessionLabels`), and leaves a host's own labeller in place.
+
 ```mermaid
 classDiagram
   class OperationsTree {

@@ -19,6 +19,11 @@ import java.util.Map;
  * <p>The tricky case is a <b>deleted</b> element: it is gone from the local project, but its state was captured in the
  * {@link CreateDeleteOperation}, so {@link #withCapturedElements} layers those captured elements over a project
  * resolver. SWT-free and unit-tested; the (authored-not-compiled) RCP only consumes the strings.
+ *
+ * <p><b>A model's own labels, when the host has them.</b> Both factories ask the {@link ElementLabellers installed}
+ * {@link ElementLabeller} first, so a metamodel with EMF.Edit item providers is shown as its editor shows it ("Book A
+ * Study of Fairy Tales", "Birth Year") rather than as {@code type name} and raw feature names. Its absence, and every
+ * {@code null} it answers, leaves the forms above. The three default methods below are where a renderer asks.
  */
 @FunctionalInterface
 public interface NameResolver {
@@ -31,6 +36,24 @@ public interface NameResolver {
         return null;
     }
 
+    /** The display name of {@code feature} on an element of {@code type}; the feature's own name unless a labeller knows. */
+    default String featureName(String type, String feature) {
+        return feature;
+    }
+
+    /**
+     * The display text of a datatype {@code value} of {@code feature} on an element of {@code type}, or {@code null} to
+     * let the renderer format it (quoted when it is a string).
+     */
+    default String valueText(String type, String feature, Object value) {
+        return null;
+    }
+
+    /** The element's image in the installed labeller's currency (see {@link ElementLabeller#image}), or {@code null}. */
+    default Object imageOf(ModelElementId id) {
+        return null;
+    }
+
     /** The trivial resolver: an element's raw id (no type). The default a {@code SyncGateway} returns off the fleet. */
     static NameResolver byId() {
         return id -> id == null ? "?" : id.value();
@@ -38,18 +61,31 @@ public interface NameResolver {
 
     /** Resolve against a local {@link Project}: {@code type name} for a contained element, else a short id. */
     static NameResolver forProject(Project project) {
-        return new NameResolver() {
+        ElementLabeller labeller = ElementLabellers.current();
+        return new LabelledNameResolver(labeller) {
             @Override
             public String nameOf(ModelElementId id) {
                 if (id == null) {
                     return "?";
                 }
-                return project != null && project.contains(id) ? display(project.element(id)) : shortId(id);
+                ModelElement element = element(id);
+                return element != null ? text(element) : shortId(id);
             }
 
             @Override
             public String typeOf(ModelElementId id) {
-                return id != null && project != null && project.contains(id) ? project.element(id).type() : null;
+                ModelElement element = element(id);
+                return element != null ? element.type() : null;
+            }
+
+            @Override
+            public Object imageOf(ModelElementId id) {
+                ModelElement element = element(id);
+                return element != null ? image(element) : null;
+            }
+
+            private ModelElement element(ModelElementId id) {
+                return id != null && project != null && project.contains(id) ? project.element(id) : null;
             }
         };
     }
@@ -64,17 +100,34 @@ public interface NameResolver {
         if (captured.isEmpty()) {
             return base;
         }
-        return new NameResolver() {
+        ElementLabeller labeller = ElementLabellers.current();
+        return new LabelledNameResolver(labeller) {
             @Override
             public String nameOf(ModelElementId id) {
                 ModelElement element = id == null ? null : captured.get(id);
-                return element != null ? display(element) : base.nameOf(id);
+                return element != null ? text(element) : base.nameOf(id);
             }
 
             @Override
             public String typeOf(ModelElementId id) {
                 ModelElement element = id == null ? null : captured.get(id);
                 return element != null ? element.type() : base.typeOf(id);
+            }
+
+            @Override
+            public Object imageOf(ModelElementId id) {
+                ModelElement element = id == null ? null : captured.get(id);
+                return element != null ? image(element) : base.imageOf(id);
+            }
+
+            @Override
+            public String featureName(String type, String feature) {
+                return labeller != null ? super.featureName(type, feature) : base.featureName(type, feature);
+            }
+
+            @Override
+            public String valueText(String type, String feature, Object value) {
+                return labeller != null ? super.valueText(type, feature, value) : base.valueText(type, feature, value);
             }
         };
     }
@@ -90,15 +143,4 @@ public interface NameResolver {
         }
     }
 
-    /** "{@code type name}" — an element's type plus its name attribute (or a short id when it has no name). */
-    private static String display(ModelElement element) {
-        Object name = element.getAttribute("name");
-        String base = name != null && !name.toString().isBlank() ? name.toString() : shortId(element.id());
-        return element.type() + " " + base;
-    }
-
-    private static String shortId(ModelElementId id) {
-        String value = id.value();
-        return value.length() > 12 ? value.substring(0, 8) + "…" : value;
-    }
 }
