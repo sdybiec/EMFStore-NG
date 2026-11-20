@@ -32,6 +32,11 @@ import org.eclipse.emf.edit.provider.resource.ResourceItemProviderAdapterFactory
  *
  * <p>Implements {@link EditActivity} so the realtime admission guard can defer an incoming update while the user is
  * mid-edit.
+ *
+ * <p>While it is open, the change trees name its elements, features and values as its item providers do ("Book A
+ * Study of Fairy Tales", "Borrowed Books") rather than as {@code type name} and Ecore names, through an
+ * {@code ItemProviderLabeller} shared by every open session ({@code SessionLabels}). A host that has installed its own
+ * labeller keeps it.
  */
 public final class VellumEmfEditingSession implements EditActivity, AutoCloseable {
 
@@ -68,6 +73,7 @@ public final class VellumEmfEditingSession implements EditActivity, AutoCloseabl
         this.recorder = new CommandStackChangeRecorder(resource, commandStack);
         recorder.install(space);
         commandStack.addCommandStackListener(e -> lastEditMillis = System.currentTimeMillis());
+        SessionLabels.opened(this, resource);
     }
 
     /**
@@ -167,6 +173,7 @@ public final class VellumEmfEditingSession implements EditActivity, AutoCloseabl
 
     @Override
     public void close() {
+        SessionLabels.closed(this);
         recorder.uninstall();
         adapterFactory.dispose();
     }

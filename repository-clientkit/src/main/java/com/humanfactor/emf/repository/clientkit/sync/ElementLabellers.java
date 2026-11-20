@@ -19,12 +19,37 @@ public final class ElementLabellers {
     }
 
     /** Installs {@code labeller} for resolvers built from now on; {@code null} uninstalls. */
-    public static void install(ElementLabeller labeller) {
+    public static synchronized void install(ElementLabeller labeller) {
         installed = labeller;
     }
 
     /** The installed labeller, or {@code null}. */
     public static ElementLabeller current() {
         return installed;
+    }
+
+    /**
+     * Uninstalls {@code labeller} if it is still the installed one, and reports whether it was. For a component that
+     * installed a labeller for as long as it lives: when it closes it takes away its own, and leaves alone one the host
+     * installed after it.
+     */
+    public static synchronized boolean uninstall(ElementLabeller labeller) {
+        if (labeller != null && installed == labeller) {
+            installed = null;
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Installs {@code labeller} unless one is already installed, and reports whether it did: a component that would
+     * like labels must not replace the ones its host chose.
+     */
+    public static synchronized boolean installIfAbsent(ElementLabeller labeller) {
+        if (installed == null) {
+            installed = labeller;
+            return true;
+        }
+        return false;
     }
 }
