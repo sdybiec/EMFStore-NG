@@ -191,6 +191,30 @@ class DeleteCascadesThroughContainmentTest {
         }
     }
 
+    /**
+     * A library holds its borrowed books through the {@code borrowedBooks} member of its {@code books} feature map, and
+     * an EMF metamodel declares the member, not the group. Deleting the library used to leave the books behind as
+     * roots, because the closure asked only about the group.
+     */
+    @Test
+    void deletingALibraryTakesTheBooksItsFeatureMapsMemberContains() {
+        ModelElementId borrowed = ModelElementId.fromString("borrowed");
+        ModelElementId featured = ModelElementId.fromString("featured");
+        ModelElement shelf = ModelElement.create(ModelElementId.fromString("shelf"), "Library");
+        shelf.featureMap("books").add(com.humanfactor.emf.repository.model.FeatureMapEntry.ref("borrowedBooks", borrowed));
+        shelf.featureMap("books").add(com.humanfactor.emf.repository.model.FeatureMapEntry.ref("featuredBooks", featured));
+        project.addElement(shelf);
+        project.addElement(ModelElement.create(borrowed, "Book"));
+        project.addElement(ModelElement.create(featured, "Book"));
+        ApiChangeRecorder recorder = new ApiChangeRecorder(ContainmentPolicy.of(Set.of("Library.borrowedBooks")));
+        recorder.install(space);
+
+        recorder.delete(shelf.id());
+
+        assertFalse(project.contains(borrowed), "the borrowed book was contained by the deleted library");
+        assertTrue(project.contains(featured), "the featured book was only referenced, through a member that does not own");
+    }
+
     /** The state left behind is clean by every invariant the previous two stages installed. */
     @Test
     void whatRemainsSatisfiesTheContainmentInvariants() {

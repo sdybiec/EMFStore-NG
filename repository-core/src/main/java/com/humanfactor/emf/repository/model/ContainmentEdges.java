@@ -20,6 +20,18 @@ import java.util.Map;
  * case is the one most easily forgotten, because a key does not look like an edge until you remember this model
  * permits element-valued keys.
  *
+ * <h2>A feature map's entries are owned by their group or by their member</h2>
+ * A feature map is stored under its <em>group</em> ({@code Library.books}), and each entry names the <em>member</em>
+ * it was added through ({@code borrowedBooks}). EMF declares containment on the member: the group is an attribute,
+ * and a group may mix containment members with plain cross-references. So {@code EcoreContainmentPolicy}, which
+ * reads {@code EReference.isContainment()}, declares the member and never the group. This walk used to ask only
+ * about the group, and so found no containment through any EMF feature map at all: a library's borrowed books had
+ * no container, the integrity checks could not see one contained twice, and deleting the library left them behind
+ * as roots. An entry is now an edge when the policy declares either its group, which is how a policy written by
+ * hand for a whole map says it (the JSON-LD rubric's {@code content}), or its member, which is how a metamodel
+ * says it. A cross-reference member of a mixed group stays a cross-reference. The edge is reported under the
+ * group, because that is where the entry is held and where a consumer would remove it from.
+ *
  * <h2>Occurrences, not distinct children</h2>
  * The returned list preserves duplicates. A child listed twice under one containment feature is two edges, and
  * a consumer counting containers has to see both — EMF cannot represent it (adding a contained object again
@@ -57,11 +69,10 @@ public final class ContainmentEdges {
             }
         }
         for (Map.Entry<String, List<FeatureMapEntry>> fm : element.allFeatureMaps().entrySet()) {
-            if (!policy.isContainment(type, fm.getKey())) {
-                continue;
-            }
+            // The group, or each entry's member: see "A feature map's entries" above.
+            boolean wholeGroup = policy.isContainment(type, fm.getKey());
             for (FeatureMapEntry entry : fm.getValue()) {
-                if (entry.isReference()) {
+                if (entry.isReference() && (wholeGroup || policy.isContainment(type, entry.feature()))) {
                     add(edges, parent, fm.getKey(), entry.value().reference(), "feature-map entry");
                 }
             }

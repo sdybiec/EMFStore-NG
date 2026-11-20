@@ -4,7 +4,6 @@ import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.client.workspace.realtime.Presence;
 import com.humanfactor.emf.repository.model.ContainmentEdges;
 import com.humanfactor.emf.repository.model.ContainmentPolicy;
-import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.FileNodes;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -31,10 +30,10 @@ import java.util.TreeSet;
  *
  * <p><b>How an element finds its model.</b> Structure nodes name their container ({@link Structure#CONTAINER}), and a
  * model node names its domain root ({@link Structure#ROOT}). Inside a model, containment is the metamodel's, so it
- * comes from a {@link ContainmentPolicy}. References and keyed maps are read the way {@link ContainmentEdges} reads
- * them. A feature map is read by each entry's <em>member</em> feature: a library holds its borrowed books through the
- * {@code borrowedBooks} member of its {@code books} group, and the policy declares the member as containment, not the
- * group.
+ * comes from a {@link ContainmentPolicy}, walked by {@link ContainmentEdges} like every other containment consumer. A
+ * library holds its borrowed books through the {@code borrowedBooks} member of its {@code books} feature map, and the
+ * metamodel declares the member as containment, not the group; {@link ContainmentEdges} reads both. (This class first
+ * read feature maps itself, because the shared walk asked only about the group; the walk was fixed instead.)
  *
  * <p>An element this project does not hold (one a peer created and has not committed, one deleted here) lies within
  * nothing; the project's own row still counts that peer. Built once per structural version of the project; it reads
@@ -76,13 +75,6 @@ public final class PresenceRollup {
             }
             for (ContainmentEdges.Edge edge : ContainmentEdges.outgoing(element, policy)) {
                 within.putIfAbsent(edge.child(), id);
-            }
-            for (Map.Entry<String, List<FeatureMapEntry>> map : element.allFeatureMaps().entrySet()) {
-                for (FeatureMapEntry entry : map.getValue()) {
-                    if (entry.isReference() && policy.isContainment(element.type(), entry.feature())) {
-                        within.putIfAbsent(entry.value().reference(), id);
-                    }
-                }
             }
         }
         return new PresenceRollup(within, structureNodes);
