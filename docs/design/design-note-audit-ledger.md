@@ -40646,3 +40646,40 @@ repaint" stood in the earlier entries until a falsification checked it.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 15 ledger entries ago.
+
+## 2026-11-20 — The sync handlers' hint line, run for real
+
+Asked for after the entry above left it as the last presence gap. Done in `a522b18d`.
+
+**What was untested.** The Update, Commit and Sync handlers each have one line that asks `PresenceService.hintFor`
+and passes the answer to their dialog. Both sides were tested: what the hint says (`PresenceHintsTest`) and that a
+dialog shows a hint it is given (`TheChangeDialogsShowAHintTest`). The line between them was not. A handler reaches it
+only with a server session and a shared project.
+
+**The test.** `TheSyncHandlersPassThePresenceHintTest` runs all three handlers for real:
+- It uses an in-process server, as `ServerCommitScenarioTest` does, and a shared Extended Library project.
+- A peer is simulated with the new seam on the library. The library is the model's root, so it lies within the model
+  whatever the containment policy says.
+- Another client's rename makes Update's incoming change land where the peer is. A local rename gives Commit and Sync
+  a change there.
+- Each command runs from the project's Model Explorer row. Each dialog's hint line is read, and each dialog is
+  cancelled.
+
+**Two of the three falsifications first proved nothing.** The first Commit and Sync injections did not compile, so
+those runs failed for the wrong reason, and the runner showed only "no pass". They were redone with a substitution
+that compiles (the hint argument replaced by `(String) null`), checked for zero compile errors, and then failed on the
+assertion.
+
+| Injection | Broke |
+|---|---|
+| Update passes no hint | "the Update dialog showed no presence hint" |
+| Commit passes no hint | "the Commit Changes dialog showed no presence hint" |
+| Sync passes no hint | "the Sync Changes dialog showed no presence hint" |
+
+**Gates at `a522b18d`:** rcp-resolve **5 of 5**, with the workbench suite at **207** in both runs (6 skipped in the
+structured-spaces-off run), up from 206 by this test. Only a workbench test changed.
+
+With this, each surface the presence work added has a committed test that fails when its own line is removed. What
+remains untested is outside the workbench: presence's real transport, which the seam bypasses by design, and Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 16 ledger entries ago.
