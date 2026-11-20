@@ -203,6 +203,11 @@ public class EditorTreePresenceTest extends WorkbenchBotTest {
             String[] present = hoverTheResourceRow(editor.get());
             assertEquals("hovering the row its names cut off shows the full label", present[1], present[0]);
 
+            // Let every repaint already queued land while alice is still here, so it leaves the row marked cut. A
+            // stray expose after she left would otherwise clear the mark on its own: one arrived from GTK's loop when
+            // this was first written, and the test passed with the presence-driven repaint removed.
+            settle();
+            settle();
             alice.close();
             // No forced repaint here: the tree must repaint because presence changed, or the row stays marked cut.
             bot.waitUntil(new DefaultCondition() {
@@ -237,6 +242,17 @@ public class EditorTreePresenceTest extends WorkbenchBotTest {
             onUiThread((org.eclipse.swtbot.swt.finder.results.VoidResult) () ->
                     editor.get().getSite().getPage().closeEditor(editor.get(), false));
         }
+    }
+
+    /** Runs the UI thread's queue dry, waits, and does it again: whatever was going to repaint has repainted. */
+    private static void settle() throws InterruptedException {
+        onUiThread((org.eclipse.swtbot.swt.finder.results.VoidResult) () -> {
+            org.eclipse.swt.widgets.Display display = org.eclipse.swt.widgets.Display.getCurrent();
+            while (display.readAndDispatch()) {
+                // drain
+            }
+        });
+        Thread.sleep(300);
     }
 
     /** Collapses the tree, paints it now, hovers its first row; returns {tooltip, that row's label}. */
