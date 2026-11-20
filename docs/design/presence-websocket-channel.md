@@ -263,6 +263,32 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
      lets an editor push its caret (a distinct name from the element-level `announceHere`, so a `null` element stays
      unambiguous). Pinned by `PresenceLocationTest` and `PresenceRegistryTest`.
      Rendering remote carets awaits a text-capable editor (the current EMF editors are tree/form) — the channel is ready.
+   - **Editors announce, rows roll up, a decorator draws it — done.** Until this, only the Model Explorer announced, and
+     only a structure node, so a user working on a library's books in an editor told nobody anything finer than "in this
+     project", and a server without presence looked exactly like a quiet one.
+     - *Editors announce.* `EditorPresence` (in `com.vellum.workbench.emf`) listens to the workbench selection service
+       after the selection settles, so the active part speaks: the element selected in any model editor — the reflective
+       editor says which project it edits, a generated editor's resource carries a `vellum:` URI that names it — with a
+       feature-map row unwrapped to its element, or the row selected in the Model Explorer. A multiple selection, an
+       element with no id or a local project says nothing and leaves the last location. Still one location per user per
+       project; the pointer is still opaque to the server, so nothing on the wire, hub or relay changed.
+     - *Rows roll up.* A peer now announces a Book deep inside a model, which no Model Explorer row is. `PresenceRollup`
+       (kit) maps an element to the structure nodes it lies within — its model, the model's folders, the project root —
+       through `Structure.CONTAINER`, the model node's `Structure.ROOT`, and the metamodel's containment from a
+       `ContainmentPolicy`. Feature maps are read by each entry's *member* feature (`borrowedBooks`), because that is what
+       `EcoreContainmentPolicy` declares, not the group (`books`). `PresenceService` builds it on the UI thread for
+       projects already open — it never opens one for presence — caches it by structural version, and publishes an
+       immutable snapshot. Measured on the Gutenberg library: 30,294 elements index in 37 ms.
+     - *A lightweight decorator draws it.* "Vellum: who else is here" (`PresenceDecorator`) adds "· also here: …" and a
+       person overlay to project, model and folder rows, and "· presence unavailable" to a server project whose server
+       has answered that it offers none. It reads only the snapshot, because Eclipse runs lightweight decorators on its
+       own thread, and a user can switch it off under Preferences ▸ General ▸ Appearance ▸ Label Decorations. The Model
+       Explorer's labels now go through Eclipse's decorators, and `WorkspaceLabelProvider` no longer paints presence
+       itself — which supersedes the two paragraphs above on where "also here" is drawn.
+     - Pinned by `PresenceRollupTest` (kit), and `PresenceDecoratorTest` and `EditorPresenceTest` (workbench), the
+       last including that start-up installs the editors' listener and gives the rollup the workbench's containment.
+       Not yet: a Collaborators view, hints in the Commit and Update dialogs, and decorations inside the editors' own
+       trees.
 6. **Cross-node fan-out — done.** A `PresenceRelay` seam (the presence sibling of `AdminEventBus`) carries node-level
    PRESENT/ABSENT updates between hubs: `PresenceRelay.none()` is the single-node default, `JdbcPresenceRelay` is the
    fleet-wide binding (publish appends to a shared `presence_updates` table, each node tails it — the exact shape of

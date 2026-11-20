@@ -40177,3 +40177,77 @@ as its closes.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 7 ledger entries ago.
+
+## 2026-11-20 — Presence shows on models and folders, and editors announce
+
+Asked for as steps 1 and 2 of the presence options, with a decorator. Done in `1a4ae9f3`, with the start-up wiring
+check in `ca1742b0`.
+
+**What was missing.** Only the Model Explorer announced a location, and only a project or a structure node. A user
+working on a library's books in an editor told nobody anything finer than "in this project". And a server that offers
+no presence looked exactly like a quiet one: both showed nothing.
+
+**Editors announce.** `EditorPresence` listens to the workbench selection service after the selection settles, so the
+part the user is working in is the one that speaks.
+- In the reflective editor, the project is the one the editor says it edits.
+- In a generated editor, the project comes from the resource's `vellum:` URI.
+- A feature-map row (a borrowed book) is unwrapped to its element.
+- A multiple selection, an element with no id, or a local project announces nothing and leaves the last location.
+
+**Rows roll up.** A peer on a Book is on no Model Explorer row, so each row now shows who is *within* it.
+`PresenceRollup` (kit) walks from an element to its model, the model's folders and the project root. Inside a model it
+follows the metamodel's containment from a `ContainmentPolicy`. A feature map is read by each entry's **member** feature,
+because that is what `EcoreContainmentPolicy` declares. Reading the group instead finds nothing, and the falsification
+below shows the test knows the difference.
+
+`PresenceService` builds the rollup on the UI thread, only for projects already open, and caches it by structural
+version. The Gutenberg library (30,294 elements) indexed in 37 ms, measured once while writing it: one sample, not a
+bound.
+
+**A lightweight decorator draws it.** `PresenceDecorator` adds "· also here: …" and an overlay to project, model and
+folder rows. A server project whose server has no presence gets "· presence unavailable". The decorator reads only an
+immutable snapshot, because Eclipse runs it on the decoration thread. The Model Explorer's labels now go through
+Eclipse's decorators, and `WorkspaceLabelProvider` no longer paints presence.
+
+**A gap found in passing, not changed.** `EcoreContainmentPolicy` declares a feature map's members as containment and
+not its groups. `ContainmentEdges` asks about the group, so feature-map containment is invisible to its other consumers.
+The rollup works around this by asking about the member. Changing the policy would change what merge and integrity
+checks assert, so it is raised with the user rather than fixed here.
+
+**Guards and their falsifications.** Every injection was made by hand on the committed tree and reverted from `HEAD`.
+After the kit reverts, the `workbench-sdk-jars` guard refused the first workbench batch, as this file says it will. One
+`install` of the kit cleared it.
+
+| Injection | Broke |
+|---|---|
+| the rollup skips feature-map entries | `PresenceRollupTest`: the book's places, and the model's peers |
+| the rollup asks about the group, not the member | the same two |
+| the decorator never says "presence unavailable" | `PresenceDecoratorTest.aServerWithoutPresence…` |
+| the Model Explorer's label provider is not decorated | `PresenceDecoratorTest.theModelExplorerAppliesTheDecorator` |
+| `locate` does not unwrap a row wrapper | `EditorPresenceTest.aFeatureMapRowIsItsElement` |
+| `locate` ignores the `vellum:` URI | the generated-editor case, and the feature-map case |
+| start-up does not install the editors' listener | the start-up wiring case (after its 30 s wait) |
+| start-up does not give the rollup containment | the start-up wiring case |
+
+**Why the start-up check needed two accessors.** A selection made in a test cannot tell the editors' listener from the
+Model Explorer's own. So `EditorPresence.isListening()` and `PresenceService.containment()` expose the wiring. The test
+waits for both, as `TheChangeTreesLabelAsTheEditorsDoTest` waits for the labeller.
+
+**Gates at `ca1742b0`.**
+- `repository-clientkit`: 506 pass.
+- rcp-resolve: all 5 checks pass. The workbench suite ran 179 tests in both runs, with 6 skipped in the
+  structured-spaces-off run, and both new classes ran in each.
+- Integration module: 1,527 tests, 59 skipped. Its one failure was the published-API dump, which gained
+  `PresenceRollup` and `PresenceManager.othersIn`/`isUnavailable` with no removals. Re-baselined.
+
+### What this cannot say
+
+- **That two real workbenches see each other's decorations.** No test runs two clients against a presence-enabled
+  server through the decorator. The pieces are tested on either side of the snapshot; the user's second test-client
+  launch configuration is the way to see it end to end.
+- **The decoration thread.** `decorationFor` is tested directly; `decorate` and the refresh coalescing are not.
+- **The cost of rebuilding the rollup on a busy model.** Every structural change rebuilds it on the UI thread when a
+  peer is present. The one measurement says this is cheap, but nothing pins it.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 8 ledger entries ago.

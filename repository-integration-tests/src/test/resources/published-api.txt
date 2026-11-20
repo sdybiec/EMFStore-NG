@@ -4892,6 +4892,8 @@ public final class com.humanfactor.emf.repository.clientkit.realtime.PresenceMan
   public com.humanfactor.emf.repository.clientkit.realtime.PresenceManager(com.humanfactor.emf.repository.clientkit.realtime.PresenceManager$WorldSource);
   public synchronized void resync();
   public java.util.List<java.lang.String> peersIn(java.lang.String);
+  public java.util.List<com.humanfactor.emf.repository.client.workspace.realtime.Presence> othersIn(java.lang.String);
+  public boolean isUnavailable();
   public java.util.List<java.lang.String> peersAt(java.lang.String, com.humanfactor.emf.repository.model.ModelElementId);
   public java.util.List<com.humanfactor.emf.repository.clientkit.realtime.PresenceCursor> cursorsAt(java.lang.String, com.humanfactor.emf.repository.model.ModelElementId);
   public synchronized void announceHere(java.lang.String, com.humanfactor.emf.repository.model.ModelElementId);
@@ -4924,6 +4926,11 @@ public final class com.humanfactor.emf.repository.clientkit.realtime.PresenceReg
   public java.util.List<com.humanfactor.emf.repository.client.workspace.realtime.Presence> peersAt(java.lang.String, com.humanfactor.emf.repository.model.ModelElementId);
   public java.util.List<com.humanfactor.emf.repository.clientkit.realtime.PresenceCursor> cursorsAt(java.lang.String, com.humanfactor.emf.repository.model.ModelElementId);
   public java.lang.AutoCloseable addListener(java.util.function.BiConsumer<java.lang.String, java.util.List<com.humanfactor.emf.repository.client.workspace.realtime.Presence>>);
+}
+public final class com.humanfactor.emf.repository.clientkit.realtime.PresenceRollup {
+  public static com.humanfactor.emf.repository.clientkit.realtime.PresenceRollup of(com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.model.ContainmentPolicy);
+  public java.util.List<com.humanfactor.emf.repository.model.ModelElementId> placesOf(com.humanfactor.emf.repository.model.ModelElementId);
+  public java.util.Map<com.humanfactor.emf.repository.model.ModelElementId, java.util.List<java.lang.String>> peersWithin(java.util.List<com.humanfactor.emf.repository.client.workspace.realtime.Presence>);
 }
 public interface com.humanfactor.emf.repository.clientkit.realtime.PresenceTransport {
   public abstract com.humanfactor.emf.repository.clientkit.realtime.PresenceChannel open(java.lang.String, java.util.function.Consumer<java.util.List<com.humanfactor.emf.repository.client.workspace.realtime.Presence>>);
