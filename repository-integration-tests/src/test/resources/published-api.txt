@@ -6164,7 +6164,11 @@ public final class com.vellum.rcp.ui.dialogs.CommitDialog extends org.eclipse.jf
   public com.vellum.rcp.ui.dialogs.CommitDialog(org.eclipse.swt.widgets.Shell, com.humanfactor.emf.repository.clientkit.sync.CommitViewModel);
   public com.vellum.rcp.ui.dialogs.CommitDialog(org.eclipse.swt.widgets.Shell, com.humanfactor.emf.repository.clientkit.sync.CommitViewModel, java.lang.String);
   public com.vellum.rcp.ui.dialogs.CommitDialog(org.eclipse.swt.widgets.Shell, com.humanfactor.emf.repository.clientkit.sync.CommitViewModel, java.lang.String, com.vellum.rcp.ui.changetree.ChangeTreeSettings);
+  public com.vellum.rcp.ui.dialogs.CommitDialog(org.eclipse.swt.widgets.Shell, com.humanfactor.emf.repository.clientkit.sync.CommitViewModel, java.lang.String, com.vellum.rcp.ui.changetree.ChangeTreeSettings, java.lang.String);
   public java.lang.String message();
+}
+public final class com.vellum.rcp.ui.dialogs.HintLine {
+  public static void create(org.eclipse.swt.widgets.Composite, java.lang.String);
 }
 public final class com.vellum.rcp.ui.dialogs.MergeWizard extends org.eclipse.jface.wizard.Wizard {
   public com.vellum.rcp.ui.dialogs.MergeWizard(java.lang.String, com.humanfactor.emf.repository.clientkit.merge.MergeSession, com.humanfactor.emf.repository.clientkit.sync.SyncGateway);
