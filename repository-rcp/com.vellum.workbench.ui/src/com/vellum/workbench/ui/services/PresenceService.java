@@ -141,6 +141,11 @@ public final class PresenceService implements com.vellum.workbench.ui.providers.
         queueRefresh();
     }
 
+    /** What the rollup currently takes a model's elements to contain. */
+    public ContainmentPolicy containment() {
+        return containment.get();
+    }
+
     @Override
     public ProjectPresence presenceIn(String projectId) {
         return snapshot.get(projectId);

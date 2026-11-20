@@ -44,6 +44,7 @@ public final class EditorPresence implements ISelectionListener {
     }
 
     private static final EditorPresence LISTENER = new EditorPresence();
+    private static volatile boolean listening;
 
     private EditorPresence() {
     }
@@ -72,6 +73,12 @@ public final class EditorPresence implements ISelectionListener {
             @Override public void windowDeactivated(IWorkbenchWindow window) {
             }
         });
+        listening = true;
+    }
+
+    /** Whether start-up has installed the listener: the wiring, which no selection in a test can observe. */
+    public static boolean isListening() {
+        return listening;
     }
 
     @Override

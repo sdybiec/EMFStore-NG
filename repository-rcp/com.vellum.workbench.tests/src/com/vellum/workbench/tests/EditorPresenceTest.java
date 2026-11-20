@@ -2,6 +2,7 @@ package com.vellum.workbench.tests;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
@@ -17,6 +18,8 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.vellum.workbench.emf.EditorPresence;
 import com.vellum.workbench.emf.EditorPresence.Location;
 import com.vellum.workbench.emf.VellumModelUri;
+import com.vellum.workbench.emf.WorkbenchMetamodels;
+import com.vellum.workbench.ui.services.PresenceService;
 import com.vellum.workbench.ui.providers.StructuredEntry;
 import com.vellum.workbench.ui.providers.WorkspaceViewEditor;
 import java.nio.file.Files;
@@ -134,5 +137,21 @@ public final class EditorPresenceTest {
         assertNull("not a model element", at(null, "text"));
         EObject loose = EcoreUtil.create(book.eClass());
         assertNull("in no resource, so with no id", at(null, loose));
+    }
+
+    /**
+     * Start-up wires both halves: editors' selections reach presence, and the rollup knows what the workbench's
+     * metamodels contain, so a peer on a borrowed book reaches the library's model row.
+     */
+    @Test
+    public void startUpListensToEditorsAndTellsTheRollupWhatModelsContain() throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 30_000;
+        while (!EditorPresence.isListening()
+                || !WorkbenchMetamodels.registry().isRegistered(SampleLibrary.LIBRARY_NS)
+                || !PresenceService.get().containment().isContainment("Library", "borrowedBooks")) {
+            assertTrue("start-up never installed the editors' presence listener, or never gave the rollup the "
+                    + "workbench's containment", System.currentTimeMillis() < deadline);
+            Thread.sleep(100);
+        }
     }
 }
