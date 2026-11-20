@@ -40558,3 +40558,33 @@ This withdraws the previous entry's "neither an ellipsis nor the hidden text". T
 full label remains in the status line on selection.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 13 ledger entries ago.
+
+## 2026-11-20 — A cut-off editor row's full label, on hover
+
+Asked for after the ellipsis entry above noted that the hidden text was still hidden. Done in `5dd68763`.
+
+**What it does.** The ellipsis says a row's label was cut off by pinned presence names; hovering the row now shows
+what was cut.
+- The painter marks each row it pins over (`EditorTreePresence.CUT`), and clears the mark when it no longer does.
+- A `MouseMove` listener sets the tree's tooltip to the hovered cut row's full label.
+- `MouseExit`, or moving to another row, clears it, but only a tooltip this code set. A tooltip the editor set
+  itself is never cleared. Neither editor here sets one; another editor might.
+
+| Injection | Broke |
+|---|---|
+| no hover listener | `EditorTreePresenceTest.hoveringACutLabelShowsItInFull` ("hovering the cut row shows its full label") |
+| clears any tooltip, not only its own | the same test ("a tooltip the editor set is left alone") |
+
+**What the committed test does not cover.** It marks the row as cut by hand, because nobody is present in a test
+runtime to pin names over it. That the *painter* marks a really pinned row was confirmed once by a throwaway test
+with peers injected by reflection: it reported `cut=true` on the resource row, and a tooltip equal to its whole
+`vellum:` label. The throwaway was removed and the Tycho output cleaned before the gate. Dropping the painter's mark
+would leave the committed suite green. That is the same missing seam the previous entries record, now with one more
+consequence.
+
+**Gates at `5dd68763`:** rcp-resolve **5 of 5**, with the workbench suite at **205** in both runs (6 skipped in the
+structured-spaces-off run), up from 204 by the hover test. Only workbench code changed, so the sweep was not rerun.
+
+Nothing here ran on Windows, and no tooltip was seen on screen: the test reads the tooltip text, not a rendered popup.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 14 ledger entries ago.
