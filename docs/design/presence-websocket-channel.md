@@ -307,6 +307,12 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
      (`MeasureItem`/`PaintItem`) instead of replacing its label provider, so it serves every editor offering its tree
      through `IViewerProvider`, generated or reflective. `EditorPresence` attaches it as parts are shown, and it
      redraws on each presence refresh. Pinned by `EditorTreePresenceTest`, and checked once by screenshot.
+   - **A seam for simulating presence — done.** `PresenceService.simulate(projectId, peers)` makes peers present,
+     until its handle closes, for everything the workbench shows: every surface reads through
+     `PresenceService.othersIn`, which merges them. Nothing simulated is sent anywhere. It lives in the workbench
+     service rather than the kit's `PresenceManager`, which learns peers only from a WebSocket. It is what lets
+     `ASimulatedPeerReachesEveryPresenceSurfaceTest` drive the real refresh, and `EditorTreePresenceTest` the real
+     painting and repaint.
 6. **Cross-node fan-out — done.** A `PresenceRelay` seam (the presence sibling of `AdminEventBus`) carries node-level
    PRESENT/ABSENT updates between hubs: `PresenceRelay.none()` is the single-node default, `JdbcPresenceRelay` is the
    fleet-wide binding (publish appends to a shared `presence_updates` table, each node tails it — the exact shape of

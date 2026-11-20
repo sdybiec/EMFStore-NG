@@ -40588,3 +40588,61 @@ structured-spaces-off run), up from 204 by the hover test. Only workbench code c
 Nothing here ran on Windows, and no tooltip was seen on screen: the test reads the tooltip text, not a rendered popup.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 14 ledger entries ago.
+
+## 2026-11-20 — A seam for simulating presence, and a test that passed for the wrong reason
+
+Asked for after the entry above recorded that the painter's cut-row mark was covered only by a throwaway reflective
+test. Done in `28bb0a02`, with the test correction in `f11a33de`.
+
+**The seam.** `PresenceService.simulate(projectId, peers)` returns a handle. Until it is closed, those peers are
+present as far as the workbench can tell.
+- Every surface reads presence through `PresenceService.othersIn`, which now merges them: the refresh that builds the
+  decorator's snapshot and the Collaborators rows, the Commit and Update hints, and the editor trees.
+- One location per user: a simulated user stands in for a real one of the same name.
+- Closing takes away exactly what was added.
+- Nothing simulated is sent anywhere. The manager, the transport and the local user's own announcements are
+  untouched.
+
+It lives in the workbench service, not the kit's `PresenceManager`. That manager learns peers only from a WebSocket,
+so simulating there would mean a fake transport and a connected session: all of presence's machinery, for tests
+about what the workbench shows.
+
+**What it closes, from earlier entries' "cannot say" lists.**
+- **`PresenceService`'s glue.** `ASimulatedPeerReachesEveryPresenceSurfaceTest` puts a simulated peer in a server
+  project and sees it reach the decorator's snapshot, the decoration, the Collaborators rows and the Collaborators
+  view through the real refresh. It then sees the peer leave all of them when the handle closes.
+- **The painter's cut-row mark.** `EditorTreePresenceTest.hoveringACutLabelShowsItInFull` no longer marks a row by
+  hand. The real painter pins a simulated peer's names over the resource row's label, and hovering shows it in full.
+  `EditorTreePresence.CUT` is package-private again.
+- **The repaint when presence changes.** The same test lets the peer leave without forcing a repaint, so the tooltip
+  clears only if the presence refresh repainted the tree.
+
+**That last claim was false when first committed.** Falsifying it, by removing `EditorPresence`'s refresh listener,
+left the test green. Counting the tree's paint events found one more paint, from GTK's own loop: an expose already
+queued before the peer left, which cleared the mark on its own. The test now drains the UI queue twice while the peer
+is still present, so a queued repaint lands while the row is legitimately cut. After she leaves, only a
+presence-driven repaint can clear it.
+
+Repeated rather than trusted once: with the listener removed it failed in both runs; clean it passed in all three
+(one in the gate). A passing run of the first version was evidence of nothing, which is why "nothing observes the
+repaint" stood in the earlier entries until a falsification checked it.
+
+| Injection | Broke |
+|---|---|
+| the painter never marks a row cut | `EditorTreePresenceTest.hoveringACutLabelShowsItInFull` ("shows the full label") |
+| the refresh reads the manager, not the merged peers | `ASimulatedPeerReachesEveryPresenceSurfaceTest` ("the decorator's snapshot never saw the simulated peer") |
+| closing the handle removes nothing | the same test ("outlived its simulation") |
+| presence changes do not repaint editor trees | **nothing**, until `f11a33de`; then the tooltip test ("the tree did not repaint"), twice |
+
+**Gates at `f11a33de`:** rcp-resolve **5 of 5**, after a Tycho clean, with the workbench suite at **206** in both runs
+(6 skipped in the structured-spaces-off run), up from 205 by the glue test. Only workbench code changed.
+
+### What this still cannot say
+
+- **The handlers' one line each.** The Commit, Sync and Update handlers call `hintFor`, which now reads simulated
+  peers, but no test opens those dialogs through the handlers: they need a server session to reach that line.
+- **The kit's `PresenceManager` and transport**, which the seam deliberately bypasses. Their own tests, in the kit and
+  over Jetty, are unchanged.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 15 ledger entries ago.
