@@ -103,21 +103,58 @@ public final class EditorTreePresence {
     }
 
     private static final int GAP = 8;
+    private static final int MARGIN = 4;
 
     private static void paint(Event event, String projectId) {
-        String suffix = suffixOf((TreeItem) event.item, projectId);
+        TreeItem item = (TreeItem) event.item;
+        String suffix = suffixOf(item, projectId);
         if (suffix == null) {
             return;
         }
         // After the row's own text, measured here rather than read from the event: what the event's width covers
         // differs by platform (on GTK it is the label alone, and drawing back from its end overprinted the label).
-        TreeItem item = (TreeItem) event.item;
-        int x = item.getTextBounds(0).x + event.gc.textExtent(item.getText()).x + GAP;
+        int textStart = item.getTextBounds(0).x;
+        int textEnd = textStart + event.gc.textExtent(item.getText()).x;
+        int width = event.gc.textExtent(suffix).x;
+        org.eclipse.swt.graphics.Rectangle visible = item.getParent().getClientArea();
+        Placement placed = place(textStart, textEnd, width, visible.x + visible.width);
+
+        boolean selected = (event.detail & SWT.SELECTED) != 0;
+        Color previousForeground = event.gc.getForeground();
+        Color previousBackground = event.gc.getBackground();
+        if (placed.pinned()) {
+            // Over the tail of a label too long to show: on the row's own background, so the label is cut off
+            // rather than overprinted.
+            event.gc.setBackground(selected ? event.display.getSystemColor(SWT.COLOR_LIST_SELECTION)
+                    : item.getBackground());
+            event.gc.fillRectangle(placed.x() - GAP / 2, event.y, width + GAP / 2 + MARGIN, event.height);
+        }
+        // Link blue reads as "a person" on a plain row and vanishes on a selected one.
+        event.gc.setForeground(event.display.getSystemColor(
+                selected ? SWT.COLOR_LIST_SELECTION_TEXT : SWT.COLOR_LINK_FOREGROUND));
         int height = event.gc.getFontMetrics().getHeight();
-        Color previous = event.gc.getForeground();
-        event.gc.setForeground(event.display.getSystemColor(SWT.COLOR_LINK_FOREGROUND));
-        event.gc.drawText(suffix, x, event.y + Math.max(0, (event.height - height) / 2), true);
-        event.gc.setForeground(previous);
+        event.gc.drawText(suffix, placed.x(), event.y + Math.max(0, (event.height - height) / 2), true);
+        event.gc.setForeground(previousForeground);
+        event.gc.setBackground(previousBackground);
+    }
+
+    /** Where a row's suffix goes: its x, and whether it was pinned to the visible edge over the label's tail. */
+    public record Placement(int x, boolean pinned) {
+    }
+
+    /**
+     * Where to draw a suffix {@code width} wide on a row whose text runs from {@code textStart} to {@code textEnd},
+     * in a tree whose visible area ends at {@code visibleRight}. After the text when it fits. Otherwise pinned to the
+     * visible edge, over the label's tail, because a suffix past the edge is one nobody sees: the generated editor's
+     * resource row is labelled with its whole {@code vellum:} URI, which is wider than most editors. Never left of the
+     * row's own text, so in a tree too narrow even for the suffix it starts where the label does.
+     */
+    public static Placement place(int textStart, int textEnd, int width, int visibleRight) {
+        int after = textEnd + GAP;
+        if (after + width <= visibleRight - MARGIN) {
+            return new Placement(after, false);
+        }
+        return new Placement(Math.max(textStart, visibleRight - MARGIN - width), true);
     }
 
     private static String suffixOf(TreeItem item, String projectId) {
