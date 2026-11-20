@@ -164,6 +164,73 @@ public class EditorTreePresenceTest extends WorkbenchBotTest {
         }
     }
 
+    /**
+     * Hovering a row whose label the pinned names cut off shows the full label as a tooltip; leaving it clears the
+     * tooltip; and a tooltip the editor set itself is never cleared. Driven through the tree's own mouse events, on a
+     * row marked as cut directly, since nobody here is present to pin names over it.
+     */
+    @Test
+    public void hoveringACutLabelShowsItInFull() {
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
+        Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
+        String projectId = "editor-tree-tooltip-" + System.nanoTime();
+        GeneratedEditorOpenTest.provisionLocalModel(workspace, projectId);
+        AtomicReference<IEditorPart> editor = new AtomicReference<>();
+        onUiThread((org.eclipse.swtbot.swt.finder.results.VoidResult) () -> {
+            try {
+                editor.set(new ModelEditorOpener().open(PlatformUI.getWorkbench().getActiveWorkbenchWindow()
+                        .getActivePage(), projectId, "Extended Library", EXTLibraryPackage.eNS_URI, null));
+            } catch (Exception opening) {
+                throw new IllegalStateException(opening);
+            }
+        });
+        try {
+            bot.waitUntil(new DefaultCondition() {
+                @Override
+                public boolean test() {
+                    return onUiThread((org.eclipse.swtbot.swt.finder.results.BoolResult) () ->
+                            EditorTreePresence.isDecorating(treeOf(editor.get())));
+                }
+
+                @Override
+                public String getFailureMessage() {
+                    return "the generated editor's tree was never decorated";
+                }
+            });
+            String[] seen = onUiThread((org.eclipse.swtbot.swt.finder.results.Result<String[]>) () -> {
+                Tree tree = treeOf(editor.get());
+                org.eclipse.swt.widgets.TreeItem row = tree.getItem(0);
+                org.eclipse.swt.graphics.Rectangle bounds = row.getBounds();
+                String[] tips = new String[4];
+                row.setData(EditorTreePresence.CUT, Boolean.TRUE);
+                hover(tree, bounds.x + 2, bounds.y + bounds.height / 2);
+                tips[0] = tree.getToolTipText();
+                tips[1] = row.getText();
+                hover(tree, -1, -1); // nowhere
+                tips[2] = tree.getToolTipText();
+                tree.setToolTipText("the editor's own");
+                row.setData(EditorTreePresence.CUT, null);
+                hover(tree, bounds.x + 2, bounds.y + bounds.height / 2);
+                tips[3] = tree.getToolTipText();
+                tree.setToolTipText(null);
+                return tips;
+            });
+            assertEquals("hovering the cut row shows its full label", seen[1], seen[0]);
+            assertNull("leaving it clears the tooltip this set", seen[2]);
+            assertEquals("a tooltip the editor set is left alone", "the editor's own", seen[3]);
+        } finally {
+            onUiThread((org.eclipse.swtbot.swt.finder.results.VoidResult) () ->
+                    editor.get().getSite().getPage().closeEditor(editor.get(), false));
+        }
+    }
+
+    private static void hover(Tree tree, int x, int y) {
+        org.eclipse.swt.widgets.Event move = new org.eclipse.swt.widgets.Event();
+        move.x = x;
+        move.y = y;
+        tree.notifyListeners(org.eclipse.swt.SWT.MouseMove, move);
+    }
+
     private static Tree treeOf(IEditorPart editor) {
         return editor instanceof IViewerProvider provider && provider.getViewer() instanceof TreeViewer viewer
                 ? viewer.getTree() : null;

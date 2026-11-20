@@ -18,6 +18,7 @@ import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.jface.viewers.Viewer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Color;
+import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Listener;
 import org.eclipse.swt.widgets.Tree;
@@ -46,6 +47,15 @@ public final class EditorTreePresence {
 
     /** Marks a decorated tree, and holds the project it shows. */
     static final String KEY = "com.vellum.workbench.emf.presenceProject";
+
+    /**
+     * On a row whose label the painter cut off with pinned names: {@code Boolean.TRUE}, set as each row is painted and
+     * cleared when it no longer is. Public so a test can mark a row without peers to pin over it.
+     */
+    public static final String CUT = "com.vellum.workbench.emf.presenceCut";
+
+    /** On a tree whose tooltip this class set, so it never clears a tooltip the editor set itself. */
+    private static final String OWN_TIP = "com.vellum.workbench.emf.presenceTip";
 
     private EditorTreePresence() {
     }
@@ -77,6 +87,27 @@ public final class EditorTreePresence {
         Listener paint = event -> paint(event, projectId);
         tree.addListener(SWT.MeasureItem, measure);
         tree.addListener(SWT.PaintItem, paint);
+        tree.addListener(SWT.MouseMove, event -> showFullLabel(tree, tree.getItem(new Point(event.x, event.y))));
+        tree.addListener(SWT.MouseExit, event -> showFullLabel(tree, null));
+    }
+
+    /**
+     * Over a row whose label was cut off by pinned names, the tree's tooltip is that row's full label; elsewhere it is
+     * cleared, but only if this class set it. The ellipsis says the label was cut, and this is where to read the rest.
+     */
+    private static void showFullLabel(Tree tree, TreeItem item) {
+        String full = item != null && !item.isDisposed() && Boolean.TRUE.equals(item.getData(CUT))
+                ? item.getText() : null;
+        boolean ours = Boolean.TRUE.equals(tree.getData(OWN_TIP));
+        if (full != null) {
+            if (!full.equals(tree.getToolTipText())) {
+                tree.setToolTipText(full);
+            }
+            tree.setData(OWN_TIP, Boolean.TRUE);
+        } else if (ours) {
+            tree.setToolTipText(null);
+            tree.setData(OWN_TIP, null);
+        }
     }
 
     /** Whether {@code tree} carries the decoration: the wiring, for a test. */
@@ -111,6 +142,7 @@ public final class EditorTreePresence {
         TreeItem item = (TreeItem) event.item;
         String suffix = suffixOf(item, projectId);
         if (suffix == null) {
+            item.setData(CUT, null);
             return;
         }
         // After the row's own text, measured here rather than read from the event: what the event's width covers
@@ -121,6 +153,7 @@ public final class EditorTreePresence {
         int ellipsisWidth = event.gc.textExtent(ELLIPSIS).x;
         org.eclipse.swt.graphics.Rectangle visible = item.getParent().getClientArea();
         Placement placed = place(textStart, textEnd, width, ellipsisWidth, visible.x + visible.width);
+        item.setData(CUT, placed.pinned() ? Boolean.TRUE : null);
 
         boolean selected = (event.detail & SWT.SELECTED) != 0;
         Color previousForeground = event.gc.getForeground();
