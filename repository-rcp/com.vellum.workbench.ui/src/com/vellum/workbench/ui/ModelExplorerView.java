@@ -214,6 +214,46 @@ public final class ModelExplorerView extends ViewPart {
         }
     }
 
+    /**
+     * Selects and reveals {@code node} in project {@code projectId}, expanding the folders above it: a project row for
+     * {@code null} or a node the project no longer holds, otherwise the folder, model or file row. For the
+     * Collaborators view, which shows where someone else is. Returns whether the project was found. On the UI thread.
+     *
+     * <p>A project that is not open here is only selected, never opened: placing a row inside it would mean
+     * materialising the project, and nothing that merely shows a location should cost that.
+     */
+    public boolean reveal(String projectId, com.humanfactor.emf.repository.model.ModelElementId node) {
+        if (model == null || viewer == null || viewer.getControl().isDisposed()) {
+            return false;
+        }
+        ProjectSpaceView project = model.projects().stream()
+                .filter(candidate -> candidate.projectId().equals(projectId)).findFirst().orElse(null);
+        if (project == null) {
+            return false;
+        }
+        java.util.List<Object> segments = new java.util.ArrayList<>();
+        segments.add(project);
+        if (node != null && project.isOpen()) {
+            String parent = "";
+            for (String name : project.directory().pathOf(node).split("/")) {
+                if (name.isEmpty()) {
+                    continue;
+                }
+                String here = parent.isEmpty() ? name : parent + "/" + name;
+                java.util.Optional<com.humanfactor.emf.repository.client.workspace.directory.DirNode> child =
+                        project.list(parent).stream().filter(candidate -> candidate.path().equals(here)).findFirst();
+                if (child.isEmpty()) {
+                    break; // reveal as far as the tree goes
+                }
+                segments.add(new StructuredEntry(project, child.get()));
+                parent = here;
+            }
+        }
+        org.eclipse.jface.viewers.TreePath path = new org.eclipse.jface.viewers.TreePath(segments.toArray());
+        viewer.setSelection(new org.eclipse.jface.viewers.TreeSelection(path), true);
+        return true;
+    }
+
     /** Selects (and reveals) the project the given editor is showing, when Link-with-Editor is on. */
     private void linkToEditor(IWorkbenchPart part) {
         if (!linkWithEditor || model == null || !(part instanceof WorkspaceViewEditor editor)) {

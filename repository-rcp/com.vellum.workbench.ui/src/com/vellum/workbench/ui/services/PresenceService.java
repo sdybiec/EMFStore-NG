@@ -88,6 +88,8 @@ public final class PresenceService implements com.vellum.workbench.ui.providers.
     // it (MetamodelStartup installs it); without it a model is flat and only its root reaches the model's row.
     private volatile Supplier<ContainmentPolicy> containment = ContainmentPolicy::defaults;
     private volatile Map<String, ProjectPresence> snapshot = Map.of();
+    private volatile List<Collaborators.InProject> collaborators = List.of();
+    private final List<Runnable> refreshed = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final Map<String, Indexed> rollups = new HashMap<>(); // UI thread only
     private final AtomicBoolean refreshQueued = new AtomicBoolean();
 
@@ -179,6 +181,7 @@ public final class PresenceService implements com.vellum.workbench.ui.providers.
     void refresh() {
         WorkspaceView workspace = context.workspaceView();
         Map<String, ProjectPresence> next = new HashMap<>();
+        List<Collaborators.InProject> people = new java.util.ArrayList<>();
         if (workspace != null && workspace.isLoaded()) {
             for (ProjectSpaceView view : workspace.projects()) {
                 if (view.state() == ProjectState.LOCAL) {
@@ -191,15 +194,39 @@ public final class PresenceService implements com.vellum.workbench.ui.providers.
                 List<String> peers = others.stream().map(Presence::username).sorted().toList();
                 Map<ModelElementId, List<String>> within = Map.of();
                 ProjectSpace space = view.openedSpace().orElse(null); // never opened just to decorate it
+                PresenceRollup rollup = null;
                 if (space != null) {
-                    within = rollupOf(view.projectId(), space.project()).peersWithin(others);
+                    rollup = rollupOf(view.projectId(), space.project());
+                    within = rollup.peersWithin(others);
                 }
                 next.put(view.projectId(), new ProjectPresence(peers, within));
+                people.add(new Collaborators.InProject(view.projectId(), view.localName(),
+                        Collaborators.of(others, space == null ? null : space.project(), rollup,
+                                node -> view.directory().pathOf(node)))); // open already, so directory() opens nothing
             }
         }
         rollups.keySet().retainAll(next.keySet());
         snapshot = Map.copyOf(next);
+        people.sort(java.util.Comparator.comparing(Collaborators.InProject::projectName));
+        collaborators = List.copyOf(people);
         com.vellum.workbench.ui.providers.PresenceDecorator.refresh();
+        for (Runnable listener : refreshed) {
+            listener.run();
+        }
+    }
+
+    /** Who else is in each server project and where, as of the last refresh; read on any thread. */
+    public List<Collaborators.InProject> collaborators() {
+        return collaborators;
+    }
+
+    /**
+     * Runs {@code onRefreshed} on the UI thread after each refresh of what presence shows. For the Collaborators view,
+     * which must redraw from the same snapshot the decorator reads. The handle unsubscribes on close.
+     */
+    public AutoCloseable addRefreshListener(Runnable onRefreshed) {
+        refreshed.add(onRefreshed);
+        return () -> refreshed.remove(onRefreshed);
     }
 
     private PresenceRollup rollupOf(String projectId, Project project) {

@@ -51,7 +51,7 @@ public final class PresenceManager implements AutoCloseable {
      * The project-root marker: the user is "present here" in a project without being on a specific element. Selecting a
      * structure node refines it to that element's {@link ModelElementId} (per-element granularity).
      */
-    private static final ModelElementId ROOT = ModelElementId.fromString("workbench:root");
+    public static final ModelElementId PROJECT_ROOT = ModelElementId.fromString("workbench:root");
 
     private final WorldSource world;
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
@@ -158,7 +158,7 @@ public final class PresenceManager implements AutoCloseable {
             channels.put(projectId, channel);
             // Announce the user's presence at the current location for this project (its selected element, or the
             // project root) so a connected-but-not-yet-announced connection becomes visible in the peer view.
-            announceTo(channel, located.getOrDefault(projectId, ROOT));
+            announceTo(channel, located.getOrDefault(projectId, PROJECT_ROOT));
             fire(); // a fresh channel may already carry peers
         } else {
             close(channel); // the world moved on while it was opening — do not leak it
@@ -239,7 +239,7 @@ public final class PresenceManager implements AutoCloseable {
      * every other open project reverts to its root marker. Idempotent per (project, pointer).
      */
     public synchronized void announceHere(String projectId, ModelElementId structureNode) {
-        announceAt(projectId, structureNode == null ? ROOT : structureNode);
+        announceAt(projectId, structureNode == null ? PROJECT_ROOT : structureNode);
     }
 
     /**
@@ -247,7 +247,7 @@ public final class PresenceManager implements AutoCloseable {
      * element. A text-capable editor calls this as the caret moves; {@code null} resolves to the project root.
      */
     public synchronized void announceLocation(String projectId, PresenceLocation location) {
-        announceAt(projectId, location == null ? ROOT : location.toPointer());
+        announceAt(projectId, location == null ? PROJECT_ROOT : location.toPointer());
     }
 
     /** Announce {@code pointer} in {@code projectId} and revert every other open project to its root marker. */
@@ -255,7 +255,7 @@ public final class PresenceManager implements AutoCloseable {
         setLocation(projectId, pointer);
         for (String other : channels.keySet()) {
             if (!other.equals(projectId)) {
-                setLocation(other, ROOT); // present, but not on a named element in a project you are not navigating
+                setLocation(other, PROJECT_ROOT); // present, but not on a named element in a project you are not navigating
             }
         }
     }

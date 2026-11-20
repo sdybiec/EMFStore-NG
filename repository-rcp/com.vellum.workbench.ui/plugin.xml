@@ -38,6 +38,13 @@
             class="com.vellum.workbench.ui.JoinDiagnosticsView"
             restorable="true"/>
       <view
+            id="com.vellum.workbench.ui.collaborators"
+            name="Collaborators"
+            category="com.vellum.workbench.ui.category"
+            class="com.vellum.workbench.ui.CollaboratorsView"
+            icon="icons/collaborator.svg"
+            restorable="true"/>
+      <view
             id="com.vellum.workbench.ui.manageLocalData"
             name="Manage Local Data"
             category="com.vellum.workbench.ui.category"

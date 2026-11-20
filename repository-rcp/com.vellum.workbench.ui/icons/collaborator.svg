@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- a collaborator: the presence overlay's head and shoulders, at full size -->
+  <circle cx="8" cy="5" r="3.2" fill="#2F7FD0" stroke="#164C82" stroke-width="1"/>
+  <path d="M2 15 C2.3 10.9 4.8 9.4 8 9.4 C11.2 9.4 13.7 10.9 14 15 Z" fill="#2F7FD0" stroke="#164C82" stroke-width="1"/>
+</svg>
