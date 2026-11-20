@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.history.HistoryEntry;
 import com.humanfactor.emf.repository.clientkit.history.HistoryGateway;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.VellumReflectiveItemProviderAdapterFactory;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
@@ -24,6 +25,7 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.edit.command.SetCommand;
 import org.eclipse.emf.edit.provider.ITreeItemContentProvider;
+import org.eclipse.emf.edit.provider.ItemProviderAdapter;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -69,6 +71,19 @@ class VellumEmfEditingSessionSmokeTest {
 
     private EObject book() {
         return resource.getEObject("book");
+    }
+
+    /**
+     * The session adapts a dynamic object through {@link VellumReflectiveItemProviderAdapterFactory}, so a dynamic
+     * model's feature-map rows can be deleted here; EMF's own reflective factory throws on them. The behaviour is
+     * {@code AFeatureMapRowOfADynamicModelCanBeRemovedTest}'s, in repository-clientkit-emf; this is the wiring.
+     */
+    @Test
+    void aDynamicObjectIsAdaptedByTheFactoryThatCanRemoveAFeatureMapRow() {
+        Object provider = session.adapterFactory().adapt(book(), ITreeItemContentProvider.class);
+
+        assertInstanceOf(VellumReflectiveItemProviderAdapterFactory.class,
+                ((ItemProviderAdapter) provider).getAdapterFactory());
     }
 
     @Test

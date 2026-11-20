@@ -1,6 +1,9 @@
 package com.humanfactor.emf.repository.clientkit.realtime;
 
+import com.humanfactor.emf.repository.client.PendingUpdate;
+import com.humanfactor.emf.repository.client.StaleUpdateException;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.humanfactor.emf.repository.event.VersionEvent;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import java.util.List;
@@ -10,8 +13,8 @@ import java.util.function.BooleanSupplier;
 
 /**
  * Auto-updates a checked-out project when someone else commits (spec: real-time updates). It watches a project's
- * branch through the {@link RemoteCommitNotifier}; on a remote {@code VersionEvent} it runs the project's
- * {@link SyncGateway#update()} through an {@link UpdateGuard} and reports the outcome to listeners.
+ * branch through the {@link RemoteCommitNotifier}; on a remote {@code VersionEvent} it fetches the incoming span on the
+ * thread it was called on, applies it through an {@link UpdateGuard}, and reports the outcome to listeners.
  *
  * <p>It never merges silently: {@code update()} applies non-conflicting incoming changes and, when local pending
  * edits conflict, returns {@code CONFLICT} with the workspace untouched — the {@link AutoUpdateEvent} carries that
@@ -158,14 +161,52 @@ public final class AutoUpdater implements AutoCloseable {
         synchronized (deferralLock) {
             deferredTrigger = null; // we are about to apply; clear any pending deferral for this project
         }
-        // Asked again where the update runs: the guard may marshal onto a UI thread, and a commit can start there
-        // between the check above and this. Null means held, and nothing was applied.
-        UpdateResult result = guard.applyUpdate(() -> syncing.getAsBoolean() ? null : gateway.update());
+        UpdateResult result = fetchAndApply();
         if (result == null) {
             defer(trigger);
             return;
         }
         fire(new AutoUpdateEvent(projectId, trigger, result));
+    }
+
+    /** How many times a fetch the base outran is fetched again before the update is held for the next retry. */
+    static final int FETCHES = 3;
+
+    /**
+     * Fetches on this thread and passes only the apply through the guard, or returns {@code null} when the update is
+     * held: a sync started, or the base kept moving under the fetch.
+     *
+     * <p><b>Why the guard no longer gets the whole update.</b> It used to, and the workbench's guard marshals onto the
+     * display thread, so every automatic update made its server round trip there, freezing the workbench for the
+     * length of it. That was also what made the window in which a commit could move the base wide enough to hit. The
+     * scan of display-thread network calls could not see it, because the guard received a method reference; it saw
+     * the lambda that replaced it. The manual Update already divides it this way.
+     *
+     * <p><b>A moved base is now an ordinary outcome.</b> With the fetch and the apply on two threads, a commit can
+     * start and finish between them, so the base can move without any sync being in flight at the moment of the
+     * apply. The controller refuses that ({@link StaleUpdateException}) and the answer is to fetch again, a bounded
+     * number of times. A gateway that cannot separate the two halves, a test double or a reduced binding, says so by
+     * its default methods, and gets the whole update through the guard as before.
+     */
+    private UpdateResult fetchAndApply() {
+        for (int fetch = 1; ; fetch++) {
+            PendingUpdate fetched;
+            try {
+                fetched = gateway.fetchUpdate();
+            } catch (UnsupportedOperationException cannotSeparate) {
+                return guard.applyUpdate(() -> syncing.getAsBoolean() ? null : gateway.update());
+            }
+            try {
+                // Asked again where the apply runs: the guard may marshal onto a UI thread, and a commit can start
+                // there after the check in attempt. Null means held, and nothing was applied.
+                return guard.applyUpdate(() -> syncing.getAsBoolean()
+                        ? null : gateway.applyUpdate(fetched, ProgressSink.NONE));
+            } catch (StaleUpdateException moved) {
+                if (fetch == FETCHES) {
+                    return null;
+                }
+            }
+        }
     }
 
     private void defer(VersionEvent trigger) {

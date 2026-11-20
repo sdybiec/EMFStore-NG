@@ -35,7 +35,6 @@ public final class AutoUpdateService {
     private final WorkbenchContext context;
     private final AutoUpdateReactions reactions; // kept for the externally-driven reloadProjectEditors (Revert)
     private final AutoUpdateManager manager;
-    private final UiExecutor ui;
     private AutoCloseable syncStatus; // retries a held update when the project's own sync ends; see start()
 
     private final SessionListener sessionListener = this::onChanged;
@@ -53,8 +52,7 @@ public final class AutoUpdateService {
     public AutoUpdateService(WorkbenchContext context, UiExecutor ui, AutoUpdateReactions reactions) {
         this.context = Objects.requireNonNull(context, "context");
         this.reactions = Objects.requireNonNull(reactions, "reactions");
-        this.ui = Objects.requireNonNull(ui, "ui");
-        this.manager = new AutoUpdateManager(this::world, ui, reactions,
+        this.manager = new AutoUpdateManager(this::world, Objects.requireNonNull(ui, "ui"), reactions,
                 new WorkbenchConflictResolution(), conflictStatus(),
                 projectId -> SyncEngineService.get().isSyncing(projectId));
     }
@@ -106,10 +104,10 @@ public final class AutoUpdateService {
         }
         // An update that arrived during this client's own commit, update or sync of the project is held, not
         // dropped, and the end of that sync is a change of the project's status. Any status change retries it; one
-        // that is still syncing just holds it again. Marshalled, because a handler clears its mark in a finally on
-        // the UI thread and the retried update should not run nested inside that handler.
+        // that is still syncing just holds it again. The manager runs the retry on its own thread, so a handler
+        // clearing its mark on the UI thread neither waits for the fetch nor has the apply nested inside it.
         syncStatus = SyncEngineService.get().addStatusListener(
-                (projectId, status) -> ui.async(() -> manager.retryDeferred(projectId)));
+                (projectId, status) -> manager.retryDeferred(projectId));
         manager.resync();
     }
 

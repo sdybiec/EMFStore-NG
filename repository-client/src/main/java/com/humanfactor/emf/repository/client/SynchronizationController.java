@@ -902,7 +902,7 @@ public final class SynchronizationController {
      * The local half: integrate a span {@link #fetchUpdate} returned. <b>Mutates the model</b>, so a GUI host
      * runs this on its writer loop.
      *
-     * @throws IllegalStateException if the workspace's base has moved since the span was fetched, which makes
+     * @throws StaleUpdateException if the workspace's base has moved since the span was fetched, which makes
      *         the span an answer to a question about a state this workspace is no longer in
      */
     public UpdateResult applyUpdate(PendingUpdate fetched, ProgressSink progress) {
@@ -912,7 +912,7 @@ public final class SynchronizationController {
         if (!base.equals(fetched.base())) {
             // Refused rather than integrated: the operations were diffed against fetched.base() and would land on
             // a state nothing compared them to. Cheap to detect, silent and divergent to ignore.
-            throw new IllegalStateException("the workspace moved from " + fetched.base().value() + " to "
+            throw new StaleUpdateException("the workspace moved from " + fetched.base().value() + " to "
                     + base.value() + " between fetching this update and applying it; fetch again");
         }
         ProgressSink sink = ProgressSink.guarded(progress);

@@ -1,8 +1,11 @@
 package com.humanfactor.emf.repository.clientkit.realtime;
 
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.client.PendingUpdate;
+import com.humanfactor.emf.repository.client.StaleUpdateException;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.humanfactor.emf.repository.event.VersionEvent;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -172,6 +175,68 @@ class AutoUpdaterTest {
         }
     }
 
+    /**
+     * The guard gets the apply and not the fetch. The workbench's guard is the display thread, and handing it the
+     * whole update made every automatic update's server round trip there.
+     */
+    @Test
+    void theFetchStaysOnTheCallingThreadAndOnlyTheApplyGoesThroughTheGuard() {
+        FakeGateway gateway = new FakeGateway(new UpdateResult(UpdateResult.Status.UPDATED, VersionId.of("v2")));
+        gateway.splits = true;
+        FakeNotifier notifier = new FakeNotifier();
+        int[] fetchesInsideTheGuard = {0};
+        UpdateGuard guard = update -> {
+            int before = gateway.fetchCalls;
+            UpdateResult result = update.get();
+            fetchesInsideTheGuard[0] += gateway.fetchCalls - before;
+            return result;
+        };
+
+        try (AutoUpdater updater = new AutoUpdater("P", "trunk", gateway, notifier, guard).start()) {
+            notifier.emit(commit("P", "trunk", "v2"));
+        }
+
+        assertEquals(1, gateway.fetchCalls);
+        assertEquals(0, fetchesInsideTheGuard[0], "the fetch ran inside the guard, which is the display thread");
+        assertEquals(1, gateway.updateCalls, "the apply did not run");
+    }
+
+    /** A commit that starts and ends between the fetch and the apply moves the base; the answer is to fetch again. */
+    @Test
+    void aFetchTheBaseOutranIsFetchedAgainAndApplied() {
+        FakeGateway gateway = new FakeGateway(new UpdateResult(UpdateResult.Status.UPDATED, VersionId.of("v2")));
+        gateway.splits = true;
+        gateway.staleApplies = 1;
+        FakeNotifier notifier = new FakeNotifier();
+        List<AutoUpdateEvent> events = new ArrayList<>();
+
+        try (AutoUpdater updater = new AutoUpdater("P", "trunk", gateway, notifier)) {
+            updater.addListener(events::add);
+            updater.start();
+            notifier.emit(commit("P", "trunk", "v2"));
+        }
+
+        assertEquals(2, gateway.fetchCalls, "a stale fetch was not fetched again");
+        assertTrue(events.get(0).wasApplied());
+    }
+
+    /** Bounded: a base that keeps moving holds the update for the next retry rather than fetching forever. */
+    @Test
+    void aBaseThatKeepsMovingHoldsTheUpdate() {
+        FakeGateway gateway = new FakeGateway(new UpdateResult(UpdateResult.Status.UPDATED, VersionId.of("v2")));
+        gateway.splits = true;
+        gateway.staleApplies = AutoUpdater.FETCHES;
+        FakeNotifier notifier = new FakeNotifier();
+
+        try (AutoUpdater updater = new AutoUpdater("P", "trunk", gateway, notifier).start()) {
+            notifier.emit(commit("P", "trunk", "v2"));
+
+            assertEquals(AutoUpdater.FETCHES, gateway.fetchCalls);
+            assertEquals(0, gateway.updateCalls);
+            assertTrue(updater.hasDeferredUpdate(), "the update was dropped rather than held");
+        }
+    }
+
     @Test
     void deferWhileDirtyHoldsTheUpdateUntilCleanThenReattempts() {
         FakeGateway gateway = new FakeGateway(new UpdateResult(UpdateResult.Status.UPDATED, VersionId.of("v2")));
@@ -298,6 +363,9 @@ class AutoUpdaterTest {
         private final UpdateResult updateResult;
         int updateCalls;
         List<AbstractOperation> pending = List.of(); // non-empty ⇒ the local model is dirty
+        boolean splits;   // whether it offers fetchUpdate/applyUpdate, as ControllerSyncGateway does
+        int fetchCalls;
+        int staleApplies; // how many applies to refuse as fetched against a base that has since moved
 
         FakeGateway(UpdateResult updateResult) {
             this.updateResult = updateResult;
@@ -316,6 +384,23 @@ class AutoUpdaterTest {
         }
 
         @Override public UpdateResult update() {
+            updateCalls++;
+            return updateResult;
+        }
+
+        @Override public PendingUpdate fetchUpdate() {
+            if (!splits) {
+                return SyncGateway.super.fetchUpdate();
+            }
+            fetchCalls++;
+            return new PendingUpdate(null, VersionId.of("v1"));
+        }
+
+        @Override public UpdateResult applyUpdate(PendingUpdate fetched, ProgressSink progress) {
+            if (staleApplies > 0) {
+                staleApplies--;
+                throw new StaleUpdateException("the workspace moved between fetching this update and applying it");
+            }
             updateCalls++;
             return updateResult;
         }

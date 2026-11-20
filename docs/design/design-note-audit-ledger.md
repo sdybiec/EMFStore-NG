@@ -39758,3 +39758,288 @@ against the diff.
 and support, which the repository cannot answer.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 1 ledger entries ago.
+
+## 2026-11-19 — A live model rooted every contained element too
+
+Reported from the workbench: a new Gutenberg Library sample showed its writers "both as children of the top-level
+Library and as siblings to the Library". So were every book and patron. Reproduced headlessly first: the live
+resource held 30,292 roots, and 30,291 of them also had a container.
+
+**The cause predates live models by the default's age; the default put it on screen.** `EmfProject.reserve` made
+each new object a root "until a containment reference re-parents it" and left the re-parenting to EMF. EMF takes an
+adopted object out of its resource's contents only for a containment that does **not** resolve proxies. One that
+does may hold a child that is the root of another resource, so EMF leaves it there. Every containment of a
+metamodel loaded from an `.ecore` resolves proxies unless it says otherwise, and that is what a workbench user
+registers. Nothing caught it, for two reasons. The workbench suite uses the generated Extended Library, whose
+containments do not resolve proxies. And every neutral comparison passed, because the project's elements were
+right: the extra roots existed only in the EMF resource, which is the one thing an editor shows. The copy path had
+always done it right (`EmfModelMapper` roots only what has no container), so the off-switch hid it too.
+
+**The fix, in `51089084`.**
+- `EmfProject.settle` makes an object a root exactly when nothing contains it. The live reference, feature-map and
+  map views call it after any write that can adopt or orphan.
+- The bulk build (`StructuredEmfProject.of`) defers rooting until every containment is written, so it never
+  searches the resource's contents once per object.
+- `removeElement` roots the children a deletion leaves behind, which is what the neutral project already calls them.
+
+**Two things the fix had to survive, both found by running rather than reading.**
+- **An XMI resource clears the id of everything it detaches.** Read from the bytecode of
+  `XMLResourceImpl.detachedHelper`, and then made load-bearing by falsification: with the ids not restored, an
+  existing test, `EmfProjectTest.createAndReferenceOperationsBuildTheEmfModel`, fails alongside the new ones.
+  `settle` restores the subtree's ids from `EmfElementIds`' memo, through a new `known` that mints nothing.
+- **The recorder read the unrooting as a delete.** `NotificationTranslator` turned every removal from a resource's
+  contents into a `CreateDeleteOperation`, so `EmfProjectTest`'s record-and-replay lost the author it had just
+  adopted. It now skips a removal whose object still has a container. EMF sends that same notification for a
+  non-proxy containment, so dragging a root into a container in a generated editor had the same defect, unseen.
+
+**Guards and their falsifications.** `ALiveModelsRootsAreOnlyWhatNothingContainsTest` has six tests, every one of
+which checks that ids survive:
+- the premise (Library.writers in `library230.ecore` resolves proxies);
+- the bulk build;
+- a create that arrives container first;
+- a create whose children arrive first;
+- a container deleted while its children stay;
+- a recorder that must neither delete the adopted element nor stop watching it.
+
+The bulk build and both creates were red before the fix. `SampleLibraryTest` gains the user's own case, the
+Gutenberg sample opened live. Five injections, each reverted from `HEAD`:
+
+| Injection | Broke |
+|---|---|
+| `settle` does nothing | both creates and the deleted-container case (3) |
+| the translator deletes on every root removal | the recorder case and `EmfProjectTest`'s replay (2) |
+| ids are not restored | both creates, the deleted-container case and `EmfProjectTest`'s create (4) |
+| children left behind are not rooted | the deleted-container case (1) |
+| the bulk build roots contained objects too | the bulk case and the Gutenberg case (2) |
+
+Not in the manifest, whose replay budget is full.
+
+**Gates at `51089084`.**
+- `repository-clientkit-emf`: 359 pass.
+- `repository-clientkit-samples`: 5 pass.
+- rcp-resolve: all 5 checks pass, with 165 UI tests in each mode, live models and the off-switch.
+- The integration module ran once, at `84ccb536`, three fixes later: 1,527 tests, 59 skipped. Its one failure was
+  the published-API baseline, which those later commits moved. See the third entry below.
+
+### What this cannot say
+
+- **Whether the editor now looks right.** The check is headless: the resource's roots. The workbench was not
+  opened on the Gutenberg sample here.
+- **Whether a deferred-rooting bulk build is faster.** The old build added 30,291 extra roots, each through a list
+  that checks for duplicates, so it plausibly is. Not measured, so not claimed.
+- Deleting a whole subtree applied parent first still roots each child and then removes it a moment later, because
+  `removeElement` cannot see the rest of its operation. The old code paid the same order of cost, with every child
+  already a root.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 2 ledger entries ago.
+
+## 2026-11-19 — An automatic update raced the user's own commit, and fetched on the display thread
+
+Reported from the workbench: after moving writers and committing, the console logged *"Unhandled event loop
+exception … the workspace moved from v0 to v1 between fetching this update and applying it; fetch again"*.
+
+**The sequence, read from the code.**
+1. `CommitHandler` committed from a worker, under a progress dialog that pumps the display thread.
+2. The server announced the new version. That was the user's own commit, and nothing told a watcher to ignore it
+   while it was still in flight.
+3. `AutoUpdater` ran `update()` through its guard, which the workbench binds to `Display.syncExec`. Its fetch
+   went out against v0.
+4. The commit's worker moved the base to v1, and `applyUpdate` refused.
+
+The refusal was the guard doing its job. With the commit's answer arriving later instead, the update would have
+brought the user's own commit back as an incoming change, with no refusal. Update and Sync had the same window,
+because each fetches on a worker and applies on the display thread.
+
+**What changed, in two commits.**
+- `ee12d1c9` holds an update while the project's own commit, update or sync is in flight.
+  - `AutoUpdater.whileSyncing` defers the update under every admission policy, and asks again where the apply
+    runs.
+  - The workbench passes `SyncEngine`'s syncing mark, and retries on any status change of the project.
+  - `UpdateHandler` and `SyncHandler` now mark the project, as `CommitHandler` and the outbox already did.
+- `c12d8383` takes the fetch off the display thread, after the first commit's own gate failed.
+  `DisplayThreadTransportCallsTest` found seven display-thread entry points that now reached the network:
+  `postStartup`, Revert, the realtime toggle, and the new retry among them.
+  - **The path predates the commit.** The guard had always received the whole `update()`, fetch included, so
+    every automatic update made its round trip on the display thread. That round trip is also what made the race
+    window wide.
+  - **The scan had not seen it** because the guard received the method reference `gateway::update`. The lambda
+    that replaced it made the edge visible, which is the scan working.
+  - **The fix, not an acknowledgement.** The updater now fetches on its calling thread and passes only the apply
+    through the guard, as the manual Update already divides it. Retries run on the manager's own thread, which
+    the scan counts as a fork. A base that moves between the two halves is now an ordinary outcome:
+    `applyUpdate` throws a typed `StaleUpdateException`, still an `IllegalStateException`, and the updater
+    fetches again, at most three times, then holds the update.
+
+**Guards and their falsifications.** `AutoUpdaterTest` gains five cases. `ARemoteCommitReachesTheOpenEditorTest`
+gains the wiring case: a peer's commit is held while the project is marked syncing, and applied once the mark
+clears.
+
+| Injection | Broke |
+|---|---|
+| both hold checks removed | both `AutoUpdaterTest` hold cases |
+| the check where the apply runs removed | the case where a sync starts while the update waits for the guard |
+| the early check, on the notifier's thread, removed | **nothing** |
+| the service says nothing is syncing | the wiring case: "the update ran while this workbench's own sync … was in flight" |
+| no retry when a sync ends | the wiring case: "the held update never ran once the sync was over" |
+
+The early check is not load-bearing: the later check covers it, and it only saves a hop to the display thread.
+That was recorded as a prediction before the run, and the run confirmed it. Not in the manifest, whose budget
+is full.
+
+**Gates.**
+- `repository-client`: 252 pass.
+- `repository-clientkit`: 492 pass.
+- rcp-resolve at `c12d8383`: all 5 checks, with 166 UI tests in each mode. The display-thread scan passes on
+  the code, with no line added to `display-thread-transport-calls.txt`.
+- Integration module at `84ccb536`: one failure, the published-API baseline. The third entry below covers it.
+
+### What this cannot say
+
+- **Whether the user's sequence is now clean.** The wiring test stands in a peer's commit for the user's own,
+  because the announcement path is the same. Moving writers and committing was not replayed in a workbench here.
+- `VellumEditorSession`, the SDK's plain-SWT editor, builds its `AutoUpdateManager` with the old constructor, so
+  it holds nothing during its own syncs. It now fetches off its UI thread like everything else.
+- A failed automatic update still escapes to the notifier's thread, where the SSE reader treats it as the stream
+  ending and reconnects. That is unchanged and not reported to the user.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 3 ledger entries ago.
+
+## 2026-11-19 — Selecting a borrowed book in a dynamic library threw in EMF.Edit
+
+Reported from the workbench: in the editor on the Gutenberg library, clicking any borrowed or returned book logged
+`ClassCastException: ContainmentUpdatingFeatureMapEntry cannot be cast to InternalEObject`, from
+`EcoreEList.contains` under `ItemProviderAdapter.factorRemoveCommand`.
+
+**Not Vellum's code, and not live models.** Reproduced with EMF 2.40 alone, from the sample's own `.ecore` and
+instance files and EMF's own reflective item providers. The tree row for a borrowed book is a
+`FeatureMapEntryWrapperItemProvider`, and asking whether it can be deleted threw at `EcoreEList.java:345` ←
+`ItemProviderAdapter.java:1349`, the user's two frames.
+
+**The mechanism.**
+1. Selecting a row asks the Delete action whether it could run.
+2. `factorRemoveCommand` finds the feature that holds each selected object by asking every child list whether it
+   `contains` it. A feature-map row is selected as its `FeatureMap.Entry`.
+3. A generated model's `writers` list answers false, because its element class is `Writer`.
+4. A dynamic model's list accepts any object as an instance. With more than four elements it takes the
+   containment branch and casts the entry to `InternalEObject`.
+
+Read from the bytecode, only removal searches the lists; move and add do not. So Delete and Cut were the affected
+actions.
+
+**The fix, in `84ccb536`.** `com.vellum.emf.ui` gains `VellumReflectiveItemProviderAdapterFactory`. Its provider
+factors each entry to the feature map that holds it, and removes it through EMF's own `createRemoveCommand` on that
+map, which is the path a generated model reaches. Everything else goes to EMF as before. The Extended Library editor
+(the one in the report) and the reflective model editor both use it. Against the full sample in the probe, the
+delete was offered, removed exactly that book (22,565 → 22,564 entries), and undo restored it.
+
+**The published-API baseline moved with this batch.** The integration module failed
+`ThePublishedApiMovesOnlyWhenSaidSoTest`, with **0 removals** and 4 additions, all from the entry above:
+`StaleUpdateException`, the new `AutoUpdateManager` constructor, `AutoUpdater.whileSyncing` and
+`SyncEngine.isSyncing`. No caller breaks. The baseline's generated half was replaced per its own header.
+
+**Guards and their falsifications.** `AFeatureMapRowOfADynamicModelCanBeRemovedTest` uses the sample's own
+metamodel, with five writers and one borrowed book: the smallest library over EMF's four-element branch. It has
+three tests:
+- EMF's own providers throw on the row. This is pinned, so a fixed EMF shows up as a failure and the factory can go.
+- Vellum's providers remove the book, and undo restores it.
+- Both workbench editors adapt a dynamic object through Vellum's factory.
+
+| Injection | Broke |
+|---|---|
+| the provider factors nothing itself | the remove test (EMF's `ClassCastException`) |
+| the Extended Library editor back on EMF's factory | the editors test |
+| the reflective model editor back on EMF's factory | the editors test |
+
+Not in the manifest, whose budget is full.
+
+**Gates.**
+- rcp-resolve at `84ccb536`: all 5 checks, with 169 UI tests in each mode.
+- Integration module at `84ccb536`: 1,527 tests, 59 skipped. Its one failure was the baseline above; the baseline
+  test passes after the re-baseline.
+
+### What this cannot say
+
+- **Whether the editor now behaves.** The check is the command, headless; nobody clicked a book in a workbench here.
+- **The SDK's `VellumEmfEditingSession` still uses EMF's factory and has the same defect.** It cannot depend on an
+  RCP bundle. `repository-clientkit-emf` has EMF.Edit for tests only, so moving the class there would widen a core
+  module's dependencies. That is the user's call, and it is open.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 4 ledger entries ago.
+
+## 2026-11-20 — The feature-map fix moves to the client kit, and the EMF defect goes upstream with a patch
+
+The user asked for both, after the entry above left them open: the factory moved into `repository-clientkit-emf` so the
+SDK's plain-SWT editor gets it, and the EMF project told, with a fix.
+
+**The move, in `2f678aff`.** `VellumReflectiveItemProviderAdapterFactory` now lives in
+`com.humanfactor.emf.repository.clientkit.emf`; only its package changed. All three editors that build an EMF.Edit tree
+use it: the Extended Library editor, the reflective model editor, and `VellumEmfEditingSession`.
+
+EMF.Edit is now a dependency of a core module, but an **optional** one. It is `<optional>true</optional>` in Maven, and
+`resolution:=optional` in the generated manifest through the parent's `bnd.optional.imports`, the convention
+`repository-core` already uses for logback. The generated manifest was read to confirm it: `org.eclipse.emf.edit.command`,
+`.domain` and `.provider`, each with `resolution:=optional`. A client that only maps models pulls nothing new, and every
+caller of the class is building an EMF.Edit editor already.
+
+The behaviour tests moved too. They now run in plain Maven in `repository-clientkit-emf` on `library230.ecore`: EMF's
+providers throw (pinned), and Vellum's remove the book with undo restoring it. The workbench keeps only its two editors'
+wiring, renamed `BothWorkbenchEditorsAdaptADynamicModelForRemovalTest`, and the SDK smoke test gains the session's.
+
+**The first gate after the move failed on the container, not the code.** `WorkbenchOutputIsCompleteTest` named two ghost
+classes: the factory's old `.class` in `com.vellum.emf.ui`, and the old test's in `com.vellum.workbench.tests`. An
+incremental Tycho build leaves both behind. The two UI errors were that ghost test running, and failing with
+`NoClassDefFoundError`, since `com.vellum.emf.ui` no longer imports EMF.Edit. After `clean`, the gate passed. The guard
+did exactly its job: the ghost test would otherwise have kept "passing" against a class that no longer exists in the tree.
+
+**Upstream, in `eb489062`.** `docs/upstream/emf-ecoreelist-contains` holds an issue ready to file, a patch, and a test.
+The user files it; this session's GitHub access is scoped to this repository.
+
+Measured with plain EMF and a dynamic class (no files, no EMF.Edit), the defect is narrower and better placed than the
+editor's stack suggested:
+- `EcoreEList.contains(non-EObject)` answers `false` up to four elements, and throws from the fifth.
+- It throws on a containment list, with or without `resolveProxies`, and on a non-containment list with a single-valued
+  opposite. The second cast is a case the editor never showed.
+- The cause is `EcoreEList.Dynamic`'s data class. `wrapperClassFor` maps a null instance class to `Object.class`, so the
+  `isInstance` guard in front of both casts lets anything through.
+- `indexOf`, `lastIndexOf` and `remove(Object)` answer correctly on the same lists.
+
+The proposed fix is one guard in `contains`, `!(object instanceof EObject) ||`. It was made against EMF master's
+`EcoreEList.java`, fetched on 2026-11-20 (blob `6655d9b2…`), and `git apply --check` passes. It is narrower on purpose
+than changing `isInstance`, which also guards what an add accepts.
+
+The patched class was run ahead of the 2.40 jars. The jars had to be unsigned copies, because the signed ones refuse a
+patched class into their package.
+- Every probe case answers `false`.
+- The Gutenberg delete works through EMF's own unmodified reflective providers, and undo restores it. So the upstream
+  fix alone retires the symptom; EMF.Edit needs no change.
+- The proposed `EcoreEListContainsTest` fails all three tests on 2.40 and passes all three patched.
+
+**Falsifications.**
+
+| Injection | Broke |
+|---|---|
+| the SDK session back on EMF's factory | its wiring test, alone |
+
+The workbench editors' wiring was falsified before the move (both broke the editors test). Only the import changed
+since, and that was not re-run.
+
+**Gates.**
+- `repository-clientkit-emf`: 361 pass.
+- `vellum-sdk-emf-swt-editor`: 11 pass.
+- rcp-resolve after `clean`: all 5 checks, with 167 UI tests in each mode.
+- Integration module: 1,527 tests, 59 skipped, none failing. The published-API baseline gained the moved class
+  (0 removals, 1 addition).
+
+### What this cannot say
+
+- **Whether EMF will take it.** The issue was not filed from here. EMF's CONTRIBUTING.md defers to the Eclipse
+  platform's rules for pull requests, which were not read, so whether a pull request needs a signed ECA is unconfirmed.
+- **Where in EMF's test tree the test belongs, beyond `tests/org.eclipse.emf.test.core`.** That project exists; GitHub's
+  API rate-limited the listing below it, so no package is named.
+- No editor was clicked here; the checks are the commands, headless.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 5 ledger entries ago.

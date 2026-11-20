@@ -14,6 +14,11 @@
   <packaging>jar</packaging>
 
   <name>Vellum (client-kit EMF layer)</name>
+
+  <properties>
+    <!-- EMF.Edit is needed only by VellumReflectiveItemProviderAdapterFactory; see the dependency below. -->
+    <bnd.optional.imports>org.eclipse.emf.edit.*;resolution:=optional,</bnd.optional.imports>
+  </properties>
   <description>The opt-in EMF layer of the offline client-kit (ADR 0005): the server-free EMF binding that other
     non-RCP/SWT clients reuse to version EMF models. Holds the EMF-to-neutral-model mapping (EmfModelMapper,
     ResourcePerModelMapper and the EmfMaps/EmfEnums/EmfFeatureMaps/EmfTypes/EmfElementIds value helpers, EmfProject)
@@ -46,12 +51,15 @@
       <artifactId>org.eclipse.emf.common</artifactId>
     </dependency>
 
-    <!-- EMF.Edit item-provider factories, test-scoped: the reflective editor's tree is driven by these, and this is
-         where the adapter-factory wiring (Resource-aware ComposedAdapterFactory) is regression-tested headlessly. -->
+    <!-- EMF.Edit, optional: VellumReflectiveItemProviderAdapterFactory is the one main class that needs it, and every
+         caller of that class is building an EMF.Edit editor and has it already. Optional here and
+         resolution:=optional in the manifest (bnd.optional.imports above), so a client that only maps models pulls
+         nothing new. The tests also drive the reflective editor's tree through it, as they did when it was
+         test-scoped. -->
     <dependency>
       <groupId>org.eclipse.emf</groupId>
       <artifactId>org.eclipse.emf.edit</artifactId>
-      <scope>test</scope>
+      <optional>true</optional>
     </dependency>
 
     <dependency>
