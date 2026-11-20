@@ -28,7 +28,9 @@ import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.viewers.ITreeViewerListener;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.jface.viewers.TreeExpansionEvent;
+import org.eclipse.jface.viewers.DecoratingLabelProvider;
 import org.eclipse.jface.viewers.TreeViewer;
+import org.eclipse.ui.PlatformUI;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StackLayout;
 import org.eclipse.swt.layout.FillLayout;
@@ -76,7 +78,6 @@ public final class ModelExplorerView extends ViewPart {
     private SessionListener sessionListener;
     private AutoCloseable connectivitySubscription; // refreshes the sync-status badges when reachability flips
     private AutoCloseable syncStatusSubscription;   // refreshes badges on engine status changes (drain/conflict/sync)
-    private AutoCloseable presenceSubscription;     // refreshes the "also here" decoration as peers come and go
     private AutoCloseable speculationSubscription;  // refreshes the "editing: …" decoration as peers type
     private boolean linkWithEditor;
     private IPartListener2 partListener;
@@ -94,7 +95,10 @@ public final class ModelExplorerView extends ViewPart {
 
         viewer = new TreeViewer(stack, SWT.MULTI | SWT.H_SCROLL | SWT.V_SCROLL);
         viewer.setContentProvider(new WorkspaceContentProvider());
-        viewer.setLabelProvider(new WorkspaceLabelProvider());
+        // Decorated, so Eclipse's lightweight decorators apply: who else is here is PresenceDecorator's, which a user
+        // can switch off under Label Decorations.
+        viewer.setLabelProvider(new DecoratingLabelProvider(new WorkspaceLabelProvider(),
+                PlatformUI.getWorkbench().getDecoratorManager().getLabelDecorator()));
         viewer.setUseHashlookup(true);
 
         emptyPane = createEmptyPane(stack);
@@ -135,7 +139,6 @@ public final class ModelExplorerView extends ViewPart {
         // conflict, a commit finishing). This subscription persists across reconnects, so it is not rebound per session.
         syncStatusSubscription = SyncEngineService.get().addStatusListener((projectId, status) -> refreshAsync());
         // Refresh the "also here" presence decoration as peers join/leave (Phase 5); also persists across reconnects.
-        presenceSubscription = PresenceService.get().addListener(this::refreshAsync);
         // And the speculation decoration as peers type, abandon or commit (§10.6). A separate
         // subscription because it is a separate channel a deployment can refuse independently.
         speculationSubscription = SpeculationService.get().addListener(this::refreshAsync);
@@ -472,7 +475,6 @@ public final class ModelExplorerView extends ViewPart {
         }
         closeConnectivitySubscription();
         closeQuietly(syncStatusSubscription);
-        closeQuietly(presenceSubscription);
         closeQuietly(speculationSubscription);
         clearDirtyListeners();
         super.dispose();

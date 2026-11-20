@@ -3,7 +3,6 @@ package com.vellum.workbench.ui.providers;
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.net.ProjectSyncStatus;
-import com.vellum.workbench.ui.services.PresenceService;
 import com.vellum.workbench.ui.services.SpeculationService;
 import com.vellum.workbench.ui.services.SyncEngineService;
 import org.eclipse.jface.resource.ImageDescriptor;
@@ -46,11 +45,7 @@ public final class WorkspaceLabelProvider extends LabelProvider {
             ProjectSyncStatus status = SyncEngineService.get()
                     .status(project.projectId(), project.hasUncommittedChanges());
             String label = status.isSynced() ? base : base + "  — " + status.label();
-            // Ephemeral presence (Phase 5): who else is editing this project right now. Empty when presence is off.
-            java.util.List<String> peers = PresenceService.get().peersIn(project.projectId());
-            if (!peers.isEmpty()) {
-                label += "  · also here: " + String.join(", ", peers);
-            }
+            // Who else is in this project is PresenceDecorator's, a lightweight decorator the user can switch off.
             // Speculative previews (§10.6): who is mid-edit, and whether their in-flight change collides with
             // this user's pending edits. Deliberately coarser than the per-element row below -- the project row says
             // that something is forming and whether it is going to be a problem, not what each operation is.
@@ -65,14 +60,8 @@ public final class WorkspaceLabelProvider extends LabelProvider {
         }
         if (element instanceof StructuredEntry entry) {
             String name = entry.node().name();
-            // Per-element presence: who else is on this exact structure node right now (peers minus self). Only server
-            // projects have presence; a purely local one has no channel. Empty (the quiet default) adds nothing.
+            // Who else is within this node is PresenceDecorator's. Only server projects have speculation either.
             if (entry.project().state().isOnServer()) {
-                java.util.List<String> here =
-                        PresenceService.get().peersAt(entry.project().projectId(), entry.node().id());
-                if (!here.isEmpty()) {
-                    name += "  · also here: " + String.join(", ", here);
-                }
                 // The display §10.6 asks for, in the form a tree editor can give it: not a rendered foreign model
                 // state, but who is changing this element, what they are changing, and whether it collides. null
                 // (not "") when no peer's edit reaches this row, so an undecorated row is not silently widened.

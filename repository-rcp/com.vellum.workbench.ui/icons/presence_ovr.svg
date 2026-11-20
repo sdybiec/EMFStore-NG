@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 8 8">
+  <!-- "someone else is here" overlay marker: a small head and shoulders for the top-right corner of a tree icon -->
+  <circle cx="4" cy="2.4" r="1.9" fill="#2F7FD0" stroke="#164C82" stroke-width="0.6"/>
+  <path d="M0.7 7.6 C0.9 5.4 2.2 4.6 4 4.6 C5.8 4.6 7.1 5.4 7.3 7.6 Z" fill="#2F7FD0" stroke="#164C82" stroke-width="0.6"/>
+</svg>

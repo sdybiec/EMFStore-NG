@@ -75,6 +75,17 @@ public final class MetamodelStartup implements IStartup {
         }
 
         try {
+            // Roll a peer on an element up to the model and folders that hold it: the metamodels say what contains what.
+            com.vellum.workbench.ui.services.PresenceService.get().useContainment(() ->
+                    com.humanfactor.emf.repository.clientkit.emf.EcoreContainmentPolicy.of(registeredMetamodels()));
+            // And tell presence where the user is from editors too, not only from the Model Explorer. Selection
+            // listeners belong to the UI thread; this start-up runs off it.
+            org.eclipse.swt.widgets.Display.getDefault().asyncExec(EditorPresence::install);
+        } catch (RuntimeException failed) {
+            LOG.warn("Could not install presence for editors: " + failed.getMessage());
+        }
+
+        try {
             // Option B(i): let share upload, and checkout fetch-and-register, a project's .ecore metamodel through the
             // workbench registry — without the UI bundle depending on this EMF layer.
             com.humanfactor.emf.repository.clientkit.mapping.MetamodelDistribution.bind(new WorkbenchMetamodelDistribution());

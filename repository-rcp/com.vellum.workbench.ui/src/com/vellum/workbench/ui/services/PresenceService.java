@@ -7,6 +7,11 @@ import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.realtime.PresenceCursor;
 import com.humanfactor.emf.repository.clientkit.realtime.PresenceLocation;
 import com.humanfactor.emf.repository.clientkit.realtime.PresenceManager;
+import com.humanfactor.emf.repository.clientkit.realtime.PresenceRollup;
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.workspace.realtime.Presence;
+import com.humanfactor.emf.repository.model.ContainmentPolicy;
+import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -14,8 +19,13 @@ import com.vellum.workbench.ui.session.WorkbenchContext;
 import com.vellum.workbench.ui.session.SessionListener;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
+import org.eclipse.swt.widgets.Display;
 
 /**
  * The workbench binding of the SDK's presence (ADR&nbsp;0011 phase 2; presence-websocket-channel design note) — the
@@ -25,7 +35,27 @@ import java.util.Objects;
  * {@link WorkbenchContext} + preferences) and follows the session and workspace, calling {@link PresenceManager#resync()}
  * on every change. The Model Explorer subscribes via {@link #addListener} and reads {@link #peersIn}/{@link #peersAt}.
  */
-public final class PresenceService {
+public final class PresenceService implements com.vellum.workbench.ui.providers.PresenceDecorator.View {
+
+    /**
+     * Who else is in one project, and within which of its structure nodes: what the Model Explorer's decorator reads.
+     * Immutable, so the decoration thread may read it while the UI thread builds the next.
+     *
+     * @param peers  everyone else present in the project, sorted
+     * @param within for each structure node, who is at it or at anything it holds
+     */
+    public record ProjectPresence(List<String> peers, Map<ModelElementId, List<String>> within) {
+
+        public ProjectPresence {
+            peers = List.copyOf(peers);
+            within = Map.copyOf(within);
+        }
+
+        /** Who is within {@code node}; empty for nobody. */
+        public List<String> within(ModelElementId node) {
+            return within.getOrDefault(node, List.of());
+        }
+    }
 
     private static volatile PresenceService instance;
 
@@ -47,8 +77,23 @@ public final class PresenceService {
     private final WorkbenchContext context;
     private final PresenceManager manager;
     private final SessionListener sessionListener = this::onChanged;
-    private final WorkspaceListener workspaceListener = event -> onChanged();
+    private final WorkspaceListener workspaceListener = event -> {
+        onChanged();
+        queueRefresh(); // an edit can move what lies within what
+    };
     private boolean started;
+    private AutoCloseable presenceSubscription;
+
+    // The rollup's inputs and output. The policy says what a model's elements contain, and only the EMF layer knows
+    // it (MetamodelStartup installs it); without it a model is flat and only its root reaches the model's row.
+    private volatile Supplier<ContainmentPolicy> containment = ContainmentPolicy::defaults;
+    private volatile Map<String, ProjectPresence> snapshot = Map.of();
+    private final Map<String, Indexed> rollups = new HashMap<>(); // UI thread only
+    private final AtomicBoolean refreshQueued = new AtomicBoolean();
+
+    /** A project's rollup, kept until the project changes shape. */
+    private record Indexed(Project project, long structuralVersion, PresenceRollup rollup) {
+    }
 
     /** Injects the session context this service follows (the workbench installs one; a test passes its own). */
     public PresenceService(WorkbenchContext context) {
@@ -68,6 +113,7 @@ public final class PresenceService {
             workspace.addListener(workspaceListener);
         }
         manager.resync();
+        presenceSubscription = manager.addListener(this::queueRefresh);
     }
 
     /** Close every channel and detach the listeners. Idempotent. Called from {@code preShutdown}. */
@@ -78,7 +124,88 @@ public final class PresenceService {
         if (workspace != null) {
             workspace.removeListener(workspaceListener);
         }
+        if (presenceSubscription != null) {
+            try {
+                presenceSubscription.close();
+            } catch (Exception ignored) {
+                // a listener-set removal
+            }
+            presenceSubscription = null;
+        }
         manager.close();
+    }
+
+    /** Installs what a model's elements contain, for rolling a peer up to the model they are in (the EMF layer's). */
+    public void useContainment(Supplier<ContainmentPolicy> policy) {
+        this.containment = Objects.requireNonNull(policy, "policy");
+        queueRefresh();
+    }
+
+    @Override
+    public ProjectPresence presenceIn(String projectId) {
+        return snapshot.get(projectId);
+    }
+
+    @Override
+    public boolean isUnavailable() {
+        return manager.isUnavailable();
+    }
+
+    /**
+     * Rebuilds the snapshot on the UI thread, once however many changes arrive before it runs. Presence changes arrive
+     * on the WebSocket's thread, and the rollup reads projects, which a live model confines to the UI thread.
+     */
+    private void queueRefresh() {
+        if (!refreshQueued.compareAndSet(false, true)) {
+            return;
+        }
+        Display display = Display.getDefault();
+        if (display == null || display.isDisposed()) {
+            refreshQueued.set(false);
+            return;
+        }
+        display.asyncExec(() -> {
+            refreshQueued.set(false);
+            refresh();
+        });
+    }
+
+    /** Recomputes who is within what, for every server project someone else is in. On the UI thread. */
+    void refresh() {
+        WorkspaceView workspace = context.workspaceView();
+        Map<String, ProjectPresence> next = new HashMap<>();
+        if (workspace != null && workspace.isLoaded()) {
+            for (ProjectSpaceView view : workspace.projects()) {
+                if (view.state() == ProjectState.LOCAL) {
+                    continue;
+                }
+                List<Presence> others = manager.othersIn(view.projectId());
+                if (others.isEmpty()) {
+                    continue;
+                }
+                List<String> peers = others.stream().map(Presence::username).sorted().toList();
+                Map<ModelElementId, List<String>> within = Map.of();
+                ProjectSpace space = view.openedSpace().orElse(null); // never opened just to decorate it
+                if (space != null) {
+                    within = rollupOf(view.projectId(), space.project()).peersWithin(others);
+                }
+                next.put(view.projectId(), new ProjectPresence(peers, within));
+            }
+        }
+        rollups.keySet().retainAll(next.keySet());
+        snapshot = Map.copyOf(next);
+        com.vellum.workbench.ui.providers.PresenceDecorator.refresh();
+    }
+
+    private PresenceRollup rollupOf(String projectId, Project project) {
+        Indexed indexed = rollups.get(projectId);
+        if (indexed == null || indexed.project() != project
+                || indexed.structuralVersion() != project.structuralVersion()) {
+            indexed = new Indexed(project, project.structuralVersion(),
+                    PresenceRollup.of(project, containment.get()));
+            rollups.put(projectId, indexed);
+        }
+        return indexed.rollup();
     }
 
     private void onChanged() {

@@ -184,6 +184,29 @@ public final class PresenceManager implements AutoCloseable {
     }
 
     /** The other users present at a specific structure node in a project (per-element granularity). */
+    /**
+     * Who else is in {@code projectId} and where each of them is: one {@link Presence} per other user, the local
+     * user left out. {@link PresenceRollup} turns these locations into the structure nodes each lies within.
+     */
+    public List<Presence> othersIn(String projectId) {
+        String me = me();
+        Map<String, Presence> byUser = new java.util.LinkedHashMap<>();
+        for (Presence presence : registry.presentIn(projectId)) {
+            if (!presence.username().equals(me)) {
+                byUser.putIfAbsent(presence.username(), presence);
+            }
+        }
+        return List.copyOf(byUser.values());
+    }
+
+    /**
+     * Whether the server has answered that it offers no presence, which is how "presence is off" differs from
+     * "nobody else is here". False until a probe has failed, and again after a reconnect, which starts a new probe.
+     */
+    public boolean isUnavailable() {
+        return Boolean.FALSE.equals(available);
+    }
+
     public List<String> peersAt(String projectId, ModelElementId structureNode) {
         return others(registry.peersAt(projectId, structureNode));
     }

@@ -1206,4 +1206,23 @@
       </definition>
    </extension>
 
+   <!-- Who else is in a project, model or folder (PresenceDecorator). Lightweight, so it runs off the UI thread and a
+        user can turn it off under Label Decorations. -->
+   <extension
+         point="org.eclipse.ui.decorators">
+      <decorator
+            id="com.vellum.workbench.ui.presenceDecorator"
+            label="Vellum: who else is here"
+            lightweight="true"
+            state="true"
+            class="com.vellum.workbench.ui.providers.PresenceDecorator">
+         <description>
+            Shows who else is working in a project, and within which of its models and folders, with a person overlay
+            and an "also here" suffix. Says "presence unavailable" on a project whose server offers no presence.
+         </description>
+         <enablement>
+            <objectClass name="java.lang.Object"/>
+         </enablement>
+      </decorator>
+   </extension>
 </plugin>
