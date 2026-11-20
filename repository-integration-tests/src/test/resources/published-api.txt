@@ -2766,6 +2766,9 @@ public interface com.humanfactor.emf.repository.client.RealtimeSynchronizer$Upda
   public static final com.humanfactor.emf.repository.client.RealtimeSynchronizer$UpdateGuard DIRECT;
   public abstract void aroundUpdate(java.lang.Runnable);
 }
+public final class com.humanfactor.emf.repository.client.StaleUpdateException extends java.lang.IllegalStateException {
+  public com.humanfactor.emf.repository.client.StaleUpdateException(java.lang.String);
+}
 public class com.humanfactor.emf.repository.client.SyncLeaseExpiredException extends java.lang.RuntimeException {
   public com.humanfactor.emf.repository.client.SyncLeaseExpiredException(java.lang.String, java.time.Duration, java.lang.Throwable);
   public java.lang.String projectId();
@@ -4745,6 +4748,7 @@ public interface com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateLis
 }
 public final class com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateManager implements java.lang.AutoCloseable {
   public com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateManager(com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateManager$WorldSource, com.vellum.ui.host.UiExecutor, com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateReactions, com.humanfactor.emf.repository.clientkit.realtime.ConflictResolution, com.humanfactor.emf.repository.clientkit.realtime.ConflictStatus);
+  public com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateManager(com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateManager$WorldSource, com.vellum.ui.host.UiExecutor, com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateReactions, com.humanfactor.emf.repository.clientkit.realtime.ConflictResolution, com.humanfactor.emf.repository.clientkit.realtime.ConflictStatus, java.util.function.Predicate<java.lang.String>);
   public synchronized void resync();
   public boolean isWatching(java.lang.String);
   public void retryDeferred(java.lang.String);
@@ -4772,6 +4776,7 @@ public final class com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater
   public com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater(java.lang.String, java.lang.String, com.humanfactor.emf.repository.clientkit.sync.SyncGateway, com.humanfactor.emf.repository.clientkit.realtime.RemoteCommitNotifier);
   public com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater(java.lang.String, java.lang.String, com.humanfactor.emf.repository.clientkit.sync.SyncGateway, com.humanfactor.emf.repository.clientkit.realtime.RemoteCommitNotifier, com.humanfactor.emf.repository.clientkit.realtime.UpdateGuard);
   public com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater withAdmission(com.humanfactor.emf.repository.clientkit.realtime.UpdateAdmission, com.humanfactor.emf.repository.clientkit.realtime.EditActivity);
+  public com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater whileSyncing(java.util.function.BooleanSupplier);
   public com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater start();
   public void addListener(com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateListener);
   public void removeListener(com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateListener);
@@ -5463,6 +5468,7 @@ public final class com.humanfactor.emf.repository.clientkit.sync.SyncEngine impl
   public boolean isQueued(java.lang.String);
   public void drainOutbox();
   public void markSyncing(java.lang.String);
+  public boolean isSyncing(java.lang.String);
   public void clearSyncing(java.lang.String);
   public void markConflicted(java.lang.String);
   public void clearConflicted(java.lang.String);
