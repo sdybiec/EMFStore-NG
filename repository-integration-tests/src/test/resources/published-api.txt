@@ -5423,8 +5423,10 @@ public interface com.humanfactor.emf.repository.clientkit.sync.ElementLabeller {
   public abstract java.lang.String valueText(java.lang.String, java.lang.String, java.lang.Object);
 }
 public final class com.humanfactor.emf.repository.clientkit.sync.ElementLabellers {
-  public static void install(com.humanfactor.emf.repository.clientkit.sync.ElementLabeller);
+  public static synchronized void install(com.humanfactor.emf.repository.clientkit.sync.ElementLabeller);
   public static com.humanfactor.emf.repository.clientkit.sync.ElementLabeller current();
+  public static synchronized boolean uninstall(com.humanfactor.emf.repository.clientkit.sync.ElementLabeller);
+  public static synchronized boolean installIfAbsent(com.humanfactor.emf.repository.clientkit.sync.ElementLabeller);
 }
 public final class com.humanfactor.emf.repository.clientkit.sync.MessageHistory {
   public com.humanfactor.emf.repository.clientkit.sync.MessageHistory();

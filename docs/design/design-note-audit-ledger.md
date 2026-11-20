@@ -40119,3 +40119,61 @@ round owes an `install`. Not in the manifest, whose budget is full.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 6 ledger entries ago.
+
+## 2026-11-20 — The SDK's editing sessions label the change trees too
+
+Asked for after the entry above left it open: `VellumEmfEditingSession` installed no labeller, so a host's change
+trees still read "Book b1". Done in `cbc1bae3`.
+
+**Not one labeller per session.** `ElementLabellers` holds one labeller for the process, and an SDK host may have
+several sessions open. If each session installed its own, the last one opened would stay in place and vanish when it
+closed, leaving the others unlabelled. A labeller over a session's own adapter factory would also stop working once that
+session disposed the factory.
+
+So `SessionLabels` shares one `ItemProviderLabeller` across every open session:
+- it has an adapter factory of its own;
+- it asks for the metamodels of every open session, from each resource set's package registry and the resource's root
+  objects;
+- it is installed at the first opening and removed at the last closing.
+
+**The host's labeller wins.** `ElementLabellers` gains two methods. `installIfAbsent` means a session never replaces a
+labeller the host installed. `uninstall(expected)` is a compare-and-clear, so the last closing takes away only what it
+installed and leaves one the host installed since.
+
+**Fixed in passing: a test that leaked sessions.** `VellumEmfEditingSessionSmokeTest` opened a session per test and
+never closed it. That was harmless while a session held only its own state. Now an open session holds process-wide state,
+and the leak would have kept the labeller installed for whichever test class ran next. A counted rule is only as good
+as its closes.
+
+**Guards and their falsifications.**
+- `AnOpenEditingSessionLabelsTheChangeTreesTest`:
+  - with two sessions open, labels read "Book Dune" and "Title";
+  - closing one keeps the labels, and closing both clears them;
+  - a host's labeller installed before a session opens is not replaced;
+  - one installed while a session is open survives the session closing.
+- `ElementLabellersTest` covers the two conditional methods.
+
+| Injection | Broke |
+|---|---|
+| the first session does not install | the labelling case and the later-host case |
+| any close uninstalls, not only the last | the labelling case ("a session still open keeps its labels") |
+| a session replaces the host's labeller | the host-first case |
+| closing clears whatever is installed | the later-host case |
+
+**Gates at `cbc1bae3`.**
+- `vellum-sdk-emf-swt-editor`: 14 pass.
+- `repository-clientkit`: 502 pass.
+- rcp-resolve: all 5 checks pass.
+- Integration module: 1,527 tests, 59 skipped. Its one failure was the published-API dump: the two new
+  `ElementLabellers` methods, and `install` now `synchronized`, which the dump records and no caller can see.
+  Re-baselined.
+
+### What this cannot say
+
+- **That a real SDK host's tree shows the labels.** The SWT view in the SDK's opt-in `swt` source set was not built or
+  run here. The check is the resolver, which every change tree reads.
+- **Hosts that open and close sessions from several threads at once.** `SessionLabels` is synchronized, but no test
+  races it.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 7 ledger entries ago.

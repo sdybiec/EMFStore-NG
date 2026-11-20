@@ -136,8 +136,8 @@ reflective editor's adapter factory.
 
 What it cannot do: references are not copied onto the temporary object, so a provider that builds its text from a
 reference falls back to its class name and attributes. The sentences remain English templates around names that may be
-localized. The SDK's plain-SWT session does not install a labeller; a host that wants one calls
-`ElementLabellers.install`.
+localized. The SDK's plain-SWT `VellumEmfEditingSession` installs a shared labeller
+while any session is open (`SessionLabels`), and leaves a host's own labeller in place.
 
 ```mermaid
 classDiagram
