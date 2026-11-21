@@ -16,7 +16,7 @@ import org.eclipse.emf.common.util.URI;
  */
 public final class VellumModelUri {
 
-    public static final String SCHEME = "vellum";
+    public static final String SCHEME = com.humanfactor.emf.repository.clientkit.emf.VellumUris.SCHEME;
 
     private static final Base64.Encoder ENC = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder DEC = Base64.getUrlDecoder();
@@ -49,7 +49,7 @@ public final class VellumModelUri {
     }
 
     public static boolean isVellumUri(URI uri) {
-        return uri != null && SCHEME.equals(uri.scheme());
+        return com.humanfactor.emf.repository.clientkit.emf.VellumUris.isVellum(uri);
     }
 
     public String projectId() {

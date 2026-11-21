@@ -137,6 +137,7 @@ import org.eclipse.emf.edit.domain.IEditingDomainProvider;
 import org.eclipse.emf.edit.provider.AdapterFactoryItemDelegator;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import com.humanfactor.emf.repository.clientkit.emf.VellumReflectiveItemProviderAdapterFactory;
+import com.humanfactor.emf.repository.clientkit.emf.VellumUris;
 
 import org.eclipse.emf.edit.provider.resource.ResourceItemProviderAdapterFactory;
 
@@ -1499,22 +1500,48 @@ public class EXTLibraryEditor
 	/**
 	 * This is for implementing {@link IEditorPart} and simply tests the command stack.
 	 * <!-- begin-user-doc -->
+	 * <p>Hand edit, preserved by JMerge: never dirty on a Vellum model ({@link #isVellumModel()}). Its edits are
+	 * recorded as they are made, so there is nothing to save, and a save prompt on close would mislead: closing
+	 * without saving discards nothing. The Vellum Workbench used to answer this from outside, by marking the stack
+	 * saved after every command; an editor that answers it itself is right in any host.
 	 * <!-- end-user-doc -->
-	 * @generated
+	 * @generated NOT
 	 */
 	@Override
 	public boolean isDirty() {
+		if (isVellumModel()) {
+			return false;
+		}
 		return ((BasicCommandStack)editingDomain.getCommandStack()).isSaveNeeded();
+	}
+
+	/**
+	 * Whether this editor shows a Vellum model: its input's URI has the {@code vellum:} scheme.
+	 * <!-- begin-user-doc -->
+	 * <p>Hand edit: what the save methods ask. Through {@link VellumUris}, which needs nothing from the Vellum
+	 * workbench, so this editor can answer in any host.
+	 * <!-- end-user-doc -->
+	 * @generated NOT
+	 */
+	protected boolean isVellumModel() {
+		return VellumUris.isVellum(EditUIUtil.getURI(getEditorInput()));
 	}
 
 	/**
 	 * This is for implementing {@link IEditorPart} and simply saves the model file.
 	 * <!-- begin-user-doc -->
+	 * <p>Hand edit, preserved by JMerge: on a Vellum model there is no file and nothing unsaved, so a save only says so
+	 * to the command stack. Everything else is as generated.
 	 * <!-- end-user-doc -->
-	 * @generated
+	 * @generated NOT
 	 */
 	@Override
 	public void doSave(IProgressMonitor progressMonitor) {
+		if (isVellumModel()) {
+			((BasicCommandStack)editingDomain.getCommandStack()).saveIsDone();
+			firePropertyChange(IEditorPart.PROP_DIRTY);
+			return;
+		}
 		// Save only resources that have actually changed.
 		//
 		final Map<Object, Object> saveOptions = new HashMap<Object, Object>();
@@ -1597,12 +1624,14 @@ public class EXTLibraryEditor
 	/**
 	 * This always returns true because it is not currently supported.
 	 * <!-- begin-user-doc -->
+	 * <p>Hand edit, preserved by JMerge: not on a Vellum model. {@link #doSaveAs()} re-points the first resource at a
+	 * file and saves it there, and on a Vellum model that resource is the project's live model.
 	 * <!-- end-user-doc -->
-	 * @generated
+	 * @generated NOT
 	 */
 	@Override
 	public boolean isSaveAsAllowed() {
-		return true;
+		return !isVellumModel();
 	}
 
 	/**

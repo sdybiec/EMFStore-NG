@@ -24,9 +24,11 @@ import org.junit.Test;
  * <b>A generated EMF editor on a Vellum model gets the treatment the workbench's own editors get</b>, in two places
  * it did not:
  * <ul>
- *   <li><b>Save As is off.</b> The generated editor allows it, and its {@code doSaveAs} would re-point the project's
- *       live model at a file. Measured before the fix: with such an editor active, the command was defined, handled
- *       and enabled, and reachable through Quick Access although no menu offers it.</li>
+ *   <li><b>Save As is off.</b> A generated editor allows it unless it is Vellum-aware, and its {@code doSaveAs}
+ *       would re-point the project's live model at a file. Measured before the fix: with such an editor active, the
+ *       command was defined, handled and enabled, and reachable through Quick Access although no menu offers it. The
+ *       Extended Library's editor now refuses it itself, so the workbench's handler is checked by its own
+ *       {@code activeWhen}, for the editors that do not.</li>
  *   <li><b>Link with Editor follows it.</b> The Model Explorer followed only editors that say which project they edit;
  *       a generated editor's project is in its {@code vellum:} URI.</li>
  * </ul>
@@ -52,8 +54,12 @@ public class AGeneratedEditorIsTreatedAsAVellumEditorTest extends WorkbenchBotTe
                     return "Save As is still enabled for a generated editor on a vellum: model";
                 }
             });
-            assertTrue("the premise: the generated editor itself still allows it",
-                    onUiThread((org.eclipse.swtbot.swt.finder.results.BoolResult) () -> editor.get().isSaveAsAllowed()));
+            // The Extended Library's editor now refuses Save As itself (it keeps the Vellum editor contract), so the
+            // command being off no longer shows the workbench's handler is. That handler is for generated editors
+            // that do not yet: so evaluate its own activeWhen, as plugin.xml declares it, against the workbench's
+            // state with this editor active.
+            assertTrue("the workbench's Save As handler is not active for a generated editor on a vellum: model",
+                    onUiThread((org.eclipse.swtbot.swt.finder.results.BoolResult) () -> saveAsHandlerIsActive()));
         } finally {
             close(editor);
         }
@@ -118,6 +124,25 @@ public class AGeneratedEditorIsTreatedAsAVellumEditorTest extends WorkbenchBotTe
     private static void close(AtomicReference<IEditorPart> editor) {
         onUiThread((org.eclipse.swtbot.swt.finder.results.VoidResult) () ->
                 editor.get().getSite().getPage().closeEditor(editor.get(), false));
+    }
+
+    /** Whether NoSaveAsForVellumModels' declared activeWhen holds in the workbench's current state. */
+    private static boolean saveAsHandlerIsActive() {
+        org.eclipse.core.runtime.IConfigurationElement handler = java.util.Arrays.stream(
+                org.eclipse.core.runtime.Platform.getExtensionRegistry()
+                        .getConfigurationElementsFor("org.eclipse.ui.handlers"))
+                .filter(element -> "org.eclipse.ui.file.saveAs".equals(element.getAttribute("commandId"))
+                        && "com.vellum.workbench.emf.NoSaveAsForVellumModels".equals(element.getAttribute("class")))
+                .findFirst().orElseThrow(() -> new AssertionError("no Save As handler for Vellum models is declared"));
+        try {
+            org.eclipse.core.expressions.Expression activeWhen = org.eclipse.core.expressions.ExpressionConverter
+                    .getDefault().perform(handler.getChildren("activeWhen")[0].getChildren()[0]);
+            return activeWhen.evaluate(PlatformUI.getWorkbench().getService(
+                    org.eclipse.ui.handlers.IHandlerService.class).getCurrentState())
+                    == org.eclipse.core.expressions.EvaluationResult.TRUE;
+        } catch (org.eclipse.core.runtime.CoreException unreadable) {
+            throw new AssertionError("the handler's activeWhen cannot be read", unreadable);
+        }
     }
 
     private static Command saveAs() {
