@@ -41011,3 +41011,27 @@ core reactor was not rerun; it is unchanged since its green run before `da9eea66
 proposal is still unfiled.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 24 ledger entries ago.
+
+## 2026-11-21 — The torture tiers, after the sweep
+
+Asked for as "run the torture tiers too", at `cf947d53`, straight after the 55-of-55 sweep.
+
+**Provisioning.** Postgres had been reaped again between the sweep and this run: down, with a stale pid file, which
+is the mid-session case CLAUDE.md describes. It was restarted and the `vellum` role answered. `mvn -o install
+-DskipTests` came first, as the tiers require.
+
+**Result.** `mvn -pl repository-integration-tests -am test -Dvellum.torture=true` passed in 16:10, with **1,529
+tests, 41 skipped**. The sweep's ungated run of the same module, at the same commit, read 1,529 / 59. The difference
+is **18**, which is the number of gate annotations counted in the tree beforehand, so the gate opened. All **7**
+gated classes ran and passed, **44** tests between them: `TortureContentionTest` 6, `HessianTortureTest` 5,
+`JdbcTortureTest` 9, `TierATortureTest` 10, `HttpTortureTest` 4, `PowerCutTortureTest` 5, `LostAnswerTortureTest`
+5. The 7, 18 and 44 match the rule in CLAUDE.md.
+
+**Timing is recorded, not compared.** `TortureContentionTest` read 210.3 s and `HttpTortureTest` 174.8 s. Both are
+consistent with the wait-bound pair holding to a percent or two, but per the timing rules no endpoint is quoted as a
+bound. No CPU-bound class is compared with an earlier run, since one sample per run says nothing.
+
+**What this cannot say.** Nothing ran on Windows. The torture tiers do not reach the Tycho workbench, so they say
+nothing about the generated-editor work beyond what the sweep's rcp-resolve runs already said.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 25 ledger entries ago.
