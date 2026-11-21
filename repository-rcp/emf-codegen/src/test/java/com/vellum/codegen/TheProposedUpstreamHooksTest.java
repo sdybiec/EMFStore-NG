@@ -83,6 +83,29 @@ class TheProposedUpstreamHooksTest {
         }
     }
 
+    /**
+     * The command-stack hook names the class once for both of EMF's constructions, so with live validation the
+     * validation-cancelling subclass extends the named stack, and nobody copies EMF's subclass to get it.
+     */
+    @Test
+    void withLiveValidationTheCancellingSubclassExtendsTheNamedStack(@TempDir Path work) throws Exception {
+        java.util.function.Consumer<org.eclipse.emf.codegen.ecore.genmodel.GenModel> live =
+                genModel -> genModel.setDecoration(org.eclipse.emf.codegen.ecore.genmodel.GenDecoration.LIVE);
+        String editor = PRESENTATION + "EXTLibraryEditor.java";
+
+        Map<String, String> emf = EditorGeneration.withEmf(live, work.resolve("emf"));
+        Map<String, String> neutral = generate(patchedTemplates(work.resolve("n"), false), work, "liveneutral", live);
+        assertTrue(emf.get(editor).contains("DiagnosticDecorator.cancel(editingDomain);"), "EMF generated no live stack");
+        assertEquals(emf, neutral, "with live validation and no include files, the patched templates are not EMF's");
+
+        String sufficient = generate(patchedTemplates(work.resolve("s"), true), work, "livesufficient", live)
+                .get(editor);
+        String stack = sufficient.substring(sufficient.indexOf("BasicCommandStack commandStack ="),
+                sufficient.indexOf("commandStack.addCommandStackListener"));
+        assertTrue(stack.contains("new VellumCommandStack()") && stack.contains("DiagnosticDecorator.cancel(editingDomain);")
+                && !stack.contains("new BasicCommandStack"), stack);
+    }
+
     @Test
     void editorPluginVariablesAlreadyPutTheBundlesInTheManifest(@TempDir Path out) {
         String manifest = EditorGeneration.withEmf(genModel -> genModel.getEditorPluginVariables()
@@ -129,8 +152,14 @@ class TheProposedUpstreamHooksTest {
         }
     }
 
-    /** Compiles {@code templates}' two editor templates and generates the sample editor through them. */
     private static Map<String, String> generate(Path templates, Path work, String name) throws Exception {
+        return generate(templates, work, name, genModel -> { });
+    }
+
+    /** Compiles {@code templates}' two editor templates and generates the sample editor through them. */
+    private static Map<String, String> generate(Path templates, Path work, String name,
+                                                java.util.function.Consumer<org.eclipse.emf.codegen.ecore.genmodel.GenModel> configure)
+            throws Exception {
         String pkg = "com.vellum.codegen.proposed." + name;
         Path sources = work.resolve(name + "-src");
         Path classes = work.resolve(name + "-classes");
@@ -153,7 +182,7 @@ class TheProposedUpstreamHooksTest {
                 TheProposedUpstreamHooksTest.class.getClassLoader());
         try {
             GeneratorAdapterFactory.Descriptor factory = () -> new ProposedHooksFactory(loader, pkg);
-            return EditorGeneration.generate(factory, genModel -> { }, work.resolve(name + "-out"));
+            return EditorGeneration.generate(factory, configure, work.resolve(name + "-out"));
         } finally {
             loader.close();
         }
