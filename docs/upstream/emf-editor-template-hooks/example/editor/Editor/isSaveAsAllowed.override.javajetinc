@@ -1,0 +1,13 @@
+	/**
+	 * This returns false on a Vellum model, whose resource is the project's live model and not a file, and true otherwise.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+<%if (genModel.useClassOverrideAnnotation()) {%>
+	@Override
+<%}%>
+	public boolean isSaveAsAllowed()
+	{
+		return !isVellumModel();
+	}

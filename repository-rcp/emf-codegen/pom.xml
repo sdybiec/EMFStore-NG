@@ -108,6 +108,11 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <version>3.2.5</version>
+        <configuration>
+          <!-- TheProposedUpstreamHooksTest compiles templates with javac against java.class.path, which a
+               manifest-only booter jar would hide. -->
+          <useManifestOnlyJar>false</useManifestOnlyJar>
+        </configuration>
       </plugin>
     </plugins>
   </build>

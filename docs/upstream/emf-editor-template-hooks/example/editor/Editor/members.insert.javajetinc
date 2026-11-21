@@ -1,0 +1,12 @@
+
+	/**
+	 * Whether this editor shows a Vellum model: its input's URI has the <code>vellum:</code> scheme.
+	 * A Vellum model has no file, and its edits are recorded as they are made, so there is nothing to save.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	protected boolean isVellumModel()
+	{
+		return <%=genModel.getImportedName("com.humanfactor.emf.repository.clientkit.emf.VellumUris")%>.isVellum(EditUIUtil.getURI(getEditorInput()));
+	}

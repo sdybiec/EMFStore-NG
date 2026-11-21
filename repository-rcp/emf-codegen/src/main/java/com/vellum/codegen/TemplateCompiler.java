@@ -45,10 +45,15 @@ public final class TemplateCompiler {
 
     /** The Java {@code template} compiles to, with this module's templates at {@code templates}. */
     public static String compile(Path templates, String template) throws JETException {
+        return compile(templates, template, PACKAGE);
+    }
+
+    /** As {@link #compile(Path, String)}, into {@code packageName}. */
+    public static String compile(Path templates, String template, String packageName) throws JETException {
         String[] path = {templates.toUri().toString(), emfTemplates()};
         HeadlessJETCompiler compiler = new HeadlessJETCompiler(path, template);
         compiler.parse();
-        compiler.getSkeleton().setPackageName(PACKAGE);
+        compiler.getSkeleton().setPackageName(packageName);
         compiler.getSkeleton().setClassName(compiler.className);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         compiler.generate(out);

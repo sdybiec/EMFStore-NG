@@ -1,0 +1,14 @@
+	/**
+	 * Returns Vellum's Undo action, which says which of its three outcomes an undo will have.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+<%if (genModel.useClassOverrideAnnotation()) {%>
+	@Override
+<%}%>
+	protected <%=genModel.getImportedName("org.eclipse.emf.edit.ui.action.UndoAction")%> createUndoAction()
+	{
+		return new <%=genModel.getImportedName("com.vellum.emf.ui.VellumUndoAction")%>();
+	}
+

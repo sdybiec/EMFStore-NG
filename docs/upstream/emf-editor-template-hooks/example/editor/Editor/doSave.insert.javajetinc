@@ -1,0 +1,6 @@
+		if (isVellumModel())
+		{
+			((BasicCommandStack)editingDomain.getCommandStack()).saveIsDone();
+			firePropertyChange(IEditorPart.PROP_DIRTY);
+			return;
+		}

@@ -1,0 +1,1 @@
+<%_CommandStack = genModel.getImportedName("com.humanfactor.emf.repository.clientkit.emf.VellumCommandStack");%>
