@@ -1,6 +1,7 @@
 # Design note — A Vellum-aware generated EMF editor, and the JET templates that generate one
 
-**Status:** not built — a plan; only its phase 0, in the workbench, is done (`24ede537`). Written on 2026-11-21
+**Status:** partly built — phases 0 to 3 are done: the workbench gaps (`24ede537`), the contract test and the
+hand-edited sample (`b73a7f50`), and the templates (`ddd93cca`). Phases 4 to 7 are a plan. Written on 2026-11-21
 against EMF codegen **2.43**, the version `repository-rcp/emf-codegen` pins. Every template fact below was checked
 in that jar, not recalled.
 
@@ -50,7 +51,7 @@ Found while answering how to make the editor Vellum-aware, and fixed where they 
 
 Pinned by `AGeneratedEditorIsTreatedAsAVellumEditorTest`.
 
-### Phase 1 — write the contract down as a test
+### Phase 1 — write the contract down as a test (done, `b73a7f50`)
 
 Before generating anything, state what "Vellum-aware" means as a check any editor can be run against: a
 `VellumEditorContract` in the shape of the testkit's existing `MetamodelBindingContract`. Given an editor id and a
@@ -70,7 +71,12 @@ fixes. Each passing item is falsified once by removing its hand edit.
 
 *Check:* the contract runs in the workbench suite against `EXTLibraryEditor`.
 
-### Phase 2 — make the sample editor what the template will generate
+**As built.** `VellumEditorContract.violations(IEditorPart)` in the workbench test bundle, run by
+`TheGeneratedEditorKeepsTheVellumContractTest`, which opens the editor directly on a `vellum:` input so that
+`keepClean` is not in the way. Before phase 2 it reported items 4 and 5, exactly as predicted. Each item was then
+falsified by breaking its hand edit, and each was reported by name.
+
+### Phase 2 — make the sample editor what the template will generate (done, `b73a7f50`)
 
 Hand-edit `EXTLibraryEditor` to the exact shape the template will emit, so phase 4 has a target to diff against:
 - `isDirty()` answers false for a `vellum:` input;
@@ -84,7 +90,11 @@ These need the scheme without the workbench. `VellumModelUri` lives in `com.vell
 *Check:* the phase 1 contract passes in full. `keepClean` stays for third-party editors that are not yet
 template-generated, and the contract test runs with it disabled, to show the editor no longer needs it.
 
-### Phase 3 — the templates
+**As built.** `isVellumModel()` asks `VellumUris.isVellum(EditUIUtil.getURI(getEditorInput()))`. The contract
+passes in full. Phase 0's test, whose premise had been "the editor allows Save As", now checks that the Save As
+handler wins by evaluating its `activeWhen` instead, since the editor no longer allows it.
+
+### Phase 3 — the templates (done, `ddd93cca`)
 
 The facts that shape this, from the 2.43 jar:
 - `Editor.javajet` has exactly one hook: `Editor/addItemProviderFactories.{override,insert}.javajetinc`.
@@ -122,31 +132,69 @@ differ from upstream by anything else. An EMF upgrade then forces a deliberate r
 *Check:* generate `EXTLibraryEditor` with the switch **off**; the output must be byte-identical to plain EMF 2.43
 output.
 
+**As built**, in `repository-rcp/emf-codegen`. The design above held, with four changes:
+- **More hooks, all overrides or inserts of whole lines.** Eleven include files, not four: one per place the editor
+  changes, so each copy differs from EMF's by single lines only. One is `vellum/switch.jetinc`, included right after
+  each template declares `genModel`, which sets `vellumEditor` once. The others read it.
+- **EMF's reflective factory is replaced, not preceded.** An override around EMF's line, and a second one around its
+  import, generate exactly the phase 2 editor and leave no unused import behind.
+- **The manifest overrides EMF's `Require-Bundle` block**, adding the two bundles without `visibility:=reexport`,
+  which is the sample's committed manifest byte for byte.
+- **The templates are precompiled, and that is phase 4's answer** (below). `TemplateCompiler` compiles them with
+  `JETCompiler`, and the Java is committed. `VellumGeneratorAdapterFactory`'s two adapters put that Java in place of
+  EMF's three classes.
+
+Checked by `mvn -f repository-rcp/emf-codegen/pom.xml verify`, which is not in any reactor:
+- **switch off:** every file of the generated editor plug-in is byte-identical to EMF's. The same holds with live
+  validation on, and with the annotation set to a value other than `vellum`;
+- **switch on:** the sample's hand-edited `EXTLibraryEditor` and `EXTLibraryActionBarContributor`, member for member
+  with comments set aside, and its `MANIFEST.MF` byte for byte. With live validation, the cancelling subclass extends
+  `VellumCommandStack`;
+- the committed Java is what the templates compile to now;
+- the originals recorded in `templates/UPSTREAM.sha256` are the EMF jar's.
+
+The drift guard is in CI instead: `TheEditorTemplatesAreEmfsPlusHooksTest` in the integration module strips the
+hooks from each copy and compares the result with the recorded hash. It also checks that every include file is named
+by a hook. Each of these checks was falsified once, ten injections in all, and each injection was caught by the
+check meant to catch it and by no other.
+
 ### Phase 4 — run the templates, in the IDE and headless
 
 **In the Eclipse IDE**, nothing more is needed. Set `dynamicTemplates="true"` and
 `templateDirectory="/<project>/templates"` on the genmodel; EMF compiles the templates as it generates.
 
 **Headless, as this repository regenerates**, it is not that simple:
-- EMF's dynamic templates are compiled at generation time through `JETEmitter`, which normally needs an Eclipse
-  workspace. Not tried here.
+- **EMF never compiles a genmodel's templates headless.** Measured, not assumed: `JETEmitter.initialize` compiles a
+  template only when `EMFPlugin.IS_ECLIPSE_RUNNING`. Otherwise it loads EMF's own precompiled class, and says nothing.
+  A `templateDirectory` set on the genmodel generated EMF's editor unchanged, with no include applied and no message.
+  A `templateDirectory` with a scheme is used as a URI; one without becomes a `platform:/resource` path. Either way
+  nothing compiles it.
 - `emf-codegen-maven-plugin` (in the EMF-Model-Evolution project) has **no template parameter**. It registers EMF's
-  own generator adapter factories itself.
+  own generator adapter factories itself. Its `uriMappings` is a map keyed by element name, so it cannot express a
+  `platform:/` URI either.
 
-The dependable route uses only what 2.43 exposes, all checked:
-1. Compile the templates to Java at build time with `org.eclipse.emf.codegen.jet.JETCompiler` (in `codegen` 2.27),
-   with EMF's base templates on the include path so `Header.javajetinc` resolves.
+So the route is the one phase 3 built, which uses only what 2.43 exposes:
+1. Compile the templates to Java with `org.eclipse.emf.codegen.jet.JETCompiler` (in `codegen` 2.27), with EMF's
+   base templates on the include path so `Header.javajetinc` resolves. **Done**, with one obstacle: `JETCompiler`
+   validates the `jet` directive's package and class through JDT, and JDT checks each name against the Eclipse
+   workspace, which headless throws "Workspace is already closed or not ready yet". `TemplateCompiler` withholds the
+   two attributes from the directive and sets them on the skeleton after parsing.
 2. Subclass the generator adapters and override `getJETEmitterDescriptors()`. In `GenPackageGeneratorAdapter`,
    replace `EDITOR_ID` (9) and `ACTION_BAR_CONTRIBUTOR_ID` (11); in `GenModelGeneratorAdapter`, replace
    `EDITOR_MANIFEST_MF_ID` (11). Each points at the precompiled classes, which load through the adapter's class
-   loader.
-3. Register a generator-adapter factory for those adapters.
+   loader. **Done**: `setStaticTemplateClass` loads them through `getClass().getClassLoader()`, the subclass's.
+3. Register a generator-adapter factory for those adapters. **Done**: `VellumGeneratorAdapterFactory.DESCRIPTOR`,
+   registered for the GenModel package. Phase 3's tests generate through it, the way the plugin's engine does.
 4. **A change in `emf-codegen-maven-plugin`:** a parameter naming extra generator-adapter factories to register,
    taken from the plugin's dependencies. That project is outside this repository and this session's access, so this
    step is yours to make or to add the repository for.
 
+In the IDE the precompiled classes are not needed. The include files are self-contained: they read only `genModel`,
+and the switch they share is itself one of them.
+
 *Check:* the headless run with the switch **on** regenerates `EXTLibraryEditor`, and it equals phase 2's
-hand-edited editor except for comments.
+hand-edited editor except for comments. Phase 3 already makes that comparison through `Generator` directly. What this
+phase adds is the plugin, which is the only route that writes into the bundles in place, through JMerge.
 
 ### Phase 5 — regenerate the sample from the templates
 
@@ -187,8 +235,7 @@ remain.
 * step 4.4 needs a change in emf-codegen-maven-plugin, outside this repository
 ```
 
-Phases 1–3 can be done and tested entirely in this repository. Phase 3's switch-off check can run in the IDE, or
-through `JETCompiler` alone, before the plugin change exists.
+Phases 1–3 were done and tested entirely in this repository, and phase 3's checks run without the plugin change.
 
 ## Risks and open questions
 
@@ -197,11 +244,15 @@ through `JETCompiler` alone, before the plugin change exists.
   this repository that is safe, because phase 2 makes them identical first.
 - **The editor template's other variants.** `Editor.javajet` has branches for RAP and GWT runtimes. The copies keep
   them untouched, and the includes apply only to the RCP/IDE branch, so nothing changes where Vellum does not run.
-- **Live validation.** Only genmodels with `GenDecoration.LIVE` take the anonymous-subclass branch. The phase 3
-  include handles both; the contract test should run on one genmodel of each kind.
-- **Headless dynamic templates** may work after all. If `JETEmitter` runs in the plugin's isolated class loader
-  without a workspace, phase 4 reduces to a `templateDirectory` URI mapping, and that is worth one experiment before
-  writing adapters.
+- **Live validation.** Only genmodels with `GenDecoration.LIVE` take the anonymous-subclass branch. Phase 3 checks
+  that branch's *generated text* on the sample genmodel with live validation switched on. That editor is never
+  compiled or opened, so the contract has not yet run on a live-validation editor. Phase 5 is the place for that.
+- **Headless dynamic templates** do not work, which was the experiment this list asked for (phase 4). Precompiled
+  classes are the only headless route, so every template change is followed by recompiling them, and a test fails
+  until that is done.
+- **`TemplateCompiler` depends on JETCompiler's directive handling.** It withholds two attributes from the `jet`
+  directive. A later `codegen` that validates them somewhere else would bring the workspace error back. That would
+  show as a failed compile, not as a wrong editor.
 - **What stays outside on purpose:** the URI seam, recording, one-kind-per-model, presence, labels and closing on
   project removal. Moving them into generated code would make every generated editor depend on the workbench. The
   template only adds what the editor alone can do.

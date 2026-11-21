@@ -890,9 +890,11 @@ The reference Tier A frontend. This family has its own sub-index:
   ([model-repositories-vs-emfstore comparison](vellum-rcp-model-repositories-vs-emfstore.md), the
   [tree-based history browser](vellum-rcp-history-browser-tree.md), the
   [startup font pre-warm](vellum-rcp-startup-font-prewarm.md)).
-- **[vellum-aware-generated-editor.md](vellum-aware-generated-editor.md)** — (**not built** · a plan) what a metamodel's generated
-  EMF editor must change to edit a Vellum model, why four of those changes cannot be made from outside, and the JET
-  templates (EMF codegen 2.43) that would generate them behind a genmodel switch, in the IDE and headless.
+- **[vellum-aware-generated-editor.md](vellum-aware-generated-editor.md)** — (**partly built** · phases 0–3 of 7) what a metamodel's
+  generated EMF editor must change to edit a Vellum model, why four of those changes cannot be made from outside, and
+  the JET templates (EMF codegen 2.43) that generate them behind a genmodel switch: EMF's own editor byte for byte
+  with it off, and the sample's hand-edited editor with it on. Headless they run only precompiled, since EMF never
+  compiles a genmodel's templates outside Eclipse.
 
 ## Specifications & references
 
