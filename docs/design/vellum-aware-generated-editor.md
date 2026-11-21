@@ -1,7 +1,9 @@
 # Design note — A Vellum-aware generated EMF editor, and the JET templates that generate one
 
-**Status:** partly built — phases 0 to 3 are done: the workbench gaps (`24ede537`), the contract test and the
-hand-edited sample (`b73a7f50`), and the templates (`ddd93cca`). Phases 4 to 7 are a plan. Written on 2026-11-21
+**Status:** partly built — phases 0 to 6 are done: the workbench gaps (`24ede537`), the contract test and the
+hand-edited sample (`b73a7f50`), the templates (`ddd93cca`), the plugin parameter and the regenerated sample
+(`02fd51ca`, with Cambium's `da9eea66`), and the documents a metamodel owner follows. Phase 7, offering EMF the
+hooks, is a plan. Written on 2026-11-21
 against EMF codegen **2.43**, the version `repository-rcp/emf-codegen` pins. Every template fact below was checked
 in that jar, not recalled.
 
@@ -158,7 +160,7 @@ hooks from each copy and compares the result with the recorded hash. It also che
 by a hook. Each of these checks was falsified once, ten injections in all, and each injection was caught by the
 check meant to catch it and by no other.
 
-### Phase 4 — run the templates, in the IDE and headless
+### Phase 4 — run the templates, in the IDE and headless (done, `02fd51ca`)
 
 **In the Eclipse IDE**, nothing more is needed. Set `dynamicTemplates="true"` and
 `templateDirectory="/<project>/templates"` on the genmodel; EMF compiles the templates as it generates.
@@ -185,9 +187,14 @@ So the route is the one phase 3 built, which uses only what 2.43 exposes:
    loader. **Done**: `setStaticTemplateClass` loads them through `getClass().getClassLoader()`, the subclass's.
 3. Register a generator-adapter factory for those adapters. **Done**: `VellumGeneratorAdapterFactory.DESCRIPTOR`,
    registered for the GenModel package. Phase 3's tests generate through it, the way the plugin's engine does.
-4. **A change in `emf-codegen-maven-plugin`:** a parameter naming extra generator-adapter factories to register,
-   taken from the plugin's dependencies. That project is outside this repository and this session's access, so this
-   step is yours to make or to add the repository for.
+4. **A change in `emf-codegen-maven-plugin`. Done**, in Cambium, on branch `claude/emf-codegen-adapter-factories`
+   (`da9eea66`), and vendored here as `4.2.3-SNAPSHOT`. Two parameters, on `generate` and `generate-all`:
+   `generatorAdapterFactories` names factories registered for the GenModel package *in place of* EMF's, and
+   `generatorClasspath` names jars or class directories they load from, besides the plugin's dependencies. So
+   `repository-rcp/emf-codegen` regenerates through the factory it compiles itself, at `process-classes`, with
+   nothing to install first. Cambium's `CodegenAdapterFactoryJourneyTest` covers the parameters. Its first run
+   caught a defect in the change: a factory extending EMF's inherits EMF's `DESCRIPTOR`, which `getField` found, so
+   the named factory was silently replaced by EMF's. Only a `DESCRIPTOR` the class declares itself now counts.
 
 In the IDE the precompiled classes are not needed. The include files are self-contained: they read only `genModel`,
 and the switch they share is itself one of them.
@@ -196,7 +203,19 @@ and the switch they share is itself one of them.
 hand-edited editor except for comments. Phase 3 already makes that comparison through `Generator` directly. What this
 phase adds is the plugin, which is the only route that writes into the bundles in place, through JMerge.
 
-### Phase 5 — regenerate the sample from the templates
+**As built.** `mvn -f repository-rcp/emf-codegen/pom.xml -Pemf-regen process-classes`. Before the sample was
+retagged, the plugin route left the hand-edited editor's code unchanged, as JMerge should. After retagging (phase 5),
+it changed only three javadoc lines the templates own. The vendored plugin moved from `4.2.0-SNAPSHOT`, whose pom
+differed only in its version and whose EMF pins are the same, and that was checked: the plain-Maven editor tier
+regenerates byte-identical on it, and the model and edit tiers regenerate in place with no change.
+
+**One trap found on the way.** `tools/setup.sh` and the web session's start hook installed the plugin from Cambium's
+default branch whenever `~/.m2` lacked it. `~/.m2` is searched before the vendored tail, so that build would shadow
+the pinned one, and until Cambium merges the branch it has no `generatorAdapterFactories`. Maven only *warns* about
+an unknown parameter, so the regen would quietly have generated EMF's editor, and through JMerge, removed the
+editor's Vellum members. Both now leave a vendored version alone.
+
+### Phase 5 — regenerate the sample from the templates (done, `02fd51ca`)
 
 - Turn the switch on in `extlibrary.genmodel`.
 - Regenerate.
@@ -205,7 +224,20 @@ phase adds is the plugin, which is the only route that writes into the bundles i
 *Check:* the diff against phase 2 is empty apart from comments and tags. The full workbench suite and the phase 1
 contract pass on generated code. Remove each include in turn and watch the contract fail on its item.
 
-### Phase 6 — documents a metamodel owner can follow
+**As built.** Six members, not five: `createUndoAction` is the sixth. The diff against phase 2 is comment lines
+only: three first lines of javadoc the templates own, and user-doc text saying the code is now generated. The model
+and edit bundles did not change.
+
+**Checked:**
+- `RegeneratingTheSampleChangesNothingTest` regenerates the editor bundle in place over a copy, JMerge included, and
+  requires every Java file back byte for byte. Before the regeneration it named exactly the editor and its
+  contributor; after, it passed.
+- Five includes broken at once (the command stack, the reflective factory, Undo, `isDirty`, Save As), the templates
+  recompiled, and the sample regenerated through the plugin. The contract, run on that generated editor, named
+  items 1 to 5, one per include. JMerge removed `createUndoAction` outright, as it should for a `@generated` member
+  the templates no longer emit. Reverted from `HEAD`.
+
+### Phase 6 — documents a metamodel owner can follow (done)
 
 - **`vellum-rcp-emf-onboarding.md` §4.2:** the generated editor is template-generated, not hand-edited.
 - **A short guide**, "make your generated editor Vellum-aware":
@@ -215,6 +247,20 @@ contract pass on generated code. Remove each include in turn and watch the contr
   - the two required bundles;
   - the contract test to run.
 - **`UnsupportedCommandStackException`'s message:** point at the guide instead of describing the hand edit.
+
+**As built.** The guide is [`docs/vellum-generated-editor-guide.md`](../vellum-generated-editor-guide.md), indexed in
+`docs/README.md`. Two of its routes were run as written rather than described:
+- **Headless, as a metamodel owner outside this repository would.** A separate project, with the factory installed
+  from `repository-rcp/emf-codegen` and named as a plugin dependency, generated the sample's editor with
+  `VellumCommandStack` and `VellumUndoAction`. It also worked without the EMF exclusion the guide recommends, so the
+  guide calls that a precaution, not a requirement.
+- **The wrong plugin.** The same project on the previous plugin build (`4.2.0-SNAPSHOT`, restored from git into a
+  throwaway repository) printed `Parameter 'generatorAdapterFactories' is unknown`, succeeded, and generated EMF's
+  editor. The guide quotes that line from that run.
+
+The IDE route (`dynamicTemplates` and `templateDirectory`) is EMF's own feature, and the guide says plainly that
+nothing here has run it. The contract is a package-private test fixture in the workbench test bundle, so the guide
+tells a metamodel owner to copy the sample's contract test beside it, and does not offer the fixture as API.
 
 ### Phase 7 — offer EMF the hooks
 
@@ -230,18 +276,22 @@ remain.
 ## Order, and what each step depends on
 
 ```
-0 (done) ─ 1 contract ─ 2 sample by hand ─ 3 templates ─ 4 headless run* ─ 5 regenerate ─ 6 docs
-                                                    └──── 7 upstream (independent)
-* step 4.4 needs a change in emf-codegen-maven-plugin, outside this repository
+0 ─ 1 contract ─ 2 sample by hand ─ 3 templates ─ 4 headless run* ─ 5 regenerate ─ 6 docs
+                                             └──── 7 upstream (independent)
+  (0 to 6 done)
+* step 4.4 is in Cambium, on a branch this repository vendors until Cambium merges it
 ```
 
 Phases 1–3 were done and tested entirely in this repository, and phase 3's checks run without the plugin change.
 
 ## Risks and open questions
 
-- **JMerge and the existing hand edits.** The five `@generated NOT` methods must be retagged in the same commit
-  that switches generation on. Otherwise JMerge keeps the hand versions and the template's output is never seen. In
-  this repository that is safe, because phase 2 makes them identical first.
+- **JMerge and the existing hand edits.** The `@generated NOT` methods had to be retagged in the same commit that
+  switches generation on. Otherwise JMerge keeps the hand versions and the template's output is never seen. Done
+  in `02fd51ca`, for six members, after phase 2 had made them identical first.
+- **The other side of retagging.** The editor's Vellum members are now `@generated`, so a regeneration through
+  *EMF's* templates removes them. That is why the plugin trap above mattered, and why
+  `RegeneratingTheSampleChangesNothingTest` holds the bundle to the Vellum templates' output.
 - **The editor template's other variants.** `Editor.javajet` has branches for RAP and GWT runtimes. The copies keep
   them untouched, and the includes apply only to the RCP/IDE branch, so nothing changes where Vellum does not run.
 - **Live validation.** Only genmodels with `GenDecoration.LIVE` take the anonymous-subclass branch. Phase 3 checks

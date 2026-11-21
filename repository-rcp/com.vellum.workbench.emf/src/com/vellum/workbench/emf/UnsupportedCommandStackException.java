@@ -23,7 +23,8 @@ import org.eclipse.emf.common.command.CommandStack;
  * that is one argument ({@code ReflectiveModelEditor}). In a generated EMF editor it is what the Vellum editor
  * templates generate when the genmodel switches them on, as the Extended Library sample shows; without them it is an
  * {@code @generated NOT} on {@code initializeEditingDomain}, which JMerge preserves across regeneration.
- * The message carries that instruction, because whoever hits this is the person who can act on it.
+ * The message points at the guide ({@code docs/vellum-generated-editor-guide.md}) rather than describing the edit,
+ * because whoever hits this is the person who can act on it, and the guide covers what else the editor needs.
  */
 public class UnsupportedCommandStackException extends IllegalStateException {
 
@@ -36,8 +37,8 @@ public class UnsupportedCommandStackException extends IllegalStateException {
                 + "reports a failed command exactly as it reports a flushed stack. Recording through it would "
                 + "produce a change package that is wrong rather than coarse, and nothing can detect when. "
                 + "Build the editing domain on com.humanfactor.emf.repository.clientkit.emf."
-                + "VellumCommandStack instead. In a generated EMF editor, generate it with the Vellum editor "
-                + "templates (docs/design/vellum-aware-generated-editor.md), or mark initializeEditingDomain "
-                + "@generated NOT, which JMerge preserves across regeneration. [editor: " + editorId + "]");
+                + "VellumCommandStack instead. For a generated EMF editor, regenerate it with the Vellum editor "
+                + "templates, which do that and the rest of what Vellum needs from the editor: see "
+                + "docs/vellum-generated-editor-guide.md. [editor: " + editorId + "]");
     }
 }

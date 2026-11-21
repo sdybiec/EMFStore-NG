@@ -217,9 +217,15 @@ ModelEditorSelector.select(contentTypeIds  // model's content types, most-specif
 
 ### 4.2 Generated editor shell — the `vellum:` URI seam
 
-When §4.1 selects a metamodel's **generated EMF editor**, Vellum opens that editor *unmodified* and still records
-every edit to the `ProjectSpace`. The seam is a custom `vellum:` URI scheme, so no generated code is touched (it
-stays regeneratable) and there is no editor-binding conflict:
+When §4.1 selects a metamodel's **generated EMF editor**, Vellum opens it on a custom `vellum:` URI scheme and
+records every edit to the `ProjectSpace`. Most of the work is done from outside the editor, through that seam, so
+there is no editor-binding conflict. What the editor alone can do (build a `VellumCommandStack`, use the
+feature-map-safe reflective factory, answer the save methods for a `vellum:` input, offer `VellumUndoAction`) is
+**generated**: the Vellum editor templates add it when the genmodel switches them on, and generate EMF's editor
+unchanged when it does not ([guide](../vellum-generated-editor-guide.md),
+[design note](vellum-aware-generated-editor.md)). The Extended Library sample's editor is generated that way.
+This section once said the editor was opened *unmodified*; that stopped being true when the command stack had to
+be the editor's own, first as a hand edit and then generated.
 
 - **`VellumModelUri`** encodes `{projectId, modelName, nsUri}` into a `vellum:` URI; `ModelEditorOpener` opens the
   generated editor on a `URIEditorInput` carrying it (the reflective editor keeps its `ReflectiveModelEditorInput`).
@@ -228,7 +234,8 @@ stays regeneratable) and there is no editor-binding conflict:
   materializes the checked-out `ProjectSpace` into itself (`EmfModelMapper`, each element keyed by its stable id)
   and installs the `NotificationChangeRecorder`; `save()` is a no-op — edits are recorded as they are made.
 - **Never-dirty:** a generated editor drives its dirty state off its command stack, which would prompt to save on
-  close. `ModelEditorOpener.keepClean` marks the command stack saved after every change (undo/redo intact), so the
+  close. A template-generated editor answers `isDirty()` itself on a `vellum:` input. For editors that do not,
+  `ModelEditorOpener.keepClean` still marks the command stack saved after every change (undo/redo intact), so the
   editor never shows dirty — correct, since edits auto-record and save is a no-op.
 - Pinned end-to-end by `GeneratedEditorOpenTest` (SWTBot): the generated editor opens on a `vellum:` model, the
   model materializes into its resource, a `SetCommand` edit becomes a pending `ProjectSpace` operation, and
