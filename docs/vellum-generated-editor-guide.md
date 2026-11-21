@@ -90,9 +90,9 @@ Then, in the build that generates your editor, add it as a dependency of the plu
 </plugin>
 ```
 
-- **The plugin version matters.** `generatorAdapterFactories` exists from the build of Cambium's
-  `claude/emf-codegen-adapter-factories` branch that this repository vendors as `4.2.3-SNAPSHOT`
-  ([`third-party/m2`](../third-party/m2/README.md)). An older build only **warns**, and the build still succeeds:
+- **The plugin version matters.** `generatorAdapterFactories` exists from Cambium `da9eea66` on, the build
+  this repository vendors as `4.2.3-SNAPSHOT` ([`third-party/m2`](../third-party/m2/README.md)) and the head of
+  Cambium's default branch since 2026-11-21. An older build only **warns**, and the build still succeeds:
 
   ```
   [WARNING] Parameter 'generatorAdapterFactories' is unknown for plugin 'emf-codegen-maven-plugin:4.2.0-SNAPSHOT:generate (default)'

@@ -58,9 +58,9 @@ maven_bootstrap() {
   fi
 
   # The vendored copy (third-party/m2, a local-repository tail) is the one the build is pinned to. ~/.m2 is
-  # searched first, so installing Cambium's default branch here would shadow it with a build that may lack what
-  # this repository needs (generatorAdapterFactories, until Cambium merges it) — and Maven only warns about an
-  # unknown parameter, so the Vellum editor regen would quietly generate EMF's editor instead.
+  # searched first, so installing whatever Cambium's default branch holds would shadow it with a build that need
+  # not match the pinned one (before 2026-11-21 it lacked generatorAdapterFactories) — and Maven only warns about
+  # an unknown parameter, so the Vellum editor regen would quietly generate EMF's editor instead.
   if [ -f "$PROJECT_DIR/third-party/m2/com/humanfactor/emf/emf-codegen-maven-plugin/$version/emf-codegen-maven-plugin-$version.jar" ]; then
     echo "session-start: emf-codegen-maven-plugin $version is vendored in third-party/m2; nothing to install."
     return 0

@@ -86,15 +86,15 @@ com.humanfactor.emf:emf-codegen-maven-plugin:4.2.3-SNAPSHOT
 ```
 
 It is **vendored**, in [`third-party/m2`](third-party/m2/README.md), a local-repository tail that
-`.mvn/maven.config` wires in, so a clean machine builds offline with nothing to install. The copy is Cambium's
-`claude/emf-codegen-adapter-factories` branch at `da9eea66`, which adds the `generatorAdapterFactories` parameter
+`.mvn/maven.config` wires in, so a clean machine builds offline with nothing to install. The copy is Cambium at
+`da9eea66`, the head of its default branch since 2026-11-21, which adds the `generatorAdapterFactories` parameter
 `repository-rcp/emf-codegen` regenerates the Vellum-aware editor through. `VendoredPluginTest` pins its hashes.
 
 The three EMF sample tiers — `vellum-sdk-emf-sample-model`, `-edit`, `-editor` — run it to regenerate the
 Extended Library sources from `extlibrary.genmodel` ([`emf-goldenpaths-sample.md`](docs/design/emf-goldenpaths-sample.md)).
 `tools/setup.sh` and the web session's start hook both leave it alone when the vendored copy is present, because
-`~/.m2` is searched before the tail: an install from Cambium's default branch would shadow the pinned build with
-one that may lack that parameter, and Maven only *warns* about an unknown parameter.
+`~/.m2` is searched before the tail: an install from whatever Cambium holds at the time would shadow the pinned
+build with one that need not match it, and Maven only *warns* about a parameter a plugin does not know.
 
 To move to a newer Cambium build, follow [`third-party/m2/README.md`](third-party/m2/README.md): rebuild, copy,
 re-pin, and bump the `<version>` in the three sample-tier poms and `repository-rcp/emf-codegen`.

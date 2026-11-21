@@ -4,7 +4,7 @@
 hand-edited sample (`b73a7f50`), the templates (`ddd93cca`), the plugin parameter and the regenerated sample
 (`02fd51ca`, with Cambium's `da9eea66`), the documents a metamodel owner follows (`12758f75`), and the proposal
 to EMF (`ed7f7ecd`), drafted and checked but not filed. What keeps this short of built is outside the repository:
-EMF taking the hooks, and Cambium merging the plugin branch. Written on 2026-11-21
+EMF taking the hooks. (Cambium has the plugin change on its default branch since 2026-11-21.) Written on 2026-11-21
 against EMF codegen **2.43**, the version `repository-rcp/emf-codegen` pins. Every template fact below was checked
 in that jar, not recalled.
 
@@ -188,8 +188,9 @@ So the route is the one phase 3 built, which uses only what 2.43 exposes:
    loader. **Done**: `setStaticTemplateClass` loads them through `getClass().getClassLoader()`, the subclass's.
 3. Register a generator-adapter factory for those adapters. **Done**: `VellumGeneratorAdapterFactory.DESCRIPTOR`,
    registered for the GenModel package. Phase 3's tests generate through it, the way the plugin's engine does.
-4. **A change in `emf-codegen-maven-plugin`. Done**, in Cambium, on branch `claude/emf-codegen-adapter-factories`
-   (`da9eea66`), and vendored here as `4.2.3-SNAPSHOT`. Two parameters, on `generate` and `generate-all`:
+4. **A change in `emf-codegen-maven-plugin`. Done**, in Cambium (`da9eea66`, pushed on the branch
+   `claude/emf-codegen-adapter-factories` and fast-forwarded onto Cambium's default branch), and vendored here as
+   `4.2.3-SNAPSHOT`. Two parameters, on `generate` and `generate-all`:
    `generatorAdapterFactories` names factories registered for the GenModel package *in place of* EMF's, and
    `generatorClasspath` names jars or class directories they load from, besides the plugin's dependencies. So
    `repository-rcp/emf-codegen` regenerates through the factory it compiles itself, at `process-classes`, with
@@ -212,7 +213,8 @@ regenerates byte-identical on it, and the model and edit tiers regenerate in pla
 
 **One trap found on the way.** `tools/setup.sh` and the web session's start hook installed the plugin from Cambium's
 default branch whenever `~/.m2` lacked it. `~/.m2` is searched before the vendored tail, so that build would shadow
-the pinned one, and until Cambium merges the branch it has no `generatorAdapterFactories`. Maven only *warns* about
+the pinned one, and when this was found Cambium's default branch had no `generatorAdapterFactories` (it has since
+2026-11-21, but any later Cambium change can make the two differ again). Maven only *warns* about
 an unknown parameter, so the regen would quietly have generated EMF's editor, and through JMerge, removed the
 editor's Vellum members. Both now leave a vendored version alone.
 
@@ -313,7 +315,7 @@ Five breakages were each caught by the check meant for them:
 0 ─ 1 contract ─ 2 sample by hand ─ 3 templates ─ 4 headless run* ─ 5 regenerate ─ 6 docs
                                              └──── 7 upstream (independent)
   (0 to 6 done; 7 drafted, not filed)
-* step 4.4 is in Cambium, on a branch this repository vendors until Cambium merges it
+* step 4.4 is in Cambium, on its default branch, and vendored here
 ```
 
 Phases 1–3 were done and tested entirely in this repository, and phase 3's checks run without the plugin change.

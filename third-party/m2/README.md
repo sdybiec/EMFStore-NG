@@ -11,9 +11,9 @@ already in `~/.m2`, on any machine, online or offline.
 | `com.humanfactor.emf:emf-codegen-maven-plugin:4.2.3-SNAPSHOT` (jar + pom) | `vellum-sdk-emf-sample-editor` runs it in `generate-sources` on **every** ordinary build; that module exists to prove the EMF generator emits the Editor tier from a plain JDK build, and `ExtendedLibraryEditorGenerationTest` asserts what it produced. `repository-rcp/emf-codegen`'s `-Pemf-regen` runs it through its `generatorAdapterFactories` parameter to regenerate the Vellum-aware editor. |
 | `com.humanfactor.emf:emodel-parent:4.2.3-SNAPSHOT` (pom only) | The plugin's pom inherits its EMF version pins from it, so the plugin does not resolve without it. |
 
-**Built from** Cambium's `claude/emf-codegen-adapter-factories` branch at `da9eea66`: 4.2.3 plus the
-`generatorAdapterFactories`/`generatorClasspath` parameters, which Cambium's default branch does not have until it
-merges that branch. Replaced `4.2.0-SNAPSHOT`, whose plugin pom differed only in its version and whose EMF pins
+**Built from** Cambium at `da9eea66`: 4.2.3 plus the `generatorAdapterFactories`/`generatorClasspath` parameters.
+It was pushed on the branch `claude/emf-codegen-adapter-factories` and fast-forwarded onto Cambium's default
+branch on 2026-11-21, so the default branch's head is the vendored build until either moves. Replaced `4.2.0-SNAPSHOT`, whose plugin pom differed only in its version and whose EMF pins
 (codegen.ecore 2.43.0 and the rest) are the same.
 
 Both come from a sibling project, `com.humanfactor.emf:emodel`, which is published to no remote this build can

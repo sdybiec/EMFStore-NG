@@ -40969,3 +40969,21 @@ right about what the test reads. A green docs pass still says nothing about the 
 - Nothing ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 22 ledger entries ago.
+
+## 2026-11-21 — Cambium's default branch takes the plugin change
+
+Asked for as "push the updates to Cambium". The plugin change was already on Cambium, on its own branch. Cambium's
+CONTRIBUTING.md says not to push to the default branch directly, so the choice was put to the user, who chose a
+fast-forward over a pull request. `claude/emodel-framework-spec-qvjvsp` moved `967f1404` → `da9eea66`, with no merge
+commit, since the change sat directly on the old head.
+
+So the two entries above that say Cambium has not merged the branch are no longer true. They stay as written; this
+file is append-only. The README, `third-party/m2`, the guide, the design note and the session hook's comment now
+say it is on the default branch.
+
+**What this does not change.** The vendored copy is still what the build resolves, and `setup.sh` and the hook still
+leave it alone. Cambium's default branch head and the vendored build are the same commit today, but nothing keeps
+them so, and the shadowing hazard returns with Cambium's next change. Nothing was rebuilt or rerun for this entry:
+the commit both sides name is the one already checked.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 23 ledger entries ago.
