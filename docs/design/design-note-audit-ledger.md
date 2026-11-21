@@ -40916,3 +40916,56 @@ not offer it as API. The exception message was changed and the Tycho reactor reb
 asserts the message, and the full workbench suite was not rerun for it.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 21 ledger entries ago.
+
+## 2026-11-21 — The Vellum-aware editor, phase 7: the hooks proposed to EMF, checked and not filed
+
+Asked for as "implement phase 7 next". Commits: `ed7f7ecd` (the patch, the example includes and the test), the
+live-validation case after it, and the issue text with this entry.
+
+**The target is master.** EMF master's `Editor.javajet` and `ActionBarContributor.javajet`, fetched on 2026-11-21,
+differ from the 2.43.0 jar's only in the copyright years of their own header comment, which they never emit. So the
+patch is written against master, and the test applies it to 2.43.0, which it can run.
+
+**The design moved from phase 3's, deliberately.** Phase 3's copies could add lines but not change EMF's, so they
+needed two overrides for the command stack and one for each of its lines. A patch to EMF can change EMF's lines. The
+stack class is named once, in `_CommandStack`, and one insert changes both constructions, the live-validation
+subclass included.
+
+**One draft was refused by its own check.** To avoid a second hook, the first draft took the reflective factory's
+import from the import manager inside the factory's override. The neutral check failed on exactly that import.
+Computed imports go into their own block after the template's literal ones, so the change would have moved one import
+line in every EMF user's editor. The import got its own override instead, which is what phase 3 had found it needed
+for the same reason.
+
+**No manifest hook, measured.** With stock EMF, `editorPluginVariables` on the GenModel put an extra bundle in the
+editor's `Require-Bundle`, re-exported like the others. So the proposal touches two templates, not three.
+
+**Checks.** `TheProposedUpstreamHooksTest`, in `repository-rcp/emf-codegen` (now 13 tests), applies the patch
+strictly, compiles the patched templates and generates through them:
+- **neutral:** with no include file, byte-identical to EMF, with and without live validation;
+- **sufficient:** with only `example/`, the sample's editor and contributor, member for member, and the live
+  subclass on `VellumCommandStack`;
+- **the manifest:** `editorPluginVariables`.
+
+| Injection | Broke |
+|---|---|
+| a default changed in the patch (a space in the stack's construction) | neutral, and sufficient |
+| the `isDirty` example include removed | sufficient |
+| the import override removed (EMF's import left unused) | sufficient |
+| a context line in the patch no longer matching | both patch-applying tests, naming the line |
+| the live construction left on `BasicCommandStack` | the live-validation test only |
+
+**A guard that asked for something its pass will not use.** `DocReadingTestsAreTaggedTest` walks the whole tree,
+so it required `@Tag("docs")` on this test, which reads `docs/upstream/`. The fast docs pass runs only reactor
+modules, though, so it will never run a test in `repository-rcp/emf-codegen`. The tag was added because the guard is
+right about what the test reads. A green docs pass still says nothing about the proposal; only
+`mvn -f repository-rcp/emf-codegen/pom.xml verify` does.
+
+**What this cannot say.**
+- Nothing here was filed. `ISSUE.md` is ready to paste; filing it at EMF is the user's, as with the `EcoreEList`
+  report.
+- Whether EMF wants this shape of hook, or this many, is EMF's call, and the patch may change in review.
+- The patch was not built inside EMF's own tree, and EMF's template tests were not run.
+- Nothing ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 22 ledger entries ago.

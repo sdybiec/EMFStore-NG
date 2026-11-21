@@ -25,6 +25,7 @@ import org.eclipse.emf.codegen.ecore.genmodel.generator.GenModelGeneratorAdapter
 import org.eclipse.emf.codegen.ecore.genmodel.generator.GenPackageGeneratorAdapter;
 import org.eclipse.emf.codegen.jet.JETEmitter;
 import org.eclipse.emf.common.notify.Adapter;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -48,6 +49,7 @@ import org.junit.jupiter.api.io.TempDir;
  * The patched templates are compiled the way {@link TemplateCompiler} compiles this module's, then by javac, and run
  * through EMF's generator by an adapter that loads them.
  */
+@Tag("docs")
 class TheProposedUpstreamHooksTest {
 
     private static final Path PROPOSAL = Path.of("../../docs/upstream/emf-editor-template-hooks");

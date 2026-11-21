@@ -2,8 +2,9 @@
 
 **Status:** partly built — phases 0 to 6 are done: the workbench gaps (`24ede537`), the contract test and the
 hand-edited sample (`b73a7f50`), the templates (`ddd93cca`), the plugin parameter and the regenerated sample
-(`02fd51ca`, with Cambium's `da9eea66`), and the documents a metamodel owner follows. Phase 7, offering EMF the
-hooks, is a plan. Written on 2026-11-21
+(`02fd51ca`, with Cambium's `da9eea66`), the documents a metamodel owner follows (`12758f75`), and the proposal
+to EMF (`ed7f7ecd`), drafted and checked but not filed. What keeps this short of built is outside the repository:
+EMF taking the hooks, and Cambium merging the plugin branch. Written on 2026-11-21
 against EMF codegen **2.43**, the version `repository-rcp/emf-codegen` pins. Every template fact below was checked
 in that jar, not recalled.
 
@@ -262,7 +263,7 @@ The IDE route (`dynamicTemplates` and `templateDirectory`) is EMF's own feature,
 nothing here has run it. The contract is a package-private test fixture in the workbench test bundle, so the guide
 tells a metamodel owner to copy the sample's contract test beside it, and does not offer the fixture as API.
 
-### Phase 7 — offer EMF the hooks
+### Phase 7 — offer EMF the hooks (drafted, `ed7f7ecd`; not filed)
 
 Propose the hook lines from phase 3 to EMF, the same way as the `EcoreEList.contains` report in
 `docs/upstream/emf-ecoreelist-contains/`:
@@ -273,12 +274,45 @@ Propose the hook lines from phase 3 to EMF, the same way as the `EcoreEList.cont
 If accepted, the copies of `Editor.javajet` and `ActionBarContributor.javajet` disappear, and only include files
 remain.
 
+**As built**, in [`docs/upstream/emf-editor-template-hooks/`](../upstream/emf-editor-template-hooks/ISSUE.md):
+- `ISSUE.md`, a ready-to-file body;
+- `editor-template-hooks.patch` against EMF master: fifteen added lines and two changed ones;
+- `example/`, the include files that make this repository's editor with the hooks and no template copy.
+
+The hooks are not phase 3's hook lines verbatim, since a patch to EMF may change EMF's own lines and a copy here may
+not:
+- **The command stack** is named once, in `_CommandStack`, and an insert changes it. That covers both constructions,
+  plain and live-validation, with one hook where phase 3 needed two overrides.
+- **The reflective factory and its import** have separate overrides. A first draft took the import from the import
+  manager inside the factory's override. The byte check refused it: computed imports land in their own block, after
+  the template's literal ones, so everyone's output would have changed.
+- **`isDirty` and `doSave`** get inserts at the start of their bodies. **`isSaveAsAllowed`** gets an override of the
+  whole method, comment included.
+- **Members inserts** go at the end of the editor and of the contributor, where phase 3 placed `isVellumModel` after
+  `isDirty`.
+- **No manifest hook.** EMF's `editorPluginVariables` already adds editor bundles, re-exported. That was measured.
+
+**Checked**, by `TheProposedUpstreamHooksTest` in `repository-rcp/emf-codegen`. It applies the patch strictly to
+EMF 2.43's templates, compiles them and generates through them:
+- **Neutral:** with no include file, the editor plug-in is EMF's byte for byte, with and without live validation.
+- **Sufficient:** with only `example/`, it is the sample's editor and contributor, member for member. With live
+  validation, the cancelling subclass extends `VellumCommandStack`.
+
+Five breakages were each caught by the check meant for them:
+- a changed default in the patch;
+- a missing example include;
+- the missing import override;
+- a context line that no longer matches;
+- the live construction left on `BasicCommandStack`.
+
+**Filing it is yours.** It goes to EMF's issue tracker under your name, like the `EcoreEList` report.
+
 ## Order, and what each step depends on
 
 ```
 0 ─ 1 contract ─ 2 sample by hand ─ 3 templates ─ 4 headless run* ─ 5 regenerate ─ 6 docs
                                              └──── 7 upstream (independent)
-  (0 to 6 done)
+  (0 to 6 done; 7 drafted, not filed)
 * step 4.4 is in Cambium, on a branch this repository vendors until Cambium merges it
 ```
 
