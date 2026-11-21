@@ -40746,3 +40746,88 @@ editor on a `vellum:` model still allows it, until the editor itself answers `is
 Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 18 ledger entries ago.
+
+## 2026-11-21 — A Vellum-aware generated editor, phases 1 to 3: the contract, the sample, the templates
+
+Asked for as "implement phases 1 through 3" of `vellum-aware-generated-editor.md`. Commits: `b73a7f50` (the
+contract and the hand-edited sample), `ddd93cca` (the templates), `65713506` (the note), `69dcd199` (the
+published-API baseline for `VellumUris`), and `711975a2` (a fix to the contract test, below).
+
+**Phase 1 predicted its own failures, and the prediction held.** Against the editor as it was, the contract reported
+exactly items 4 (dirty after an edit) and 5 (Save As allowed), the two phase 2 then fixed. Each of items 1 to 5 was
+then falsified by breaking its hand edit, and each was reported by name.
+
+**The plan's open question has an answer: headless, EMF never compiles a genmodel's templates.** `JETEmitter`
+compiles a template only when `EMFPlugin.IS_ECLIPSE_RUNNING`, and otherwise loads EMF's own precompiled class
+without a word. A `templateDirectory` pointing at templates with a deliberate marker generated EMF's editor
+unchanged, through the codegen plugin, with no include applied. So precompiled classes are the only headless route,
+and that is what phase 3 builds: `TemplateCompiler` runs `JETCompiler`, the Java is committed, and
+`VellumGeneratorAdapterFactory`'s two adapters name it in place of EMF's three classes.
+
+**`JETCompiler` itself needed one workaround headless.** It validates the `jet` directive's package and class
+through JDT, and JDT checks each name against the Eclipse workspace, which throws "Workspace is already closed or not
+ready yet". Two other routes were tried first and failed: an older JDT (the jars split differently and would not
+load), and leaving `core.resources` off the classpath (JDT's DOM needs its classes). The compiler now withholds the
+two attributes from the directive and sets them on the skeleton after parsing.
+
+**The baseline before any hook.** The copies, compiled unmodified, generated the EXTLibrary editor plug-in
+byte-identical to EMF's own classes, every file. A marker added to each of the three copies then showed in exactly
+the three files those templates generate, so the adapters were demonstrably running the Vellum classes and not EMF's.
+
+**With the hooks.** Eleven include files hold all the Vellum code; the copies differ from EMF 2.43 only by include,
+`<%@ start%>` and `<%@ end%>` lines. Switched on, the output equals the sample's hand-edited `EXTLibraryEditor` and
+`EXTLibraryActionBarContributor` member for member (with comments set aside and members compared as a set, since
+JMerge keeps a hand-added member where it was added), and its `MANIFEST.MF` byte for byte. The first switch-on
+diff kept EMF's unused `ReflectiveItemProviderAdapterFactory` import, which the hand edit does not have; an
+eleventh hook around the import line removed it.
+
+| Injection | Broke |
+|---|---|
+| an EMF line in `Editor.javajet` edited | `TheEditorTemplatesAreEmfsPlusHooksTest.eachCopyIsItsOriginalOnceTheHooksAreTakenOut` |
+| a non-hook line added to `ActionBarContributor.javajet` | the same |
+| an include file no hook names | `…everyIncludeFileIsNamedByAHookAndEveryHookNamesOne` |
+| a recorded upstream hash altered | the drift test above, and `TheRecordedUpstreamIsTheEmfOnTheClasspathTest` |
+| Save As allowed with the switch on | `TheSwitchOnGeneratesTheSampleEditorTest.theEditorIsTheSamplesHandEditedOne` |
+| no `createUndoAction` | the same |
+| the `doSave` insert emptied | the same |
+| `com.vellum.emf.ui` dropped from the manifest | `…theManifestIsTheSamplesByteForByte` |
+| the live-validation subclass left on `BasicCommandStack` | `LiveValidationKeepsItsCancellingStackTest.switchedOnTheCancellingSubclassExtendsTheVellumStack` |
+| the switch on for any annotation value | `…anotherValueOfTheSwitchLeavesItOff` |
+| an include edited without recompiling | `TheCompiledTemplatesAreFreshTest` |
+
+Each injection broke the test named and no other. Each was recompiled first where it touched an include, so that
+freshness could not be what failed.
+
+**The first workbench gate failed three tiers, and neither cause was the templates.**
+- The bytecode-scan tier refused because `repository-rcp/emf-codegen` held classes older than its sources. That
+  was this session's own doing: the falsification round restored the compiled-template Java from `HEAD`, which moves
+  mtimes, after the module's last compile. The scans glob every module with compiled output, a standalone tool
+  included, which is the guard doing its job. Rebuilding the module cleared it.
+- `TheGeneratedEditorKeepsTheVellumContractTest`, green on its own, failed in both full-suite runs on item 6, "it
+  does not offer its tree through IViewerProvider". A generated editor names its current viewer when its tree takes
+  focus. A widget takes focus only in the active shell, and an earlier test leaves the workbench window inactive.
+  The test asked from inside the runnable that opened the editor, before any focus event could arrive, so it was
+  measuring the suite's window state. It now activates the shell and the editor, lets the queued events run, and
+  then asks. What item 6 asserts did not change. That is also why a contract that passed under `-Dtest` went
+  unnoticed until the full suite ran it.
+
+**Gates.**
+- `mvn -o install -DskipTests`: passed.
+- The integration module: **1,529 tests, 59 skipped**, with one failure: the published-API baseline. Its diff was
+  exactly `VellumUris`'s three lines, re-baselined in `69dcd199`.
+- rcp-resolve **5 of 5** at `711975a2`: the workbench suite at **210** in both runs (6 skipped in the
+  structured-spaces-off run), up from 209 by the contract test.
+- The codegen module (`mvn -f repository-rcp/emf-codegen/pom.xml verify`): **8 tests**, offline, with the platform
+  and JDT version ranges pinned.
+
+**What this cannot say.**
+- Nothing here regenerated the sample's bundles. Phase 3 compares the templates' output with them; writing that
+  output into them in place, through JMerge, is phase 4, and it needs a parameter in `emf-codegen-maven-plugin`,
+  which lives outside this repository.
+- The live-validation branch is checked as generated text only. No live-validation editor was compiled or opened, so
+  the contract has not run against one.
+- The templates were checked on one genmodel, with its decoration varied. The RAP and GWT branches of
+  `Editor.javajet` are kept as EMF wrote them, but nothing generated them.
+- Nothing ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 19 ledger entries ago.
