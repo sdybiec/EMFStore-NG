@@ -40987,3 +40987,27 @@ them so, and the shadowing hazard returns with Cambium's next change. Nothing wa
 the commit both sides name is the one already checked.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 23 ledger entries ago.
+
+## 2026-11-21 — The full sweep, after the Vellum-aware editor work
+
+Asked for as "run the full sweep to confirm everything", at `0dfca1e2`, after phases 1 to 7 of
+`vellum-aware-generated-editor.md` and Cambium's fast-forward.
+
+**Provisioning.** `HEAD` matched the remote. `toolchains.xml` and Playwright were in place, and `staleArtifacts`
+printed `[]` before and after `mvn -o install -DskipTests`. Postgres was down on arrival with a stale pid file;
+`pg_ctlcluster 16 main start` brought it up, and the `vellum` role answered. `--list` then said **55 checks across 6
+workflows, 0 skipped**.
+
+**Result: all 55 pass.** The sweep's own logs, under `/tmp/vellum-tiers-xA3pyV`, give:
+- the workbench suite at **210** in both rcp-resolve runs (6 skipped in the structured-spaces-off run);
+- the supply-chain `verify` with the integration module at **1,529 tests, 59 skipped**.
+
+**Outside the sweep, run after it.** `repository-rcp/emf-codegen` is on demand and in no workflow. Its
+`clean verify` passed **13 tests**: the template checks, the regeneration of the sample, and the proposal to EMF. It
+was run after the sweep, not beside it, because the workbench scans glob that module's compiled output. Cambium's
+core reactor was not rerun; it is unchanged since its green run before `da9eea66` was pushed.
+
+**What this cannot say.** Nothing ran on Windows. The torture tiers are not part of `--all` and were not run. The EMF
+proposal is still unfiled.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 24 ledger entries ago.
