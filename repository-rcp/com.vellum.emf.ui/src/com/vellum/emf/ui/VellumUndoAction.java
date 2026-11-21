@@ -41,7 +41,8 @@ import org.eclipse.emf.edit.ui.action.UndoAction;
  * That is EMF's own hook, and it reaches the workbench's global Edit &gt; Undo, its keybinding and any toolbar
  * item in one move, because the contributor retargets {@code ActionFactory.UNDO} to whatever it returns. Both of
  * this repository's editors do exactly that and nothing else: {@code ReflectiveModelEditorActionBarContributor}
- * in the workbench, and the generated {@code EXTLibraryActionBarContributor} under an {@code @generated NOT}.
+ * in the workbench, and the generated {@code EXTLibraryActionBarContributor}, which the Vellum editor templates
+ * generate that way ({@code repository-rcp/emf-codegen}).
  *
  * <p>It sits in {@code com.vellum.emf.ui} rather than in the workbench because of what a consumer would
  * otherwise have to take with it. This began in {@code com.vellum.workbench.emf}, whose only exported package is

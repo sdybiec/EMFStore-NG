@@ -29,6 +29,10 @@ import org.eclipse.emf.ecore.xmi.impl.EcoreResourceFactoryImpl;
 /**
  * Generates the EXTLibrary editor plug-in headlessly, the way {@code emf-codegen-maven-plugin} does, into a fresh
  * directory, and reads back what was written.
+ *
+ * <p>The sample genmodel carries the Vellum switch, since the sample is generated with it on. Every generation here
+ * starts from the switch <em>off</em>, by removing it, and {@code configure} turns it back on where a test wants it,
+ * so "off" in a test name means off whatever the genmodel says.
  */
 final class EditorGeneration {
 
@@ -96,6 +100,7 @@ final class EditorGeneration {
         genModel.reconcile();
         genModel.setCanGenerate(true);
         genModel.setEditorDirectory("/" + OUT_PROJECT + "/src");
+        genModel.getGenAnnotations().removeIf(a -> VellumEditorTemplates.ANNOTATION_SOURCE.equals(a.getSource()));
         configure.accept(genModel);
 
         Generator generator = new Generator();

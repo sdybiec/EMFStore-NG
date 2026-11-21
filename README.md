@@ -79,42 +79,25 @@ and tests the whole product in one command — and the browser tier is npm, outs
 ### One out-of-reactor dependency
 
 Everything the reactor needs resolves from Maven Central except one build-time plugin, which lives in the
-sibling **Cambium** repo. The reactor pins a `-SNAPSHOT` of it, and snapshots are not published anywhere
-public, so it has to be built locally:
+sibling **Cambium** repo and is published nowhere public:
 
 ```
-com.humanfactor.emf:emf-codegen-maven-plugin:4.2.0-SNAPSHOT
+com.humanfactor.emf:emf-codegen-maven-plugin:4.2.3-SNAPSHOT
 ```
+
+It is **vendored**, in [`third-party/m2`](third-party/m2/README.md), a local-repository tail that
+`.mvn/maven.config` wires in, so a clean machine builds offline with nothing to install. The copy is Cambium's
+`claude/emf-codegen-adapter-factories` branch at `da9eea66`, which adds the `generatorAdapterFactories` parameter
+`repository-rcp/emf-codegen` regenerates the Vellum-aware editor through. `VendoredPluginTest` pins its hashes.
 
 The three EMF sample tiers — `vellum-sdk-emf-sample-model`, `-edit`, `-editor` — run it to regenerate the
-Extended Library sources from `extlibrary.genmodel` ([`emf-goldenpaths-sample.md`](docs/design/emf-goldenpaths-sample.md)),
-so on a machine that has never built it a full `mvn test` stops there with
-`Could not find artifact com.humanfactor.emf:emf-codegen-maven-plugin:jar:4.2.0-SNAPSHOT`. Build and install
-it once:
+Extended Library sources from `extlibrary.genmodel` ([`emf-goldenpaths-sample.md`](docs/design/emf-goldenpaths-sample.md)).
+`tools/setup.sh` and the web session's start hook both leave it alone when the vendored copy is present, because
+`~/.m2` is searched before the tail: an install from Cambium's default branch would shadow the pinned build with
+one that may lack that parameter, and Maven only *warns* about an unknown parameter.
 
-```bash
-tools/setup.sh                               # does exactly this, if ~/.m2 does not already have it
-```
-
-or by hand:
-
-```bash
-git clone https://github.com/sdybiec/EMF-Model-Evolution.git
-mvn -f EMF-Model-Evolution/pom.xml -pl emf-codegen-maven-plugin -am install -DskipTests
-```
-
-That installs the plugin and its parent into `~/.m2` and the reactor builds from then on. It is **per machine,
-not per checkout** — a fresh CI runner or container starts with a cold `~/.m2` and needs it again, which is the
-usual reason a build that worked yesterday fails here today. In Claude Code on the web this is automatic:
-[`.claude/hooks/session-start.sh`](.claude/hooks/session-start.sh) runs it, and the browser-tier installs
-below, in the background as the session starts. It takes about two minutes on a cold container, so a build
-started in the first moments of a session can still hit the error above — re-run it once the hook reports
-finished.
-
-The two sides agree today without any coordination step: the three sample-tier poms name `4.2.0-SNAPSHOT`,
-and Cambium's `release.version` is `4.2.0`, so its default build produces exactly that. They can drift — if
-Cambium bumps, the clone above stops satisfying this reactor, and the fix is to bump the `<version>` in the
-three sample-tier poms rather than to edit anything in Cambium.
+To move to a newer Cambium build, follow [`third-party/m2/README.md`](third-party/m2/README.md): rebuild, copy,
+re-pin, and bump the `<version>` in the three sample-tier poms and `repository-rcp/emf-codegen`.
 
 Only working on the server, client or tests? Their dependency closure excludes the sample tiers, so this is not
 needed at all:

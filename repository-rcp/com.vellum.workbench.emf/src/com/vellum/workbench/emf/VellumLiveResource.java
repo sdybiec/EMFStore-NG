@@ -156,9 +156,9 @@ public final class VellumLiveResource extends XMIResourceImpl {
      * than coarse, it is the artifact that syncs, and nothing can detect when it has gone wrong.
      *
      * <p>The opt-in is the editor author's and it is small. {@code ReflectiveModelEditor} passes the stack when it
-     * constructs its domain; the sample Extended Library editor takes an {@code @generated NOT} on
-     * {@code initializeEditingDomain}, preserved by JMerge across regeneration — a hand edit inside generated code
-     * and a bundle dependency, both taken deliberately, and both demonstrated so a third party can copy them. See
+     * constructs its domain; the sample Extended Library editor generates it, from the Vellum editor templates the
+     * genmodel switches on — generated code and a bundle dependency, both taken deliberately, and both demonstrated
+     * so a third party can copy them (or hand-write the same as an {@code @generated NOT}). See
      * {@code GeneratedEditorCommandStackTest}.
      */
     public void bindCommandStack(String editorId, CommandStack stack) {

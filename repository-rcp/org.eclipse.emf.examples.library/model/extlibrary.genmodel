@@ -7,6 +7,9 @@
     nonNLSMarkers="true" testsDirectory="" booleanFlagsField="eFlags" booleanFlagsReservedBits="8"
     importerID="org.eclipse.emf.importer.ecore" containmentProxies="true" complianceLevel="21.0"
     language="en">
+  <genAnnotations source="http://humanfactor.com/vellum/codegen">
+    <details key="editor" value="vellum"/>
+  </genAnnotations>
   <foreignModel>extlibrary.ecore</foreignModel>
   <genPackages prefix="EXTLibrary" basePackage="org.eclipse.emf.examples" disposableProviderFactory="true"
       contentTypeIdentifier="extendedLibrary" ecorePackage="extlibrary.ecore#/">

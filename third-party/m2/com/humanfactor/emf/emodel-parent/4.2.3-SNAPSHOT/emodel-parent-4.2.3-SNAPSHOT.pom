@@ -4,7 +4,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>com.humanfactor.emf</groupId>
   <artifactId>emodel-parent</artifactId>
-  <version>4.2.0-SNAPSHOT</version>
+  <version>4.2.3-SNAPSHOT</version>
   <packaging>pom</packaging>
   <name>EModel Framework (parent)</name>
   <description>Extensible framework for upgrading EMF model instances across Ecore model evolution.</description>
@@ -39,24 +39,26 @@
     <publish.releases.url>https://s01.oss.sonatype.org/service/local/staging/deploy/maven2/</publish.releases.url>
     <osgi.core.version>8.0.0</osgi.core.version>
     <publish.snapshots.id>ossrh</publish.snapshots.id>
-    <publish.snapshots.url>https://s01.oss.sonatype.org/content/repositories/snapshots/</publish.snapshots.url>
-    <emf.ecore.version>2.40.0</emf.ecore.version>
     <publish.releases.id>ossrh</publish.releases.id>
-    <emf.codegen.version>2.27.0</emf.codegen.version>
-    <revision>${release.version}-SNAPSHOT</revision>
-    <osgi.symbolic.name>unset</osgi.symbolic.name>
-    <felix.bundle.plugin.version>5.1.9</felix.bundle.plugin.version>
-    <release.version>4.2.0</release.version>
+    <release.version>4.2.3</release.version>
     <eclipse.resources.version>3.22.0</eclipse.resources.version>
     <slf4j.version>2.0.16</slf4j.version>
-    <emf.common.version>2.43.0</emf.common.version>
-    <emf.codegen.ecore.version>2.43.0</emf.codegen.ecore.version>
-    <skip.osgi.source>true</skip.osgi.source>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <emf.compare.version>3.5.3</emf.compare.version>
     <junit.version>5.10.2</junit.version>
     <emf.xmi.version>2.39.0</emf.xmi.version>
     <emf.ecore.change.version>2.17.0</emf.ecore.change.version>
+    <publish.snapshots.url>https://s01.oss.sonatype.org/content/repositories/snapshots/</publish.snapshots.url>
+    <emf.ecore.version>2.40.0</emf.ecore.version>
+    <emf.codegen.version>2.27.0</emf.codegen.version>
+    <revision>${release.version}-SNAPSHOT</revision>
+    <osgi.symbolic.name>unset</osgi.symbolic.name>
+    <felix.bundle.plugin.version>5.1.9</felix.bundle.plugin.version>
+    <emf.common.version>2.43.0</emf.common.version>
+    <emf.codegen.ecore.version>2.43.0</emf.codegen.ecore.version>
+    <skip.osgi.source>true</skip.osgi.source>
+    <emf.ecore.edit.version>2.15.0</emf.ecore.edit.version>
+    <emf.edit.version>2.23.0</emf.edit.version>
   </properties>
   <dependencyManagement>
     <dependencies>
@@ -89,6 +91,16 @@
         <groupId>org.eclipse.emf</groupId>
         <artifactId>org.eclipse.emf.codegen.ecore</artifactId>
         <version>${emf.codegen.ecore.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.eclipse.emf</groupId>
+        <artifactId>org.eclipse.emf.edit</artifactId>
+        <version>${emf.edit.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.eclipse.emf</groupId>
+        <artifactId>org.eclipse.emf.ecore.edit</artifactId>
+        <version>${emf.ecore.edit.version}</version>
       </dependency>
       <dependency>
         <groupId>org.eclipse.platform</groupId>
@@ -337,6 +349,15 @@
       </build>
     </profile>
     <profile>
+      <id>github-packages</id>
+      <properties>
+        <publish.releases.url>https://maven.pkg.github.com/sdybiec/EMF-Model-Evolution</publish.releases.url>
+        <publish.snapshots.id>github</publish.snapshots.id>
+        <publish.snapshots.url>https://maven.pkg.github.com/sdybiec/EMF-Model-Evolution</publish.snapshots.url>
+        <publish.releases.id>github</publish.releases.id>
+      </properties>
+    </profile>
+    <profile>
       <id>release</id>
       <properties>
         <revision>${release.version}</revision>
@@ -369,7 +390,9 @@
                     <replaceregexp file="${project.basedir}/releng/pom.xml" match="&lt;release.version>\d+\.\d+\.\d+&lt;/release.version>" replace="&lt;release.version>${newversion}&lt;/release.version>" />
                     <replaceregexp file="${project.basedir}/releng/com.humanfactor.emf.emodel.feature/feature.xml" match="version=&quot;(?!0\.0\.0&quot;)\d+\.\d+\.\d+&quot;" replace="version=&quot;${newversion}&quot;" />
                     <replaceregexp file="${project.basedir}/releng/com.humanfactor.emf.emodel.runtime.feature/feature.xml" match="version=&quot;(?!0\.0\.0&quot;)\d+\.\d+\.\d+&quot;" replace="version=&quot;${newversion}&quot;" />
-                    <replaceregexp file="${project.basedir}/releng/self-hosting/cambium-maven.target" flags="gs" match="(&lt;groupId>com\.humanfactor\.emf&lt;/groupId>\s*&lt;artifactId>[^&lt;]*&lt;/artifactId>\s*&lt;version>)[^&lt;]*(&lt;/version>)" replace="\1${newversion}\2" />
+                    <replaceregexp flags="gs" match="(&lt;groupId>com\.humanfactor\.emf&lt;/groupId>\s*&lt;artifactId>[^&lt;]*&lt;/artifactId>\s*&lt;version>)[^&lt;]*(&lt;/version>)" replace="\1${newversion}\2">
+                      <fileset includes="*.target" dir="${project.basedir}/releng/self-hosting" />
+                    </replaceregexp>
                     <echo message="Done. Review 'git diff', then commit + tag v${newversion} and build with -Prelease." />
                   </target>
                 </configuration>

@@ -161,11 +161,12 @@ public class EXTLibraryActionBarContributor
 	}
 
 	/**
-	 * Returns Vellum's Undo action, so Edit &gt; Undo says which of three things the undo will do.
+	 * Returns Vellum's Undo action, which says which of its three outcomes an undo will have.
 	 * <!-- begin-user-doc -->
-	 * <p>The second of the two hand edits this sample carries, and the smaller one. {@code initializeEditingDomain}
-	 * below builds a {@code VellumCommandStack}, which is what lets Vellum record the user's commands at all and is
-	 * mandatory. This one is optional and is the visible half: an undo on a versioned model either removes the
+	 * <p>Vellum-aware, generated with the Vellum editor templates, switched on in {@code extlibrary.genmodel} (see
+	 * {@code vellum-aware-generated-editor.md}). The editor's
+	 * {@code initializeEditingDomain} builds a {@code VellumCommandStack}, which is what lets Vellum record the user's
+	 * commands at all and is mandatory. This one is optional and is the visible half: an undo on a versioned model either removes the
 	 * command's entry from the pending changes, or — if that entry was already committed, or a non-command edit
 	 * landed on top of it — records a reversing edit instead, and in the last case discards the undo history too.
 	 * EMF's {@code UndoAction} is enabled from {@code CommandStack.canUndo()}, which knows nothing about any of
@@ -177,7 +178,7 @@ public class EXTLibraryActionBarContributor
 	 * {@code com.vellum.emf.ui}, a bundle that requires neither the Vellum workbench nor {@code org.eclipse.ui} —
 	 * so what this sample does here is exactly what any third-party editor can do.
 	 * <!-- end-user-doc -->
-	 * @generated NOT
+	 * @generated
 	 */
 	@Override
 	protected UndoAction createUndoAction() {

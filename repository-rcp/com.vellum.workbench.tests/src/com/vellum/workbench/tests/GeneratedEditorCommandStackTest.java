@@ -41,15 +41,15 @@ import org.junit.Test;
  *
  * <p>So the same product had two editors recording the same edits two different ways: {@code ReflectiveModelEditor}
  * builds its own domain and got a {@link VellumCommandStack}, and the generated editor did not. Closing it
- * needed the generated editor to construct our stack, which means a hand edit inside generated code — an
- * {@code @generated NOT} on {@code initializeEditingDomain}, preserved by JMerge across regeneration (the same
- * mechanism the model bundle's {@code getBooks} already relies on) — and a bundle dependency the sample did not have.
- * Both are taken deliberately, and this test is what says so.
+ * needed the generated editor to construct our stack — first as a hand edit inside generated code, an
+ * {@code @generated NOT} on {@code initializeEditingDomain} that JMerge preserved, and now generated: the Vellum
+ * editor templates ({@code repository-rcp/emf-codegen}) emit it when the genmodel switches them on — and a bundle
+ * dependency the sample did not have. Both are taken deliberately, and this test is what says so.
  *
  * <h2>Why the type assertion is not enough on its own</h2>
  * It would pass on any subclass, and the point is the behaviour, so the test also runs a command that runs another
  * command through the stack and requires the pair to arrive as <b>one</b> entry. Against a plain stack that produces
- * two, split through the middle of the user's action. Reverting the {@code @generated NOT} leaves an editor that
+ * two, split through the middle of the user's action. Generating the editor without the switch leaves one that
  * still compiles, opens and records — the failure is silent everywhere else.
  *
  * <p>This is now the only supported shape, not the better of two: an editor that has not adopted the stack is

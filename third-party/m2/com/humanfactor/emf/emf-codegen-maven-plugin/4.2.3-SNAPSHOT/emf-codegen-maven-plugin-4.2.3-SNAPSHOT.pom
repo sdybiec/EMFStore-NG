@@ -5,10 +5,10 @@
   <parent>
     <groupId>com.humanfactor.emf</groupId>
     <artifactId>emodel-parent</artifactId>
-    <version>4.2.0-SNAPSHOT</version>
+    <version>4.2.3-SNAPSHOT</version>
   </parent>
   <artifactId>emf-codegen-maven-plugin</artifactId>
-  <version>4.2.0-SNAPSHOT</version>
+  <version>4.2.3-SNAPSHOT</version>
   <packaging>maven-plugin</packaging>
   <name>EMF Codegen Maven Plugin</name>
   <description>Runs the EMF code generator (JMerge-aware) from a .genmodel during a

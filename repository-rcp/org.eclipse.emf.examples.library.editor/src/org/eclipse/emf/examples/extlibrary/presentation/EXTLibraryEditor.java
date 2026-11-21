@@ -704,8 +704,10 @@ public class EXTLibraryEditor
 	/**
 	 * This sets up the editing domain for the model editor.
 	 * <!-- begin-user-doc -->
-	 * <p>Hand edit, preserved by JMerge: the command stack is a {@link VellumCommandStack} rather than a
-	 * plain {@code BasicCommandStack}. Everything else is as generated.
+	 * <p>Vellum-aware, generated with the Vellum editor templates, switched on in {@code extlibrary.genmodel} (see
+	 * {@code vellum-aware-generated-editor.md}): the command stack is a
+	 * {@link VellumCommandStack} rather than a plain {@code BasicCommandStack}, and reflective item providers come from
+	 * {@link VellumReflectiveItemProviderAdapterFactory}.
 	 *
 	 * <h2>Why this cannot be done from outside</h2>
 	 * A generated editor builds its stack here and exposes no setter, so a tool can listen to it but never replace
@@ -723,7 +725,7 @@ public class EXTLibraryEditor
 	 * takes to use Vellum at all: an editor without it is refused the model rather than served a change package
 	 * that is quietly wrong, because the flaws above are undetectable at runtime and the package is what syncs.
 	 * <!-- end-user-doc -->
-	 * @generated NOT
+	 * @generated
 	 */
 	protected void initializeEditingDomain() {
 		// Create an adapter factory that yields item providers.
@@ -1500,12 +1502,14 @@ public class EXTLibraryEditor
 	/**
 	 * This is for implementing {@link IEditorPart} and simply tests the command stack.
 	 * <!-- begin-user-doc -->
-	 * <p>Hand edit, preserved by JMerge: never dirty on a Vellum model ({@link #isVellumModel()}). Its edits are
+	 * <p>Vellum-aware, generated with the Vellum editor templates, switched on in {@code extlibrary.genmodel} (see
+	 * {@code vellum-aware-generated-editor.md}): never dirty on a Vellum model
+	 * ({@link #isVellumModel()}). Its edits are
 	 * recorded as they are made, so there is nothing to save, and a save prompt on close would mislead: closing
 	 * without saving discards nothing. The Vellum Workbench used to answer this from outside, by marking the stack
 	 * saved after every command; an editor that answers it itself is right in any host.
 	 * <!-- end-user-doc -->
-	 * @generated NOT
+	 * @generated
 	 */
 	@Override
 	public boolean isDirty() {
@@ -1516,12 +1520,14 @@ public class EXTLibraryEditor
 	}
 
 	/**
-	 * Whether this editor shows a Vellum model: its input's URI has the {@code vellum:} scheme.
+	 * Whether this editor shows a Vellum model: its input's URI has the <code>vellum:</code> scheme.
+	 * A Vellum model has no file, and its edits are recorded as they are made, so there is nothing to save.
 	 * <!-- begin-user-doc -->
-	 * <p>Hand edit: what the save methods ask. Through {@link VellumUris}, which needs nothing from the Vellum
-	 * workbench, so this editor can answer in any host.
+	 * <p>Vellum-aware, generated with the Vellum editor templates, switched on in {@code extlibrary.genmodel} (see
+	 * {@code vellum-aware-generated-editor.md}): what the save methods ask.
+	 * Through {@link VellumUris}, which needs nothing from the Vellum workbench, so this editor can answer in any host.
 	 * <!-- end-user-doc -->
-	 * @generated NOT
+	 * @generated
 	 */
 	protected boolean isVellumModel() {
 		return VellumUris.isVellum(EditUIUtil.getURI(getEditorInput()));
@@ -1530,10 +1536,11 @@ public class EXTLibraryEditor
 	/**
 	 * This is for implementing {@link IEditorPart} and simply saves the model file.
 	 * <!-- begin-user-doc -->
-	 * <p>Hand edit, preserved by JMerge: on a Vellum model there is no file and nothing unsaved, so a save only says so
-	 * to the command stack. Everything else is as generated.
+	 * <p>Vellum-aware, generated with the Vellum editor templates, switched on in {@code extlibrary.genmodel} (see
+	 * {@code vellum-aware-generated-editor.md}): on a Vellum model there is
+	 * no file and nothing unsaved, so a save only says so to the command stack.
 	 * <!-- end-user-doc -->
-	 * @generated NOT
+	 * @generated
 	 */
 	@Override
 	public void doSave(IProgressMonitor progressMonitor) {
@@ -1622,12 +1629,14 @@ public class EXTLibraryEditor
 	}
 
 	/**
-	 * This always returns true because it is not currently supported.
+	 * This returns false on a Vellum model, whose resource is the project's live model and not a file, and true otherwise.
 	 * <!-- begin-user-doc -->
-	 * <p>Hand edit, preserved by JMerge: not on a Vellum model. {@link #doSaveAs()} re-points the first resource at a
-	 * file and saves it there, and on a Vellum model that resource is the project's live model.
+	 * <p>Vellum-aware, generated with the Vellum editor templates, switched on in {@code extlibrary.genmodel} (see
+	 * {@code vellum-aware-generated-editor.md}): not on a Vellum model.
+	 * {@link #doSaveAs()} re-points the first resource at a file and saves it there, and on a Vellum model that
+	 * resource is the project's live model.
 	 * <!-- end-user-doc -->
-	 * @generated NOT
+	 * @generated
 	 */
 	@Override
 	public boolean isSaveAsAllowed() {

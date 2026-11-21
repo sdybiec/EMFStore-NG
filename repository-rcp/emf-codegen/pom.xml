@@ -13,16 +13,22 @@
        (com.humanfactor.emf, from the EMF-Model-Evolution project) — instead of a hand-rolled EMF Generator harness, so
        there is one code generator across the whole repo. Run it with:
 
-         mvn -f repository-rcp/emf-codegen/pom.xml -Pemf-regen generate-sources
+         mvn -f repository-rcp/emf-codegen/pom.xml -Pemf-regen process-classes
+
+       It generates through this module's VellumGeneratorAdapterFactory (the plugin's generatorAdapterFactories, from
+       this module's own classes through generatorClasspath, hence process-classes), so the editor comes from the
+       Vellum editor templates in templates/. extlibrary.genmodel turns them on, and the editor's Vellum code
+       (VellumCommandStack, VellumReflectiveItemProviderAdapterFactory, the save methods, VellumUndoAction) is
+       @generated: the templates own it. The model and edit tiers are EMF's own, since the factory changes only the
+       editor's three templates.
 
        What it regenerates, and what it leaves alone:
          * JAVA sources are regenerated IN PLACE into each bundle's src/ (projectTypes=MODEL,EDIT,EDITOR pointed at the
            three sibling bundles). Generating in place is what lets JMerge preserve the @generated NOT hand edits —
            the classic example's own (Writer.getName/setName and Library.getStock/getBooks, the stock<->books subset
-           sync) and ours (EXTLibraryEditor.initializeEditingDomain, which builds a VellumCommandStack so the
-           generated editor announces one command boundary per user action) — exactly as the in-place sample-model
-           tier does. A clean/staging output would revert them to plain generated bodies. Verified by regenerating
-           and diffing: the run leaves all of them untouched, imports included.
+           sync) — exactly as the in-place sample-model tier does. A clean/staging output would revert them to plain
+           generated bodies. Verified by regenerating and diffing: the run leaves all of them untouched, imports
+           included.
          * The plugin also emits OSGi descriptors (plugin.xml, plugin.properties, build.properties, MANIFEST.MF, icons)
            flattened into the output dir; those are NOT the bundle-root layout OSGi needs, and the bundles already carry
            correct, committed descriptors at their roots (MANIFEST.MF and plugin.xml are byte-identical to what the
@@ -141,7 +147,7 @@
       </build>
     </profile>
     <!-- Opt-in regeneration. Ordinary builds (and this module never being in a reactor) do nothing; only an explicit
-         `-Pemf-regen generate-sources` rewrites the bundles' Java. -->
+         `-Pemf-regen process-classes` rewrites the bundles' Java. -->
     <profile>
       <id>emf-regen</id>
       <build>
@@ -149,7 +155,7 @@
           <plugin>
             <groupId>com.humanfactor.emf</groupId>
             <artifactId>emf-codegen-maven-plugin</artifactId>
-            <version>4.2.0-SNAPSHOT</version>
+            <version>4.2.3-SNAPSHOT</version>
             <!-- Pin the code generator to codegen.ecore 2.43 (the EMF 2.43 release train the reactor's Maven pins
                  now name, and the EMF era of the Eclipse 2025-09 target the workbench runs against), overriding the
                  plugin's default 2.35 so the emitted code stays idiomatic to the EMF the workbench actually compiles
@@ -182,7 +188,8 @@
             <executions>
               <execution>
                 <id>regenerate-extlibrary-bundles</id>
-                <phase>generate-sources</phase>
+                <!-- process-classes, so this module's factory and compiled templates exist to be loaded. -->
+                <phase>process-classes</phase>
                 <goals>
                   <goal>generate</goal>
                 </goals>
@@ -195,6 +202,12 @@
                   <editOutputDirectory>${extlib.edit.src}</editOutputDirectory>
                   <editorOutputDirectory>${extlib.editor.src}</editorOutputDirectory>
                   <addCompileSourceRoot>false</addCompileSourceRoot>
+                  <generatorAdapterFactories>
+                    <factory>com.vellum.codegen.VellumGeneratorAdapterFactory</factory>
+                  </generatorAdapterFactories>
+                  <generatorClasspath>
+                    <element>${project.build.outputDirectory}</element>
+                  </generatorClasspath>
                 </configuration>
               </execution>
             </executions>
@@ -208,8 +221,8 @@
               <execution>
                 <id>strip-stray-descriptors-from-src</id>
                 <!-- Same phase as generation; declared after the codegen plugin so it runs second, pruning the stray
-                     descriptor copies a single `-Pemf-regen generate-sources` invocation just produced. -->
-                <phase>generate-sources</phase>
+                     descriptor copies a single `-Pemf-regen process-classes` invocation just produced. -->
+                <phase>process-classes</phase>
                 <goals>
                   <goal>clean</goal>
                 </goals>

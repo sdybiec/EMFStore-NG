@@ -45,12 +45,12 @@ class VendoredPluginTest {
      * procedure, which ends in re-pinning these.
      */
     private static final Map<String, String> EXPECTED = new LinkedHashMap<>(Map.of(
-            "emf-codegen-maven-plugin/4.2.0-SNAPSHOT/emf-codegen-maven-plugin-4.2.0-SNAPSHOT.jar",
-            "f0e66f3c551f667db8de2a7abd0c3420c033b1729c1be6dc2e8abdef599dd580",
-            "emf-codegen-maven-plugin/4.2.0-SNAPSHOT/emf-codegen-maven-plugin-4.2.0-SNAPSHOT.pom",
-            "af7f82de82fc7fcf5198f500bbc168b75a0e1b74d20738e0513eae85056376cf",
-            "emodel-parent/4.2.0-SNAPSHOT/emodel-parent-4.2.0-SNAPSHOT.pom",
-            "210481a4dfee94206859d7aa4e3a2b0643209dc30664520a212277f866b096c0"));
+            "emf-codegen-maven-plugin/4.2.3-SNAPSHOT/emf-codegen-maven-plugin-4.2.3-SNAPSHOT.jar",
+            "4ef41ca22bca926af66e4cb3b198932ccbbc643022e49cb9a6746043587bd876",
+            "emf-codegen-maven-plugin/4.2.3-SNAPSHOT/emf-codegen-maven-plugin-4.2.3-SNAPSHOT.pom",
+            "b90e4baa3e8da6c84a20dbeacd0cd8c726c50df53624243ee3c4692d4b466b77",
+            "emodel-parent/4.2.3-SNAPSHOT/emodel-parent-4.2.3-SNAPSHOT.pom",
+            "f5ee35eb127f0d416be5a209e14c2a942bb1a476dba24e4b1e802708b7b05a61"));
 
     @Test
     void everyVendoredArtifactIsTheOneThatWasReviewed() {

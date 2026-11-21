@@ -74,8 +74,14 @@ if [ -z "$version" ]; then
 fi
 installed="$HOME/.m2/repository/com/humanfactor/emf/emf-codegen-maven-plugin/$version"
 
+vendored="third-party/m2/com/humanfactor/emf/emf-codegen-maven-plugin/$version"
+
 if [ "$plugin" = false ]; then
     say "emf-codegen-maven-plugin" "skipped (--no-plugin)"
+elif [ -d "$vendored" ]; then
+    # The pinned copy the build resolves through .mvn/maven.config. Installing Cambium's default branch into
+    # ~/.m2 would shadow it (~/.m2 is searched first) with a build that may lack what this repository needs.
+    say "emf-codegen-maven-plugin" "vendored in third-party/m2 ($version); nothing to install"
 elif [ -d "$installed" ]; then
     say "emf-codegen-maven-plugin" "already in ~/.m2 ($version)"
 elif ! command -v mvn >/dev/null 2>&1; then

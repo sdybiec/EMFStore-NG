@@ -155,8 +155,10 @@ Two lines, in two places, depending on where your editing domain comes from:
 
 - **Where you build the domain yourself** — one constructor argument. The workbench's reflective editor does
   exactly this.
-- **In a generated EMF editor** — an `@generated NOT` on `initializeEditingDomain`, which JMerge preserves across
-  regeneration. The Extended Library sample shows it.
+- **In a generated EMF editor** — generate it with the Vellum editor templates, which the genmodel switches on
+  ([`vellum-aware-generated-editor.md`](vellum-aware-generated-editor.md)). The Extended Library sample is
+  generated that way, `createUndoAction()` below included. Without the templates, it is an `@generated NOT` on
+  `initializeEditingDomain`, which JMerge preserves across regeneration.
 
 For the label, override `createUndoAction()` on your `EditingDomainActionBarContributor` to return a
 `VellumUndoAction`. That is EMF's own hook, and it reaches the global Edit ▸ Undo, its keybinding and any toolbar
