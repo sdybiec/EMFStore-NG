@@ -40683,3 +40683,24 @@ With this, each surface the presence work added has a committed test that fails 
 remains untested is outside the workbench: presence's real transport, which the seam bypasses by design, and Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 16 ledger entries ago.
+
+## 2026-11-21 — The full sweep, after the presence work
+
+Asked for to confirm everything. The previous six entries, from the edge pinning to the handlers' hint test, were
+gated on rcp-resolve alone, because only workbench code changed. This is the full gate over all of them, at `b5d71de3`.
+
+**Provisioned first.**
+- `HEAD` matched the remote and the tree was clean.
+- `mvn install -DskipTests`.
+- `staleArtifacts([])` printed `[]`: engine bundle, server dist and JS dists all fresh.
+- No throwaway test files since the last Tycho clean, so no ghosts.
+- Postgres was checked immediately before the sweep: accepting connections, and the `vellum` role answering.
+- `--list`: 55 checks across 6 workflows, 0 skipped.
+
+**Result: 55 of 55 pass, 0 skipped.** The workbench suite ran **207** in both runs (6 skipped in the
+structured-spaces-off run). The supply-chain `verify` tier rebuilt and tested the whole default reactor.
+
+What it cannot say is what the entries above already say it cannot: presence's real transport is not driven by the
+workbench tests, and nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 17 ledger entries ago.
