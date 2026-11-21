@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 106 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 103 design notes that leaves, **all 103 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
+what is still owed · **Coverage:** `docs/design/` holds 107 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 104 design notes that leaves, **all 104 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
 OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
@@ -40704,3 +40704,45 @@ What it cannot say is what the entries above already say it cannot: presence's r
 workbench tests, and nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 17 ledger entries ago.
+
+## 2026-11-21 — Save As and Link with Editor for generated editors, and a plan for a Vellum-aware template
+
+Asked for after the answer to "what would make the generated EMF editor Vellum-aware" found two gaps on the way.
+The fixes are in `24ede537`; the plan is `vellum-aware-generated-editor.md`.
+
+**Save As, measured before it was fixed.** A generated editor allows Save As. Its `doSaveAs` re-points the editor's
+first resource at a file and saves it there, and on a `vellum:` model that resource is the project's live model.
+The Vellum app registers no Save As action, so whether the gap was reachable was a question, not an assumption. A
+throwaway probe, removed with its output cleaned, opened a generated editor on a `vellum:` model and found the
+command **defined, handled and enabled**, with no key binding and no menu item: reachable through Quick Access.
+`NoSaveAsForVellumModels` is a handler for `org.eclipse.ui.file.saveAs`, active only while the active editor's input
+is a `vellum:` `URIEditorInput` (`VellumModelInputTester`), and never enabled. Being more specific than the
+platform's handler, it wins exactly there, for every generated editor at once.
+
+**Link with Editor.** The Model Explorer followed only `WorkspaceViewEditor`s, which a generated editor is not.
+`EditorProjects` (workbench.ui) resolves a part's project through resolvers, and the EMF layer installs one that
+reads the `vellum:` URI. That keeps workbench.ui free of EMF.
+
+| Injection | Broke |
+|---|---|
+| the input tester never matches | `AGeneratedEditorIsTreatedAsAVellumEditorTest.saveAsIsOffForAGeneratedEditorOnAVellumModel` |
+| no resolver installed | `AGeneratedEditorIsTreatedAsAVellumEditorTest.linkWithEditorFollowsAGeneratedEditor` |
+
+**Gates at `24ede537`:** rcp-resolve **5 of 5**, with the workbench suite at **209** in both runs (6 skipped in the
+structured-spaces-off run), up from 207 by these two tests.
+
+**The plan** (`vellum-aware-generated-editor.md`) rests on facts checked in the pinned EMF codegen 2.43 jar:
+- `Editor.javajet` has one hook, for item-provider factories, and EMF's reflective factory line follows it.
+- `ActionBarContributor.javajet` and `manifest.mfjet` have no hooks.
+- `getJETEmitterDescriptors()` is overridable, with `EDITOR_ID` 9, `ACTION_BAR_CONTRIBUTOR_ID` 11 and
+  `EDITOR_MANIFEST_MF_ID` 11.
+- `JETCompiler` is available to precompile templates.
+- `emf-codegen-maven-plugin` takes no template parameter.
+
+Its one step outside this repository is a plugin parameter for extra generator-adapter factories.
+
+**What this cannot say.** Save As is off in this workbench. In a host without `com.vellum.workbench.emf`, a generated
+editor on a `vellum:` model still allows it, until the editor itself answers `isSaveAsAllowed()`: the plan's phase 2.
+Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 18 ledger entries ago.
