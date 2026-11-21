@@ -35,22 +35,38 @@ public class TheGeneratedEditorKeepsTheVellumContractTest extends WorkbenchBotTe
         GeneratedEditorOpenTest.provisionLocalModel(workspace, projectId);
 
         AtomicReference<IEditorPart> editor = new AtomicReference<>();
-        List<String> broken = onUiThread((org.eclipse.swtbot.swt.finder.results.Result<List<String>>) () -> {
-            IWorkbenchPage page = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage();
-            try {
-                editor.set(page.openEditor(new URIEditorInput(
-                        VellumModelUri.of(projectId, "Extended Library", EXTLibraryPackage.eNS_URI), "Extended Library"),
-                        EXTLIBRARY_EDITOR_ID));
-                page.activate(editor.get());
-                return VellumEditorContract.violations(editor.get());
-            } catch (Exception failed) {
-                return List.of("could not open the editor: " + failed);
-            } finally {
-                if (editor.get() != null) {
-                    page.closeEditor(editor.get(), false);
+        List<String> broken;
+        try {
+            String opened = onUiThread((org.eclipse.swtbot.swt.finder.results.Result<String>) () -> {
+                IWorkbenchPage page = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage();
+                try {
+                    editor.set(page.openEditor(new URIEditorInput(VellumModelUri.of(projectId, "Extended Library",
+                            EXTLibraryPackage.eNS_URI), "Extended Library"), EXTLIBRARY_EDITOR_ID));
+                } catch (Exception failed) {
+                    return "could not open the editor: " + failed;
                 }
-            }
-        });
+                // A generated editor names its current viewer when its tree takes focus, and a widget takes focus
+                // only in the active shell. An earlier test can leave the workbench window inactive, so make it
+                // active, as it is when a user opens an editor, and let the focus events arrive before asking.
+                page.getWorkbenchWindow().getShell().forceActive();
+                page.activate(editor.get());
+                editor.get().setFocus();
+                return null;
+            });
+            broken = opened != null ? List.of(opened)
+                    : onUiThread((org.eclipse.swtbot.swt.finder.results.Result<List<String>>) () -> {
+                        while (PlatformUI.getWorkbench().getDisplay().readAndDispatch()) {
+                            // let the focus events and the editor's own asyncExec page activation run
+                        }
+                        return VellumEditorContract.violations(editor.get());
+                    });
+        } finally {
+            onUiThread((org.eclipse.swtbot.swt.finder.results.VoidResult) () -> {
+                if (editor.get() != null) {
+                    editor.get().getSite().getPage().closeEditor(editor.get(), false);
+                }
+            });
+        }
         assertEquals("the generated editor breaks the Vellum editor contract", List.of(), broken);
     }
 }
