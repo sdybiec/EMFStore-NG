@@ -1,0 +1,4 @@
+<%//Vellum: EMF's reflective factory is replaced, so its import would be unused.%>
+<%if (!vellumEditor) {%>
+import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
+<%}%>

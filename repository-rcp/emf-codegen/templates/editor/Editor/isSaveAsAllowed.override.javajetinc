@@ -1,0 +1,6 @@
+<%//Vellum: Save As would point the live model's resource at a file and save it there.%>
+<%if (vellumEditor) {%>
+		return !isVellumModel();
+<%} else {%>
+		return true;
+<%}%>

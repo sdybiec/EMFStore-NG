@@ -1,0 +1,8 @@
+# The EMF templates the copies in this directory are made from: org.eclipse.emf.codegen.ecore 2.43.0, templates/.
+# Each copy is its original plus Vellum hook lines and nothing else. Two tests hold that, one from each side:
+#   TheEditorTemplatesAreEmfsPlusHooksTest (repository-integration-tests) strips the hooks and compares these hashes;
+#   TheRecordedUpstreamIsTheEmfOnTheClasspathTest (here) compares them with the EMF jar this module builds against.
+# Moving EMF is a re-sync: copy the new originals, put the hook lines back, and record the new hashes here.
+e34fa2d5c978cda2e3a851a465ded196f3f20e712361fc1ff1dbbdb05d24e548  editor/Editor.javajet
+b01f8cfefd2ee671d135d9ca99bf439afdac1ae82ec6b087d6854b1eaf23d762  editor/ActionBarContributor.javajet
+442020efe83390ef44cb525c32dac7e92a3209f1d5e65b74885d724f7de6db24  editor/manifest.mfjet

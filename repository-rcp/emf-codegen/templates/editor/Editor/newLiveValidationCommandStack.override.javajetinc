@@ -1,0 +1,6 @@
+<%//Vellum: with live validation, the anonymous subclass that cancels validation extends the Vellum stack instead.%>
+<%if (vellumEditor) {%>
+			new <%=genModel.getImportedName("com.humanfactor.emf.repository.clientkit.emf.VellumCommandStack")%>()
+<%} else {%>
+			new BasicCommandStack()
+<%}%>

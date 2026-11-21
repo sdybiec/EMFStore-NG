@@ -1,0 +1,9 @@
+<%//Vellum: on a Vellum model there is no file and nothing unsaved, so a save only says so.%>
+<%if (vellumEditor) {%>
+		if (isVellumModel())
+		{
+			((BasicCommandStack)editingDomain.getCommandStack()).saveIsDone();
+			firePropertyChange(IEditorPart.PROP_DIRTY);
+			return;
+		}
+<%}%>

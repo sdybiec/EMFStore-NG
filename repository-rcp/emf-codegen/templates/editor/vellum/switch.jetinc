@@ -1,0 +1,2 @@
+<%//Vellum: the switch every Vellum include reads. On when the genmodel has <genAnnotations source="http://humanfactor.com/vellum/codegen"> with the detail editor=vellum; off, each include emits exactly what EMF's template does.%>
+<%boolean vellumEditor; {GenAnnotation vellumCodegen = genModel.getGenAnnotation("http://humanfactor.com/vellum/codegen"); vellumEditor = vellumCodegen != null && "vellum".equals(vellumCodegen.getDetails().get("editor"));}%>

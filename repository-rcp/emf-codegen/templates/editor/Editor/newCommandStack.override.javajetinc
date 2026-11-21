@@ -1,0 +1,6 @@
+<%//Vellum: a stack that says where each user action begins and ends, without which Vellum refuses the editor.%>
+<%if (vellumEditor) {%>
+		BasicCommandStack commandStack = new <%=genModel.getImportedName("com.humanfactor.emf.repository.clientkit.emf.VellumCommandStack")%>();
+<%} else {%>
+		BasicCommandStack commandStack = new BasicCommandStack();
+<%}%>

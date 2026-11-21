@@ -1,0 +1,6 @@
+<%//Vellum: the reflective factory that is safe on feature-map rows of types with no generated item providers.%>
+<%if (vellumEditor) {%>
+		adapterFactory.addAdapterFactory(new <%=genModel.getImportedName("com.humanfactor.emf.repository.clientkit.emf.VellumReflectiveItemProviderAdapterFactory")%>());
+<%} else {%>
+		adapterFactory.addAdapterFactory(new ReflectiveItemProviderAdapterFactory());
+<%}%>

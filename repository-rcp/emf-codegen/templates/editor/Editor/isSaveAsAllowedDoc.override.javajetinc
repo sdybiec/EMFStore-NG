@@ -1,0 +1,6 @@
+<%//Vellum: the Save As method's comment, which EMF's says is always true.%>
+<%if (vellumEditor) {%>
+	 * This returns false on a Vellum model, whose resource is the project's live model and not a file, and true otherwise.
+<%} else {%>
+	 * This always returns true because it is not currently supported.
+<%}%>

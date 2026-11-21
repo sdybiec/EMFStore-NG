@@ -52,7 +52,94 @@
     <extlib.editor.src>${project.basedir}/../org.eclipse.emf.examples.library.editor/src</extlib.editor.src>
   </properties>
 
+  <!-- The Vellum editor templates (templates/, see docs/design/vellum-aware-generated-editor.md, phase 3): the
+       template copies and their include files, the Java JETCompiler makes of them, the generator adapters that put that
+       Java in place of EMF's own, and the tests that hold all three to EMF 2.43. This is the module's ordinary build,
+       separate from the emf-regen profile below, and run on demand like the rest of it:
+
+         mvn -f repository-rcp/emf-codegen/pom.xml verify
+
+       Nothing here needs an Eclipse workspace. EMF compiles a genmodel's dynamic templates only inside a running
+       Eclipse (JETEmitter checks EMFPlugin.IS_ECLIPSE_RUNNING and otherwise silently uses its own precompiled class),
+       so a headless build can use templates only through precompiled classes, which is what this module provides. -->
+  <!-- codegen.ecore and codegen name the platform and JDT bundles by version range, which Maven resolves to the
+       newest it can find, and offline only when it has already seen the range's metadata. Pinned to what it resolved
+       when this was written, so the build is the same build every time. JETCompiler needs JDT (for its skeleton) and
+       core.resources (which JDT's DOM loads); neither touches an Eclipse workspace through TemplateCompiler. -->
+  <dependencyManagement>
+    <dependencies>
+      <dependency><groupId>org.eclipse.platform</groupId><artifactId>org.eclipse.core.runtime</artifactId><version>3.35.0</version></dependency>
+      <dependency><groupId>org.eclipse.platform</groupId><artifactId>org.eclipse.core.resources</artifactId><version>3.24.100</version></dependency>
+      <dependency><groupId>org.eclipse.platform</groupId><artifactId>org.eclipse.text</artifactId><version>3.14.800</version></dependency>
+      <dependency><groupId>org.eclipse.platform</groupId><artifactId>org.eclipse.debug.core</artifactId><version>3.24.0</version></dependency>
+      <dependency><groupId>org.eclipse.jdt</groupId><artifactId>org.eclipse.jdt.core</artifactId><version>3.47.0</version></dependency>
+      <dependency><groupId>org.eclipse.jdt</groupId><artifactId>org.eclipse.jdt.launching</artifactId><version>3.24.300</version></dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.eclipse.emf</groupId>
+      <artifactId>org.eclipse.emf.codegen.ecore</artifactId>
+      <version>2.43.0</version>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>5.10.2</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.2.5</version>
+      </plugin>
+    </plugins>
+  </build>
+
   <profiles>
+    <!-- Recompiles the templates into the committed Java under src/main/java/com/vellum/codegen/templates/editor,
+         after a template or include file changes:
+
+           mvn -f repository-rcp/emf-codegen/pom.xml -Pcompile-templates process-classes
+
+         then `verify` to compile and test what it wrote. TheCompiledTemplatesAreFreshTest fails until this has run. -->
+    <profile>
+      <id>compile-templates</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>exec-maven-plugin</artifactId>
+            <version>3.1.0</version>
+            <executions>
+              <execution>
+                <id>compile-templates</id>
+                <phase>process-classes</phase>
+                <goals>
+                  <goal>java</goal>
+                </goals>
+                <configuration>
+                  <mainClass>com.vellum.codegen.TemplateCompiler</mainClass>
+                  <arguments>
+                    <argument>${project.basedir}</argument>
+                  </arguments>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
     <!-- Opt-in regeneration. Ordinary builds (and this module never being in a reactor) do nothing; only an explicit
          `-Pemf-regen generate-sources` rewrites the bundles' Java. -->
     <profile>

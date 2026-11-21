@@ -1,0 +1,7 @@
+<%//Vellum: a Vellum model is never dirty; its edits are recorded as they are made.%>
+<%if (vellumEditor) {%>
+		if (isVellumModel())
+		{
+			return false;
+		}
+<%}%>

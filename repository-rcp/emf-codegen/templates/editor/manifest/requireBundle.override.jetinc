@@ -1,0 +1,6 @@
+<%//Vellum: EMF's Require-Bundle, then the two bundles the Vellum parts need, not re-exported. Neither needs the Vellum Workbench.%>
+<%Iterator<String> requiredPluginIterator = genModel.getEditorRequiredPlugins().iterator(); if (requiredPluginIterator.hasNext()) { String pluginID = requiredPluginIterator.next();%>
+Require-Bundle: <%=pluginID%><%if (!pluginID.startsWith("org.eclipse.core.runtime")){%>;visibility:=reexport<%} while(requiredPluginIterator.hasNext()) { pluginID = requiredPluginIterator.next();%>,
+ <%=pluginID%><%if (!pluginID.startsWith("org.eclipse.core.runtime") && !pluginID.equals("org.eclipse.jface.text") && !pluginID.equals("org.eclipse.xtext.xbase.lib") && !pluginID.equals("org.eclipse.emf.ecore.xcore.lib")) {%>;visibility:=reexport<%}}%><%if (vellumEditor) { for (String vellumBundle : new String[] {"com.humanfactor.emf.repository-clientkit-emf", "com.vellum.emf.ui"}) { if (!genModel.getEditorRequiredPlugins().contains(vellumBundle)) {%>,
+ <%=vellumBundle%><%}}}%>
+<%}%>
