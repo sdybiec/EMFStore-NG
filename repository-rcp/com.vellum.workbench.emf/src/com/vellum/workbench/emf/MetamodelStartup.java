@@ -81,6 +81,14 @@ public final class MetamodelStartup implements IStartup {
             // And tell presence where the user is from editors too, not only from the Model Explorer. Selection
             // listeners belong to the UI thread; this start-up runs off it.
             org.eclipse.swt.widgets.Display.getDefault().asyncExec(EditorPresence::install);
+            // Tell the rest of the workbench which project a generated editor shows: its vellum: URI says, and only
+            // this layer can read one. Link with Editor follows generated editors through this.
+            com.vellum.workbench.ui.providers.EditorProjects.addResolver(part ->
+                    part instanceof org.eclipse.ui.IEditorPart editor
+                            && VellumModelInputTester.isVellumModel(editor.getEditorInput())
+                            ? VellumModelUri.parse(((org.eclipse.emf.common.ui.URIEditorInput) editor.getEditorInput())
+                                    .getURI()).projectId()
+                            : null);
         } catch (RuntimeException failed) {
             LOG.warn("Could not install presence for editors: " + failed.getMessage());
         }

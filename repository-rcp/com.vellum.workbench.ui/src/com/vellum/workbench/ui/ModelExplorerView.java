@@ -8,7 +8,6 @@ import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.vellum.workbench.ui.providers.StructuredEntry;
 import com.vellum.workbench.ui.providers.WorkspaceContentProvider;
 import com.vellum.workbench.ui.providers.WorkspaceLabelProvider;
-import com.vellum.workbench.ui.providers.WorkspaceViewEditor;
 import com.vellum.workbench.ui.services.PresenceService;
 import com.vellum.workbench.ui.services.SpeculationService;
 import com.vellum.workbench.ui.services.SyncEngineService;
@@ -254,12 +253,16 @@ public final class ModelExplorerView extends ViewPart {
         return true;
     }
 
-    /** Selects (and reveals) the project the given editor is showing, when Link-with-Editor is on. */
+    /**
+     * Selects (and reveals) the project the given editor is showing, when Link-with-Editor is on. Any editor on a
+     * Vellum project counts, generated ones included ({@link com.vellum.workbench.ui.providers.EditorProjects}); it
+     * used to follow only the editors this workbench built.
+     */
     private void linkToEditor(IWorkbenchPart part) {
-        if (!linkWithEditor || model == null || !(part instanceof WorkspaceViewEditor editor)) {
+        if (!linkWithEditor || model == null || !(part instanceof org.eclipse.ui.IEditorPart)) {
             return;
         }
-        String projectId = editor.editingProjectId();
+        String projectId = com.vellum.workbench.ui.providers.EditorProjects.projectOf(part);
         if (projectId == null) {
             return;
         }
