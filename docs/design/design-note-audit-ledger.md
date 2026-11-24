@@ -41035,3 +41035,35 @@ bound. No CPU-bound class is compared with an earlier run, since one sample per 
 nothing about the generated-editor work beyond what the sweep's rcp-resolve runs already said.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 25 ledger entries ago.
+
+## 2026-11-24 — Cambium's `uriMappings` fixed, and the vendored plugin no longer matches Cambium's head
+
+Asked for as "fix the uriMappings example in Cambium's plugin README", the defect reported at the end of phase 4.
+
+**The example could not be fixed alone.** Measured first: a POM with the README's example fails before any plugin
+runs ("Non-parseable POM … expected > to end empty tag"). The parameter was a `Map`, and Maven takes a `Map`
+parameter's keys from XML element names, which cannot hold a URI's `:` and `/`. So no correct example existed. Cambium
+`813b05e7` makes it a `java.util.Properties`, written with `<property><name>`/`<value>`, and rewrites the README
+example and changelog. The engine's signature did not change. No configuration could have used the old form for a
+URI, and nothing in either repository uses the parameter.
+
+**Checked end to end, in a separate project.** A genmodel whose `.ecore` was reachable only through
+`platform:/plugin/demo.model/` failed with an unresolved reference without a mapping. With the new form it
+generated 39 files, both with the target written as `${project.baseUri}<dir>/` and in the README's
+`${project.baseUri}../<dir>/` shape. Cambium's codegen journey tests passed (7) and its release gate agrees on 4.2.3.
+The user chose a fast-forward of Cambium's default branch again, asked afresh for this change:
+`da9eea66` → `813b05e7`.
+
+**Two consequences here.**
+- **`~/.m2` shadowing, by this session.** Building the plugin installed a modified `4.2.3-SNAPSHOT` into `~/.m2`,
+  which shadows the vendored copy. The vendored bytes were copied back over it, and `cmp` confirmed each of the
+  three files.
+- **The vendored build is no longer Cambium's head.** Three documents had said so for three days: the root README,
+  `third-party/m2`, and the guide. The vendored copy stays at `da9eea66`, since nothing here uses `uriMappings`.
+  `third-party/m2` now names the difference, and the guide tells a metamodel owner who wants `uriMappings` to take
+  `813b05e7` or later. This is the hazard the hook and `setup.sh` changes anticipated, now real.
+
+**What this cannot say.** Cambium's full core reactor was not rerun for a one-field change; its codegen journey tests
+and the end-to-end project were. Nothing ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 26 ledger entries ago.

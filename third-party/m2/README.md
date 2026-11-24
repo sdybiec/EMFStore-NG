@@ -13,7 +13,9 @@ already in `~/.m2`, on any machine, online or offline.
 
 **Built from** Cambium at `da9eea66`: 4.2.3 plus the `generatorAdapterFactories`/`generatorClasspath` parameters.
 It was pushed on the branch `claude/emf-codegen-adapter-factories` and fast-forwarded onto Cambium's default
-branch on 2026-11-21, so the default branch's head is the vendored build until either moves. Replaced `4.2.0-SNAPSHOT`, whose plugin pom differed only in its version and whose EMF pins
+branch on 2026-11-21. The default branch has since moved on to `813b05e7`, which fixes `uriMappings` (now a
+`Properties`, so a URI can be written) and changes nothing this repository uses; that is the first time the two
+have differed, and the reason the vendored copy, not Cambium's head, is what the build resolves. Replaced `4.2.0-SNAPSHOT`, whose plugin pom differed only in its version and whose EMF pins
 (codegen.ecore 2.43.0 and the rest) are the same.
 
 Both come from a sibling project, `com.humanfactor.emf:emodel`, which is published to no remote this build can
