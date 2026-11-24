@@ -41092,3 +41092,54 @@ parameter that nothing here uses, and the checks above cover every module that r
 Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 27 ledger entries ago.
+
+## 2026-11-24 — Headless `dynamicTemplates` empties generated code; corrected here, refused in Cambium
+
+Found while answering "what are the options for the two things we discovered", and fixed as its steps 1 and 2.
+
+**The finding, which corrects this file.** Entries from phase 3 on, the guide, the design note, the template
+compiler's comment, the emf-codegen pom and the proposal to EMF all said that headless, a genmodel's dynamic
+templates fall back to EMF's precompiled classes. Reading EMF master's source showed a second case, and two runs
+through the plugin measured it:
+- **`dynamicTemplates` off:** `templateDirectory` is ignored and the precompiled classes generate. Phase 3's
+  experiment ran this case, and the claim generalised from it.
+- **`dynamicTemplates` on:** `GenModelGeneratorAdapterFactory.initialize` copies the attribute into the generator's
+  options, and `setStaticTemplateClass` then skips the precompiled class. `JETEmitter.initialize` compiles nothing
+  outside Eclipse, and `generate` returns `""`. Into an empty directory, 8 of the editor plug-in's 10 files were
+  empty. In place, the committed 59,448-byte editor came back as 5,825 bytes of package line, imports and comment.
+  Both reported BUILD SUCCESS.
+- **The guide's own two routes together:** `dynamicTemplates` for the IDE, with `VellumGeneratorAdapterFactory` for
+  Maven, on one genmodel. The result was the same 5,825 bytes, since our factory inherits the copying.
+
+**Step 2, in Cambium `665646e5`** (pushed on a branch, then fast-forwarded onto the default branch at the user's
+choice, asked afresh):
+- **The refusal.** The engine refuses such a genmodel outside Eclipse before writing anything.
+- **The escape.** `ignoreDynamicTemplates` turns the attribute off on the loaded genmodel and warns. The genmodel
+  file is never saved. Setting the generator option instead would not hold, since EMF copies it again.
+- **The empty-file check.** Any run that writes an empty file fails, naming it.
+
+The new `CodegenDynamicTemplatesJourneyTest` passed 3 of 3, with all 10 codegen journey tests green. Three
+injections each broke their target: the refusal removed, the escape not turning the attribute off, and the
+empty-file check removed. Without the refusal, the escape test failed too, through the empty-file check, which is
+the cascade expected.
+
+Through the real Maven route:
+- the refusal left an in-place editor at its 59,448 bytes;
+- the escape with EMF's factory generated a real editor and warned;
+- the escape with the Vellum factory, in place, gave an editor byte-identical to the committed sample.
+
+**Step 1, here (`4866bb33`).**
+- **Corrected:** each of the statements above. The guide now says not to let such a genmodel generate headless, and
+  to set `ignoreDynamicTemplates` where the genmodel keeps the attribute for the IDE.
+- **Vendored:** `665646e5`. Only the jar changed. With `~/.m2`'s copies hidden, the offline install passed, the
+  editor and sample-tier regenerations left the tree unchanged, and the editor tier was byte-identical.
+  `VendoredPluginTest` passed 2 of 2 and `emf-codegen` 13 of 13.
+- **The EMF proposal text:** `ISSUE.md`'s related section is corrected. If it was filed with the old text, it
+  needs a correcting comment.
+
+**What this cannot say.** The older entries that state the fallback stay as written, since this file is
+append-only; this entry is the correction. Nothing ran on Windows. The empty-file check cannot see an in-place merge
+of an empty result, so for `dynamicTemplates` the refusal is the fix, and a precompiled class that fails to load in
+place would still go unseen.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 28 ledger entries ago.
