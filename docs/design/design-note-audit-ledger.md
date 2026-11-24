@@ -41143,3 +41143,22 @@ of an empty result, so for `dynamicTemplates` the refusal is the fix, and a prec
 place would still go unseen.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 28 ledger entries ago.
+
+## 2026-11-24 — The editor-template hooks filed as EMF #120
+
+The user filed the phase 7 proposal as https://github.com/eclipse-emf/org.eclipse.emf/issues/120, from the
+paste-ready text this session produced. It was filed before the related section was corrected in the entry above.
+So #120 most likely says a headless genmodel's dynamic templates fall back to EMF's precompiled classes, which holds
+only with `dynamicTemplates` off. That could not be checked from here: the proxy answers 403 for GitHub reads
+outside this session's repositories, by API and by page alike.
+
+**Recorded here:**
+- the design note's status, phase 7 heading and order diagram;
+- the README index entry and its rendered card;
+- the header of `ISSUE.md`, which now says what was filed and that the text below it has the corrected section.
+
+**Not done from here:** a correcting comment on #120 is drafted for the user to post, as the issue is theirs. It
+gives the mechanism, with the four EMF methods involved, and the two measurements. It also offers the empty-output
+behaviour as a separate EMF bug, with a reproduction.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 29 ledger entries ago.

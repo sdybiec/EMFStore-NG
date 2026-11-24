@@ -1,8 +1,9 @@
 # Editor templates: hooks for the command stack, the save methods, and extra members
 
-*Ready to file at https://github.com/eclipse-emf/org.eclipse.emf/issues (or as a Discussion, which EMF's
-CONTRIBUTING.md names as its preferred channel). Everything from the rule below down is the issue body; paste it as
-is. The patch and the example include files are the other files in this directory.*
+*Filed as https://github.com/eclipse-emf/org.eclipse.emf/issues/120 on 2026-11-24, from an earlier version of this
+text. The related section below has been corrected since; the filed one says a headless genmodel's dynamic
+templates fall back to EMF's precompiled classes, which holds only with `dynamicTemplates` off. The correction is
+for posting as a comment on #120. The patch and the example include files are the other files in this directory.*
 
 ---
 

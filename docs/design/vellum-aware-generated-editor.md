@@ -3,7 +3,7 @@
 **Status:** partly built — phases 0 to 6 are done: the workbench gaps (`24ede537`), the contract test and the
 hand-edited sample (`b73a7f50`), the templates (`ddd93cca`), the plugin parameter and the regenerated sample
 (`02fd51ca`, with Cambium's `da9eea66`), the documents a metamodel owner follows (`12758f75`), and the proposal
-to EMF (`ed7f7ecd`), drafted and checked but not filed. What keeps this short of built is outside the repository:
+to EMF (`ed7f7ecd`), filed as [EMF #120](https://github.com/eclipse-emf/org.eclipse.emf/issues/120). What keeps this short of built is outside the repository:
 EMF taking the hooks. (Cambium has the plugin change on its default branch since 2026-11-21.) Written on 2026-11-21
 against EMF codegen **2.43**, the version `repository-rcp/emf-codegen` pins. Every template fact below was checked
 in that jar, not recalled.
@@ -272,7 +272,7 @@ The IDE route (`dynamicTemplates` and `templateDirectory`) is EMF's own feature,
 nothing here has run it. The contract is a package-private test fixture in the workbench test bundle, so the guide
 tells a metamodel owner to copy the sample's contract test beside it, and does not offer the fixture as API.
 
-### Phase 7 — offer EMF the hooks (drafted, `ed7f7ecd`; not filed)
+### Phase 7 — offer EMF the hooks (filed as EMF #120)
 
 Propose the hook lines from phase 3 to EMF, the same way as the `EcoreEList.contains` report in
 `docs/upstream/emf-ecoreelist-contains/`:
@@ -314,14 +314,17 @@ Five breakages were each caught by the check meant for them:
 - a context line that no longer matches;
 - the live construction left on `BasicCommandStack`.
 
-**Filing it is yours.** It goes to EMF's issue tracker under your name, like the `EcoreEList` report.
+**Filed** by the user as [EMF #120](https://github.com/eclipse-emf/org.eclipse.emf/issues/120) on 2026-11-24, from the paste-ready text, before its related
+section was corrected. That section said a headless genmodel's dynamic templates fall back to EMF's precompiled
+classes, which holds only with `dynamicTemplates` off; with it on, they generate nothing (see phase 4). A correcting
+comment for #120 is drafted; until it is posted, `ISSUE.md` here is the accurate text.
 
 ## Order, and what each step depends on
 
 ```
 0 ─ 1 contract ─ 2 sample by hand ─ 3 templates ─ 4 headless run* ─ 5 regenerate ─ 6 docs
                                              └──── 7 upstream (independent)
-  (0 to 6 done; 7 drafted, not filed)
+  (0 to 6 done; 7 filed as EMF #120)
 * step 4.4 is in Cambium, on its default branch, and vendored here
 ```
 
