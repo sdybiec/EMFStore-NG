@@ -41067,3 +41067,28 @@ The user chose a fast-forward of Cambium's default branch again, asked afresh fo
 and the end-to-end project were. Nothing ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 26 ledger entries ago.
+
+## 2026-11-24 — The plugin re-vendored at Cambium `813b05e7`
+
+Asked for as "re-vendor the plugin at 813b05e7", the day the previous entry recorded the vendored build falling
+behind Cambium's head. Commit `96c7d96e`.
+
+**What moved.** The plugin was built from Cambium `813b05e7` (`-pl emf-codegen-maven-plugin -am install`), and its
+`plugin.xml` was checked to declare `uriMappings` as `java.util.Properties`. Of the three vendored files only the
+jar changed. Both poms are byte-identical to the `da9eea66` build, so `VendoredPluginTest` re-pins one hash. The README,
+`third-party/m2`, the guide and the design note now name `813b05e7`.
+
+**Verified the way `third-party/m2/README.md` prescribes**, with `~/.m2`'s plugin and parent hidden:
+- `mvn -o clean install -DskipTests` passed;
+- the editor regeneration (`-Pemf-regen process-classes`) and the model and edit tiers' regenerations left the tree
+  unchanged;
+- the plain-Maven editor tier's output was byte-identical to the `da9eea66` build's;
+- `VendoredPluginTest` passed 2 of 2, `repository-rcp/emf-codegen` 13 of 13, and the docs pass 122.
+
+The `~/.m2` copies restored afterwards are the same build, so nothing shadows the pinned bytes now.
+
+**What this cannot say.** The full sweep was not rerun. The only change in what the build resolves is one plugin
+parameter that nothing here uses, and the checks above cover every module that runs the plugin. Nothing ran on
+Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 27 ledger entries ago.
