@@ -18,9 +18,10 @@ import org.eclipse.emf.codegen.jet.JETMark;
  * path whose first entry is this module's {@code templates/} and whose second is EMF's, so an include file resolves
  * from here first and {@code Header.javajetinc} still resolves from EMF.
  *
- * <p><b>Why precompiled.</b> A genmodel's dynamic templates are compiled only inside a running Eclipse; headless,
- * {@code JETEmitter} silently uses EMF's own precompiled class instead, so a template directory changes nothing. The
- * generator adapters here name these classes instead ({@link VellumEditorTemplates}).
+ * <p><b>Why precompiled.</b> A genmodel's dynamic templates are compiled only inside a running Eclipse. Headless, a
+ * template directory is ignored when the genmodel's {@code dynamicTemplates} is off, and when it is on every template
+ * generates an empty string (which the codegen plugin refuses from Cambium {@code 665646e5}). The generator adapters
+ * here name these classes instead ({@link VellumEditorTemplates}).
  *
  * <p><b>Only the package changes.</b> The template copies keep EMF's {@code jet} directive, package included, so the
  * drift guard can compare them line for line with EMF's. The package is replaced here, on the skeleton, because a

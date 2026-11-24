@@ -84,10 +84,15 @@ Eclipse.
 
 Two things we met on the way, for the record.
 
-**Headless, a genmodel's dynamic templates are silently ignored.** Outside a running Eclipse, `JETEmitter`
-compiles nothing and uses EMF's own precompiled template class, without a message. So `dynamicTemplates` and
-`templateDirectory` do nothing in a Maven build. We worked around it by precompiling, which needed a workaround of
-its own. `JETCompiler` validates the `jet` directive's package and class through JDT. JDT checks each name against
+**Headless, a genmodel's dynamic templates produce nothing.** Outside a running Eclipse, `JETEmitter` compiles
+nothing. With the genmodel's `dynamicTemplates` off, `templateDirectory` is simply ignored and the precompiled
+templates generate. With it on, `GenModelGeneratorAdapterFactory.initialize` copies it into the generator's options,
+`AbstractGeneratorAdapter.setStaticTemplateClass` then skips the precompiled class, and `JETEmitter.generate`
+returns `""` when it has nothing to run. On 2.43.0 that wrote empty files, and generating in place JMerge emptied an
+existing editor of every `@generated` member (59,448 bytes to 5,825), with no message. A log line would not be
+enough there; `generate` throwing, or the adapter falling back to the precompiled class with a warning, would. (An
+earlier draft of this paragraph said the precompiled class was used in both cases; that holds only with
+`dynamicTemplates` off.) We worked around the whole thing by precompiling, which needed a workaround of its own. `JETCompiler` validates the `jet` directive's package and class through JDT. JDT checks each name against
 the Eclipse workspace, which headless throws "Workspace is already closed or not ready yet". A log line when a
 genmodel asks for dynamic templates outside Eclipse would have saved us an afternoon.
 

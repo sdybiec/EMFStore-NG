@@ -66,8 +66,10 @@
          mvn -f repository-rcp/emf-codegen/pom.xml verify
 
        Nothing here needs an Eclipse workspace. EMF compiles a genmodel's dynamic templates only inside a running
-       Eclipse (JETEmitter checks EMFPlugin.IS_ECLIPSE_RUNNING and otherwise silently uses its own precompiled class),
-       so a headless build can use templates only through precompiled classes, which is what this module provides. -->
+       Eclipse (JETEmitter checks EMFPlugin.IS_ECLIPSE_RUNNING). Headless, a template directory is ignored when
+       dynamicTemplates is off, and every template generates an empty string when it is on, which the plugin refuses
+       from Cambium 665646e5. So a headless build can use templates only through precompiled classes, which is what
+       this module provides. -->
   <!-- codegen.ecore and codegen name the platform and JDT bundles by version range, which Maven resolves to the
        newest it can find, and offline only when it has already seen the range's metadata. Pinned to what it resolved
        when this was written, so the build is the same build every time. JETCompiler needs JDT (for its skeleton) and

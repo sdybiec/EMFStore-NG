@@ -46,7 +46,7 @@ class VendoredPluginTest {
      */
     private static final Map<String, String> EXPECTED = new LinkedHashMap<>(Map.of(
             "emf-codegen-maven-plugin/4.2.3-SNAPSHOT/emf-codegen-maven-plugin-4.2.3-SNAPSHOT.jar",
-            "49523a7cf001b119a24c08a11e1502a40d29b9dbaf7c8a79acd47a89ed409fce",
+            "1e56b6ee7e43a4cbbf8004ddf73e868acebfe053a27fda8f463430d7a65c96b4",
             "emf-codegen-maven-plugin/4.2.3-SNAPSHOT/emf-codegen-maven-plugin-4.2.3-SNAPSHOT.pom",
             "b90e4baa3e8da6c84a20dbeacd0cd8c726c50df53624243ee3c4692d4b466b77",
             "emodel-parent/4.2.3-SNAPSHOT/emodel-parent-4.2.3-SNAPSHOT.pom",

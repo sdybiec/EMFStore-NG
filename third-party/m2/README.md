@@ -11,10 +11,13 @@ already in `~/.m2`, on any machine, online or offline.
 | `com.humanfactor.emf:emf-codegen-maven-plugin:4.2.3-SNAPSHOT` (jar + pom) | `vellum-sdk-emf-sample-editor` runs it in `generate-sources` on **every** ordinary build; that module exists to prove the EMF generator emits the Editor tier from a plain JDK build, and `ExtendedLibraryEditorGenerationTest` asserts what it produced. `repository-rcp/emf-codegen`'s `-Pemf-regen` runs it through its `generatorAdapterFactories` parameter to regenerate the Vellum-aware editor. |
 | `com.humanfactor.emf:emodel-parent:4.2.3-SNAPSHOT` (pom only) | The plugin's pom inherits its EMF version pins from it, so the plugin does not resolve without it. |
 
-**Built from** Cambium at `813b05e7`, the head of its default branch when vendored (2026-11-24): 4.2.3 plus the
-`generatorAdapterFactories`/`generatorClasspath` parameters (`da9eea66`) and `uriMappings` as a `Properties`, so a
-URI can be written (`813b05e7`). Of the three files only the jar changed from the `da9eea66` build; both poms are
-byte-identical. Cambium's head and this copy are the same commit now, but nothing keeps them so, which is why the
+**Built from** Cambium at `665646e5`, the head of its default branch when vendored (2026-11-24): 4.2.3 plus
+- the `generatorAdapterFactories`/`generatorClasspath` parameters (`da9eea66`);
+- `uriMappings` as a `Properties`, so a URI can be written (`813b05e7`);
+- the refusal of a genmodel with `dynamicTemplates` outside Eclipse, `ignoreDynamicTemplates` to generate from the
+  precompiled templates instead, and a failure on any empty generated file (`665646e5`).
+
+Across those three builds only the jar has changed; both poms are byte-identical to the `da9eea66` build's. Cambium's head and this copy are the same commit now, but nothing keeps them so, which is why the
 vendored copy, not Cambium's head, is what the build resolves. Replaced `4.2.0-SNAPSHOT`, whose plugin pom differed only in its version and whose EMF pins
 (codegen.ecore 2.43.0 and the rest) are the same.
 

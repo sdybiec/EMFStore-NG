@@ -43,8 +43,7 @@ generate.
 
 ### Headless, with Maven
 
-Outside a running Eclipse, **EMF never compiles a genmodel's templates.** It silently uses its own precompiled
-classes, so `dynamicTemplates` and `templateDirectory` on the genmodel change nothing. The templates have to arrive
+Outside a running Eclipse, **EMF never compiles a genmodel's templates**, so the templates have to arrive
 precompiled, through a generator adapter factory: `com.vellum.codegen.VellumGeneratorAdapterFactory`, in the
 `repository-rcp/emf-codegen` module. `emf-codegen-maven-plugin` generates through it with its
 `generatorAdapterFactories` parameter.
@@ -91,8 +90,8 @@ Then, in the build that generates your editor, add it as a dependency of the plu
 ```
 
 - **The plugin version matters.** `generatorAdapterFactories` exists from Cambium `da9eea66` on, and
-  `uriMappings` can hold a URI (as `<property>` entries) from `813b05e7` on. This repository vendors `813b05e7` as
-  `4.2.3-SNAPSHOT` ([`third-party/m2`](../third-party/m2/README.md)). An older build only **warns**, and the build still succeeds:
+  `uriMappings` can hold a URI (as `<property>` entries) from `813b05e7` on, and a genmodel with `dynamicTemplates` is
+  refused rather than generated empty from `665646e5` on. This repository vendors `665646e5` as `4.2.3-SNAPSHOT` ([`third-party/m2`](../third-party/m2/README.md)). An older build only **warns**, and the build still succeeds:
 
   ```
   [WARNING] Parameter 'generatorAdapterFactories' is unknown for plugin 'emf-codegen-maven-plugin:4.2.0-SNAPSHOT:generate (default)'
@@ -106,6 +105,12 @@ Then, in the build that generates your editor, add it as a dependency of the plu
   classes: its factory is then not a `GeneratorAdapterFactory` as the plugin sees it, and the plugin refuses it.
 - **Checked as written.** This configuration, in a separate project with the factory installed as above, generated
   the sample's editor with `VellumCommandStack` and `VellumUndoAction`.
+- **Do not let a genmodel with `dynamicTemplates` generate headless.** With it on, EMF skips the precompiled
+  templates too, every template generates an empty string, and generating in place JMerge empties your editor of
+  every `@generated` member. A plugin before Cambium `665646e5` did that with a successful build. From `665646e5`
+  the plugin refuses such a genmodel. If you keep `dynamicTemplates` for the IDE route below, set
+  `<ignoreDynamicTemplates>true</ignoreDynamicTemplates>` in this execution: the build then generates from the
+  Vellum factory's precompiled templates, which are the same templates, with a warning.
 - **Model and edit tiers are unaffected.** The factory changes only the editor's three templates, so it is safe to
   name it for `MODEL,EDIT,EDITOR` in one execution.
 - **Regenerate in place** (into the editor bundle's `src`), so JMerge keeps your own `@generated NOT` members.
@@ -127,6 +132,10 @@ Eclipse. The include files read nothing but `genModel`, so they need nothing els
 
 **Not run here.** Every check in this repository is headless. This route is EMF's own, documented feature, but
 nothing has generated this editor in an IDE.
+
+**The same genmodel in a Maven build:** with `dynamicTemplates` on, a headless build generates nothing (see
+*Headless, with Maven*). Set `ignoreDynamicTemplates` there, on a plugin from Cambium `665646e5` on; an older plugin
+neither refuses nor warns.
 
 ## 3. Hand edits you already made
 

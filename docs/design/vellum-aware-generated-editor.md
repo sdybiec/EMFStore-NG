@@ -167,15 +167,21 @@ check meant to catch it and by no other.
 `templateDirectory="/<project>/templates"` on the genmodel; EMF compiles the templates as it generates.
 
 **Headless, as this repository regenerates**, it is not that simple:
-- **EMF never compiles a genmodel's templates headless.** Measured, not assumed: `JETEmitter.initialize` compiles a
-  template only when `EMFPlugin.IS_ECLIPSE_RUNNING`. Otherwise it loads EMF's own precompiled class, and says nothing.
-  A `templateDirectory` set on the genmodel generated EMF's editor unchanged, with no include applied and no message.
-  A `templateDirectory` with a scheme is used as a URI; one without becomes a `platform:/resource` path. Either way
-  nothing compiles it.
+- **EMF never compiles a genmodel's templates headless.** `JETEmitter.initialize` compiles a template only when
+  `EMFPlugin.IS_ECLIPSE_RUNNING`. What happens instead depends on the genmodel's `dynamicTemplates`, and this
+  paragraph first got the second case wrong:
+  - **Off:** `templateDirectory` is ignored and EMF's own precompiled classes generate, without a message. That is
+    what the phase 3 experiment ran, and it generalised from it.
+  - **On:** EMF copies the attribute into the generator's options, which then skip the precompiled classes too, and
+    every template generates an empty string. Measured on 2026-11-24 through the plugin: 8 of the editor plug-in's
+    10 files came out empty, and in place, JMerge emptied the committed 59,448-byte editor to 5,825 bytes of package
+    line, imports and comment, with BUILD SUCCESS. Our own factory does the same, since it inherits the copying.
+    Cambium `665646e5` refuses such a genmodel before writing anything, unless `ignoreDynamicTemplates` is set, and
+    fails any run that writes an empty file.
 - `emf-codegen-maven-plugin` (in the EMF-Model-Evolution project) has **no template parameter**. It registers EMF's
   own generator adapter factories itself. Its `uriMappings` was a map keyed by element name, so it could not
-  express a `platform:/` URI either. (Since fixed in Cambium `813b05e7`: it is a `Properties` now, and that is
-  the build vendored here.)
+  express a `platform:/` URI either. (Since fixed in Cambium `813b05e7`: it is a `Properties` now, and the
+  build vendored here includes it.)
 
 So the route is the one phase 3 built, which uses only what 2.43 exposes:
 1. Compile the templates to Java with `org.eclipse.emf.codegen.jet.JETCompiler` (in `codegen` 2.27), with EMF's
