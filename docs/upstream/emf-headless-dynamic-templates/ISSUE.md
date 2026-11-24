@@ -1,6 +1,6 @@
 # Outside Eclipse, `dynamicTemplates` makes the generator write empty files and empty existing ones, and report success
 
-*Filed by the user as EMF #121 (confirmed by the user). The text below is what was
+*Filed by the user as EMF #122, by its title on EMF. The text below is what was
 written to file; the patch and the reproduction it names are the other files in this directory. It is the separate
 report promised in the correction comment on #120. The EMF owner asked for a pull request: the branch
 [`jetemitter-nothing-to-run`](https://github.com/sdybiec/org.eclipse.emf/tree/jetemitter-nothing-to-run) (`ee929e80`)

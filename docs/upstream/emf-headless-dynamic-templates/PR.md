@@ -1,6 +1,6 @@
 # JETEmitter.generate: throw when there is no template class to run
 
-Fixes #121.
+Fixes #122.
 
 Outside a running Eclipse, a genmodel with `dynamicTemplates` generates an empty string from every template, and the generator writes it:
 
@@ -15,6 +15,6 @@ Into an empty directory that writes empty files. In place, JMerge merges the emp
 - `generateJava` rethrows, and the adapter reports an ERROR diagnostic.
 - `generateText` and `generateProperties` log the exception and do not write the file.
 
-With the change, the same runs report ERROR and write nothing, and the existing editor is unchanged. The reproduction attached to #121 shows both.
+With the change, the same runs report ERROR and write nothing, and the existing editor is unchanged. The reproduction attached to #122 shows both.
 
 **Inside Eclipse.** A dynamic template whose Java does not compile also leaves the emitter without a method; its errors are shown only as progress subtasks. It used to generate `""`, and it now fails the same way, with a message saying the template did not compile. That is a deliberate behaviour change, and it comes from reading the source: it was not run in an IDE. A dynamic template that compiles behaves exactly as before.

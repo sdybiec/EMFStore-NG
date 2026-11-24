@@ -41423,3 +41423,35 @@ With the issue mapping confirmed in the entry above, all six numbers now come fr
 Nothing else changed: the report headers and the design note already carried these numbers.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 35 ledger entries ago.
+
+## 2026-11-24 — Correction: #121 and #122 are the other way round
+
+The two entries above say the issue mapping was confirmed: #121 the empty-output report (`JETEmitter`) and #122 the
+`JETCompiler` one. **That is backwards.** The user has since given the issues' titles on EMF:
+- **#121** is *"JETCompiler fails outside Eclipse on any template whose jet directive names a package or class"*;
+- **#122** is *"Outside Eclipse, dynamicTemplates makes the generator write empty files and empty existing ones, and
+  report success"*.
+
+**How it went wrong.** The mapping was inferred twice and never read: once from the order the user gave the numbers
+in, and once from a confirmation of that order. Issue pages on `eclipse-emf` cannot be read from here, so the
+"confirmation" confirmed a sequence, not a title. The entries above stand as written, since this file is append-only;
+this entry is the correction. The PR numbers are unaffected: #123 is the hooks, #124 `JETEmitter`, #125 `JETCompiler`.
+
+**What it reached.**
+- **The two bug-fix commits** on the user's fork said `Fixes #121` (`JETEmitter`) and `Fixes #122` (`JETCompiler`).
+  GitHub reads that line in a merged commit, so either merge would have closed the wrong issue. The commits are amended
+  locally with the lines swapped (`jetemitter-nothing-to-run` `d30fa29`, `jetcompiler-headless` `8dd1e59`; trees
+  identical to what the fork has). Updating the fork needs a force-push to two open PR branches, which waits for the
+  user.
+- **The two PR descriptions** carry the same swap. They are corrected in the `PR.md` files here, and the user edits
+  them on EMF.
+- **The report headers and the design note** are corrected here. The headers now cite the issue titles.
+
+**The committer's comment** ("too much to read … support template compilation standalone when that was never a design
+point") is therefore on #121, the `JETCompiler` report. The recommendation given to the user stands, with the
+numbers corrected:
+- close #125 and #121;
+- shorten #124 (Fixes #122) and offer to close it;
+- shorten #123's description and keep it.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 36 ledger entries ago.
