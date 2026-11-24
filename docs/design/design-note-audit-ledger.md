@@ -41485,3 +41485,19 @@ order.**
 - shorten #123's description and keep it.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 37 ledger entries ago.
+
+## 2026-11-24 — The fork's two bug-fix commits corrected
+
+At the user's choice, both PR branches on the fork were force-pushed (with a lease on the commit each had) with only
+their `Fixes` line changed:
+- `jetemitter-nothing-to-run` (PR #125) went `ee929e80` → `d30fa293`, and now says `Fixes #122`;
+- `jetcompiler-headless` (PR #124) went `e62efaaa` → `8dd1e594`, and now says `Fixes #121`.
+
+Each tree is identical to the commit it replaces. `editor-template-hooks` (PR #123, `8c9ab677`, `Fixes #120`) was
+right and is unchanged. The report headers now cite the new commits. That closes what the two corrections above left
+waiting.
+
+The PR descriptions on EMF are the user's to edit. The corrected texts are the `PR.md` files and the short versions
+handed over with the recommendation.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 38 ledger entries ago.

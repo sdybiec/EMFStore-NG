@@ -3,7 +3,7 @@
 *Filed by the user as EMF #121, by its title on EMF. The text below is what was
 written to file; the patch and the reproduction it names are the other files in this directory. It expands the second
 "related" item of #120. The EMF owner asked for a pull request: the branch
-[`jetcompiler-headless`](https://github.com/sdybiec/org.eclipse.emf/tree/jetcompiler-headless) (`e62efaaa`) on the
+[`jetcompiler-headless`](https://github.com/sdybiec/org.eclipse.emf/tree/jetcompiler-headless) (`8dd1e594`) on the
 user's fork, one commit on EMF master `b940729b`, described by `PR.md` here, and opened by the user as
 https://github.com/eclipse-emf/org.eclipse.emf/pull/124.*
 
