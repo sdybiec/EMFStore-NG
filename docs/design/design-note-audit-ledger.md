@@ -41375,3 +41375,37 @@ the forceOverwrite fix and the vendored `ca54028` in the tree.
 run against the 2.43.0 jars and master's sources. The torture tiers were not run this time. Nothing ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 33 ledger entries ago.
+
+## 2026-11-24 — The torture tiers, and the EMF pull requests opened
+
+**The torture tiers**, on `177b68e8`, after `mvn install -DskipTests` and with Postgres checked immediately before:
+`mvn -pl repository-integration-tests -am test -Dvellum.torture=true`. BUILD SUCCESS in 17:01.
+- **Totals:** **1529 tests, 41 skipped**. The unflagged baseline is the same tree's, read from the reactor `verify` in
+  the sweep the entry above records: 1529 and 59.
+- **The gate opened:** the delta is **18**, which is the count of `@EnabledIfSystemProperty(named = "vellum.torture")`
+  in the tree, across 7 files. So the gate opened, which the exit code alone could not say.
+- **The seven gated classes** ran 44 tests between them, none skipped:
+  - `TierATortureTest` 10, 54.1 s;
+  - `PowerCutTortureTest` 5, 30.3 s;
+  - `HttpTortureTest` 4, 176.5 s;
+  - `JdbcTortureTest` 9, 22.7 s;
+  - `LostAnswerTortureTest` 5, 18.7 s;
+  - `HessianTortureTest` 5, 3.9 s;
+  - `TortureContentionTest` 6, 210.2 s.
+- **Timing:** the two wait-bound classes sat where they always sit, to within the ~1–2% this file quotes for them.
+  The CPU-bound times are one sample each, so nothing is read from them.
+
+**The EMF numbers, confirmed and completed.**
+- **Issues:** the user confirmed the issue mapping the entry above recorded as an assumption: #121 is the
+  empty-output report (`JETEmitter`) and #122 the `JETCompiler` one.
+- **Pull requests:** the user opened the three from the branches on their fork, and gave their numbers as #123, #124
+  and #125. They are recorded in the order of the links handed over (hooks, `JETEmitter`, `JETCompiler`), since
+  pull requests on `eclipse-emf` cannot be read from here.
+- **Where recorded:** each report's `ISSUE.md` header and the design note's phase 7.
+- **Review:** comments and CI on those pull requests do not reach this session either. A change a reviewer asks for
+  is pushed to the fork's branch, which updates the pull request.
+
+**What this cannot say.** No full sweep was run after this entry's documents changed; they are documents, and the docs
+pass covers them. Nothing ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 34 ledger entries ago.

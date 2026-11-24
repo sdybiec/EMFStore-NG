@@ -10,7 +10,7 @@ The two "related" items below are drafted as their own reports, with reproductio
 *The EMF owner asked for a pull request. It is the branch
 [`editor-template-hooks`](https://github.com/sdybiec/org.eclipse.emf/tree/editor-template-hooks) (`8c9ab677`) on the user's fork, one commit on EMF master
 `b940729b` that carries the patch and the regenerated `Editor.java` and `ActionBarContributor.java`. Its description
-is `PR.md` here.*
+is `PR.md` here. Opened by the user as https://github.com/eclipse-emf/org.eclipse.emf/pull/123.*
 
 ---
 

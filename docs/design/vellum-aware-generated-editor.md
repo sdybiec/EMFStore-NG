@@ -351,7 +351,8 @@ fork of EMF, one commit on master `b940729b`. It carries the patch and also `Edi
 regenerated, since EMF commits the Java its templates compile to. Compiling master's templates outside Eclipse
 reproduces EMF's committed classes byte for byte, so the regenerated ones are what EMF's own builder would write. With
 the regenerated classes, the Extended Library example's editor plug-in generates byte-identical to master's, plain and
-with live validation. The two headless bugs went the same way, as #121 and #122.
+with live validation. Opened by the user as EMF #123. The two headless bugs went the same way: issues #121 and
+#122, pull requests #124 and #125.
 
 ## Order, and what each step depends on
 
