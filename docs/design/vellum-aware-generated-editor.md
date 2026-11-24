@@ -352,7 +352,7 @@ regenerated, since EMF commits the Java its templates compile to. Compiling mast
 reproduces EMF's committed classes byte for byte, so the regenerated ones are what EMF's own builder would write. With
 the regenerated classes, the Extended Library example's editor plug-in generates byte-identical to master's, plain and
 with live validation. Opened by the user as EMF #123. The two headless bugs went the same way: the empty output
-is issue #122 and pull request #124, `JETCompiler` outside Eclipse issue #121 and pull request #125.
+is issue #122 and pull request #125, `JETCompiler` outside Eclipse issue #121 and pull request #124.
 
 ## Order, and what each step depends on
 

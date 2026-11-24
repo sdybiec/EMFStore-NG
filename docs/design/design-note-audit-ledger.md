@@ -41455,3 +41455,33 @@ numbers corrected:
 - shorten #123's description and keep it.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 36 ledger entries ago.
+
+## 2026-11-24 — Correction: the PR numbers too, from the user's own mapping
+
+The entry above corrected the issue numbers but kept the PR numbers it already had: #124 `JETEmitter` and #125
+`JETCompiler`. **Those were backwards as well.** The user has now given the mapping from each issue to the pull
+request that fixes it:
+- **#120 → #123**, the editor template hooks;
+- **#121 → #124**, `JETCompiler` outside Eclipse (branch `jetcompiler-headless`);
+- **#122 → #125**, the empty output (`JETEmitter`, branch `jetemitter-nothing-to-run`).
+
+**The same error, a second time.** The PR numbers were matched by the order of the links handed over. The user then
+"confirmed" them, and that, like the issue confirmation, confirmed a sequence rather than a title. Two entries above
+call both mappings confirmed, and both were wrong. Only this mapping, stated issue by issue, is the user's own. **From
+here, a number on `eclipse-emf` is recorded only beside the title or the branch it was read with, never from an
+order.**
+
+**What changed.**
+- **The report headers** now name the corrected pull requests: `emf-headless-dynamic-templates/ISSUE.md` gives #125,
+  and `emf-jetcompiler-headless/ISSUE.md` gives #124.
+- **The design note's phase 7** is corrected the same way.
+- **The amended commits are unaffected.** Their `Fixes` lines name issues, not pull requests:
+  `jetcompiler-headless` `8dd1e59` says `Fixes #121`, and `jetemitter-nothing-to-run` `d30fa29` says `Fixes #122`.
+  That matches the mapping. They still wait for the user before the force-push to the fork.
+
+**The recommendation, with these numbers:**
+- close #124 and #121 (`JETCompiler`, the report the committer's comment was on);
+- shorten #125 (`Fixes #122`) and offer to close it;
+- shorten #123's description and keep it.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 37 ledger entries ago.

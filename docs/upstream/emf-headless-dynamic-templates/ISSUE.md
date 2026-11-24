@@ -5,7 +5,7 @@ written to file; the patch and the reproduction it names are the other files in 
 report promised in the correction comment on #120. The EMF owner asked for a pull request: the branch
 [`jetemitter-nothing-to-run`](https://github.com/sdybiec/org.eclipse.emf/tree/jetemitter-nothing-to-run) (`ee929e80`)
 on the user's fork, one commit on EMF master `b940729b`, described by `PR.md` here, and opened by the user as
-https://github.com/eclipse-emf/org.eclipse.emf/pull/124.*
+https://github.com/eclipse-emf/org.eclipse.emf/pull/125.*
 
 ---
 
