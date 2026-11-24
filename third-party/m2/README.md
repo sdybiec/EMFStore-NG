@@ -11,15 +11,16 @@ already in `~/.m2`, on any machine, online or offline.
 | `com.humanfactor.emf:emf-codegen-maven-plugin:4.2.3-SNAPSHOT` (jar + pom) | `vellum-sdk-emf-sample-editor` runs it in `generate-sources` on **every** ordinary build; that module exists to prove the EMF generator emits the Editor tier from a plain JDK build, and `ExtendedLibraryEditorGenerationTest` asserts what it produced. `repository-rcp/emf-codegen`'s `-Pemf-regen` runs it to regenerate the Vellum-aware editor from the genmodel's template directory, and that module's `RegeneratingTheSampleChangesNothingTest` runs its engine. |
 | `com.humanfactor.emf:emodel-parent:4.2.3-SNAPSHOT` (pom only) | The plugin's pom inherits its EMF version pins from it, so the plugin does not resolve without it. |
 
-**Built from** Cambium at `1a72d21`, the head of its default branch when vendored (2026-11-24): 4.2.3 plus
+**Built from** Cambium at `ca54028`, the head of its default branch when vendored (2026-11-24): 4.2.3 plus
 - the `generatorAdapterFactories`/`generatorClasspath` parameters (`da9eea66`);
 - `uriMappings` as a `Properties`, so a URI can be written (`813b05e7`);
 - the refusal of a genmodel with `dynamicTemplates` outside Eclipse, `ignoreDynamicTemplates` to generate from the
   precompiled templates instead, and a failure on any empty generated file (`665646e5`);
 - in place of that refusal, the headless compiling of a genmodel's dynamic templates, as Eclipse compiles them, with
-  `ignoreDynamicTemplates` kept (`1a72d21`).
+  `ignoreDynamicTemplates` kept (`1a72d21`);
+- a `forceOverwrite` that takes effect, where EMF used to overwrite it with the genmodel's value (`ca54028`).
 
-Across those four builds only the jar has changed; both poms are byte-identical to the `da9eea66` build's. Cambium's head and this copy are the same commit now, but nothing keeps them so, which is why the
+Across those five builds only the jar has changed; both poms are byte-identical to the `da9eea66` build's. Cambium's head and this copy are the same commit now, but nothing keeps them so, which is why the
 vendored copy, not Cambium's head, is what the build resolves. Replaced `4.2.0-SNAPSHOT`, whose plugin pom differed only in its version and whose EMF pins
 (codegen.ecore 2.43.0 and the rest) are the same.
 

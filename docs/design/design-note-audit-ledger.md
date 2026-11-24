@@ -41282,3 +41282,48 @@ template outside Eclipse, so the plugin uses the ones it has:
 into the options. Raised with the user, since fixing it changes what the plugin does.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 31 ledger entries ago.
+
+## 2026-11-24 — The plugin's forceOverwrite takes effect (Cambium `ca54028`, vendored)
+
+Found in passing in the entry above, and fixed in Cambium at the user's request.
+
+**The defect.** The engine set EMF's `forceOverwrite` option on the generator after `setInput`, and EMF's
+`GenModelGeneratorAdapterFactory` copies the genmodel's own `forceOverwrite` over it when generation starts. So the
+parameter did nothing, and the genmodel's value, `false` by default, won. The parameter's description was wrong as
+well: it said "overwrite even where JMerge would otherwise skip", but EMF's option is about read-only files only.
+With it on, a read-only target is made writable and written. With it off, the target is left as it was and the new
+content goes beside it as `.<name>.new`. So under the documented default, `true`, a read-only generated file stayed
+stale, and the build reported success.
+
+**The fix.** The engine sets the attribute on the loaded genmodel, as EMF's own headless `Generator` application
+does. It still sets the option too, for a factory that does not copy the attribute. The parameter overrides the
+genmodel, and its default now takes effect. With `false` the run warns, naming each file left as it was. The mojo
+javadoc, Cambium's README and changelog say what the option is.
+
+**Measured.**
+- **The test:** `CodegenForceOverwriteJourneyTest` has three tests: `true` regenerates a read-only file; `false`
+  leaves it, writes `.new` and warns; the parameter wins over a genmodel that says `true`.
+- **Before and after:** EMF sees a file as read-only only when `File.canWrite()` says so, which as root it never
+  does. So the tests were run as `nobody`, from a world-readable copy of the class path. All three failed before
+  the fix and all three pass after it.
+- **Falsification:** two injections were each caught by the test meant for them. The third, dropping the
+  options assignment, was caught by nothing: only a factory that does not copy the attribute needs that line, and
+  no test has one.
+- **Cambium:** the full verify was green, 206 tests.
+- **Here, on `ca54028` vendored (jar `e5e52370…`, poms unchanged):**
+  - `emf-codegen` 13 of 13;
+  - `VendoredPluginTest` 2 of 2;
+  - the SDK editor tier 4 of 4;
+  - `-Pemf-regen` generated 32 files and changed no Java.
+
+**Also here.** `EditorGeneration` set the same option on its generator, with the same non-effect; it now sets the
+attribute on the genmodel. It generates only into fresh directories, so its output does not change.
+
+**What this cannot say.**
+- As root, the three tests run, print `SKIP` and count as passes, since JUnit 3 has no skip. In this container
+  only the run as `nobody` checks them; Cambium's CI runs them as a user that cannot write a read-only file.
+- Nothing ran the mojo itself, through Maven and the isolated class loader, on a read-only file. The mojo passes the
+  boolean straight to the engine.
+- Nothing ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 32 ledger entries ago.

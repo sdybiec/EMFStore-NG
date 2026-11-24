@@ -85,7 +85,7 @@ after. Map the template directory's project, since outside Eclipse there is no w
 - **The plugin version matters.** The plugin compiles a genmodel's dynamic templates from Cambium `1a72d21` on.
   Before that, from `665646e5`, it refused such a genmodel, and before that it generated every template as an empty
   string with a successful build. In place, JMerge then emptied your editor of every `@generated` member. This
-  repository vendors `1a72d21` as `4.2.3-SNAPSHOT` ([`third-party/m2`](../third-party/m2/README.md)).
+  repository vendors `ca54028` as `4.2.3-SNAPSHOT` ([`third-party/m2`](../third-party/m2/README.md)).
 - **Both URIs in the mapping end in `/`**, or EMF does not treat it as covering the directory. An unmapped template
   directory is refused before anything is written.
 - **A template that does not compile fails the run**, naming the template and the compiler's message, before anything

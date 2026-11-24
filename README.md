@@ -87,10 +87,10 @@ com.humanfactor.emf:emf-codegen-maven-plugin:4.2.3-SNAPSHOT
 
 It is **vendored**, in [`third-party/m2`](third-party/m2/README.md), a local-repository tail that
 `.mvn/maven.config` wires in, so a clean machine builds offline with nothing to install. The copy is Cambium at
-`1a72d21`, on its default branch since 2026-11-24. It has the `generatorAdapterFactories` parameter (from
+`ca54028`, on its default branch since 2026-11-24. It has the `generatorAdapterFactories` parameter (from
 `da9eea66`), a `uriMappings` that can hold a URI (from `813b05e7`), a failure on any empty generated file (from
 `665646e5`), and the headless compiling of a genmodel's dynamic templates, which used to empty the generated code
-with a successful build (from `1a72d21`). `repository-rcp/emf-codegen` regenerates the Vellum-aware editor through
+with a successful build (from `1a72d21`), and a `forceOverwrite` that takes effect (from `ca54028`). `repository-rcp/emf-codegen` regenerates the Vellum-aware editor through
 the last of these. `VendoredPluginTest` pins its hashes.
 
 The three EMF sample tiers — `vellum-sdk-emf-sample-model`, `-edit`, `-editor` — run it to regenerate the

@@ -107,12 +107,15 @@ final class EditorGeneration {
         // This is plain EMF, which compiles none outside Eclipse and would then skip the precompiled classes too, so
         // every template would generate nothing. What runs here is the precompiled route: the factory's classes.
         genModel.setDynamicTemplates(false);
+        // On the genmodel: EMF's factory copies the genmodel's forceOverwrite over the generator's option whenever
+        // the generator initializes, so setting the option did nothing (as it did nothing in the plugin, until
+        // Cambium ca54028).
+        genModel.setForceOverwrite(true);
         configure.accept(genModel);
 
         Generator generator = new Generator();
         generator.getAdapterFactoryDescriptorRegistry().addDescriptor(GenModelPackage.eNS_URI, factory);
         generator.getOptions().resourceSet = resources;
-        generator.getOptions().forceOverwrite = true;
         generator.setInput(genModel);
         Diagnostic result = generator.generate(genModel, GenBaseGeneratorAdapter.EDITOR_PROJECT_TYPE, new BasicMonitor());
         if (result.getSeverity() >= Diagnostic.ERROR) {
