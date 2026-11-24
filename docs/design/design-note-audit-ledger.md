@@ -41409,3 +41409,17 @@ run against the 2.43.0 jars and master's sources. The torture tiers were not run
 pass covers them. Nothing ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 34 ledger entries ago.
+
+## 2026-11-24 — The EMF pull-request numbers confirmed
+
+The entry above recorded the three pull requests as #123, #124 and #125, matched to the changes by the order of the
+links handed over, since pull requests on `eclipse-emf` cannot be read from here. The user has confirmed that
+matching:
+- #123 is the editor template hooks (#120);
+- #124 is `JETEmitter` (#121);
+- #125 is `JETCompiler` (#122).
+
+With the issue mapping confirmed in the entry above, all six numbers now come from the user, not from inference.
+Nothing else changed: the report headers and the design note already carried these numbers.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 35 ledger entries ago.
