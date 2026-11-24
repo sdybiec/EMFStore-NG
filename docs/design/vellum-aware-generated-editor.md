@@ -174,8 +174,8 @@ check meant to catch it and by no other.
   nothing compiles it.
 - `emf-codegen-maven-plugin` (in the EMF-Model-Evolution project) has **no template parameter**. It registers EMF's
   own generator adapter factories itself. Its `uriMappings` was a map keyed by element name, so it could not
-  express a `platform:/` URI either. (Since fixed in Cambium `813b05e7`: it is a `Properties` now. The vendored
-  `da9eea66` predates that, and nothing here uses the parameter.)
+  express a `platform:/` URI either. (Since fixed in Cambium `813b05e7`: it is a `Properties` now, and that is
+  the build vendored here.)
 
 So the route is the one phase 3 built, which uses only what 2.43 exposes:
 1. Compile the templates to Java with `org.eclipse.emf.codegen.jet.JETCompiler` (in `codegen` 2.27), with EMF's
