@@ -1,0 +1,101 @@
+diff --git a/plugins/org.eclipse.emf.codegen/src/org/eclipse/emf/codegen/jet/JETMark.java b/plugins/org.eclipse.emf.codegen/src/org/eclipse/emf/codegen/jet/JETMark.java
+index cf8b7f6..f074729 100644
+--- a/plugins/org.eclipse.emf.codegen/src/org/eclipse/emf/codegen/jet/JETMark.java
++++ b/plugins/org.eclipse.emf.codegen/src/org/eclipse/emf/codegen/jet/JETMark.java
+@@ -19,6 +19,7 @@ import org.eclipse.core.resources.ResourcesPlugin;
+ import org.eclipse.core.runtime.Path;
+ 
+ import org.eclipse.emf.codegen.CodeGenPlugin;
++import org.eclipse.emf.common.EMFPlugin;
+ 
+ 
+ /**
+@@ -213,11 +214,18 @@ public final class JETMark
+   public String getLocalFile()
+   {
+     String file = reader.getFile(fileid);
+-    if (file.startsWith("file:/"))
++    // Only with a workspace to map the file into: outside a running Eclipse, ResourcesPlugin.getWorkspace() throws,
++    // which turned every template error into "Workspace is already closed or not ready yet". And a file outside the
++    // workspace has no IFile, so it keeps its location.
++    //
++    if (file.startsWith("file:/") && EMFPlugin.IS_RESOURCES_BUNDLE_AVAILABLE)
+     {
+       IWorkspaceRoot workspaceRoot =  ResourcesPlugin.getWorkspace().getRoot();
+       IFile iFile = workspaceRoot.getFileForLocation(new Path(file.substring(6)));
+-      file = iFile.getFullPath().toString();
++      if (iFile != null)
++      {
++        file = iFile.getFullPath().toString();
++      }
+     }
+ 
+     return file;
+@@ -261,7 +269,7 @@ public final class JETMark
+   public String format(String key)
+   {
+     return
+-      CodeGenPlugin.getPlugin().getString
++      CodeGenPlugin.INSTANCE.getString
+         (key,
+          new Object []
+          {
+diff --git a/plugins/org.eclipse.emf.codegen/src/org/eclipse/emf/codegen/jet/JETProblemListener.java b/plugins/org.eclipse.emf.codegen/src/org/eclipse/emf/codegen/jet/JETProblemListener.java
+index 3b7c94a..49088e2 100644
+--- a/plugins/org.eclipse.emf.codegen/src/org/eclipse/emf/codegen/jet/JETProblemListener.java
++++ b/plugins/org.eclipse.emf.codegen/src/org/eclipse/emf/codegen/jet/JETProblemListener.java
+@@ -95,6 +95,6 @@ public class JETProblemListener
+ 
+   public String getMessage(String messageKey, Object... messageSubstitutions)
+   {
+-    return CodeGenPlugin.getPlugin().getString(messageKey, messageSubstitutions);
++    return CodeGenPlugin.INSTANCE.getString(messageKey, messageSubstitutions);
+   }
+ }
+diff --git a/plugins/org.eclipse.emf.codegen/src/org/eclipse/emf/codegen/util/CodeGenUtil.java b/plugins/org.eclipse.emf.codegen/src/org/eclipse/emf/codegen/util/CodeGenUtil.java
+index 60a39d1..27520bb 100644
+--- a/plugins/org.eclipse.emf.codegen/src/org/eclipse/emf/codegen/util/CodeGenUtil.java
++++ b/plugins/org.eclipse.emf.codegen/src/org/eclipse/emf/codegen/util/CodeGenUtil.java
+@@ -1619,6 +1619,10 @@ public class CodeGenUtil
+     public static Diagnostic validateClassName(String name, Object context)
+     {
+       String[] javaCompliance = getJavaCompliance(context);
++      if (!EMFPlugin.IS_RESOURCES_BUNDLE_AVAILABLE)
++      {
++        return validateIdentifiers(name, javaCompliance);
++      }
+       @SuppressWarnings("deprecation")
+       IStatus status = JavaConventions.validateJavaTypeName(name, javaCompliance[0], javaCompliance[1]);
+       return BasicDiagnostic.toDiagnostic(status);
+@@ -1627,8 +1631,31 @@ public class CodeGenUtil
+     public static Diagnostic validatePackageName(String name, Object context)
+     {
+       String[] javaCompliance = getJavaCompliance(context);
++      if (!EMFPlugin.IS_RESOURCES_BUNDLE_AVAILABLE)
++      {
++        return validateIdentifiers(name, javaCompliance);
++      }
+       IStatus status = JavaConventions.validatePackageName(name, javaCompliance[0], javaCompliance[1]);
+       return BasicDiagnostic.toDiagnostic(status);
+     }
++
++    /**
++     * Validates each dot-separated segment of a name as a Java identifier, for when there is no workspace.
++     * JavaConventions.validatePackageName and validateJavaTypeName also check names against the workspace,
++     * which, outside a running Eclipse, throws IllegalStateException: "Workspace is already closed or not
++     * ready yet". validateIdentifier does not consult the workspace.
++     */
++    private static Diagnostic validateIdentifiers(String name, String[] javaCompliance)
++    {
++      for (String segment : name.split("\\.", -1))
++      {
++        IStatus status = JavaConventions.validateIdentifier(segment, javaCompliance[0], javaCompliance[1]);
++        if (status.getSeverity() == IStatus.ERROR)
++        {
++          return BasicDiagnostic.toDiagnostic(status);
++        }
++      }
++      return Diagnostic.OK_INSTANCE;
++    }
+   }
+ }

@@ -177,7 +177,9 @@ check meant to catch it and by no other.
     10 files came out empty, and in place, JMerge emptied the committed 59,448-byte editor to 5,825 bytes of package
     line, imports and comment, with BUILD SUCCESS. Our own factory does the same, since it inherits the copying.
     Cambium `665646e5` refuses such a genmodel before writing anything, unless `ignoreDynamicTemplates` is set, and
-    fails any run that writes an empty file.
+    fails any run that writes an empty file. Drafted for EMF, with a reproduction and a ten-line fix that makes
+    `JETEmitter.generate` throw instead of returning `""`:
+    [`docs/upstream/emf-headless-dynamic-templates/`](../upstream/emf-headless-dynamic-templates/ISSUE.md).
 - `emf-codegen-maven-plugin` (in the EMF-Model-Evolution project) has **no template parameter**. It registers EMF's
   own generator adapter factories itself. Its `uriMappings` was a map keyed by element name, so it could not
   express a `platform:/` URI either. (Since fixed in Cambium `813b05e7`: it is a `Properties` now, and the
@@ -188,7 +190,9 @@ So the route is the one phase 3 built, which uses only what 2.43 exposes:
    base templates on the include path so `Header.javajetinc` resolves. **Done**, with one obstacle: `JETCompiler`
    validates the `jet` directive's package and class through JDT, and JDT checks each name against the Eclipse
    workspace, which headless throws "Workspace is already closed or not ready yet". `TemplateCompiler` withholds the
-   two attributes from the directive and sets them on the skeleton after parsing.
+   two attributes from the directive and sets them on the skeleton after parsing. Drafted for EMF, with a
+   reproduction and a fix that validates the names without the workspace and words the problem without the plug-in:
+   [`docs/upstream/emf-jetcompiler-headless/`](../upstream/emf-jetcompiler-headless/ISSUE.md).
 2. Subclass the generator adapters and override `getJETEmitterDescriptors()`. In `GenPackageGeneratorAdapter`,
    replace `EDITOR_ID` (9) and `ACTION_BAR_CONTRIBUTOR_ID` (11); in `GenModelGeneratorAdapter`, replace
    `EDITOR_MANIFEST_MF_ID` (11). Each points at the precompiled classes, which load through the adapter's class
@@ -348,7 +352,8 @@ Phases 1–3 were done and tested entirely in this repository, and phase 3's che
   until that is done.
 - **`TemplateCompiler` depends on JETCompiler's directive handling.** It withholds two attributes from the `jet`
   directive. A later `codegen` that validates them somewhere else would bring the workspace error back. That would
-  show as a failed compile, not as a wrong editor.
+  show as a failed compile, not as a wrong editor. If EMF takes the `JETCompiler` fix, the subclass can go, and
+  the names in the copies' directives are then validated too.
 - **What stays outside on purpose:** the URI seam, recording, one-kind-per-model, presence, labels and closing on
   project removal. Moving them into generated code would make every generated editor depend on the workbench. The
   template only adds what the editor alone can do.

@@ -1,0 +1,21 @@
+diff --git a/plugins/org.eclipse.emf.codegen/src/org/eclipse/emf/codegen/jet/JETEmitter.java b/plugins/org.eclipse.emf.codegen/src/org/eclipse/emf/codegen/jet/JETEmitter.java
+index 53e05f1..f0fa670 100644
+--- a/plugins/org.eclipse.emf.codegen/src/org/eclipse/emf/codegen/jet/JETEmitter.java
++++ b/plugins/org.eclipse.emf.codegen/src/org/eclipse/emf/codegen/jet/JETEmitter.java
+@@ -462,6 +462,16 @@ public class JETEmitter
+     {
+       initialize(progressMonitor);
+     }
++    if (method == null)
++    {
++      // Nothing to run: outside a running Eclipse a dynamic template is never compiled, and inside one its Java did
++      // not compile. An empty result would be written as an empty file or, merged into an existing one, would empty it.
++      //
++      throw new JETException
++        (EMFPlugin.IS_ECLIPSE_RUNNING ?
++           "The template " + templateURI + " did not compile to a class with a method to run" :
++           "The template " + templateURI + " has no class to run: dynamic templates are compiled only inside a running Eclipse");
++    }
+ 
+     String result = "";
+     if (method != null)

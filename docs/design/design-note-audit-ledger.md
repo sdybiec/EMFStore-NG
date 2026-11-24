@@ -41162,3 +41162,55 @@ gives the mechanism, with the four EMF methods involved, and the two measurement
 behaviour as a separate EMF bug, with a reproduction.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 29 ledger entries ago.
+
+## 2026-11-24 — Two headless EMF codegen bugs, drafted as reports with patches
+
+Step 3 of the options for the two things phase 4 met. Both reports are paste-ready for the user to file at
+`eclipse-emf/org.eclipse.emf`, which this session cannot write to. Each directory holds an `ISSUE.md`, a patch
+against EMF master `b940729b` and a standalone reproduction:
+- [`docs/upstream/emf-headless-dynamic-templates/`](../upstream/emf-headless-dynamic-templates/ISSUE.md):
+  `dynamicTemplates` outside Eclipse writes empty files and empties existing ones, with an OK diagnostic.
+- [`docs/upstream/emf-jetcompiler-headless/`](../upstream/emf-jetcompiler-headless/ISSUE.md): `JETCompiler` fails
+  on any `jet` directive with a package or class.
+
+**Measured.** Every result was measured three ways: on the release jars (`codegen.ecore` 2.43.0, `codegen` 2.27.0),
+on master's classes compiled over them, and with each patch. The patched classes needed signature-stripped copies of
+the two codegen jars, since the signed jars refuse a class from another signer in their packages. The first
+reproduction ran on EMF's own Extended Library example, not on this repository's regenerated copy:
+- **Empty output, unpatched:** OK diagnostic, 8 of 10 files empty, and in place the editor went from 61,475 bytes to
+  6,038, with its 78 `@generated` tags going to 0. Our copy gives 59,448 to 5,825, as phase 4 recorded.
+- **Empty output, patched:** an ERROR diagnostic, nothing written, and the editor unchanged.
+- **`JETCompiler`, unpatched:** all three templates (valid names, a bad package, a bad class) end with the
+  workspace's IllegalStateException.
+- **`JETCompiler`, patched:** each template compiles. Each bad name is recorded as a problem with its location and
+  repaired, as in the IDE.
+- **Independence:** each patch alone fixes its own reproduction and leaves the other's unchanged.
+- **Applying:** both patches apply to master with `git apply --check`, separately and together.
+
+**What the work turned up.**
+- **The `JETCompiler` failure has three layers.** Each one hides the next: JDT's validators reach the workspace;
+  `JETMark.getLocalFile` reaches it again while locating the problem; and `JETMark.format` and
+  `JETProblemListener.getMessage` use `CodeGenPlugin.getPlugin()`, which is null headless. A leave-one-out over the
+  four changes found each one needed. The `getLocalFile` change looked unneeded at first: with a template path and a
+  relative name its `file:` branch is never taken, so the reproduction was changed to name the template by absolute
+  URI, which does reach that branch.
+- **The empty result is not only headless.** Reading the source, inside Eclipse a dynamic template whose Java does
+  not compile also leaves the emitter without a method. Its errors are shown only as progress subtasks, and
+  `generate` returns `""`. The patch's message therefore depends on whether Eclipse is running. The report calls this
+  a deliberate behaviour change.
+- **A third, smaller bug, recorded but not reported.** The first bad package tried was `1bad.package`. With the
+  patch it is rejected correctly, but the repair that follows keeps the keyword and `JETSkeleton.setPackageName`
+  throws. That path is the same in the IDE, so the report mentions it as outside its scope, and the reproduction
+  uses `1bad.pkg`.
+
+**Also updated:**
+- the design note's phase 4 now links both reports;
+- its risk about `TemplateCompiler` now says the subclass can go if EMF takes the fix;
+- the #120 proposal's header now points at both reports.
+
+**What this cannot say.** Nothing here ran inside Eclipse. The in-IDE claims (the compile-failure case, and
+`getFileForLocation` returning null outside the workspace) come from the source and say so. EMF's own test suite was
+not run: it runs under OSGi, where neither bug reproduces. No `.java` under a module changed, so the module suites
+were not run. Nothing ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 30 ledger entries ago.

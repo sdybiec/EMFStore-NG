@@ -3,7 +3,9 @@
 *Filed as https://github.com/eclipse-emf/org.eclipse.emf/issues/120 on 2026-11-24, from an earlier version of this
 text. The related section below has been corrected since; the filed one says a headless genmodel's dynamic
 templates fall back to EMF's precompiled classes, which holds only with `dynamicTemplates` off. The correction is
-for posting as a comment on #120. The patch and the example include files are the other files in this directory.*
+for posting as a comment on #120. The patch and the example include files are the other files in this directory.
+The two "related" items below are drafted as their own reports, with reproductions and patches, in
+`docs/upstream/emf-headless-dynamic-templates/` and `docs/upstream/emf-jetcompiler-headless/`.*
 
 ---
 
