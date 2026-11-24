@@ -27,8 +27,10 @@ import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.xmi.impl.EcoreResourceFactoryImpl;
 
 /**
- * Generates the EXTLibrary editor plug-in headlessly, the way {@code emf-codegen-maven-plugin} does, into a fresh
- * directory, and reads back what was written.
+ * Generates the EXTLibrary editor plug-in headlessly with EMF's {@code Generator} and a given adapter factory, into a
+ * fresh directory, and reads back what was written. This is the precompiled route: the factory's adapters name
+ * template classes. The sample genmodel's own dynamic templates are turned off here, in memory, since plain EMF
+ * compiles none outside Eclipse; the plugin, which does, is what {@code RegeneratingTheSampleChangesNothingTest} runs.
  *
  * <p>The sample genmodel carries the Vellum switch, since the sample is generated with it on. Every generation here
  * starts from the switch <em>off</em>, by removing it, and {@code configure} turns it back on where a test wants it,
@@ -101,6 +103,10 @@ final class EditorGeneration {
         genModel.setCanGenerate(true);
         genModel.setEditorDirectory("/" + OUT_PROJECT + "/src");
         genModel.getGenAnnotations().removeIf(a -> VellumEditorTemplates.ANNOTATION_SOURCE.equals(a.getSource()));
+        // The genmodel asks for dynamic templates, which the plugin compiles (RegeneratingTheSampleChangesNothingTest).
+        // This is plain EMF, which compiles none outside Eclipse and would then skip the precompiled classes too, so
+        // every template would generate nothing. What runs here is the precompiled route: the factory's classes.
+        genModel.setDynamicTemplates(false);
         configure.accept(genModel);
 
         Generator generator = new Generator();

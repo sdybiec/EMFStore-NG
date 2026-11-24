@@ -3,9 +3,12 @@ package com.vellum.codegen;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.humanfactor.emf.codegen.maven.GenerationEngine;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -14,39 +17,65 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The sample editor bundle is what the Vellum templates generate: regenerating it in place, through JMerge, the way
- * {@code -Pemf-regen} does, changes no Java file by a byte.
+ * The sample bundles are what their genmodel generates: regenerating all three in place, through the plugin's own
+ * engine and JMerge, exactly as {@code -Pemf-regen} does, changes no Java file by a byte.
  *
- * <p>This is phase 5's invariant ({@code vellum-aware-generated-editor.md}). The editor's Vellum members are
+ * <p>This is phase 5's invariant ({@code vellum-aware-generated-editor.md}). The genmodel sets {@code dynamicTemplates}
+ * with {@code templateDirectory="/emf-codegen/templates"}, so the editor comes from this module's Vellum templates,
+ * compiled by the plugin, and the model and edit tiers from EMF's own. The editor's Vellum members are
  * {@code @generated}, so the templates own them: a template change that is not regenerated into the sample, or a hand
- * edit to a generated member, fails here rather than surviving until the next regeneration silently reverts it.
- * {@code TheSwitchOnGeneratesTheSampleEditorTest} compares a fresh generation with the sample; this one is stronger,
- * since it also covers the user-doc text and {@code @generated NOT} members that JMerge carries over.
+ * edit to a generated member, fails here rather than surviving until the next regeneration silently reverts it. The
+ * {@code @generated NOT} members of the model tier are what JMerge must carry over.
  *
- * <p>It regenerates over a copy, never the bundle itself, with the switch as the genmodel sets it.
+ * <p>{@code TheSwitchOnGeneratesTheSampleEditorTest} holds the other route, the precompiled classes this module also
+ * ships, to the same editor.
+ *
+ * <p>It regenerates over copies, never the bundles themselves.
  */
 class RegeneratingTheSampleChangesNothingTest {
 
-    private static final Path EDITOR_SRC = Path.of("../org.eclipse.emf.examples.library.editor/src");
+    private static final Map<String, Path> BUNDLES = new LinkedHashMap<>();
+
+    static {
+        BUNDLES.put(GenerationEngine.MODEL, Path.of("../org.eclipse.emf.examples.library/src"));
+        BUNDLES.put(GenerationEngine.EDIT, Path.of("../org.eclipse.emf.examples.library.edit/src"));
+        BUNDLES.put(GenerationEngine.EDITOR, Path.of("../org.eclipse.emf.examples.library.editor/src"));
+    }
 
     @Test
-    void regeneratingTheEditorBundleInPlaceChangesNoJavaFile(@TempDir Path project) throws IOException {
-        Map<String, String> committed = javaUnder(EDITOR_SRC);
-        assertTrue(committed.size() >= 4, "found only " + committed.keySet() + " under " + EDITOR_SRC);
-        copy(EDITOR_SRC, project.resolve("src"));
+    void regeneratingTheBundlesInPlaceChangesNoJavaFile(@TempDir Path copies) throws Exception {
+        Map<String, String> outputs = new TreeMap<>();
+        Map<String, Map<String, String>> committed = new TreeMap<>();
+        for (Map.Entry<String, Path> bundle : BUNDLES.entrySet()) {
+            Map<String, String> java = javaUnder(bundle.getValue());
+            assertTrue(java.size() >= 4, "found only " + java.keySet() + " under " + bundle.getValue());
+            committed.put(bundle.getKey(), java);
+            Path copy = copies.resolve(bundle.getKey().toLowerCase());
+            copy(bundle.getValue(), copy);
+            outputs.put(bundle.getKey(), copy.toString());
+        }
 
-        Map<String, String> regenerated = new TreeMap<>();
-        EditorGeneration.withVellum(EditorGeneration::switchOn, project).forEach((file, content) -> {
-            if (file.startsWith("src/") && file.endsWith(".java")) {
-                regenerated.put(file.substring("src/".length()), content);
-            }
-        });
+        // As -Pemf-regen maps it: the genmodel's templateDirectory is a workspace path, /emf-codegen/templates.
+        Map<String, String> uriMappings = new TreeMap<>();
+        uriMappings.put("platform:/resource/emf-codegen/", Path.of("").toAbsolutePath().toUri().toString());
+        List<String> warnings = new ArrayList<>();
+        GenerationEngine.run(EditorGeneration.GENMODEL.toAbsolutePath().normalize().toString(), outputs, false,
+                uriMappings, null, null, false, warnings::add);
+        assertEquals(List.of(), warnings);
 
-        assertEquals(committed.keySet(), regenerated.keySet(), "the generator and the bundle disagree on the files");
-        List<String> changed = committed.keySet().stream()
-                .filter(file -> !committed.get(file).equals(regenerated.get(file))).toList();
+        List<String> changed = new ArrayList<>();
+        for (Map.Entry<String, Map<String, String>> tier : committed.entrySet()) {
+            Map<String, String> regenerated = javaUnder(Path.of(outputs.get(tier.getKey())));
+            assertEquals(tier.getValue().keySet(), regenerated.keySet(),
+                    "the generator and the " + tier.getKey() + " bundle disagree on the files");
+            tier.getValue().forEach((file, content) -> {
+                if (!content.equals(regenerated.get(file))) {
+                    changed.add(tier.getKey() + ": " + file);
+                }
+            });
+        }
         assertEquals(List.of(), changed, "regenerating the sample in place changes these files; regenerate it with\n"
-                + "  mvn -f repository-rcp/emf-codegen/pom.xml -Pemf-regen process-classes -Demf.checkStaleness=false\n"
+                + "  mvn -f repository-rcp/emf-codegen/pom.xml -Pemf-regen generate-sources -Demf.checkStaleness=false\n"
                 + "or, for a hand edit, mark the member @generated NOT");
     }
 

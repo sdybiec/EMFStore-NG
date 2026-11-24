@@ -41214,3 +41214,71 @@ not run: it runs under OSGi, where neither bug reproduces. No `.java` under a mo
 were not run. Nothing ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 30 ledger entries ago.
+
+## 2026-11-24 — The plugin compiles dynamic templates headless, and the sample regenerates from its template directory
+
+Step 4 of the options for the two things phase 4 met: should Cambium's plugin compile a genmodel's dynamic templates
+itself? The user asked for it to be built, and then for this repository's regen to use it.
+
+**In Cambium (`1a72d21`, fast-forwarded onto the default branch, vendored here).** EMF offers no hook for a compiled
+template outside Eclipse, so the plugin uses the ones it has:
+- **A `Generator` subclass.** Its `getAdapters` sees every adapter before generation. For each one it reads the
+  adapter's own template path and emitter descriptors (by reflection), maps the path's `platform:` entries through
+  the URI converter, compiles each template with `JETCompiler`, and compiles the Java with javac, or with ECJ on a
+  JRE. It then fills the adapter's emitter cache.
+- **Its `initialize`.** It turns the generator's `dynamicTemplates` option off, which is what keeps that cache: with
+  the option on, `preGenerate` empties it.
+- **Also from the directory:** icons and merge rules.
+- **Class names** follow EMF's own convention in the IDE (`Editor_`).
+- **Before writing.** Everything compiles before anything is written. A template that does not compile fails the
+  run with the template's name, and so does a template directory with no `uriMappings` entry.
+
+**Measured in Cambium.**
+- **Output:** with no template directory, the compiled templates generate byte-identical output to the precompiled
+  ones across MODEL, EDIT, EDITOR and TESTS. That holds fresh, and in place against the precompiled route in place.
+  It took a control to see the in-place case: JMerge's first in-place merge of the model wizard moves a brace,
+  whichever templates produced the source, so in place has to be compared with in place.
+- **Tests:** the journey test went from 3 tests to 10.
+- **Falsification:** nine injections, each caught, six only by the test meant for them. Before it, the ECJ test
+  would have passed under javac; it now checks the compiler's name in an error.
+- **Full verify:** BUILD SUCCESS.
+- **Timing:** compiling costs about 2 s per genmodel for all four types (2.5 s against 0.4 s precompiled).
+
+**Here.**
+- `extlibrary.genmodel` now sets `dynamicTemplates="true"` and `templateDirectory="/emf-codegen/templates"`, which
+  is what the IDE route always said to set.
+- `-Pemf-regen` maps `/emf-codegen/` to the module and drops the factory. It is back at `generate-sources`, which
+  four bundle POMs and the RCP README had been saying since it moved to `process-classes`.
+- `RegeneratingTheSampleChangesNothingTest` now runs the plugin's own engine on the genmodel as committed, for all
+  three tiers in place, not the editor alone through the factory.
+- `EditorGeneration`'s in-process runs turn the attribute off in memory, since plain EMF would generate nothing. They
+  remain the check on the precompiled route, which stays as the library route.
+- The guide leads with the template directory for both IDE and Maven.
+- The vendored jar is now `a9add6c0…`; the poms are unchanged.
+
+**Measured here.**
+- **On a copy of the sample, through real Maven, before the switch:** the three tiers in place came out unchanged.
+  Without `templateDirectory` the editor lost the Vellum command stack (58,551 bytes against 59,448). Fresh, the
+  editor was byte-identical to a fresh generation through the Vellum factory.
+- **On the bundles themselves, after the switch:** `-Pemf-regen generate-sources -Demf.checkStaleness=false` logged
+  32 files generated, all of them descriptors and icons the profile strips. No Java file was rewritten, because each
+  merged to its committed content. `git status` is clean in all three bundles.
+- **Checks:** `emf-codegen` 13 of 13; `VendoredPluginTest` 2 of 2; the SDK editor tier 4 of 4.
+- **Falsified, after committing, reverted from `HEAD`.** `RegeneratingTheSampleChangesNothingTest` failed on each of
+  three injections: the genmodel without `templateDirectory`, a line added to one of the editor's include files, and
+  the test without its `uriMappings` entry (refused, by name).
+
+**What this cannot say.**
+- Nothing ran in an IDE, so the claim that the genmodel now means the same thing in both places is the plugin
+  matching EMF's in-IDE compiler by construction, not by a side-by-side run.
+- The plugin reaches into EMF's adapters by reflection, so a later `codegen.ecore` could break it; it would fail
+  loudly, by name.
+- The in-process Cambium tests cannot exercise the isolated class loader's class path; only the real Maven runs
+  here did.
+- Nothing ran on Windows.
+
+**Found in passing, not fixed.** The engine's `forceOverwrite` argument is overwritten before it is used:
+`Generator.generate` re-runs the adapter factories' `initialize`, and EMF's copies the genmodel's `forceOverwrite`
+into the options. Raised with the user, since fixing it changes what the plugin does.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 31 ledger entries ago.

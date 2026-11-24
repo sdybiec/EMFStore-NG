@@ -6,7 +6,7 @@
     editorPluginClass="org.eclipse.emf.examples.extlibrary.presentation.EXTLibraryEditorPlugin"
     nonNLSMarkers="true" testsDirectory="" booleanFlagsField="eFlags" booleanFlagsReservedBits="8"
     importerID="org.eclipse.emf.importer.ecore" containmentProxies="true" complianceLevel="21.0"
-    language="en">
+    language="en" dynamicTemplates="true" templateDirectory="/emf-codegen/templates">
   <genAnnotations source="http://humanfactor.com/vellum/codegen">
     <details key="editor" value="vellum"/>
   </genAnnotations>

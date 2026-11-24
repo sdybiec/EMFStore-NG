@@ -176,8 +176,9 @@ check meant to catch it and by no other.
     every template generates an empty string. Measured on 2026-11-24 through the plugin: 8 of the editor plug-in's
     10 files came out empty, and in place, JMerge emptied the committed 59,448-byte editor to 5,825 bytes of package
     line, imports and comment, with BUILD SUCCESS. Our own factory does the same, since it inherits the copying.
-    Cambium `665646e5` refuses such a genmodel before writing anything, unless `ignoreDynamicTemplates` is set, and
-    fails any run that writes an empty file. Drafted for EMF, with a reproduction and a ten-line fix that makes
+    Cambium `665646e5` refused such a genmodel before writing anything, unless `ignoreDynamicTemplates` was set, and
+    fails any run that writes an empty file. From `1a72d21` it compiles the templates instead (see the end of this
+    phase). Drafted for EMF, with a reproduction and a ten-line fix that makes
     `JETEmitter.generate` throw instead of returning `""`:
     [`docs/upstream/emf-headless-dynamic-templates/`](../upstream/emf-headless-dynamic-templates/ISSUE.md).
 - `emf-codegen-maven-plugin` (in the EMF-Model-Evolution project) has **no template parameter**. It registers EMF's
@@ -228,6 +229,28 @@ the pinned one, and when this was found Cambium's default branch had no `generat
 2026-11-21, but any later Cambium change can make the two differ again). Maven only *warns* about
 an unknown parameter, so the regen would quietly have generated EMF's editor, and through JMerge, removed the
 editor's Vellum members. Both now leave a vendored version alone.
+
+**Then the plugin learned to compile them (Cambium `1a72d21`), and the regen moved to the template directory.** The
+plugin now does headless what `JETEmitter` does in the IDE. A `Generator` subclass sees each adapter before it
+generates. For each one it compiles the adapter's own template path with `JETCompiler`, and the Java with javac, or
+with ECJ on a JRE. It fills the adapter's emitter cache, then turns the generator's `dynamicTemplates` option off,
+which is what keeps that cache. Icons and merge rules come from the directory too. Everything is compiled before
+anything is written. Cambium's journey test holds it to the precompiled classes byte for byte, across all four
+project types, and nine injected breakages were each caught.
+
+So `extlibrary.genmodel` now says what the IDE route says, `dynamicTemplates="true"` with
+`templateDirectory="/emf-codegen/templates"`, and `-Pemf-regen` maps `/emf-codegen/` to the module and drops the
+factory. One genmodel then means the same thing in the IDE and in Maven. Measured through real Maven before the
+switch, on a copy of the sample:
+- **In place, MODEL, EDIT and EDITOR:** every Java file came out unchanged.
+- **The control, without `templateDirectory`:** the editor came out at 58,551 bytes, without the Vellum command
+  stack.
+- **Fresh, EDITOR only:** byte-identical to a fresh generation through the Vellum factory, all four files.
+
+The precompiled classes and the factory stay, as the route for a build that takes the templates as a library.
+`TheSwitchOnGeneratesTheSampleEditorTest` holds that route to the sample. `RegeneratingTheSampleChangesNothingTest`
+now runs the plugin's own engine on the genmodel as committed, for all three tiers in place, which is exactly what
+`-Pemf-regen` runs.
 
 ### Phase 5 — regenerate the sample from the templates (done, `02fd51ca`)
 
@@ -347,9 +370,13 @@ Phases 1–3 were done and tested entirely in this repository, and phase 3's che
 - **Live validation.** Only genmodels with `GenDecoration.LIVE` take the anonymous-subclass branch. Phase 3 checks
   that branch's *generated text* on the sample genmodel with live validation switched on. That editor is never
   compiled or opened, so the contract has not yet run on a live-validation editor. Phase 5 is the place for that.
-- **Headless dynamic templates** do not work, which was the experiment this list asked for (phase 4). Precompiled
-  classes are the only headless route, so every template change is followed by recompiling them, and a test fails
-  until that is done.
+- **Headless dynamic templates** did not work with EMF alone, which was the experiment this list asked for (phase
+  4). The plugin compiles them from Cambium `1a72d21`, and the regen uses that. The precompiled classes remain the
+  library route, so every template change is still followed by recompiling them, and a test fails until that is done.
+- **The plugin reaches into EMF's adapters.** It reads `getTemplatePath` (private), `getJETEmitterDescriptors` and
+  `getInputPathNames` (protected), and fills `jetEmitters` and `gifEmitters` (protected fields), by reflection,
+  because EMF offers no hook for a compiled template outside Eclipse. A later `codegen.ecore` that renames one of them
+  fails the run with the name, not with a wrong editor.
 - **`TemplateCompiler` depends on JETCompiler's directive handling.** It withholds two attributes from the `jet`
   directive. A later `codegen` that validates them somewhere else would bring the workspace error back. That would
   show as a failed compile, not as a wrong editor. If EMF takes the `JETCompiler` fix, the subclass can go, and

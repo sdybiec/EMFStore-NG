@@ -38,15 +38,75 @@ exactly this, in `repository-rcp/org.eclipse.emf.examples.library/model/extlibra
 
 ## 2. Generate with the Vellum templates
 
-The templates are in `repository-rcp/emf-codegen/templates/`. How they reach the generator depends on where you
-generate.
+The templates are in `repository-rcp/emf-codegen/templates/`. There are two ways to reach them. The template
+directory works in the IDE and in Maven alike. The precompiled factory suits a build that should take the templates
+as a library.
 
-### Headless, with Maven
+### A template directory, in the IDE and in Maven
 
-Outside a running Eclipse, **EMF never compiles a genmodel's templates**, so the templates have to arrive
-precompiled, through a generator adapter factory: `com.vellum.codegen.VellumGeneratorAdapterFactory`, in the
-`repository-rcp/emf-codegen` module. `emf-codegen-maven-plugin` generates through it with its
-`generatorAdapterFactories` parameter.
+Copy `repository-rcp/emf-codegen/templates/` into a project of yours, and set two attributes on the genmodel's root
+element:
+
+```xml
+dynamicTemplates="true" templateDirectory="/my.project/templates"
+```
+
+**In the Eclipse IDE**, then **Generate Editor Code** as usual. EMF compiles the templates as it generates. The
+include files read nothing but `genModel`, so they need nothing else on the template classpath.
+
+**In Maven**, `emf-codegen-maven-plugin` compiles them the same way, the directory first and EMF's own templates
+after. Map the template directory's project, since outside Eclipse there is no workspace:
+
+```xml
+<plugin>
+  <groupId>com.humanfactor.emf</groupId>
+  <artifactId>emf-codegen-maven-plugin</artifactId>
+  <version>4.2.3-SNAPSHOT</version>
+  <executions>
+    <execution>
+      <goals><goal>generate</goal></goals>
+      <configuration>
+        <genmodel>${project.basedir}/model/my.genmodel</genmodel>
+        <projectTypes>EDITOR</projectTypes>
+        <editorOutputDirectory>${project.basedir}/../my.model.editor/src</editorOutputDirectory>
+        <addCompileSourceRoot>false</addCompileSourceRoot>
+        <uriMappings>
+          <property>
+            <name>platform:/resource/my.project/</name>
+            <value>file:/path/to/my.project/</value>
+          </property>
+        </uriMappings>
+      </configuration>
+    </execution>
+  </executions>
+</plugin>
+```
+
+- **The plugin version matters.** The plugin compiles a genmodel's dynamic templates from Cambium `1a72d21` on.
+  Before that, from `665646e5`, it refused such a genmodel, and before that it generated every template as an empty
+  string with a successful build. In place, JMerge then emptied your editor of every `@generated` member. This
+  repository vendors `1a72d21` as `4.2.3-SNAPSHOT` ([`third-party/m2`](../third-party/m2/README.md)).
+- **Both URIs in the mapping end in `/`**, or EMF does not treat it as covering the directory. An unmapped template
+  directory is refused before anything is written.
+- **A template that does not compile fails the run**, naming the template and the compiler's message, before anything
+  is written.
+- **Model and edit tiers are unaffected.** The directory holds only the editor's templates, so the model and edit
+  tiers generate from EMF's own, and one execution can name `MODEL,EDIT,EDITOR`.
+- **Regenerate in place** (into the editor bundle's `src`), so JMerge keeps your own `@generated NOT` members.
+
+This repository regenerates its sample this way: `-Pemf-regen` in `repository-rcp/emf-codegen/pom.xml`, whose
+genmodel names `/emf-codegen/templates` and whose profile maps it. `RegeneratingTheSampleChangesNothingTest` runs the
+same generation and holds the sample to it.
+
+**Not run in an IDE.** Every check in this repository is headless. The IDE route is EMF's own, documented feature,
+and the Maven route compiles what it would compile, but nothing has generated this editor in an IDE.
+
+### The precompiled factory, in Maven
+
+The same templates also ship compiled, with a generator adapter factory that names the classes:
+`com.vellum.codegen.VellumGeneratorAdapterFactory`, in the `repository-rcp/emf-codegen` module.
+`emf-codegen-maven-plugin` generates through it with its `generatorAdapterFactories` parameter. Use this when the
+templates should come from a dependency rather than a directory in your build.
 
 That module is not published anywhere, so install it once:
 
@@ -89,9 +149,8 @@ Then, in the build that generates your editor, add it as a dependency of the plu
 </plugin>
 ```
 
-- **The plugin version matters.** `generatorAdapterFactories` exists from Cambium `da9eea66` on, and
-  `uriMappings` can hold a URI (as `<property>` entries) from `813b05e7` on, and a genmodel with `dynamicTemplates` is
-  refused rather than generated empty from `665646e5` on. This repository vendors `665646e5` as `4.2.3-SNAPSHOT` ([`third-party/m2`](../third-party/m2/README.md)). An older build only **warns**, and the build still succeeds:
+- **The plugin version matters here too.** `generatorAdapterFactories` exists from Cambium `da9eea66` on. An older
+  build only **warns**, and the build still succeeds:
 
   ```
   [WARNING] Parameter 'generatorAdapterFactories' is unknown for plugin 'emf-codegen-maven-plugin:4.2.0-SNAPSHOT:generate (default)'
@@ -105,37 +164,14 @@ Then, in the build that generates your editor, add it as a dependency of the plu
   classes: its factory is then not a `GeneratorAdapterFactory` as the plugin sees it, and the plugin refuses it.
 - **Checked as written.** This configuration, in a separate project with the factory installed as above, generated
   the sample's editor with `VellumCommandStack` and `VellumUndoAction`.
-- **Do not let a genmodel with `dynamicTemplates` generate headless.** With it on, EMF skips the precompiled
-  templates too, every template generates an empty string, and generating in place JMerge empties your editor of
-  every `@generated` member. A plugin before Cambium `665646e5` did that with a successful build. From `665646e5`
-  the plugin refuses such a genmodel. If you keep `dynamicTemplates` for the IDE route below, set
-  `<ignoreDynamicTemplates>true</ignoreDynamicTemplates>` in this execution: the build then generates from the
-  Vellum factory's precompiled templates, which are the same templates, with a warning.
+- **With `dynamicTemplates` on the genmodel, the plugin compiles the template directory instead.** To use the factory
+  on a genmodel that keeps the attribute for the IDE, set `<ignoreDynamicTemplates>true</ignoreDynamicTemplates>`;
+  the build then generates from the factory's classes, with a warning.
 - **Model and edit tiers are unaffected.** The factory changes only the editor's three templates, so it is safe to
   name it for `MODEL,EDIT,EDITOR` in one execution.
-- **Regenerate in place** (into the editor bundle's `src`), so JMerge keeps your own `@generated NOT` members.
 
-This repository regenerates its sample the same way, except that it loads the factory from its own compiled classes
-through `generatorClasspath` rather than an installed jar: `-Pemf-regen` in `repository-rcp/emf-codegen/pom.xml`.
-
-### In the Eclipse IDE
-
-Copy `repository-rcp/emf-codegen/templates/` into a project in your workspace, and set two attributes on the
-genmodel's root element:
-
-```xml
-dynamicTemplates="true" templateDirectory="/my.project/templates"
-```
-
-Then **Generate Editor Code** as usual. EMF compiles the templates as it generates, which it does only inside
-Eclipse. The include files read nothing but `genModel`, so they need nothing else on the template classpath.
-
-**Not run here.** Every check in this repository is headless. This route is EMF's own, documented feature, but
-nothing has generated this editor in an IDE.
-
-**The same genmodel in a Maven build:** with `dynamicTemplates` on, a headless build generates nothing (see
-*Headless, with Maven*). Set `ignoreDynamicTemplates` there, on a plugin from Cambium `665646e5` on; an older plugin
-neither refuses nor warns.
+Both routes generate the same editor: a fresh generation of the sample through each is byte-identical, and
+`TheSwitchOnGeneratesTheSampleEditorTest` holds the factory's to the sample.
 
 ## 3. Hand edits you already made
 
