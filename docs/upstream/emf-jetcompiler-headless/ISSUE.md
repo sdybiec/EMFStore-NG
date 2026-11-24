@@ -1,8 +1,10 @@
 # `JETCompiler` fails outside Eclipse on any template whose `jet` directive names a package or class
 
-*Ready to file at https://github.com/eclipse-emf/org.eclipse.emf/issues. Everything from the rule below down is the
-issue body; paste it as is. The patch and the reproduction it names are the two other files in this directory. It
-expands the second "related" item of #120.*
+*Filed by the user as EMF #122, as the user numbered it (the second of the two reports). The text below is what was
+written to file; the patch and the reproduction it names are the other files in this directory. It expands the second
+"related" item of #120. The EMF owner asked for a pull request: the branch
+[`jetcompiler-headless`](https://github.com/sdybiec/org.eclipse.emf/tree/jetcompiler-headless) (`e62efaaa`) on the
+user's fork, one commit on EMF master `b940729b`, described by `PR.md` here.*
 
 ---
 

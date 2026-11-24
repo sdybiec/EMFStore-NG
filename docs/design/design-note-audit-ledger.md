@@ -41327,3 +41327,51 @@ attribute on the genmodel. It generates only into fresh directories, so its outp
 - Nothing ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 32 ledger entries ago.
+
+## 2026-11-24 — The three EMF changes as pull-request branches, and a full sweep
+
+**The pull requests.** The EMF owner asked the user for a pull request for each of the three changes: the editor
+template hooks (#120) and the two headless bugs, which the user filed as #121 and #122. Each is one commit on EMF master
+`b940729b`, authored and committed as the user, since Eclipse's contributor-agreement check reads the author. At the
+user's choice the commits carry no Claude trailers. They are pushed to the user's fork, `sdybiec/org.eclipse.emf`:
+- `editor-template-hooks` (`8c9ab677`), Fixes #120;
+- `jetemitter-nothing-to-run` (`ee929e80`), Fixes #121;
+- `jetcompiler-headless` (`e62efaaa`), Fixes #122.
+
+Each report's directory now holds the PR description as `PR.md`.
+
+**The session could not open the pull requests or create the fork.** Its GitHub tools reach only the repositories
+attached to it, and `eclipse-emf/org.eclipse.emf` cannot be attached without push access to it. The user forked; the
+session pushed and handed over one link per PR that opens the new-PR form with title and description filled in.
+
+**The mapping of #121 and #122** to the two reports is the order the user gave them in, answering a question that
+listed the JETEmitter report first. It was not read off the issues: issue reads of `eclipse-emf` are refused here
+too.
+
+**What the hooks branch adds to the patch.** EMF commits the Java its templates compile to, so the branch also
+regenerates `Editor.java` and `ActionBarContributor.java`. That they are what EMF's builder would write was
+measured: compiling master's `Editor`, `ActionBarContributor`, `ModelWizard` and `Class` templates outside Eclipse
+(the `jet` directive's names withheld and set on the skeleton, as `TemplateCompiler` does) reproduces the
+committed classes byte for byte. Most of `Editor.java`'s ~1,900-line diff is JET renumbering its `TEXT_` constants.
+Generating the Extended Library example's editor plug-in with the regenerated classes is byte-identical to master's,
+plain and with `decoration="Live"`. The live run was checked to take the live branch: its editor differs from the
+plain run's in the decorator imports and the `final` parameters.
+
+**The other two branches** carry the patches already in `docs/upstream/`, as checked there: each applies to master
+and fixes its own reproduction.
+
+**The sweep.** Provisioned first:
+- `HEAD` matched the remote;
+- `staleArtifacts([])` printed `[]`;
+- the reactor was installed;
+- Postgres was down on arrival with a stale pid file, so it was started and the role checked;
+- `--list` said 55 checks across 6 workflows, 0 skipped.
+
+`--all` then passed **all 55** (logs `/tmp/vellum-tiers-2HfsSY`). The tier times add up to 26.4 minutes, led by the
+reactor `verify` at 536 s and `run-spa-conflict` at 210 s. This is the first sweep with the dynamic-template regen,
+the forceOverwrite fix and the vendored `ca54028` in the tree.
+
+**What this cannot say.** The EMF branches were not built by EMF's own Tycho build or tests; they were compiled and
+run against the 2.43.0 jars and master's sources. The torture tiers were not run this time. Nothing ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 33 ledger entries ago.

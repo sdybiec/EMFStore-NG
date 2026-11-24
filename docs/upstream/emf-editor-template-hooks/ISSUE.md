@@ -7,6 +7,11 @@ for posting as a comment on #120. The patch and the example include files are th
 The two "related" items below are drafted as their own reports, with reproductions and patches, in
 `docs/upstream/emf-headless-dynamic-templates/` and `docs/upstream/emf-jetcompiler-headless/`.*
 
+*The EMF owner asked for a pull request. It is the branch
+[`editor-template-hooks`](https://github.com/sdybiec/org.eclipse.emf/tree/editor-template-hooks) (`8c9ab677`) on the user's fork, one commit on EMF master
+`b940729b` that carries the patch and the regenerated `Editor.java` and `ActionBarContributor.java`. Its description
+is `PR.md` here.*
+
 ---
 
 ## Summary

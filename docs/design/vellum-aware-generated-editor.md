@@ -346,6 +346,13 @@ section was corrected. That section said a headless genmodel's dynamic templates
 classes, which holds only with `dynamicTemplates` off; with it on, they generate nothing (see phase 4). A correcting
 comment for #120 is drafted; until it is posted, `ISSUE.md` here is the accurate text.
 
+**Then a pull request**, at the EMF owner's request: the branch `editor-template-hooks` (`8c9ab677`) on the user's
+fork of EMF, one commit on master `b940729b`. It carries the patch and also `Editor.java` and `ActionBarContributor.java`
+regenerated, since EMF commits the Java its templates compile to. Compiling master's templates outside Eclipse
+reproduces EMF's committed classes byte for byte, so the regenerated ones are what EMF's own builder would write. With
+the regenerated classes, the Extended Library example's editor plug-in generates byte-identical to master's, plain and
+with live validation. The two headless bugs went the same way, as #121 and #122.
+
 ## Order, and what each step depends on
 
 ```
