@@ -41601,3 +41601,23 @@ until the squash is asked for, since the comments on it point at them. #125's na
 patch record the original proposal. `PR.md` is the narrowed description.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 41 ledger entries ago.
+
+## 2026-11-25 — PR #124 squashed to one commit
+
+At the user's request, and as the committer said he would ask, #124's three commits (`d30fa293`, `ebaa4ce9`,
+`e1c15311`) are now one: `5d692b49`, on master `b940729b`, authored and committed as the user. It was force-pushed
+with a lease on `e1c15311`, the commit the fork held.
+- **The tree** is identical to `e1c15311`'s, checked by comparing tree hashes, so nothing reviewed changed.
+- **The message** is rewritten short, for the committer who found the first texts too long. It describes the final
+  change: the throw, the adapters' existing ERROR diagnostic, and the two `plugin.properties` keys. It keeps
+  `Fixes #122` and carries no Claude lines.
+
+All three PRs are now one commit each:
+- #123, `8c9ab677`;
+- #124, `5d692b49`;
+- #125, `f23605e9`.
+
+From here, review changes amend that commit and force-push it. The empty-output report's header now cites the single
+commit.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 42 ledger entries ago.
