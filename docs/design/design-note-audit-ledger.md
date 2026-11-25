@@ -41539,3 +41539,31 @@ report headers by padding a seven-character hash, and `ebaa4ce8` did here. All t
 caught by comparing with `git rev-parse` before committing, so no committed record carries them. Hashes come from `git`, never from extending a short one.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 39 ledger entries ago.
+
+## 2026-11-25 — PR #124: the messages externalized
+
+The committer's next comment on #124, on the two message strings: "Other places use externalized strings." They are
+now `jet.error.no.method` and `jet.error.no.method.standalone` in `org.eclipse.emf.codegen`'s
+`plugin.properties`, beside the other `jet.error` keys. The key is also the exception's problem key, as for
+`JETCompiler`'s own messages. This is a third commit on the branch, `e1c15311`, pushed normally.
+
+**One choice in it.** The rest of `JETEmitter` reads its strings through `CodeGenPlugin.getPlugin()`, but every
+such call is in the Eclipse-only helper. This one is thrown outside Eclipse too, where `getPlugin()` is null, so it
+reads through `CodeGenPlugin.INSTANCE`. A one-line comment in the code says why, since the same substitution was
+questioned on #125.
+
+**Checked.**
+- `javac -Xlint:all` reports nothing in `generate`.
+- The 2.27.0 codegen jar has no such keys, so the runtime check used a copy of it carrying the branch's
+  `plugin.properties`; with the stock jar the lookup would have failed and shown nothing. With it, the empty-output
+  reproduction reports ERROR with the formatted message ("The template 'editor/Plugin.javajet' has no class to run;
+  …") and writes nothing.
+- The example editor through the precompiled classes is byte-identical to master's.
+
+The PR's whole change is now:
+- two property keys;
+- one import;
+- the check and its throw;
+- the invocation without its dead guard.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 40 ledger entries ago.

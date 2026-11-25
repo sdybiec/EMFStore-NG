@@ -5,8 +5,8 @@ written to file; the patch and the reproduction it names are the other files in 
 report promised in the correction comment on #120. The EMF owner asked for a pull request: the branch
 [`jetemitter-nothing-to-run`](https://github.com/sdybiec/org.eclipse.emf/tree/jetemitter-nothing-to-run) (`d30fa293`)
 on the user's fork, one commit on EMF master `b940729b`, described by `PR.md` here, and opened by the user as
-https://github.com/eclipse-emf/org.eclipse.emf/pull/124. After review, the branch carries a second
-commit, `ebaa4ce9`, which drops the guard the throw made dead.*
+https://github.com/eclipse-emf/org.eclipse.emf/pull/124. After review, the branch carries two more
+commits: `ebaa4ce9` drops the guard the throw made dead, and `e1c15311` moves the two messages into `plugin.properties`.*
 
 ---
 
