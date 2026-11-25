@@ -41501,3 +41501,41 @@ The PR descriptions on EMF are the user's to edit. The corrected texts are the `
 handed over with the recommendation.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 38 ledger entries ago.
+
+## 2026-11-25 — First review on the EMF pull requests, and the PR numbers a third time
+
+**The PR numbers, from evidence this time.** The committer's review comments link to
+`pull/124#discussion…` on `JETEmitter.java` and `pull/125#discussion…` on `JETMark.java`. So **#124 is
+`jetemitter-nothing-to-run` and #125 is `jetcompiler-headless`.** That is what the first record said, matched by
+link order, and the reverse of the "correction" two entries above. The user's mapping had paired the issues and PRs by
+number; the issue numbers in it were right and the PR numbers were not. The full mapping, each number now tied to a
+title or a file:
+- #120 (hooks) → PR #123;
+- #121 (`JETCompiler`, by its title) → PR #125 (`JETMark.java`);
+- #122 (empty output, by its title) → PR #124 (`JETEmitter.java`).
+
+**The fork commits were never wrong on this point.** Their `Fixes` lines name issues by title: the `JETEmitter`
+branch says `Fixes #122` and the `JETCompiler` branch says `Fixes #121`. The report headers and the design note
+are put back. One thing did depend on this mapping: the short replies handed over last time said to close #124. They
+are corrected to close **#125** (with #121); the user was told to close #125, not #124.
+
+**The three review comments.**
+- **#123, `_CommandStack`:** "Is this just going to change the class name?" Yes. The answer drafted for the user says
+  so: it is a variable, not an override, so that the plain and the live-validation constructions both use it. No
+  code change.
+- **#124, `JETEmitter`:** "The guard below will just be dead now." Right. A second commit on the branch, `ebaa4ce9`,
+  drops the `""` default and the null guard and invokes the method directly. While doing it, `javac -Xlint:all`
+  showed the patch's own throw used the deprecated `JETException(String)`. It now uses the six-argument constructor
+  with `UNKNOWN_PROBLEM` and `Diagnostic.ERROR`, as `JETCompiler` does, and lint reports nothing in `generate`.
+  Rechecked on the final code: the empty-output reproduction reports ERROR and writes nothing, and the example editor
+  through the precompiled classes is byte-identical to master's. It is pushed as a new commit, not a rewrite, so the
+  review stays readable.
+- **#125, `JETMark.format` → `CodeGenPlugin.INSTANCE`:** "Is this necessary?" Only outside Eclipse, where
+  `getPlugin()` is null. The drafted answer says so and offers to close #125 and #121, which is the recommendation
+  already given.
+
+**Two short hashes typed instead of read.** While recording the force-push, `d30fa29e` and `8dd1e59e` went into the
+report headers by padding a seven-character hash, and `ebaa4ce8` did here. All three were wrong, and all three were
+caught by comparing with `git rev-parse` before committing, so no committed record carries them. Hashes come from `git`, never from extending a short one.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 39 ledger entries ago.
