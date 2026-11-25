@@ -41567,3 +41567,37 @@ The PR's whole change is now:
 - the invocation without its dead guard.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 40 ledger entries ago.
+
+## 2026-11-25 — PR #125 narrowed to the two INSTANCE changes; amend and force-push from here
+
+**#125 narrowed.** The committer asked of `JETMark.format`'s `CodeGenPlugin.INSTANCE`: "Is this necessary?" The user
+pointed out that activators extending `EMFPlugin` are designed to serve text and images both inside Eclipse and
+outside it. EMF's own code agrees:
+- the codegen plug-in reads strings through `INSTANCE` where it can run outside Eclipse (`JMerger`,
+  `ASTFacadeHelper`);
+- `JETEmitter` logs through it, and `JETException` takes its symbolic name from it;
+- `org.eclipse.emf.codegen.ecore` reads its strings that way 182 times.
+
+The 28 `getPlugin().getString` calls in the codegen plug-in are all in Eclipse-only code. At the user's request,
+#125 is now just those two lines, one commit, `f23605e9`, on master `b940729b`. It replaces `8dd1e594` by a
+force-push with a lease. Its message has no `Fixes` line: the narrowed change no longer makes `JETCompiler` work
+outside Eclipse, so it must not close #121. The user was given a new title and description, a comment for the PR, and
+a note closing #121 as not pursued.
+
+**Checked.** A template whose include is missing was compiled outside Eclipse, named by template path and relative
+name, with the `jet` directive's names withheld as our tools do:
+- with master's two classes, the `getPlugin()` NullPointerException;
+- with the narrowed ones, the problem itself: "The file 'missing.jetinc' cannot be read in 'T.javajet' at line 3
+  column 1".
+
+Inside Eclipse `INSTANCE` delegates to the plug-in, so nothing changes there.
+
+**The committer's rule for updating PRs.** "In general amend and force push will be better for updating PRs," and
+#124 will be asked to squash to a single commit. So review changes from now on amend the PR's one commit and
+force-push it with a lease, not a commit on top. #124 keeps its three commits (`d30fa293`, `ebaa4ce9`, `e1c15311`)
+until the squash is asked for, since the comments on it point at them. #125's narrowing already follows the rule.
+
+**Where recorded.** `emf-jetcompiler-headless/ISSUE.md`'s header says the PR is narrowed, and that its text and
+patch record the original proposal. `PR.md` is the narrowed description.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 41 ledger entries ago.
