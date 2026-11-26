@@ -41700,3 +41700,43 @@ in all, 220 s of it the XMI load of the 32 MB copy, against a 2.8 s checkout. Th
 `KEPT_COPY_LOAD_OPTIONS`'s javadoc, already say 125,061. The 628,146 figures in the table are all from after the fix.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 44 ledger entries ago.
+
+## 2026-11-26 — A fresh container provisioned, a full sweep, the torture tiers, and the API baseline the resume work missed
+
+**Provisioned**, since this container arrived with nothing: no `~/.m2`, no toolchain file, Postgres down, no e2e
+`node_modules`, and the Svelte and Vue dists unbuilt. The other session's four commits had come in; `HEAD` and the
+remote were both `ef714e9c`.
+- **Toolchain:** written for JDK 21 at `$JAVA_HOME`.
+- **Install:** `mvn install -DskipTests` into the empty `~/.m2`, BUILD SUCCESS in 1:02.
+- **JavaScript:** the e2e `npm ci` (Playwright present), then the five dists in order. `resolveHeadlessShell()` found
+  `chromium_headless_shell-1243`.
+- **Server side:** the engine bundle and the server dist; `staleArtifacts([])` printed `[]`.
+- **Postgres:** the cluster was down and, once started, had no `vellum` role, the ninth-container case. "password
+  authentication failed" until the role and database were created.
+- **Checks:** `--list` gave 55 checks across 6 workflows, 0 skipped.
+
+**The sweep: 54 of 55** (logs `/tmp/vellum-tiers-lzia4m`, 26.2 minutes of tier time). The one failure was the reactor
+`verify`: 1539 tests in the integration module, one failure, 59 skipped. The failure was
+`ThePublishedApiMovesOnlyWhenSaidSoTest`: `repository-clientkit-emf` showed **0 removals and 6 additions** against
+`published-api.txt`. They are the resume-from-a-kept-copy API that `56a9fd61` and `d245beee` added:
+- `EmfWorkspace.resume(…)`, in two overloads;
+- `EmfWorkspaceProject.keep(Path)` and `KEPT_COPY_LOAD_OPTIONS`;
+- the records `KeptCopy` and `Resumed`.
+
+Those commits did not re-baseline, so the guard did what it is for: it made the API change somebody's decision.
+
+**The torture tiers**, run after the sweep had finished, with the install first and Postgres checked immediately
+before. **1539 tests, 41 skipped**, against the sweep's unflagged 1539 and 59 on the same tree. The delta is 18, the
+gate-annotation count (18 in 7 files). The two `repository-server` files that mention `vellum.torture` say in
+javadoc that they are *not* gated on it. The seven gated classes ran their 44 tests, none failing. `TortureContentionTest`
+(210.0 s) and `HttpTortureTest` (174.9 s) held their usual place. The run's only failure was the same API-baseline test.
+
+**The re-baseline**, at the user's choice. The removals were read first, as the file asks, and there are none, so no
+caller breaks. The generated half below `--- generated below this line ---` was then replaced with the run's dump:
+**22 lines added, 0 removed**, and the hand-written header is untouched. The guard then passed, 8 of 8.
+`published-api-promise.txt` (the stable `com.vellum.ui.host` surface) is not involved.
+
+**What this cannot say.** The sweep was not rerun after the re-baseline: the change is a test resource that only
+this one guard reads, and the guard was rerun. Nothing ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 45 ledger entries ago.

@@ -6043,11 +6043,15 @@ public final class com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWor
   public com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspace declaring(java.lang.String);
   public com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject checkout(java.lang.String, org.eclipse.emf.ecore.EPackage);
   public com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject checkout(java.lang.String, org.eclipse.emf.ecore.EPackage, java.lang.String);
+  public com.humanfactor.emf.repository.clientkit.emf.workspace.Resumed resume(java.lang.String, org.eclipse.emf.ecore.EPackage, com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopy);
+  public com.humanfactor.emf.repository.clientkit.emf.workspace.Resumed resume(java.lang.String, org.eclipse.emf.ecore.EPackage, com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopy, java.lang.String);
   public com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject share(java.lang.String, com.humanfactor.emf.repository.model.Project, org.eclipse.emf.ecore.EPackage, java.lang.String);
   public com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject share(java.lang.String, com.humanfactor.emf.repository.model.Project, org.eclipse.emf.ecore.EPackage, java.lang.String, java.lang.String);
 }
 public final class com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject implements java.lang.AutoCloseable {
   public static final com.humanfactor.emf.repository.merge.HeadlessMergePolicy DEFAULT_MERGE_POLICY;
+  public static final java.util.Map<java.lang.String, java.lang.Object> KEPT_COPY_LOAD_OPTIONS;
+  public com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopy keep(java.nio.file.Path);
   public java.lang.String projectId();
   public org.eclipse.emf.ecore.xmi.XMIResource resource();
   public org.eclipse.emf.ecore.EObject eObject(java.lang.String);
@@ -6071,6 +6075,15 @@ public final class com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWor
   public void revert();
   public void close();
 }
+public final class com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopy extends java.lang.Record {
+  public com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopy(java.lang.String, com.humanfactor.emf.repository.version.VersionId, java.nio.file.Path);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.String projectId();
+  public com.humanfactor.emf.repository.version.VersionId version();
+  public java.nio.file.Path file();
+}
 public final class com.humanfactor.emf.repository.clientkit.emf.workspace.RecorderManagedController {
   public com.humanfactor.emf.repository.clientkit.emf.workspace.RecorderManagedController(com.humanfactor.emf.repository.client.ChangeRecorder, com.humanfactor.emf.repository.client.SynchronizationController);
   public com.humanfactor.emf.repository.client.SynchronizationController controller();
@@ -6088,6 +6101,15 @@ public final class com.humanfactor.emf.repository.clientkit.emf.workspace.Record
   public com.humanfactor.emf.repository.client.SyncResults$SyncResult sync(com.humanfactor.emf.repository.change.LogMessage, com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
   public void revert();
   public <T> T suspended(java.util.function.Supplier<T>);
+}
+public final class com.humanfactor.emf.repository.clientkit.emf.workspace.Resumed extends java.lang.Record {
+  public com.humanfactor.emf.repository.clientkit.emf.workspace.Resumed(com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject, java.util.Optional<java.lang.String>);
+  public boolean fromTheKeptCopy();
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject project();
+  public java.util.Optional<java.lang.String> fullCheckoutBecause();
 }
 === repository-rcp/com.vellum.rcp.ui ===
 public final class com.vellum.rcp.ui.BackgroundWork {
