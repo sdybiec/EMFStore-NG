@@ -41700,3 +41700,50 @@ in all, 220 s of it the XMI load of the 32 MB copy, against a 2.8 s checkout. Th
 `KEPT_COPY_LOAD_OPTIONS`'s javadoc, already say 125,061. The 628,146 figures in the table are all from after the fix.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 44 ledger entries ago.
+
+## 2026-11-26 — A kept copy resumes only on the history it was kept from
+
+**The hole, found by the client before it used `resume` for a joined library.** `resume` checked that the server
+had the kept copy's version, and version ids are a counter (`VersioningEngine` names them `"v" + seq`). A second
+server, or this one restored from a backup and committed to since, holds the copy's number with other contents.
+Resuming there applies the changes since to the wrong base, and the first commit from that handle sends the
+result to everybody.
+
+**The history chain alone was tried first, and its test stayed green when it should have failed.** The chain folds
+the operations committed and starts from `HistoryChain.EMPTY` for every project, so two projects shared with
+different contents have the same chain at `v0`, and at every later version where the same operations were
+applied. The test sharing two different projects resumed one from the other's copy.
+
+**So a copy carries its lineage**, the pair that names a history, and both halves are stored reads, never a
+resolve:
+- the digest `createProject` stores with `v0`, which is the state the project began with;
+- the history chain at the kept version, the space's own when it has one and the server's otherwise.
+
+`resume` asks the server for the same pair before reading the copy. When the server names another history, or
+cannot say which (no stored digest, no chain, or an endpoint that refuses), it takes a whole checkout with the
+reason. A copy with no lineage is never resumed from. The resumed space is seeded with the copy's own chain, so
+an update that verifies history folds from the copy and not from the server's word for it.
+`KeptCopy.historyChain`, which was never released, is renamed `lineage`.
+
+**Tests**, four more in `AHandleResumesFromWhatItKeptTest`, fourteen in all:
+- `keep` records the root's digest and the chain;
+- another server holding the copy's version number with other contents is a checkout that says so;
+- a restored server that started from the same state and went another way after it is a checkout too;
+- a copy with no lineage is a checkout.
+
+**Falsified against `ea780340`, each reverted with `git checkout HEAD --`, all caught:**
+- the comparison skipped: 4 failures;
+- the lineage without the root's digest: 3;
+- the lineage without the chain: 3.
+
+**Not falsified:** the chain seeded into the resumed space. Nothing here installs a history sink, so no update
+verifies, and no test can see the seed.
+
+**Not given a manifest row**, for the previous entry's reason: the manifest is at capacity, and each test names its
+defect in its own assertion over a subject only `keep` and `resume` reach.
+
+**What this cannot say.** A history that matches on both halves and differs anyway is a hash collision. And `v0`
+as every project's first version is `createProject`'s construction, not a contract the endpoint states, so it is
+named once, as `EmfWorkspaceProject.ROOT`, beside the reason.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 45 ledger entries ago.
