@@ -89,7 +89,7 @@ public final class EmfProject implements Project {
     public EmfProject(XMIResource resource, EPackage metamodel) {
         this.resource = resource;
         this.metamodel = metamodel;
-        this.ids = new EmfElementIds(resource);
+        this.ids = EmfElementIds.forResource(resource);
         resource.getAllContents().forEachRemaining(eo -> byId.put(ids.of((EObject) eo), (EObject) eo));
     }
 

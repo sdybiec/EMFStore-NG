@@ -72,7 +72,7 @@ public final class TransactionalChangeRecorder implements ChangeRecorder {
 
     public TransactionalChangeRecorder(XMIResource resource) {
         this.resource = resource;
-        this.translator = new NotificationTranslator(new EmfElementIds(resource));
+        this.translator = new NotificationTranslator(EmfElementIds.forResource(resource));
     }
 
     /**

@@ -34,6 +34,42 @@ public final class EmfElementIds {
     private final XMIResource resource;
     private final Map<EObject, ModelElementId> remembered = new IdentityHashMap<>();
 
+    /**
+     * The one memo for {@code resource}: the one already attached to it, or a new one, attached.
+     *
+     * <p>A project and the recorder over it each built their own, and each construction walks the whole resource
+     * asking it for every id: on a 628,146-element checkout the two walks were a fifth of the EMF build
+     * (Sonoteca D-1025). One memo per resource also makes the shared identity the class note promises literal,
+     * instead of two memos that agree because they were seeded from the same content.
+     *
+     * <p>Held by an adapter on the resource and not in a static map, because the memo references its resource and
+     * a map keyed by the resource would keep both alive for ever; the adapter goes when the resource does.
+     */
+    public static EmfElementIds forResource(XMIResource resource) {
+        Shared existing = (Shared) org.eclipse.emf.ecore.util.EcoreUtil.getExistingAdapter(
+                resource, EmfElementIds.class);
+        if (existing != null) {
+            return existing.ids;
+        }
+        EmfElementIds ids = new EmfElementIds(resource);
+        resource.eAdapters().add(new Shared(ids));
+        return ids;
+    }
+
+    /** What carries a resource's memo; see {@link #forResource}. */
+    private static final class Shared extends org.eclipse.emf.common.notify.impl.AdapterImpl {
+        private final EmfElementIds ids;
+
+        Shared(EmfElementIds ids) {
+            this.ids = ids;
+        }
+
+        @Override
+        public boolean isAdapterForType(Object type) {
+            return type == EmfElementIds.class;
+        }
+    }
+
     public EmfElementIds(XMIResource resource) {
         this.resource = resource;
         for (Iterator<EObject> all = resource.getAllContents(); all.hasNext(); ) {

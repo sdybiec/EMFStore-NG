@@ -35,7 +35,7 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
 
     public NotificationChangeRecorder(XMIResource resource) {
         this.resource = resource;
-        this.translator = new NotificationTranslator(new EmfElementIds(resource));
+        this.translator = new NotificationTranslator(EmfElementIds.forResource(resource));
     }
 
     @Override

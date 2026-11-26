@@ -5683,6 +5683,7 @@ public final class com.humanfactor.emf.repository.clientkit.emf.EmfContentTypeHa
   public void register(com.humanfactor.emf.repository.clientkit.mapping.ContentType, byte[]);
 }
 public final class com.humanfactor.emf.repository.clientkit.emf.EmfElementIds {
+  public static com.humanfactor.emf.repository.clientkit.emf.EmfElementIds forResource(org.eclipse.emf.ecore.xmi.XMIResource);
   public com.humanfactor.emf.repository.clientkit.emf.EmfElementIds(org.eclipse.emf.ecore.xmi.XMIResource);
   public com.humanfactor.emf.repository.model.ModelElementId of(org.eclipse.emf.ecore.EObject);
 }
