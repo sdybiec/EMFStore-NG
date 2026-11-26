@@ -185,6 +185,19 @@ class ACheckoutComesAsBytesTest {
         }
     }
 
+    @Test
+    void aCheckoutInThisLayoutUnderAnotherMagicIsRefusedThoughItWouldDecode() throws Exception {
+        // A later version of the form, say: the bytes after the magic would read as a project, and must not be.
+        java.io.ByteArrayOutputStream written = new java.io.ByteArrayOutputStream();
+        WireCodec.writeCheckoutBinary("v0", Branch.DEFAULT, aVariedProject(), written);
+        byte[] body = written.toByteArray();
+        body[3]++;
+
+        java.io.IOException refused = assertThrows(java.io.IOException.class,
+                () -> WireCodec.readCheckoutBinary(new java.io.ByteArrayInputStream(body)));
+        assertTrue(refused.getMessage().contains("not a binary checkout"), refused.getMessage());
+    }
+
     // ---- fixtures ------------------------------------------------------------------------------------------
 
     private RepositoryHttpClient login() {
