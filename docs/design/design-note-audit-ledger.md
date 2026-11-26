@@ -41740,3 +41740,19 @@ caller breaks. The generated half below `--- generated below this line ---` was 
 this one guard reads, and the guard was rerun. Nothing ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 45 ledger entries ago.
+
+## 2026-11-26 — The full sweep, after the API re-baseline: 55 of 55
+
+The entry above could not say that a whole sweep passed after the `published-api.txt` re-baseline, since only the
+guard itself was rerun. Now one has, on `d12b0c99`. Before it:
+- `HEAD` and the remote agreed, and the tree was clean;
+- `staleArtifacts([])` printed `[]`;
+- the reactor was installed;
+- Postgres was down again with a stale pid file, an hour after the last sweep, and was started;
+- `--list` gave 55 checks across 6 workflows, 0 skipped.
+
+**All 55 pass** (logs `/tmp/vellum-tiers-ru9BCN`, 23.7 minutes of tier time). The reactor `verify`'s integration
+module ran 1539 tests with 0 failures and 59 skipped, the unflagged count the torture comparison above used. So the
+whole gate is green with the kept-copy resume work and its baseline in the tree.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 46 ledger entries ago.
