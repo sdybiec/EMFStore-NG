@@ -173,6 +173,46 @@ class TunableSettingsWiringTest {
         }
     }
 
+    // ---- vellum.import.max-bytes --------------------------------------------------------------------------
+
+    /**
+     * The history import's own ceiling is the configured one, for the request ceiling's reason above: delete
+     * {@code repository.maxImportBytes(ops.tunables().maxImportBytes())} and an operator who lowered it keeps
+     * the 1 GiB default without being told.
+     */
+    @Test
+    void theImportCeilingIsWhatTheKeySays() throws Exception {
+        String url = freshUrl("importbytes");
+        try (ServerLauncher.Node node = ServerLauncher.launch(
+                config(url, Map.of("VELLUM_IMPORT_MAX_BYTES", "512")), datasource(url))) {
+            assertEquals(413, postBundle(node, 4096),
+                    "a 4 KiB bundle was not refused with 413 on a node configured with "
+                            + "vellum.import.max-bytes=512, so the key does not reach the import route");
+        }
+    }
+
+    /** The control: unset, the same bundle is not refused for its size, so the 413 above is the key. */
+    @Test
+    void theImportCeilingDefaultsToSomethingThatAcceptsThisBundle() throws Exception {
+        String url = freshUrl("importbytes-default");
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(url, Map.of()), datasource(url))) {
+            assertNotEquals(413, postBundle(node, 4096),
+                    "the default import ceiling refused 4 KiB, so the test above would pass whatever the key said");
+        }
+    }
+
+    /** {@code bytes} bytes POSTed as a history bundle, signed in, returning the status uninterpreted. */
+    private static int postBundle(ServerLauncher.Node node, int bytes) throws Exception {
+        return HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(
+                                "http://localhost:" + node.repositoryPort() + "/projects/sized/importHistoryBinary"))
+                        .header("Content-Type", "application/octet-stream")
+                        .header("X-Session-Id", operator(node).value())
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(new byte[bytes]))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode();
+    }
+
     /** A POST of {@code bytes} bytes to a real route, returning the status rather than interpreting it. */
     private static int postBody(ServerLauncher.Node node, int bytes) throws Exception {
         return HttpClient.newHttpClient().send(

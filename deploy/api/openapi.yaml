@@ -733,6 +733,29 @@ paths:
               schema: { type: object, properties: { imported: { type: string } } }
         "403": { $ref: '#/components/responses/Forbidden' }
 
+  /projects/{projectId}/importHistoryBinary:
+    post:
+      summary: Import a history bundle sent as the raw request body
+      description: >-
+        The same import as importHistory, with the bundle as the body instead of base64 in JSON. Read under
+        vellum.import.max-bytes (1 GiB by default) rather than vellum.request.max-bytes, so a bundle of a
+        whole large project fits; the session is resolved before the body is read.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: The project the bundle was imported into.
+          content:
+            application/json:
+              schema: { type: object, properties: { imported: { type: string } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+
   /projects/{projectId}/acl:
     get:
       summary: The project's permission grants

@@ -318,17 +318,29 @@ public final class ServerLauncher {
                  *                             not sized to how long a sync takes (a measured p95 hold is 1 ms) but
                  *                             to how long the slowest legitimate hold might be, since expiring
                  *                             under a live holder breaks the mutual exclusion sync exists for.
+                 * @param maxImportBytes     largest history bundle the JSON port's importHistoryBinary reads --
+                 *                             see RepositoryHttpServer.maxImportBytes
                  */
                 public record Tunables(int drainTimeoutSeconds, int maxEventStreams,
                                        long reauthorizationIntervalMillis, long campaignLeaseMillis,
                                        int campaignMaxAttempts, boolean reencodeOnRead,
-                                       long maxRequestBytes, long syncLockLeaseMillis) {
+                                       long maxRequestBytes, long syncLockLeaseMillis, long maxImportBytes) {
 
                     /** Every component's own default, so an embedder that names none is unaffected. */
                     public static Tunables defaults() {
                         return new Tunables(0, 256, 20_000L, 30_000L, 3, false,
                                 EmbeddedServerPolicy.DEFAULT_MAX_REQUEST_BYTES,
-                                LockManager.DEFAULT_LEASE_MILLIS);
+                                LockManager.DEFAULT_LEASE_MILLIS, RepositoryHttpServer.DEFAULT_MAX_IMPORT_BYTES);
+                    }
+
+                    /** The shape before the history-import ceiling got a key; it takes the documented default. */
+                    public Tunables(int drainTimeoutSeconds, int maxEventStreams,
+                                    long reauthorizationIntervalMillis, long campaignLeaseMillis,
+                                    int campaignMaxAttempts, boolean reencodeOnRead, long maxRequestBytes,
+                                    long syncLockLeaseMillis) {
+                        this(drainTimeoutSeconds, maxEventStreams, reauthorizationIntervalMillis,
+                                campaignLeaseMillis, campaignMaxAttempts, reencodeOnRead, maxRequestBytes,
+                                syncLockLeaseMillis, RepositoryHttpServer.DEFAULT_MAX_IMPORT_BYTES);
                     }
 
                     /** The shape before the sync-lock lease got a key; it takes the documented default. */
@@ -764,7 +776,9 @@ public final class ServerLauncher {
                                             EmbeddedServerPolicy.DEFAULT_MAX_REQUEST_BYTES),
                                     cfg.getDuration(VellumConfigKeys.SYNC_LOCK_LEASE,
                                             java.time.Duration.ofMillis(
-                                                    LockManager.DEFAULT_LEASE_MILLIS)).toMillis()),
+                                                    LockManager.DEFAULT_LEASE_MILLIS)).toMillis(),
+                                    cfg.getBytes(VellumConfigKeys.IMPORT_MAX_BYTES,
+                                            RepositoryHttpServer.DEFAULT_MAX_IMPORT_BYTES)),
                             new Tuning.Operations.SoftConflicts(
                                     cfg.find(VellumConfigKeys.SOFT_CONFLICT_INTERVAL).filter(v -> !v.isBlank())
                                             .map(v -> cfg.getDuration(VellumConfigKeys.SOFT_CONFLICT_INTERVAL,
@@ -1602,6 +1616,8 @@ public final class ServerLauncher {
         // The same ceiling the binary port reads from its policy, from the same key. Both ports parse
         // request bodies and both can be handed a large one; a cap on one of them is half a control.
         repository.maxRequestBytes(ops.tunables().maxRequestBytes());
+        // And the history import's own, which a base64 bundle under the line above could not fit (see the key).
+        repository.maxImportBytes(ops.tunables().maxImportBytes());
         if (loadShedder != null) {
             repository.withLoadShedder(loadShedder);
         }

@@ -998,10 +998,31 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         return java.util.Base64.getDecoder().decode((String) resp.get("bundle"));
     }
 
-    /** Imports a history bundle (from {@link #exportHistory}) as a new project {@code projectId}; the caller owns it. */
+    /**
+     * Imports a history bundle (from {@link #exportHistory}) as a new project {@code projectId}; the caller owns it.
+     *
+     * <p><b>As raw bytes, not base64 in JSON.</b> The JSON route wraps the bundle in a base64 string, a third
+     * larger, inside a body the server caps at {@code vellum.request.max-bytes} (256 MiB by default): a
+     * 198 MiB bundle went over at 264 MiB and was refused, so a client could not move a library of about a
+     * hundred thousand tracks to a server at all. {@code importHistoryBinary} takes the bundle as the body, under
+     * a ceiling of its own sized for histories ({@code vellum.import.max-bytes}).
+     *
+     * <p>A server from before that route answers {@code no route}, and only then does this fall back to the JSON
+     * route, which is what such a server has always taken. Any other refusal is the server's answer about the
+     * import and is thrown as it is.
+     */
     public void importHistory(String projectId, byte[] bundle) {
-        post("/projects/" + seg(projectId) + "/importHistory",
-                Json.obj("bundle", java.util.Base64.getEncoder().encodeToString(bundle)));
+        try {
+            send(HttpRequest.newBuilder(base.resolve("/projects/" + seg(projectId) + "/importHistoryBinary"))
+                    .header("Content-Type", "application/octet-stream")
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(bundle)));
+        } catch (IllegalArgumentException refused) {
+            if (refused.getMessage() == null || !refused.getMessage().contains("no route:")) {
+                throw refused;
+            }
+            post("/projects/" + seg(projectId) + "/importHistory",
+                    Json.obj("bundle", java.util.Base64.getEncoder().encodeToString(bundle)));
+        }
     }
 
     /** Reconnect pacing for a dropped version-event stream: immediate first retry, then capped exponential backoff. */

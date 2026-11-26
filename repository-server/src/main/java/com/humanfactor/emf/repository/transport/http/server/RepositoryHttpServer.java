@@ -173,6 +173,23 @@ public final class RepositoryHttpServer {
      */
     private long maxRequestBytes = com.humanfactor.emf.repository.transport.EmbeddedServerPolicy
             .DEFAULT_MAX_REQUEST_BYTES;
+    /**
+     * The largest history bundle {@code importHistoryBinary} reads: 1 GiB by default, and never more than one
+     * Java array holds.
+     *
+     * <p>A ceiling of its own and not {@link #maxRequestBytes}, because a history is the one body that is a
+     * whole project by design. The JSON route's 256 MiB, which a base64 bundle also pays a third of, refused a
+     * 198 MiB bundle of a hundred thousand tracks. Still a ceiling, for the reason the request one is: the bundle
+     * is read whole before it is decoded. The session is resolved before a byte of it is read, so it is a cost
+     * only an authenticated caller can make this port pay.
+     */
+    private long maxImportBytes = DEFAULT_MAX_IMPORT_BYTES;
+
+    /** {@link #maxImportBytes}' default. */
+    public static final long DEFAULT_MAX_IMPORT_BYTES = 1024L * 1024 * 1024;
+
+    /** What one byte array holds, which bounds {@link #maxImportBytes} whatever is configured. */
+    private static final long LARGEST_ARRAY = Integer.MAX_VALUE - 8L;
     private RateLimiter rateLimiter; // null ⇒ no edge rate limiting
     private com.humanfactor.emf.repository.protocol.LoadShedder loadShedder; // null ⇒ no concurrency shedding
     private RequestCounters counters = new RequestCounters();
@@ -455,6 +472,15 @@ public final class RepositoryHttpServer {
     /** Caps the request body this port will parse; {@code vellum.request.max-bytes}, 256 MiB by default. */
     public RepositoryHttpServer maxRequestBytes(long max) {
         this.maxRequestBytes = max;
+        return this;
+    }
+
+    /** The largest history bundle {@code importHistoryBinary} reads, capped at what one array holds. */
+    public RepositoryHttpServer maxImportBytes(long max) {
+        if (max <= 0) {
+            throw new IllegalArgumentException("the import ceiling must be positive, not " + max);
+        }
+        this.maxImportBytes = Math.min(max, LARGEST_ARRAY);
         return this;
     }
 
@@ -1313,6 +1339,27 @@ public final class RepositoryHttpServer {
                     if (method.equals("POST")) {
                         sessions.resolve(sid); // before the decode: see POST /metamodels
                         byte[] bundle = requiredBase64(body(ex), "bundle");
+                        server.importHistory(sid, projectId, bundle);
+                        return Json.obj("imported", projectId);
+                    }
+                    break;
+                case "importHistoryBinary":
+                    if (method.equals("POST")) {
+                        // The session before the body, so reading up to the import ceiling is something only an
+                        // authenticated caller can make this port do.
+                        sessions.resolve(sid);
+                        byte[] bundle;
+                        try {
+                            bundle = new CappedInputStream(
+                                    HttpCompression.inflate(ex.requestBody(), ex.requestHeader("Content-Encoding")),
+                                    maxImportBytes).readAllBytes();
+                        } catch (PayloadTooLargeException tooBig) {
+                            ex.requestBody().readAllBytes(); // as putBlob: let the client's send complete cleanly
+                            throw tooBig;
+                        }
+                        if (bundle.length == 0) {
+                            throw new IllegalArgumentException("importHistoryBinary needs the bundle as its body");
+                        }
                         server.importHistory(sid, projectId, bundle);
                         return Json.obj("imported", projectId);
                     }

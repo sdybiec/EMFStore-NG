@@ -100,6 +100,9 @@ class HessianSurfaceParityTest {
             Map.entry("head", "headOf"),
             Map.entry("history", "history"),
             Map.entry("importHistory", "importHistory"),
+            // The JSON port's raw-bytes form of the same import: over RPC the bundle was always a byte[], so the
+            // one call serves both.
+            Map.entry("importHistoryBinary", "importHistory"),
             Map.entry("lock", "acquireLock"),
             Map.entry("metamodel", "metamodelOf"),
             Map.entry("metamodelContent", "downloadMetamodel"),

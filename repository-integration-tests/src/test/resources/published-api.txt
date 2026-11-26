@@ -646,6 +646,7 @@ public final class com.humanfactor.emf.repository.config.VellumConfigKeys {
   public static final java.lang.String HTTP_PROVIDER;
   public static final java.lang.String REQUEST_TIMEOUT;
   public static final java.lang.String REQUEST_MAX_BYTES;
+  public static final java.lang.String IMPORT_MAX_BYTES;
   public static final java.lang.String EVENTS_ENABLED;
   public static final java.lang.String PRESENCE_ENABLED;
   public static final java.lang.String PRESENCE_RELAY;

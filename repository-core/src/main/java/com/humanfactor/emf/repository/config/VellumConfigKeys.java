@@ -28,6 +28,7 @@ public final class VellumConfigKeys {
     public static final String HTTP_PROVIDER = "vellum.http.provider";
     public static final String REQUEST_TIMEOUT = "vellum.request.timeout";
     public static final String REQUEST_MAX_BYTES = "vellum.request.max-bytes";
+    public static final String IMPORT_MAX_BYTES = "vellum.import.max-bytes";
     public static final String EVENTS_ENABLED = "vellum.events.enabled";
     public static final String PRESENCE_ENABLED = "vellum.presence.enabled";
     public static final String PRESENCE_RELAY = "vellum.presence.relay";
@@ -155,6 +156,7 @@ public final class VellumConfigKeys {
             ConfigKey.optional(HTTP_PROVIDER, "auto", "HTTP server provider: auto (default — embedded Jetty 12 when its jars are on the classpath, else the zero-dependency com.sun JDK host), jetty (force embedded Jetty; HTTP/2, real per-request timeout, WebSocket presence), or jdk (force the lean com.sun host)"),
             ConfigKey.optional(REQUEST_TIMEOUT, "30s", "Server-side per-request receive/response deadline (e.g. 30s, 2m)"),
             ConfigKey.optional(REQUEST_MAX_BYTES, "268435456", "Largest request body either port will parse (256 MiB by default). Unlike the other edge controls this defaults to ON: an RPC skeleton deserialises a call's whole argument graph before any guarded code runs, so an absent ceiling is unbounded decoding rather than a neutral default. Over it, the JSON port and a declared Content-Length on the binary port answer 413; a chunked binary body is stopped at the same ceiling while being read."),
+            ConfigKey.optional(IMPORT_MAX_BYTES, "1073741824", "Largest history bundle POST /projects/{id}/importHistoryBinary will read (1 GiB by default, and never more than one Java array holds). A ceiling of its own because a history is a whole project by design: under vellum.request.max-bytes a base64 bundle of a hundred-thousand-track library was refused. The session is resolved before the body is read."),
             ConfigKey.optional(EVENTS_ENABLED, "false", "Opt in to publishing version-event notifications over the GET /projects/{id}/events SSE stream so clients auto-update on commit (best-effort; node-local in a fleet). Off by default: the stream is heartbeat-only until enabled."),
             ConfigKey.optional(PRESENCE_ENABLED, "false", "Opt in to the ephemeral presence WebSocket at GET /presence/{id} so clients see who else is editing a project (advisory; READ-gated; node-local; requires the jetty http provider). Off by default."),
             ConfigKey.optional(PRESENCE_RELAY, "none", "Cross-node presence fan-out: none (node-local, default) or jdbc (fleet-wide over the shared DB, so a user on one node is visible to peers on another). jdbc requires a configured datasource; it is best-effort and adds no durability."),

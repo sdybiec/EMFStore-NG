@@ -87,7 +87,9 @@ class ClientRouteParityTest {
                     "exportHistory",
                     "bulk history transfer, used by the CLI for migration and backup. An SPA moves a project by sharing and "
                             + "syncing it, not by shipping a whole history as one payload.",
-                    "importHistory", "the ingest half of the bulk transfer above; same reasoning"));
+                    "importHistory", "the ingest half of the bulk transfer above; same reasoning",
+                    "importHistoryBinary", "importHistory's raw-bytes form, for bundles past the JSON body ceiling; "
+                            + "the same reasoning"));
 
     /**
      * Routes a client ought to reach and does not — listed rather than silently tolerated, and asserted to still
