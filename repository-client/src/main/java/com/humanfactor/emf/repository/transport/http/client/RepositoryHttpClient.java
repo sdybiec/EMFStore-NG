@@ -392,8 +392,39 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     private final java.util.concurrent.atomic.AtomicLong scopedFallbacks =
             new java.util.concurrent.atomic.AtomicLong();
 
+    /**
+     * The head of {@code branch}, as tagged binary when the server has the route and as JSON when it does not.
+     *
+     * <p>Binary because a checkout is this client's largest read and JSON was a third of its cost: on a
+     * 628,146-element checkout over loopback, gzip, inflate, parse and decode were about 9 s of 30 (Sonoteca
+     * D-1024). {@code checkout-binary} carries the same structure without the text. A server from before the route
+     * answers {@code no route:}, and only then is the JSON route asked.
+     */
     public CheckoutResult checkout(String projectId, String branch) {
-        return decodeCheckout(get("/projects/" + seg(projectId) + "/checkout?branch=" + q(branch)));
+        String path = "/projects/" + seg(projectId);
+        HttpResponse<InputStream> resp = exchangeStream(HttpRequest.newBuilder(
+                base.resolve(path + "/checkout-binary?branch=" + q(branch)))
+                .header("Accept-Encoding", HttpCompression.GZIP).GET());
+        try (InputStream body = HttpCompression.inflate(
+                resp.body(), resp.headers().firstValue("content-encoding").orElse(null))) {
+            if (resp.statusCode() / 100 != 2) {
+                BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8));
+                RuntimeException refused = mapError(resp.statusCode(), errorMessage(reader, resp.statusCode()),
+                        resp.headers().firstValue(QUOTA_SCOPE_HEADER).orElse(null),
+                        resp.headers().firstValue(CONFLICT_KIND_HEADER).orElse(null),
+                        resp.headers().firstValue(UNAVAILABLE_KIND_HEADER).orElse(null),
+                        LockUnavailableException.UNKNOWN_LEASE, resp.headers());
+                if (refused instanceof IllegalArgumentException && String.valueOf(refused.getMessage())
+                        .contains("no route:")) {
+                    return decodeCheckout(get(path + "/checkout?branch=" + q(branch)));
+                }
+                throw refused;
+            }
+            WireCodec.BinaryCheckout read = WireCodec.readCheckoutBinary(body);
+            return new CheckoutResult(read.project(), VersionId.of(read.version()), read.branch());
+        } catch (IOException e) {
+            throw new TransportException("failure reading a binary checkout from " + base, e);
+        }
     }
 
     public CheckoutResult checkoutVersion(String projectId, VersionId version) {

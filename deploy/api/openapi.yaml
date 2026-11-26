@@ -295,6 +295,24 @@ paths:
       responses:
         "200": { description: The materialized project, streamed. }
 
+  /projects/{projectId}/checkout-binary:
+    get:
+      summary: Check out a branch head as tagged binary
+      description: >-
+        The same checkout as checkout, in the tagged-binary form WireCodec writes: a magic number, the version and the
+        branch, then each element as its JSON wire structure without the text. gzip when the client accepts it. The
+        Java client asks for this first and falls back to checkout on a server that has no such route.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Branch' }
+      responses:
+        "200":
+          description: The materialized project.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
   /projects/{projectId}/checkoutVersion-stream:
     get:
       summary: Check out a specific version, streamed

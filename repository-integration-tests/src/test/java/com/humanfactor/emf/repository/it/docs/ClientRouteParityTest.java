@@ -89,7 +89,9 @@ class ClientRouteParityTest {
                             + "syncing it, not by shipping a whole history as one payload.",
                     "importHistory", "the ingest half of the bulk transfer above; same reasoning",
                     "importHistoryBinary", "importHistory's raw-bytes form, for bundles past the JSON body ceiling; "
-                            + "the same reasoning"));
+                            + "the same reasoning",
+                    "checkout-binary", "checkout in WireCodec's tagged binary, which has a Java reader and no browser one; "
+                            + "the SPA takes checkout-stream, whose NDJSON it already parses"));
 
     /**
      * Routes a client ought to reach and does not — listed rather than silently tolerated, and asserted to still

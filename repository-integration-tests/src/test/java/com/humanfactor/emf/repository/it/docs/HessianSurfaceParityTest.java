@@ -94,6 +94,8 @@ class HessianSurfaceParityTest {
             // because the work was two methods on an interface with one implementor — unlike
             // `checkout-partition` below, which needs the snapshot-stream wire format extended. A debt entry
             // for twenty lines would be the rationalisation this map exists to prevent.
+            // The JSON port's binary form of checkout: over RPC a checkout was never text, so the one call serves both.
+            Map.entry("checkout-binary", "checkout"),
             Map.entry("declaration", "declarationOf"),
             Map.entry("delete", "deleteProject"),
             Map.entry("exportHistory", "exportHistory"),

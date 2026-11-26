@@ -643,6 +643,52 @@ public final class WireCodec {
     private static final byte B_MAP = 6;
     private static final byte B_LIST = 7;
 
+    /**
+     * Writes a checkout as tagged binary: the version and branch, then each element in the {@link #encodeElement}
+     * structure, ending with a zero byte. The same structure as the JSON wire, without its text: nothing is
+     * formatted or parsed. It is not smaller: keys are still strings, each with a length, and at 628,146 elements
+     * it was 348 MB against the JSON's 292. What it saves is time, about a fifth of the client's read (6.1-6.5 s
+     * against 7.6-8.2), and more on the server, whose response took 8.0-9.1 s against 12.9-15.4 with its faster
+     * gzip level included (Sonoteca D-1025).
+     */
+    @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — the browser uses the JSON codec
+    public static void writeCheckoutBinary(String version, String branch, Project project, OutputStream raw)
+            throws IOException {
+        DataOutputStream out = new DataOutputStream(new java.io.BufferedOutputStream(raw, 1 << 16));
+        out.writeInt(CHECKOUT_MAGIC);
+        writeNeutral(version, out);
+        writeNeutral(branch, out);
+        for (ModelElementId id : project.elementIds()) {
+            out.writeByte(1);
+            writeNeutral(encodeElement(project.elementForReading(id)), out);
+        }
+        out.writeByte(0);
+        out.flush();
+    }
+
+    /** A checkout read back from {@link #writeCheckoutBinary}: the version, the branch and the project. */
+    public record BinaryCheckout(String version, String branch, InMemoryProject project) {
+    }
+
+    /** Reads {@link #writeCheckoutBinary}'s form, an element at a time. */
+    @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — the browser uses the JSON codec
+    public static BinaryCheckout readCheckoutBinary(InputStream raw) throws IOException {
+        DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(raw, 1 << 16));
+        if (in.readInt() != CHECKOUT_MAGIC) {
+            throw new IOException("not a binary checkout");
+        }
+        String version = (String) readNeutral(in);
+        String branch = (String) readNeutral(in);
+        InMemoryProject project = new InMemoryProject();
+        for (int marker = in.readByte(); marker != 0; marker = in.readByte()) {
+            project.addElement(decodeElement(readNeutral(in)));
+        }
+        return new BinaryCheckout(version, branch, project);
+    }
+
+    /** "VCK1", so a body that is not one is refused rather than misread. */
+    private static final int CHECKOUT_MAGIC = 0x56434B31;
+
     /** Encodes one operation to compact tagged binary. */
     @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — the browser uses the JSON codec, not the binary/stream variants
     public static byte[] encodeOpBinary(AbstractOperation op) {

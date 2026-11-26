@@ -2435,8 +2435,19 @@ public final class com.humanfactor.emf.repository.transport.WireCodec {
   public static java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation> decodeOps(java.lang.Object);
   public static java.util.Map<java.lang.String, java.lang.Object> encodeOp(com.humanfactor.emf.repository.operation.AbstractOperation);
   public static com.humanfactor.emf.repository.operation.AbstractOperation decodeOp(java.lang.Object);
+  public static void writeCheckoutBinary(java.lang.String, java.lang.String, com.humanfactor.emf.repository.model.Project, java.io.OutputStream) throws java.io.IOException;
+  public static com.humanfactor.emf.repository.transport.WireCodec$BinaryCheckout readCheckoutBinary(java.io.InputStream) throws java.io.IOException;
   public static byte[] encodeOpBinary(com.humanfactor.emf.repository.operation.AbstractOperation);
   public static com.humanfactor.emf.repository.operation.AbstractOperation decodeOpBinary(byte[]);
+}
+public final class com.humanfactor.emf.repository.transport.WireCodec$BinaryCheckout extends java.lang.Record {
+  public com.humanfactor.emf.repository.transport.WireCodec$BinaryCheckout(java.lang.String, java.lang.String, com.humanfactor.emf.repository.model.InMemoryProject);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.String version();
+  public java.lang.String branch();
+  public com.humanfactor.emf.repository.model.InMemoryProject project();
 }
 public final class com.humanfactor.emf.repository.transport.http.NodeDrainingException extends java.lang.RuntimeException {
   public com.humanfactor.emf.repository.transport.http.NodeDrainingException();
