@@ -41811,6 +41811,53 @@ on it.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 47 ledger entries ago.
 
+## 2026-11-26 — The torture tiers, clean, after the API re-baseline
+
+On `ab1a2b52`, with the install first and Postgres checked immediately before. It had stopped again since the
+sweep, stale pid file and all, and was started. Run as `mvn -pl repository-integration-tests -am test
+-Dvellum.torture=true`: **BUILD SUCCESS in 16:14, 1539 tests, 0 failures, 41 skipped.**
+- **The gate opened:** against the sweep entry above's unflagged 1539 and 59 on the same tree, the delta is **18**,
+  the gate-annotation count (18 in 7 files).
+- **The seven gated classes** ran their 44 tests, none failing:
+  - `TierATortureTest` 10;
+  - `PowerCutTortureTest` 5;
+  - `HttpTortureTest` 4, 174.6 s;
+  - `JdbcTortureTest` 9;
+  - `LostAnswerTortureTest` 5;
+  - `HessianTortureTest` 5;
+  - `TortureContentionTest` 6, 209.0 s.
+- **The earlier failure is gone:** this is the first torture run with the re-baseline in the tree, and the one
+  failure the previous run had, `ThePublishedApiMovesOnlyWhenSaidSoTest`, did not recur.
+
+**Postgres, for the record.** This is the third time today that the cluster was found stopped between runs, each time
+within the hour, which is the reaping the provisioning notes describe. The two-command check before each Postgres
+run is what kept it from reading as a failure.
+
+**What it did not cover.** The other session pushed while this ran: `ea780340`, which makes a kept copy resume only on
+the history it was kept from, the ledger entry before this one, and `bbdebeff`, which re-baselines `KeptCopy`
+(`lineage` added; its three-argument constructor removed). This run and the sweep before it tested `ab1a2b52`, so
+neither covers that change. That entry records its own targeted runs and falsification; a full sweep and torture run
+on the merged tree have not been done.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 48 ledger entries ago.
+
+## 2026-11-26 — The full sweep and the torture tiers on the merged tree, `de588cef`
+
+The entry above left `ea780340` (a kept copy resumes only on the history it was kept from) uncovered by a full run.
+Both have now run on `de588cef`, the merge that brought it in, one after the other in a single job. Each was
+preceded by an install and a Postgres check, and both checks passed. `staleArtifacts([])` printed `[]` and `--list`
+gave 55 checks, 0 skipped.
+- **The sweep: all 55 pass** (logs `/tmp/vellum-tiers-WYKSzs`, 24.5 minutes of tier time). The integration module ran
+  **1543** tests, 0 failures, 59 skipped. The 4 more than before are `ea780340`'s.
+- **The torture tiers: BUILD SUCCESS in 16:04, 1543 tests, 0 failures, 41 skipped.** The delta from the sweep's 59 is
+  18, the gate-annotation count (18 in 7 files). The seven gated classes ran their 44 tests, none failing.
+  `TortureContentionTest` took 209.9 s and `HttpTortureTest` 174.7 s.
+- **The resume work** is covered in both: `AHandleResumesFromWhatItKeptTest` ran 14 tests, none failing.
+
+With that, the merged branch is green across the whole gate and the torture tiers.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 49 ledger entries ago.
+
 ## 2026-11-26 — A history bundle is imported as the request body, under a ceiling of its own
 
 **The defect, measured from a client.** Sonoteca moves a personal library to a server by `exportHistory` from its
@@ -41875,4 +41922,4 @@ for an import is the bundle plus its decode. 1 GiB is a backstop, not a measured
 answers base64 in JSON: responses have no ceiling, and Sonoteca exports in-process, but a remote export of a large
 project costs the same third. Nothing here ran on Windows.
 
-**Windows is green** — last green `5d391eea` (single reactor; read as tested), 48 ledger entries ago.
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 50 ledger entries ago.
