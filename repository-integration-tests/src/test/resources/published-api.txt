@@ -6076,13 +6076,14 @@ public final class com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWor
   public void close();
 }
 public final class com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopy extends java.lang.Record {
-  public com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopy(java.lang.String, com.humanfactor.emf.repository.version.VersionId, java.nio.file.Path);
+  public com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopy(java.lang.String, com.humanfactor.emf.repository.version.VersionId, java.nio.file.Path, java.lang.String);
   public final java.lang.String toString();
   public final int hashCode();
   public final boolean equals(java.lang.Object);
   public java.lang.String projectId();
   public com.humanfactor.emf.repository.version.VersionId version();
   public java.nio.file.Path file();
+  public java.lang.String lineage();
 }
 public final class com.humanfactor.emf.repository.clientkit.emf.workspace.RecorderManagedController {
   public com.humanfactor.emf.repository.clientkit.emf.workspace.RecorderManagedController(com.humanfactor.emf.repository.client.ChangeRecorder, com.humanfactor.emf.repository.client.SynchronizationController);

@@ -41757,6 +41757,60 @@ whole gate is green with the kept-copy resume work and its baseline in the tree.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 46 ledger entries ago.
 
+## 2026-11-26 — A kept copy resumes only on the history it was kept from
+
+**The hole, found by the client before it used `resume` for a joined library.** `resume` checked that the server
+had the kept copy's version, and version ids are a counter (`VersioningEngine` names them `"v" + seq`). A second
+server, or this one restored from a backup and committed to since, holds the copy's number with other contents.
+Resuming there applies the changes since to the wrong base, and the first commit from that handle sends the
+result to everybody.
+
+**The history chain alone was tried first, and its test stayed green when it should have failed.** The chain folds
+the operations committed and starts from `HistoryChain.EMPTY` for every project, so two projects shared with
+different contents have the same chain at `v0`, and at every later version where the same operations were
+applied. The test sharing two different projects resumed one from the other's copy.
+
+**So a copy carries its lineage**, the pair that names a history, and both halves are stored reads, never a
+resolve:
+- the digest `createProject` stores with `v0`, which is the state the project began with;
+- the history chain at the kept version, the space's own when it has one and the server's otherwise.
+
+`resume` asks the server for the same pair before reading the copy. When the server names another history, or
+cannot say which (no stored digest, no chain, or an endpoint that refuses), it takes a whole checkout with the
+reason. A copy with no lineage is never resumed from. The resumed space is seeded with the copy's own chain, so
+an update that verifies history folds from the copy and not from the server's word for it.
+`KeptCopy.historyChain`, which was never released, is renamed `lineage`.
+
+**Tests**, four more in `AHandleResumesFromWhatItKeptTest`, fourteen in all:
+- `keep` records the root's digest and the chain;
+- another server holding the copy's version number with other contents is a checkout that says so;
+- a restored server that started from the same state and went another way after it is a checkout too;
+- a copy with no lineage is a checkout.
+
+**Falsified against `ea780340`, each reverted with `git checkout HEAD --`, all caught:**
+- the comparison skipped: 4 failures;
+- the lineage without the root's digest: 3;
+- the lineage without the chain: 3.
+
+**Not falsified:** the chain seeded into the resumed space. Nothing here installs a history sink, so no update
+verifies, and no test can see the seed.
+
+**Not given a manifest row**, for the previous entry's reason: the manifest is at capacity, and each test names its
+defect in its own assertion over a subject only `keep` and `resume` reach.
+
+**What this cannot say.** A history that matches on both halves and differs anyway is a hash collision. And `v0`
+as every project's first version is `createProject`'s construction, not a contract the endpoint states, so it is
+named once, as `EmfWorkspaceProject.ROOT`, beside the reason.
+
+**And the API guard my sweeps did not reach.** The entry two above found `ThePublishedApiMovesOnlyWhenSaidSoTest`
+failing on the first resume commits, because the packages I ran (`it.client`, `it.emf`, `it.docs`, `it.cookbook`)
+do not hold it. This change moves that API again: `KeptCopy` gains `lineage`, so its three-argument constructor is
+**removed** and a four-argument one added. The only caller outside this repository is Sonoteca's `KeptCopies`, in
+the same change on its side. The baseline is regenerated in the commit that merges that entry, and the guard is run
+on it.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 47 ledger entries ago.
+
 ## 2026-11-26 — The torture tiers, clean, after the API re-baseline
 
 On `ab1a2b52`, with the install first and Postgres checked immediately before. It had stopped again since the
@@ -41779,4 +41833,10 @@ sweep, stale pid file and all, and was started. Run as `mvn -pl repository-integ
 within the hour, which is the reaping the provisioning notes describe. The two-command check before each Postgres
 run is what kept it from reading as a failure.
 
-**Windows is green** — last green `5d391eea` (single reactor; read as tested), 47 ledger entries ago.
+**What it did not cover.** The other session pushed while this ran: `ea780340`, which makes a kept copy resume only on
+the history it was kept from, the ledger entry before this one, and `bbdebeff`, which re-baselines `KeptCopy`
+(`lineage` added; its three-argument constructor removed). This run and the sweep before it tested `ab1a2b52`, so
+neither covers that change. That entry records its own targeted runs and falsification; a full sweep and torture run
+on the merged tree have not been done.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 48 ledger entries ago.

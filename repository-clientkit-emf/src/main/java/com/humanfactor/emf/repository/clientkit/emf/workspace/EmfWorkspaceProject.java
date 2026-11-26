@@ -81,9 +81,13 @@ public final class EmfWorkspaceProject implements AutoCloseable {
     private final ProjectSpace space;
     private final String clientId;
     private final Clock clock;
+    /** The server this handle syncs with, asked for the history chain a {@link #keep} records. */
+    private final com.humanfactor.emf.repository.api.RepositoryEndpoint server;
 
     private EmfWorkspaceProject(String projectId, XMIResource resource, EPackage metamodel, EmfModelMapper mapper,
-                                RecorderManagedController managed, ProjectSpace space, String clientId, Clock clock) {
+                                RecorderManagedController managed, ProjectSpace space, String clientId, Clock clock,
+                                com.humanfactor.emf.repository.api.RepositoryEndpoint server) {
+        this.server = server;
         this.projectId = projectId;
         this.resource = resource;
         this.metamodel = metamodel;
@@ -266,7 +270,8 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                 // Null unless EmfWorkspace.declaring was used, and null is contractually "declares nothing".
                 .withDeclaredMetamodel(declaredMetamodelId);
         RecorderManagedController managed = new RecorderManagedController(recorder, controller); // installs the recorder
-        return new EmfWorkspaceProject(projectId, resource, metamodel, mapper, managed, space, clientId, clock);
+        return new EmfWorkspaceProject(projectId, resource, metamodel, mapper, managed, space, clientId, clock,
+                conn.endpoint());
     }
 
     // --- keeping a copy, and resuming from it -----------------------------------------------------------
@@ -313,7 +318,45 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         } catch (IOException failed) {
             throw new UncheckedIOException("Could not keep a copy of " + projectId + " at " + whole, failed);
         }
-        return new KeptCopy(projectId, baseVersion(), whole);
+        return new KeptCopy(projectId, baseVersion(), whole, lineageAt(baseVersion()));
+    }
+
+    /**
+     * The first version of every project: {@code VersioningEngine.createProject} names it {@code v0} and stores
+     * the digest of the state it was created with.
+     */
+    private static final VersionId ROOT = VersionId.of("v0");
+
+    /**
+     * What names the history this handle's {@code version} belongs to, or null when the server cannot say.
+     *
+     * <p>Version ids are a counter, so a second server, or this one restored from a backup and committed to since,
+     * can hold a {@code v13} that is not this copy's {@code v13}. Two stored values tell them apart, and both are
+     * reads, never a resolve:
+     * <ul>
+     *   <li>the digest stored with the project's first version, which is the state it was created with — the
+     *       history chain cannot say that, because it folds the operations committed and starts from the same
+     *       constant for every project;</li>
+     *   <li>the history chain at {@code version}, which folds every operation committed since.</li>
+     * </ul>
+     * Two histories that agree on both started from the same state and applied the same operations, so a copy of
+     * one is a copy of the other.
+     */
+    private String lineageAt(VersionId version) {
+        String chain = space.chainAt(version);
+        return lineageOn(server, projectId, version, chain);
+    }
+
+    /** {@link #lineageAt}, asked of {@code server}, using {@code knownChain} for the chain when there is one. */
+    private static String lineageOn(com.humanfactor.emf.repository.api.RepositoryEndpoint server,
+                                    String projectId, VersionId version, String knownChain) {
+        try {
+            String root = server.storedDigest(projectId, ROOT);
+            String chain = knownChain != null ? knownChain : server.historyChain(projectId, version);
+            return root == null || chain == null ? null : root + "|" + chain;
+        } catch (RuntimeException cannotSay) {
+            return null;
+        }
     }
 
     /**
@@ -351,6 +394,10 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         if (!kept.projectId().equals(projectId)) {
             because = "the copy was kept for " + kept.projectId() + ", not " + projectId;
         } else {
+            // Asked before the copy is read: one call, against a read that is most of a resume.
+            because = historyDiffers(conn, projectId, kept);
+        }
+        if (because == null) {
             EmfWorkspaceProject handle = null;
             try {
                 EmfModelMapper mapper = new EmfModelMapper();
@@ -364,6 +411,10 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                 }
                 handle = wire(conn, projectId, resource, mapper, kept.version(), metamodel, clientId, clock,
                         recording, declaredMetamodelId);
+                // Seeded with the copy's own chain, so an update that verifies history folds from what this copy
+                // is rather than from what the server says the version is.
+                handle.space.recordHistoryChain(kept.version(),
+                        kept.lineage().substring(kept.lineage().indexOf('|') + 1));
                 handle.update();
                 return new Resumed(handle, Optional.empty());
             } catch (IOException | RuntimeException unusable) {
@@ -375,6 +426,31 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         }
         return new Resumed(checkout(conn, projectId, metamodel, resourceName, clientId, clock, recording,
                 declaredMetamodelId, progress), Optional.of(because));
+    }
+
+    /**
+     * Why the server's history at the kept version is not the copy's, or null when it is.
+     *
+     * <p>Version ids are a counter, so the version alone cannot say the copy and the server mean the same model:
+     * a second server, or this one restored from a backup and committed to since, can hold the copy's version
+     * number with other contents. Resuming from such a copy would apply the changes since to the wrong base, and
+     * the first commit from it would send that to everybody. So a copy is used only when the server names the
+     * same history at its version ({@link #lineageAt}), and "cannot tell" is a checkout, never a guess.
+     */
+    private static String historyDiffers(ServerConnection conn, String projectId, KeptCopy kept) {
+        String version = kept.version().value();
+        if (kept.lineage() == null) {
+            return "the copy carries no record of its history, so it cannot be told from another history's "
+                    + version;
+        }
+        String theirs = lineageOn(conn.endpoint(), projectId, kept.version(), null);
+        if (theirs == null) {
+            return "the server could not say which history its " + version + " belongs to";
+        }
+        if (!theirs.equals(kept.lineage())) {
+            return "the server's history at " + version + " is not the one the copy was kept from";
+        }
+        return null;
     }
 
     // --- identity & state -------------------------------------------------------
