@@ -41691,3 +41691,12 @@ the snapshot policy, beyond the never-had fallback, which is the same path. The 
 synthetic library, 6.3 elements a track; its real libraries are about 1.8 times that.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 43 ledger entries ago.
+
+## 2026-11-26 — Correction: the quadratic load was measured at 125,061 elements, not 628,146
+
+The entry above opens its quadratic-load paragraph with "the first resume of 628,146 elements took longer than the
+checkout it replaced". No resume of 628,146 elements was run before the fix. The slow one was 125,061 elements: 273 s
+in all, 220 s of it the XMI load of the 32 MB copy, against a 2.8 s checkout. The rest of that paragraph, and
+`KEPT_COPY_LOAD_OPTIONS`'s javadoc, already say 125,061. The 628,146 figures in the table are all from after the fix.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 44 ledger entries ago.
