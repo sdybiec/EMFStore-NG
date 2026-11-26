@@ -317,6 +317,18 @@ public final class EmfWorkspaceProject implements AutoCloseable {
     }
 
     /**
+     * How a kept copy is read back.
+     *
+     * <p>A copy's references are written as element ids, and EMF by default resolves each one as it is parsed. A
+     * reference to an element further down the file is not registered yet, so the lookup falls back to a walk of
+     * everything read so far, which makes the load quadratic: measured, a 32 MB copy of 125,061 elements took
+     * 220 s that way and 0.9–1.3 s with resolution deferred to the end of the parse, against a 2.9 s checkout
+     * of the same project.
+     */
+    public static final Map<String, Object> KEPT_COPY_LOAD_OPTIONS = Map.of(
+            XMLResource.OPTION_DEFER_IDREF_RESOLUTION, Boolean.TRUE);
+
+    /**
      * Opens {@code projectId} from a {@link KeptCopy} and catches it up, or checks it out whole when the copy
      * cannot be used, saying why.
      *
@@ -346,7 +358,7 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                 XMIResource resource = (XMIResource) resourceSet.createResource(URI.createURI(resourceName));
                 sink.begin("Reading the copy kept from the last session", ProgressSink.UNKNOWN);
                 try (InputStream in = Files.newInputStream(kept.file())) {
-                    resource.load(in, Map.of());
+                    resource.load(in, KEPT_COPY_LOAD_OPTIONS);
                 } finally {
                     sink.done();
                 }

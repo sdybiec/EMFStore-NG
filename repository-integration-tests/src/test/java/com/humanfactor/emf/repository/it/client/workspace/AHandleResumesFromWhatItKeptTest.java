@@ -139,6 +139,15 @@ class AHandleResumesFromWhatItKeptTest {
                 "the resumed model is the checked-out one, element by element and id by id");
     }
 
+    @Test void readsTheCopyWithItsReferencesResolvedAtTheEndNotAsTheyAreParsed() {
+        // Not a timing assertion, which would be a machine's opinion. Without this option a reference to an element
+        // further down the file is looked up by walking everything read so far: 220 s for a 32 MB copy of 125,061
+        // elements, against 0.9-1.3 s with it, and a checkout of the same project in 2.9 s. The resume would be
+        // correct and seventy-five times slower than the checkout it exists to avoid.
+        assertEquals(Boolean.TRUE, EmfWorkspaceProject.KEPT_COPY_LOAD_OPTIONS
+                .get(org.eclipse.emf.ecore.xmi.XMLResource.OPTION_DEFER_IDREF_RESOLUTION));
+    }
+
     // ---- what keep refuses ---------------------------------------------------------------------------------
 
     @Test void aHandleWithSomethingUncommittedKeepsNothing() {
