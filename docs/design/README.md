@@ -306,7 +306,7 @@ same six-point structural contract (identity, type, features, containment, order
   blockers, one of them the *prescribed* portable spelling, since **every portable spelling is portable across
   the engines it was measured on**), why `BYTEA` works there by accident, and why the durability premise should
   be measured before it is acted on.
-- **[the-durability-setting.md](the-durability-setting.md)** — *The durability setting.* (**built**) One boolean out of 76,
+- **[the-durability-setting.md](the-durability-setting.md)** — *The durability setting.* (**built**) One boolean out of 77,
   and why it behaves unlike the rest: **it changes a guarantee rather than a behaviour**, so a node with it on
   and one with it off are indistinguishable — same throughput, metrics and tests — until a machine loses
   power. Every design choice follows from having to make an invisible setting legible by other means. Covers why

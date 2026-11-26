@@ -41810,3 +41810,69 @@ the same change on its side. The baseline is regenerated in the commit that merg
 on it.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 47 ledger entries ago.
+
+## 2026-11-26 — A history bundle is imported as the request body, under a ceiling of its own
+
+**The defect, measured from a client.** Sonoteca moves a personal library to a server by `exportHistory` from its
+embedded server and one `importHistory` to the other. `RepositoryHttpClient.importHistory` sent the bundle as
+base64 inside JSON, a third larger, and `RepositoryHttpServer` caps every JSON body at `vellum.request.max-bytes`
+(256 MiB by default). At 100,000 synthetic tracks (628,146 elements) the bundle is 198 MiB, which is 264 MiB on the
+wire, and it was refused with 413. At 140,000 it is 278 MiB. A client library of about 55,000 real tracks, at 1.8
+times the synthetic elements per track, could not be moved to a server at all.
+
+**What was built:**
+- **`POST /projects/{id}/importHistoryBinary`** takes the bundle as the raw body, read through `CappedInputStream`
+  (inflated first, as `body()` does) under `maxImportBytes`.
+- **`vellum.import.max-bytes`** defaults to 1 GiB, and the setter clamps it to what one array holds. It is wired
+  through `Tunables` and `ServerLauncher`, with the eight-field `Tunables` constructor kept.
+- **The session is resolved before a byte of the body is read**, so reading up to the import ceiling is a cost only
+  an authenticated caller can impose. Any authenticated caller may import, because the importer becomes the owner,
+  as with `share`.
+- **The client uses the binary route** and falls back to the JSON route only when the server answers
+  `no route:`, which is what a server from before this change says. Any other refusal is thrown as it is.
+- **The guards' entries:**
+  - `openapi.yaml` gains the route, with its 413.
+  - `HessianSurfaceParityTest` maps it to `importHistory`, which over RPC always took a `byte[]`.
+  - `ClientRouteParityTest` gives the browser client the reason it gives for `importHistory`.
+
+**Measured** with Sonoteca's harness, an embedded server exporting and a second one importing over HTTP on
+loopback. The 198 MiB bundle imported in 4.6 s and the 278 MiB one in 6.8 s. Both were refused before.
+
+**Tests:**
+- `AHistoryImportsAsBytesTest`, seven:
+  - the JSON route refusing the bundle, sent gzipped as the client sends it, which is the premise;
+  - the client importing the bundle, with the request ceiling lowered under it;
+  - a bundle over the import ceiling as `PayloadTooLargeException`;
+  - an unauthenticated body over the import ceiling answered 401, not 413, which proves the order;
+  - an empty body as a 400 that says what is missing;
+  - against a stub that answers like an older server, the fallback to the JSON route;
+  - against a stub that refuses otherwise, no fallback.
+- `TunableSettingsWiringTest` gains the key and its control.
+
+**Falsified against `eff89c62`, each reverted with `git checkout HEAD --`, all caught:**
+- the client always on JSON;
+- the binary body read under the request ceiling;
+- the body read before the session;
+- a fallback on any refusal;
+- no fallback;
+- the launcher's hand-off removed.
+
+**What the whole module run caught that a package sweep would not.** This entry ran every test in
+`repository-integration-tests` and the three changed modules, after the last entry's sweep missed a guard
+outside its packages. That run failed on the configuration surface:
+- `ConfigTest` found `docs/config-reference.md`'s key table behind the schema, and it was regenerated from
+  `SCHEMA.toMarkdown()`;
+- `ConfigSurfaceClaimsTest` found five documents saying 76 keys, and they now say 77;
+- `RenderedTwinsTest` then found the README's rendered twin behind its note. The one changed sentence was
+  corrected in it, and its lock row re-locked.
+
+**Found on the way, and not changed.** The JSON port answers an uncompressed body past its ceiling by closing the
+connection mid-upload. A raw client sees "connection reset", not 413. `RepositoryHttpClient` gzips its JSON, so the
+whole compressed body is read and the 413 arrives. That is the JSON port's behaviour and outside this change.
+
+**What this cannot say.** The bundle is still read whole into one array before it is decoded, so the server's memory
+for an import is the bundle plus its decode. 1 GiB is a backstop, not a measured safe size. `exportHistory` still
+answers base64 in JSON: responses have no ceiling, and Sonoteca exports in-process, but a remote export of a large
+project costs the same third. Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 48 ledger entries ago.
