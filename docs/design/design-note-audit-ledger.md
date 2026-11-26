@@ -41946,3 +41946,86 @@ The two runs, in sequence, in one job:
 - **The import work** is covered in both: `AHistoryImportsAsBytesTest` ran 7 tests, none failing.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 51 ledger entries ago.
+
+## 2026-11-26 — A checkout's model build and its transport, three changes measured one at a time
+
+Sonoteca measured a joined library's checkout over HTTP at 100,000 synthetic tracks (628,146 elements) at 36.6-38.1 s
+against 11.0-11.7 s for a resume from a kept copy (its D-1022). It then broke the checkout down: the fetch took
+12.7-13.9 s, of which gzip at the default level was about 3.6 s, and parse and decode about 5 s. The EMF build took
+11-13 s. In a JFR profile of the build, `EmfModelMapper.toResource` was 64% and `wire` 36%. In `wire`, `EmfElementIds`
+was built twice, once by `EmfProject` and once by the recorder, and the two walks were 22% (Sonoteca D-1025).
+
+**What was built, one commit each:**
+- **`5f8bc08d`, the mapper.** `toResource` sizes its element map to the element count and resolves each type
+  through `EmfTypes.resolve` once per build, not once per element.
+- **`3db977d1`, one id memo per resource.** `EmfElementIds.forResource` returns the memo already attached to the
+  resource by an adapter, or attaches a new one. `EmfProject` and both recorders use it. It is an adapter and not a
+  static map, so the memo goes when the resource does.
+- **`8cd24281`, `GET /projects/{id}/checkout-binary`.**
+  - It writes `WireCodec.writeCheckoutBinary`: a magic number, the version and branch, then each element's
+    `encodeElement` structure through `writeNeutral`, ending with a zero byte.
+  - It is gzipped at `BEST_SPEED` when the client accepts gzip.
+  - `RepositoryHttpClient.checkout` asks for it first and reads it as it arrives. It falls back to `/checkout` only
+    when the server answers `no route:`.
+  - `checkoutVersion` stays JSON.
+  - The guards' entries: `openapi.yaml` has the route; `HessianSurfaceParityTest` maps it to `checkout`;
+    `ClientRouteParityTest` lists it as not for the browser client, which takes `checkout-stream`.
+
+**Measured, with the jar of each step swapped in and the steps run alternately, three runs each:**
+- **The in-process EMF handle build.** It took 16.3 s before either clientkit change (15.1-17.1). With the mapper it
+  took 11.7 s (10.5-12.8), and with the shared memo as well 11.1 s (10.2-11.5).
+- **The two routes, side by side in one run.**
+  - The server's response took 8.0-9.1 s on the binary route and 12.9-15.4 s on the JSON one.
+  - The client's read took 6.1-6.5 s, against 7.6-8.2 s for inflating, parsing and decoding the JSON.
+  - `client.checkout`, streamed, took 10.4-11.0 s. The JSON route's steps, one after another, took 20.6-23.4 s.
+- **The whole `LibraryRepository.checkout` over HTTP** took 15.6-17.6 s, against 36.6-38.1 s before the three changes.
+
+**What the binary form is not: smaller.** Its keys are still strings, each with a length, and it was 348 MB against
+the JSON's 292. Gzipped at the fastest level it was 39.3 MB on the wire against the JSON's 30.4. The default level
+would make it 32.2 MB, at 3.2 s against 1.3 s. That is 2 s saved for 7 MB more, which suits a server on the same
+network as its clients, and is the wrong trade below about 30 Mbit/s. The comments in `WireCodec` and
+`RepositoryHttpServer` gave other figures before this was measured: a third the size, and most of the saving at a
+fraction of the time. They were corrected to these numbers before the commit.
+
+**Tests:**
+- `AResourceHasOneIdMemoTest`, three:
+  - the same memo each time;
+  - a project and both recorders walking the resource twice in all, counted by a resource that counts
+    `getAllContents`;
+  - an id the project gives kept through a detach, as the memo hands it to a recorder.
+- `ACheckoutComesAsBytesTest`, seven:
+  - the binary checkout element for element the same as `checkout-stream`'s;
+  - the real server answering the route itself, so a lost route cannot hide behind the fallback;
+  - a refused project not reported as "no route";
+  - against a stub like an older server, the fallback;
+  - against a stub that refuses otherwise, no fallback;
+  - a JSON body refused as a `TransportException`;
+  - a genuine binary checkout under another magic refused, though its bytes would decode.
+
+**Falsified, each reverted with `git checkout HEAD --`:**
+- **Against `3db977d1`, all caught:** `forResource` returning a new memo each time; `EmfProject` building its own;
+  `TransactionalChangeRecorder` building its own.
+- **Against `8cd24281`, five caught:**
+  - the client never asking for binary;
+  - no fallback;
+  - a fallback on any refusal;
+  - the server without the route;
+  - the writer skipping the first element.
+- **The magic left unchecked survived.** A JSON body fails in `readNeutral` whether or not the magic is read. The
+  check exists for a body that would decode, so `78c1ca6d` adds that body, and the mutant is then caught.
+- **The first falsification run was not valid.** Each case reverted its source but reinstalled its jar only at the
+  end, so the later cases ran against earlier mutants. A stub-only test failing where it could not have showed this.
+  The cases were run again with the jar reinstalled after each revert, and a green baseline after.
+
+**What the whole module run caught.** `ThePublishedApiMovesOnlyWhenSaidSoTest` found four additions and no removals:
+`EmfElementIds.forResource` in `3db977d1` (that commit was amended to carry its own line), and `writeCheckoutBinary`,
+`readCheckoutBinary` and `BinaryCheckout` in `8cd24281`. `FalsificationManifestTest` found the anchor of
+`gzip-streamed-checkout` twice, because `binaryCheckout` repeated the line. The new method names its variable
+`compressed`, and the row's anchor is unique again.
+
+**What this cannot say.** `WireCodec` is transpiled for the browser, and the browser tiers were not run here, so
+the engine bundle is stale until the next sweep rebuilds it. The two new methods are `@GwtIncompatible`, as the
+other stream codecs are. The client's binary read still builds a map per element and then decodes it. That is 6 s
+of the 10.5, and the next cost to measure. Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 52 ledger entries ago.
