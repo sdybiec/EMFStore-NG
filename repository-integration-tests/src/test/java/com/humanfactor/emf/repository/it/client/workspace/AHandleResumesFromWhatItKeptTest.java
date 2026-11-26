@@ -39,6 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -178,7 +179,8 @@ class AHandleResumesFromWhatItKeptTest {
         EmfWorkspaceProject ada = workspace("ada").share(PROJECT, seed("A"), metamodel, "seed");
         KeptCopy real = ada.keep(dir.resolve("library.xmi"));
         ada.close();
-        KeptCopy elsewhere = new KeptCopy(PROJECT, VersionId.of("a-version-from-another-server"), real.file());
+        KeptCopy elsewhere = new KeptCopy(PROJECT, VersionId.of("a-version-from-another-server"), real.file(),
+                real.lineage());
 
         Resumed resumed = workspace("ada").resume(PROJECT, metamodel, elsewhere);
 
@@ -198,6 +200,78 @@ class AHandleResumesFromWhatItKeptTest {
         assertFalse(resumed.fromTheKeptCopy());
         assertTrue(resumed.fullCheckoutBecause().orElseThrow().contains("kept for library"));
         assertEquals("Z", titleOf(resumed.project()));
+    }
+
+    // ---- a version number is a count, not a history ---------------------------------------------------------
+
+    @Test void keepRecordsWhatNamesTheHistoryAtTheKeptVersion() {
+        EmfWorkspaceProject ada = workspace("ada").share(PROJECT, seed("A"), metamodel, "seed");
+        retitle(ada, "A, edited");
+        ada.push("an edit, so the chain is not the root's");
+        KeptCopy kept = ada.keep(dir.resolve("library.xmi"));
+        ada.close();
+
+        assertNotNull(kept.lineage(), "a copy without one is one resume will not use");
+        assertEquals(service.storedDigest(PROJECT, VersionId.of("v0")) + "|"
+                + service.historyChain(PROJECT, kept.version()), kept.lineage());
+    }
+
+    @Test void aCopyFromAHistoryThatWentAnotherWayAfterTheSameStartIsACheckout() {
+        // The restored server: the same project, started from the same state, committed to differently
+        // after the copy's version number was reached once already.
+        EmfWorkspaceProject ada = workspace("ada").share(PROJECT, seed("A"), metamodel, "seed");
+        retitle(ada, "Ada's edit");
+        ada.push("ada's v1");
+        KeptCopy kept = ada.keep(dir.resolve("library.xmi"));
+        ada.close();
+        RepositoryService restored = new RepositoryService(new InMemoryPersistenceProvider());
+        EmfWorkspaceProject there = workspaceOn(restored, "bob").share(PROJECT, seed("A"), metamodel, "seed");
+        retitle(there, "Bob's edit");
+        there.push("bob's v1");
+        assertEquals(kept.version(), there.baseVersion(), "the premise: the same number");
+        there.close();
+
+        Resumed resumed = workspaceOn(restored, "ada").resume(PROJECT, metamodel, kept);
+
+        assertFalse(resumed.fromTheKeptCopy());
+        assertTrue(resumed.fullCheckoutBecause().orElseThrow().contains("is not the one the copy was kept from"));
+        assertEquals("Bob's edit", titleOf(resumed.project()));
+    }
+
+    @Test void aCopyFromAnotherHistoryAtTheSameVersionNumberIsACheckoutThatSaysSo() {
+        // Version ids are a counter. A second server -- or this one restored from a backup and committed to
+        // since -- holds the copy's version number with other contents, and resuming there would apply the
+        // changes since to the wrong base, then send that to everybody at the first commit.
+        EmfWorkspaceProject ada = workspace("ada").share(PROJECT, seed("A"), metamodel, "seed");
+        KeptCopy kept = ada.keep(dir.resolve("library.xmi"));
+        ada.close();
+        RepositoryService other = new RepositoryService(new InMemoryPersistenceProvider());
+        EmfWorkspaceProject there = workspaceOn(other, "ada").share(PROJECT, seed("Other"), metamodel, "seed");
+        assertEquals(kept.version(), there.baseVersion(),
+                "the premise: the other history has the copy's version number");
+        there.close();
+        wholeCheckouts.set(0);
+
+        Resumed resumed = workspaceOn(other, "ada").resume(PROJECT, metamodel, kept);
+
+        assertFalse(resumed.fromTheKeptCopy(), "the same number, another history");
+        assertTrue(resumed.fullCheckoutBecause().orElseThrow().contains("is not the one the copy was kept from"),
+                () -> "said: " + resumed.fullCheckoutBecause());
+        assertEquals(1, wholeCheckouts.get());
+        assertEquals("Other", titleOf(resumed.project()));
+    }
+
+    @Test void aCopyThatCarriesNoRecordOfItsHistoryIsACheckoutThatSaysSo() {
+        EmfWorkspaceProject ada = workspace("ada").share(PROJECT, seed("A"), metamodel, "seed");
+        KeptCopy kept = ada.keep(dir.resolve("library.xmi"));
+        ada.close();
+        KeptCopy unverifiable = new KeptCopy(PROJECT, kept.version(), kept.file(), null);
+
+        Resumed resumed = workspace("ada").resume(PROJECT, metamodel, unverifiable);
+
+        assertFalse(resumed.fromTheKeptCopy(), "cannot tell is a checkout, never a guess");
+        assertTrue(resumed.fullCheckoutBecause().orElseThrow().contains("no record of its history"));
+        assertEquals("A", titleOf(resumed.project()));
     }
 
     // ---- the defect found beside it ------------------------------------------------------------------------
@@ -228,7 +302,11 @@ class AHandleResumesFromWhatItKeptTest {
     // ---- fixtures ----------------------------------------------------------------------------------------
 
     private EmfWorkspace workspace(String clientId) {
-        return EmfWorkspace.of(counting(InProcessServerConnection.of(service)), clientId, Clock.systemUTC());
+        return workspaceOn(service, clientId);
+    }
+
+    private EmfWorkspace workspaceOn(RepositoryService server, String clientId) {
+        return EmfWorkspace.of(counting(InProcessServerConnection.of(server)), clientId, Clock.systemUTC());
     }
 
     /** The in-process connection, counting every request for a whole project. */
