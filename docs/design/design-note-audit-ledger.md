@@ -41756,3 +41756,27 @@ module ran 1539 tests with 0 failures and 59 skipped, the unflagged count the to
 whole gate is green with the kept-copy resume work and its baseline in the tree.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 46 ledger entries ago.
+
+## 2026-11-26 — The torture tiers, clean, after the API re-baseline
+
+On `ab1a2b52`, with the install first and Postgres checked immediately before. It had stopped again since the
+sweep, stale pid file and all, and was started. Run as `mvn -pl repository-integration-tests -am test
+-Dvellum.torture=true`: **BUILD SUCCESS in 16:14, 1539 tests, 0 failures, 41 skipped.**
+- **The gate opened:** against the sweep entry above's unflagged 1539 and 59 on the same tree, the delta is **18**,
+  the gate-annotation count (18 in 7 files).
+- **The seven gated classes** ran their 44 tests, none failing:
+  - `TierATortureTest` 10;
+  - `PowerCutTortureTest` 5;
+  - `HttpTortureTest` 4, 174.6 s;
+  - `JdbcTortureTest` 9;
+  - `LostAnswerTortureTest` 5;
+  - `HessianTortureTest` 5;
+  - `TortureContentionTest` 6, 209.0 s.
+- **The earlier failure is gone:** this is the first torture run with the re-baseline in the tree, and the one
+  failure the previous run had, `ThePublishedApiMovesOnlyWhenSaidSoTest`, did not recur.
+
+**Postgres, for the record.** This is the third time today that the cluster was found stopped between runs, each time
+within the hour, which is the reaping the provisioning notes describe. The two-command check before each Postgres
+run is what kept it from reading as a failure.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 47 ledger entries ago.
