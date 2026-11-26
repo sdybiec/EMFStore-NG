@@ -32,10 +32,21 @@ import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 
-import java.util.function.Function;
+import org.eclipse.emf.ecore.xmi.XMLResource;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Clock;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * The EMF-flavored project handle (golden-paths design note §Option 2): the same task-shaped verbs as the neutral
@@ -226,6 +237,21 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         } finally {
             progress.done();
         }
+        return wire(conn, projectId, resource, mapper, version, metamodel, clientId, clock, recording,
+                declaredMetamodelId);
+    }
+
+    /**
+     * The spine over a resource that already holds the project at {@code version}: the write-through
+     * {@link EmfProject}, the recorder and the controller. A checkout reaches it with the resource it has just
+     * materialised and {@link #resume} with the one it has just read back from a kept copy; the recorder is built
+     * and installed here in both, after the resource is populated, so neither load is mistaken for local edits.
+     */
+    private static EmfWorkspaceProject wire(ServerConnection conn, String projectId, XMIResource resource,
+                                            EmfModelMapper mapper, VersionId version, EPackage metamodel,
+                                            String clientId, Clock clock,
+                                            Function<XMIResource, ChangeRecorder> recording,
+                                            String declaredMetamodelId) {
         EmfProject project = new EmfProject(resource, metamodel);
         ProjectSpace space = new ProjectSpace(projectId, project, version);
         // Built here, where the resource is populated and the recorder is not yet installed — the ordering the
@@ -241,6 +267,102 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                 .withDeclaredMetamodel(declaredMetamodelId);
         RecorderManagedController managed = new RecorderManagedController(recorder, controller); // installs the recorder
         return new EmfWorkspaceProject(projectId, resource, metamodel, mapper, managed, space, clientId, clock);
+    }
+
+    // --- keeping a copy, and resuming from it -----------------------------------------------------------
+
+    /**
+     * Saves this handle's model to {@code file}, so that a later session can {@link #resume} from it rather than
+     * check the whole project out again.
+     *
+     * <h2>What it is for</h2>
+     * A desktop client re-opens the same project at every launch, and nearly always nothing else changed it in
+     * between. A checkout pays for the whole project every time: the server's decode and the EMF materialisation,
+     * linear in elements (S-09: 14.9 s for 628,146 elements at 0.2.3). Reading this file back costs the EMF load
+     * alone, and {@link #resume} then asks the server only for what was committed since {@link #baseVersion()}.
+     *
+     * <h2>Only a clean handle keeps</h2>
+     * The copy stands for the project <em>at {@link #baseVersion()}</em>, and a handle with pending operations is
+     * not that: its model holds edits the server has not seen, and a resume would start from them as though they
+     * were committed. So a dirty handle is refused rather than saved; commit or push first.
+     *
+     * <p>XMI and not EMF's binary format, because the element ids are the resource's own ids and only XMI carries
+     * them: a copy read back without them would index nothing. Written to a sibling file and moved over the old
+     * one, so a session that dies while saving leaves the previous copy whole rather than half of a new one.
+     *
+     * @return what {@link #resume} needs: the project, the version the copy holds, and where it is
+     * @throws IllegalStateException when this handle has uncommitted operations
+     */
+    public KeptCopy keep(Path file) {
+        Objects.requireNonNull(file, "file");
+        if (dirty()) {
+            throw new IllegalStateException("A copy is kept only of a handle with nothing uncommitted: "
+                    + projectId + " has pending operations at " + baseVersion().value()
+                    + ", and a copy of it would stand for a version that does not hold them. Commit or push first.");
+        }
+        Path whole = file.toAbsolutePath();
+        Path partial = whole.resolveSibling(whole.getFileName() + ".part");
+        try {
+            if (whole.getParent() != null) {
+                Files.createDirectories(whole.getParent());
+            }
+            try (OutputStream out = Files.newOutputStream(partial)) {
+                resource.save(out, Map.of(XMLResource.OPTION_ENCODING, "UTF-8"));
+            }
+            Files.move(partial, whole, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException failed) {
+            throw new UncheckedIOException("Could not keep a copy of " + projectId + " at " + whole, failed);
+        }
+        return new KeptCopy(projectId, baseVersion(), whole);
+    }
+
+    /**
+     * Opens {@code projectId} from a {@link KeptCopy} and catches it up, or checks it out whole when the copy
+     * cannot be used, saying why.
+     *
+     * <p>The copy is read into a fresh resource, the spine is wired over it at the copy's version exactly as a
+     * checkout wires one, and then {@link #update()} brings in what was committed since: the same verb, with the
+     * recorder suspended around the apply, that an open handle uses for somebody else's changes. So nothing the
+     * server holds is fetched whole, and nothing read from the file is recorded as a local edit.
+     *
+     * <p>A full checkout instead, with the reason, when the copy is for another project, cannot be read, or holds
+     * a version this server cannot continue from — and the decision is made here rather than by the caller,
+     * because a caller that cannot tell a good copy from a bad one would have to distrust every one.
+     */
+    static Resumed resume(ServerConnection conn, String projectId, EPackage metamodel, KeptCopy kept,
+                          String resourceName, String clientId, Clock clock,
+                          Function<XMIResource, ChangeRecorder> recording, String declaredMetamodelId,
+                          ProgressSink progress) {
+        Objects.requireNonNull(kept, "kept");
+        ProgressSink sink = ProgressSink.guarded(progress);
+        String because;
+        if (!kept.projectId().equals(projectId)) {
+            because = "the copy was kept for " + kept.projectId() + ", not " + projectId;
+        } else {
+            EmfWorkspaceProject handle = null;
+            try {
+                EmfModelMapper mapper = new EmfModelMapper();
+                ResourceSet resourceSet = mapper.newResourceSet(metamodel);
+                XMIResource resource = (XMIResource) resourceSet.createResource(URI.createURI(resourceName));
+                sink.begin("Reading the copy kept from the last session", ProgressSink.UNKNOWN);
+                try (InputStream in = Files.newInputStream(kept.file())) {
+                    resource.load(in, Map.of());
+                } finally {
+                    sink.done();
+                }
+                handle = wire(conn, projectId, resource, mapper, kept.version(), metamodel, clientId, clock,
+                        recording, declaredMetamodelId);
+                handle.update();
+                return new Resumed(handle, Optional.empty());
+            } catch (IOException | RuntimeException unusable) {
+                if (handle != null) {
+                    handle.close();
+                }
+                because = "the copy kept at " + kept.file() + " could not be used: " + unusable;
+            }
+        }
+        return new Resumed(checkout(conn, projectId, metamodel, resourceName, clientId, clock, recording,
+                declaredMetamodelId, progress), Optional.of(because));
     }
 
     // --- identity & state -------------------------------------------------------

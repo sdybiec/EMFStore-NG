@@ -154,8 +154,10 @@ public final class EmfWorkspace {
      * @param recording builds the recorder for a handle's resource; called once per handle
      */
     public EmfWorkspace recordedBy(Function<XMIResource, ChangeRecorder> recording) {
+        // With progress and stop carried over: this used to drop both, so reportingTo(sink).recordedBy(r)
+        // reported nothing, which the fluent shape gives a caller no reason to expect.
         return new EmfWorkspace(connection, clientId, clock,
-                Objects.requireNonNull(recording, "recording"), declaredMetamodelId);
+                Objects.requireNonNull(recording, "recording"), declaredMetamodelId, progress, stop);
     }
 
     /**
@@ -178,7 +180,7 @@ public final class EmfWorkspace {
      * does not.
      */
     public EmfWorkspace declaring(String metamodelId) {
-        return new EmfWorkspace(connection, clientId, clock, recording, metamodelId, progress);
+        return new EmfWorkspace(connection, clientId, clock, recording, metamodelId, progress, stop);
     }
 
     /**
@@ -192,6 +194,26 @@ public final class EmfWorkspace {
     /** {@link #checkout(String, EPackage)} with an explicit resource URI name. */
     public EmfWorkspaceProject checkout(String projectId, EPackage metamodel, String resourceName) {
         return EmfWorkspaceProject.checkout(connection, projectId, metamodel, resourceName, clientId, clock,
+                recording, declaredMetamodelId, progress);
+    }
+
+    /**
+     * Open {@code projectId} from a copy an earlier session {@linkplain EmfWorkspaceProject#keep kept}, catching it
+     * up to the server's head, rather than checking it out whole.
+     *
+     * <p>Configured as {@link #checkout} is — the same recorder, declared metamodel and progress sink — so the
+     * handle is as safe to commit from as a checked-out one. What differs is the cost: reading the copy back and
+     * the commits since its version, instead of the whole project from the server. When the copy cannot be used
+     * — another project's, unreadable, or at a version this server cannot continue from — the project is checked
+     * out whole and {@link Resumed#fullCheckoutBecause} says why; the handle is at head either way.
+     */
+    public Resumed resume(String projectId, EPackage metamodel, KeptCopy kept) {
+        return resume(projectId, metamodel, kept, projectId + ".xmi");
+    }
+
+    /** {@link #resume(String, EPackage, KeptCopy)} with an explicit resource URI name. */
+    public Resumed resume(String projectId, EPackage metamodel, KeptCopy kept, String resourceName) {
+        return EmfWorkspaceProject.resume(connection, projectId, metamodel, kept, resourceName, clientId, clock,
                 recording, declaredMetamodelId, progress);
     }
 
