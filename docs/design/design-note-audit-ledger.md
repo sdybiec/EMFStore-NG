@@ -41621,3 +41621,73 @@ From here, review changes amend that commit and force-push it. The empty-output 
 commit.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 42 ledger entries ago.
+
+## 2026-11-26 — A handle resumes from the copy an earlier session kept
+
+**The ask, from a client.** Sonoteca (a desktop music library on the embedded server) re-opens one project at every
+launch, and every launch is a whole `checkout`: 14.9 s at 628,146 elements, linear in elements, Vellum 60% and EMF
+38%. Its ADR asked for `StructuredEmfRepository.incrementalCheckout` to be offered on `EmfWorkspace`.
+
+**That premise was wrong, and the ask changed because of it.** `incrementalCheckout` calls
+`service.checkout(projectId)` in full and only classifies which of the client's files it may leave alone when it
+writes them. It saves a client file writes, not the checkout. Offering it on `EmfWorkspace` would have saved
+nothing a user waits for. What does save the checkout is a handle that starts from a copy kept at the version it
+was kept at, and then asks for what was committed since. `update()` already does the second half for any handle.
+
+**What was built, in `repository-clientkit-emf`:**
+- `EmfWorkspaceProject.keep(Path)` writes the handle's resource to a file (written to `.part` and moved over the
+  file atomically) and answers a `KeptCopy` of project id, version and path. It refuses a handle with uncommitted
+  work, since a copy of edits the server never saw would resume as if they were committed.
+- `EmfWorkspace.resume(projectId, metamodel, kept[, resourceName])` reads the copy, wires it exactly as `checkout`
+  wires a handle (`build()` now ends in one private `wire(...)` both share, so the recorder, the declared metamodel
+  and the progress sink are the builder's and not rebuilt by hand), then calls `update()`. It answers a `Resumed`:
+  the handle, and the reason it took a whole checkout instead, if it did.
+- **The fallback is the workspace's call, as the ask said it should be.** A copy kept for another project, one
+  that cannot be read, or one at a version this server never had, closes the half-built handle and takes the whole
+  checkout, with the reason. A client never has to decide whether a reuse is safe.
+
+**A defect found in passing.** `EmfWorkspace.recordedBy` built its successor without the progress sink and the
+stop, and `declaring` without the stop, so `reportingTo(sink).recordedBy(...)` silently dropped the sink. Fixed;
+`recordedByKeepsTheProgressSinkReportingToGaveIt` holds it.
+
+**A quadratic load, found by measuring.** The first resume of 628,146 elements took longer than the checkout it
+replaced: the XMI load alone was 220 s for the 32 MB copy of 125,061 elements, because XMI resolves each IDREF as
+it is parsed by searching the ids seen so far. `KEPT_COPY_LOAD_OPTIONS` defers resolution to the end of the load
+(`OPTION_DEFER_IDREF_RESOLUTION`), and the same load is 0.9–1.3 s. `OPTION_USE_DEPRECATED_METHODS=false` was also
+tried and broke the load ("Package with uri 'null' not found"), so it is not in the options.
+`readsTheCopyWithItsReferencesResolvedAtTheEndNotAsTheyAreParsed` holds the option, since nothing else would
+notice it gone except the clock.
+
+**Measured**, from the client's harness, embedded server over file-backed H2, nothing committed in between:
+
+| Elements | `checkout` | `keep` (file) | `resume` |
+|---|---|---|---|
+| 125,061 | 2.8 s | 0.39 s (32 MB) | 1.6–1.8 s |
+| 628,146 | 14.9 s | 1.66 s (161 MB) | 7.9–8.0 s |
+
+At 628,146 the resume is the XMI load (3.9–4.2 s), building the `EmfProject` (0.9–1.0 s), and the rest is wiring,
+the `update()` round trip and the server's own start. The client's ADR estimated four to six seconds from loading an
+EMF binary file; XMI is what the handle's resource saves, and the 1.9× it gives is the figure to quote.
+
+**Tests**, `AHandleResumesFromWhatItKeptTest` in `repository-integration-tests`, ten, over a `ServerConnection` that
+counts whole checkouts so "it resumed" is asserted as zero checkouts and not inferred from timing: at the kept
+version; catching up with another client's commit; committing from a resumed handle; references between elements
+and their ids equal to a checkout's; the deferred load; refusing to keep a dirty handle; the three fallbacks; and
+the sink `recordedBy` dropped.
+
+**Falsified, against `56a9fd6`, each reverted with `git checkout HEAD --`, all caught:**
+- `resume` without its `update()`: two failures, the catch-up and the commit-from-resumed tests;
+- `resume` always falling back: three;
+- `keep` accepting a dirty handle: one;
+- no project-id check: one;
+- `recordedBy` dropping the sink again: one.
+
+**Not given manifest rows, deliberately.** The manifest is at its capacity (371 rows at 93 minutes). Each of these
+tests names its defect in its own assertion, over a subject only `resume` and `keep` reach, so none could stop
+catching it silently, which is this manifest's criterion for a row earning its seconds.
+
+**What this cannot say.** Nothing here ran on Windows. Nothing measured a copy kept at a version later trimmed by
+the snapshot policy, beyond the never-had fallback, which is the same path. The client measured with its own
+synthetic library, 6.3 elements a track; its real libraries are about 1.8 times that.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 43 ledger entries ago.
