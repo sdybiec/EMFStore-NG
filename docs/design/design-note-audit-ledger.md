@@ -41923,3 +41923,26 @@ answers base64 in JSON: responses have no ceiling, and Sonoteca exports in-proce
 project costs the same third. Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 50 ledger entries ago.
+
+## 2026-11-26 — The full sweep and the torture tiers on `8c8451f7`, with the history import
+
+`8c8451f7` brings the other session's history import: `eff89c62` imports a history bundle as the request body,
+under its own ceiling, and `7319d576` documents the ceiling. It was a fast-forward from `ad33b1a7`.
+
+**What the fast-forward left stale.** `staleArtifacts([])` named the server dist and the transpiled engine bundle,
+both aged by `VellumConfigKeys.java`, which `eff89c62` changes. Without a rebuild the browser tiers would have
+refused. The fix was the reactor install, the engine bundle and the server dist, in that order, after which it
+printed `[]`.
+
+**Postgres was down again** when the job started (stale pid file) and was started. It was checked a second time
+before the torture tiers, and that check passed.
+
+The two runs, in sequence, in one job:
+- **The sweep: all 55 pass** (logs `/tmp/vellum-tiers-hklSSu`, 20.4 minutes of tier time). The integration module ran
+  **1552** tests, 0 failures, 59 skipped. That is 9 more than at `de588cef`, from the import work.
+- **The torture tiers: BUILD SUCCESS in 14:35, 1552 tests, 0 failures, 41 skipped.** The delta is 18, the
+  gate-annotation count (18 in 7 files). The seven gated classes ran their 44 tests, none failing.
+  `TortureContentionTest` took 205.6 s and `HttpTortureTest` 174.4 s.
+- **The import work** is covered in both: `AHistoryImportsAsBytesTest` ran 7 tests, none failing.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 50 ledger entries ago.
