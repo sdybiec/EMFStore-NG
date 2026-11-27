@@ -22,9 +22,9 @@ that reproduces it offline.
 | Storage growing unbounded | version count, storage size | no retention / snapshot spacing | [retention](retention.md) |
 | Gradual slowdown / GC pauses | heap over uptime | in-memory provider retains all history | `RetainedHeapByProvider` |
 | Every launch of a large model is a whole checkout | `Resumed.fullCheckoutBecause()`, and the reason `KeptCopies.keep` returned at the last close | no copy kept (unclean close, or work never pushed), or a copy resume will not trust | [large models §1](vellum-large-models-guide.md#1-open-from-what-the-last-session-kept) |
-| Slow resume, or a slow `update` of an unchanged project | the `update` span, and `MAX(version)` in `schema_migrations` | rows written before V16 answer the stored digest out of the snapshot blob | [large models §4](vellum-large-models-guide.md#4-what-a-resume-asks-the-server-and-why-it-is-cheap) · `LargeModelOpenBenchmarkTest` |
-| Slow checkout of a large model over HTTP | the `checkout` span against the client's wall time | the JSON route (a client or server from before `checkout-binary`), or the client's own model build | [large models §2](vellum-large-models-guide.md#2-the-checkout-route) · `LargeModelOpenBenchmarkTest` |
-| Slow export or import of a whole history | the request path the client sent: `exportHistoryBinary` / `importHistoryBinary` or the JSON form | a server from before the binary routes; an import over `vellum.import.max-bytes` is refused, not slow | [large models §3](vellum-large-models-guide.md#3-moving-a-whole-project-between-servers) |
+| Slow resume, or a slow `update` of an unchanged project | `vellum_store_blob_fallbacks_total{question}` rising during the resume | a row an older build wrote answers its digest or header out of the snapshot blob, once, before it is filled | [large models §4](vellum-large-models-guide.md#4-what-a-resume-asks-the-server-and-why-it-is-cheap) · `LargeModelOpenBenchmarkTest` |
+| Slow checkout of a large model over HTTP | `vellum_http_route_requests_total{route}` for the checkout routes, then the `checkout` span against the client's wall time | the JSON route (a client or server from before `checkout-binary`), or the client's own model build | [large models §2](vellum-large-models-guide.md#2-the-checkout-route) · `LargeModelOpenBenchmarkTest` |
+| Slow export or import of a whole history | `vellum_http_route_requests_total{route}`: `exportHistoryBinary` / `importHistoryBinary` or the JSON form | a server from before the binary routes; an import over `vellum.import.max-bytes` is refused, not slow | [large models §3](vellum-large-models-guide.md#3-moving-a-whole-project-between-servers) |
 
 ## Discriminating the multi-cause symptoms
 
@@ -123,20 +123,27 @@ Resumed.fullCheckoutBecause() says why, every time. Read it before measuring any
 ### Slow resume, or a slow `update` of an unchanged project
 
 ```
-update span long (seconds), with nothing committed since?
-├─ yes → SELECT MAX(version) FROM schema_migrations below 16?
-│        ├─ yes → the store predates the state_digest column: every lineage and update question decodes
-│        │        the root's whole snapshot to read its digest (1.4 s each at 628,146 elements). Migrate.
-│        └─ no  → rows written before V16 still answer from the blob until rewritten; the head version
-│                 carrying a snapshot is the case that costs. It is a one-time cost per old row.
-└─ no  → the resume's time is the client's: reading the kept copy and building the handle, which scales
-         with the metamodel. Measure that model with LargeModelOpenBenchmarkTest's shape changed to it.
+vellum_store_blob_fallbacks_total moved during the resume?
+├─ yes → a row an older build wrote answered out of its blob: for header, state-digest and has-snapshot
+│        that is a whole-version decode, 1.4 s for a 628,146-element root, and a resume asks about the
+│        root. The decode fills the row's columns, so the next resume reads them. Expect one slow resume
+│        per old root after an upgrade.
+│        ├─ it moves again on the next resume, for the same project → the fill is not landing. The write
+│        │        is best effort; look for a read-only database user or a failing UPDATE on versions.
+│        └─ state-digest moves on every resume and nothing is wrong → that version's snapshot genuinely
+│                 has no digest (restored from a blob older than digests); its column stays null.
+└─ no  → no blob was read for a field. update span long (seconds; it needs vellum.tracing.sample-rate
+         raised), with nothing committed since? → the server's own update path. Otherwise the resume's
+         time is the client's: reading the kept copy and building the handle, which scales with the
+         metamodel. Measure that model with LargeModelOpenBenchmarkTest's shape changed to it.
 ```
 
 ### Slow checkout of a large model over HTTP
 
 ```
-checkout span ≪ the client's wall time for the checkout?
+Which route? vellum_http_route_requests_total{route="/projects/{projectId}/checkout-binary"} against
+/checkout and /checkout-stream says which route this server's clients use, without tracing.
+checkout span ≪ the client's wall time for the checkout? (Spans need vellum.tracing.sample-rate above 0.)
 ├─ yes → the time is on the wire or in the client. The client asked for checkout-binary?
 │        no (an older client, or a server answering "no route") → the JSON route: text to format,
 │                gzip at the default level, parse and decode. Upgrade whichever side is older.

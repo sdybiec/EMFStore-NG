@@ -26,6 +26,8 @@ new RepositoryHttpServer(secured, sessions, port, tls)
 | `vellum_operation_duration_seconds{operation}` | histogram | latency per traced op — `commit`, `commit.criticalSection` (latch/lock wait), `commit.validate`, `commit.append`, `commit.audit` (conformance under `FLAG`, when it runs on the committing thread), `conformance.audit` (the same validation off-thread — a root span, not nested under a commit), `checkout`, `getChanges`, `cipher.seal`, `cipher.open` |
 | `vellum_operation_errors_total{operation}` | counter | errors recorded on an operation's span |
 | `vellum_http_requests_total` / `_errors_total` / `_rate_limited_total` | counter | edge request outcomes |
+| `vellum_http_route_requests_total{route}` | counter | requests by route: the path as `deploy/api/openapi.yaml` writes it, `rpc` for the Hessian port, `other` for any path the contract does not have. Adds up to `vellum_http_requests_total` |
+| `vellum_store_blob_fallbacks_total{question}` | counter | one-field questions (`header`, `state-digest`, `has-snapshot`, `branch`) a stored row could not answer from its columns, so its blob was read; a JDBC store only. A row an older build wrote falls back once and is then filled, so after an upgrade it rises and stops |
 | `vellum_projects` / `vellum_versions_total` / `vellum_versions{project}` | gauge | repository size |
 
 ## SLOs
