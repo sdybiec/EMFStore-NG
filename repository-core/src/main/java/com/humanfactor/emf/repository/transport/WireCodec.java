@@ -696,7 +696,7 @@ public final class WireCodec {
      * read by one thread from start to end, so there is nothing for the lock to protect.
      */
     @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — the browser uses the JSON codec
-    private static final class UnlockedBufferedInput extends InputStream {
+    static final class UnlockedBufferedInput extends InputStream {
         private final InputStream in;
         private final byte[] buf = new byte[1 << 16];
         private int pos;
@@ -751,7 +751,7 @@ public final class WireCodec {
 
     /** The write side of {@link UnlockedBufferedInput}, for the one thread that writes a checkout. */
     @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — the browser uses the JSON codec
-    private static final class UnlockedBufferedOutput extends OutputStream {
+    static final class UnlockedBufferedOutput extends OutputStream {
         private final OutputStream out;
         private final byte[] buf = new byte[1 << 16];
         private int pos;
