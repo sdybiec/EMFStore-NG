@@ -21,4 +21,15 @@
       </editor>
    </extension>
 
+   <!-- An editor that cannot record (ARefusedEditorOpensTheReflectiveEditorTest): the sample's, on a plain
+        BasicCommandStack. No content type and no extension, so nothing routes a model to it; the test names it. -->
+   <extension point="org.eclipse.ui.editors">
+      <editor
+            id="com.vellum.workbench.tests.stockStackEditor"
+            name="Stock-stack fixture editor"
+            class="com.vellum.workbench.tests.stockstack.StockStackEditor"
+            contributorClass="org.eclipse.emf.examples.extlibrary.presentation.EXTLibraryActionBarContributor">
+      </editor>
+   </extension>
+
 </plugin>

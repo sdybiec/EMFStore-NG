@@ -4,6 +4,7 @@ import org.eclipse.emf.common.command.CommandStack;
 
 /**
  * Raised when an editor's command stack cannot record a Vellum model correctly, so the model is not opened in it.
+ * {@code ModelEditorOpener.openIn} then closes that editor and opens the model in the reflective editor, which can.
  *
  * <h2>Why this is refused rather than degraded</h2>
  * A recorder can listen to any {@code CommandStack}, and listening is not enough. A plain

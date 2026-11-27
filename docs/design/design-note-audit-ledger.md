@@ -42634,6 +42634,58 @@ Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 62 ledger entries ago.
 
+## 2026-11-27 — An editor that cannot record is replaced by the reflective editor, not fatal
+
+**The question.** Option 5 of the earlier answer, asked for: when the editor chosen for a model cannot record, open the
+reflective editor instead of failing. An editor whose editing domain is not built on `VellumCommandStack` is refused
+the live model when it opens (`UnsupportedCommandStackException`). `ModelEditorOpener.open` used to close it and fail
+the open with that refusal as an error. A model whose only registered editor was a stock EMF editor could not be
+opened at all, though the reflective editor records it correctly. That made "a generated editor is registered" worse
+than "none is".
+
+**What was built, `49c99e57`.**
+- **The fallback.** `ModelEditorOpener.openIn` opens the chosen editor. If it is refused, it closes it, returns a lent
+  live model explicitly, and opens the reflective editor. The reason goes on the status line every time, and to the
+  Error Log with the refusal the first time. The refusal itself is untouched, and `UnsupportedStackIsRefusedTest`
+  holds it.
+- **Tried once.** The editor is remembered for the session, so it is opened and closed in front of the user once, and
+  every later open goes straight to the reflective editor. `open` checks the one-kind-of-editor rule for that case as
+  a reflective open.
+- **Public for a test.** `openIn` is public, like `choose`, because the editor is its input: a test can name an
+  editor that cannot record without binding it to a content type, which would route every model of that type to it.
+
+**Tests.** `ARefusedEditorOpensTheReflectiveEditorTest` uses `StockStackEditor`, the sample's editor on a plain
+`BasicCommandStack`, declared in the test bundle with no binding. Two opens in it:
+- both land in the reflective editor, and the refused editor is not left open;
+- an edit in the reflective editor that took its place is recorded;
+- the refused editor is opened once, not twice;
+- the refusal reaches the `.log`, which it could only do since `2d06468e`.
+
+**Falsified against `49c99e57`**, one injection per build, each reverted from `HEAD`:
+- **Restoring the failing open** failed the test: `threw: PartInitException`.
+- **Not remembering the refused editor** failed it on the open count, 2 against 1.
+- **Dropping the explicit return of the lent model** did *not* fail it. With live models on, the platform's
+  `partClosed` listener, which `LiveModels` registers, returned the loan synchronously inside `closeEditor`. So the
+  explicit return is not load-bearing on this platform. It stays, with its comment, so the fallback does not depend
+  on when that event fires, and it is recorded as unproven rather than as a guard.
+
+**The prose.** Onboarding §4.1 has a bullet for the fallback, and its by-extension rule now says why that gate stays:
+to skip an open and close, not to avoid an error. The design note, the guide's `initializeEditingDomain` row,
+`UnsupportedCommandStackException`'s javadoc, `ExtensionBoundEditors`' rationale and its test's say the same. The gate
+in `ExtensionBoundEditors` is a guess from bundle wiring, and the fallback is what catches an editor that passes it
+and still builds another stack.
+
+**Run.** On `49c99e57`, the `rcp-resolve` workflow passed 5 of 5 (`/tmp/vellum-tiers-UInDxK`). Both workbench suite
+runs, with live models on and off, had `ARefusedEditorOpensTheReflectiveEditorTest` passing, alongside
+`UnsupportedStackIsRefusedTest`, `ExtensionBoundEditorsTest` (9) and `GeneratedEditorOpenTest`. The docs pass ran 122.
+The rest of the sweep was not run: this changes only the workbench and documents nothing else reads.
+
+**What this cannot say.** The status-line note is not asserted; status line messages have no getter, and it is
+transient by nature. A user who misses it has the Error Log line, written the first time only. An editor that fails in
+`init` rather than at the binding is still the error tab `openOrReport` describes, not a fallback. Nothing here was run
+in the product by hand. Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 63 ledger entries ago.
 
 ## 2026-11-27 — A large-model sample, and four large-model rows in the performance router
 
@@ -42688,4 +42740,4 @@ counter would do.
 
 **What this cannot say.** Nothing here ran on Windows.
 
-**Windows is green** — last green `5d391eea` (single reactor; read as tested), 63 ledger entries ago.
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 64 ledger entries ago.

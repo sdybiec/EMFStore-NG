@@ -35,10 +35,12 @@ import org.osgi.framework.wiring.BundleWiring;
  *
  * <h2>Only an editor that can record</h2>
  * A live model is edited through {@link VellumCommandStack}, and an editor that builds another stack is refused when
- * it opens ({@code UnsupportedCommandStackException}), which fails the open. An editor found by extension is most
- * often a stock EMF editor, so taking it would turn what opened in the reflective editor into an error. A candidate is
- * taken only when its bundle is wired to the bundle that provides {@code VellumCommandStack}, which the Vellum editor
- * templates require; one that is not is reported and passed over.
+ * it opens ({@code UnsupportedCommandStackException}). The model then opens in the reflective editor instead
+ * ({@code ModelEditorOpener.openIn}), but only after the refused editor has opened and closed in front of the user. An
+ * editor found by extension is most often a stock EMF editor, so a candidate is taken only when its bundle is wired to
+ * the bundle that provides {@code VellumCommandStack}, which the Vellum editor templates require. One that is not is
+ * reported and passed over, and the model goes straight to the reflective editor. The wiring is a bundle-level guess,
+ * so an editor that passes it and still builds another stack is caught by the fallback.
  *
  * <h2>One or none</h2>
  * The nearer link wins, its own bundle before a required one. A tie is broken by the extension EMF's genmodel uses by

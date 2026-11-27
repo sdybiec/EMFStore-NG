@@ -14,7 +14,7 @@ The templates change four things in the generated editor plug-in, and nothing el
 
 | Where | Change | Why |
 |---|---|---|
-| `initializeEditingDomain` | `VellumCommandStack`, not `BasicCommandStack` | A plain stack cannot say where a user action begins and ends. The workbench refuses an editor without it (`UnsupportedCommandStackException`), because the change package it would record is wrong in ways nothing can detect. With live validation on, the validation-cancelling subclass extends `VellumCommandStack` instead. |
+| `initializeEditingDomain` | `VellumCommandStack`, not `BasicCommandStack` | A plain stack cannot say where a user action begins and ends. The workbench refuses an editor without it (`UnsupportedCommandStackException`), because the change package it would record is wrong in ways nothing can detect, and opens the model in the reflective editor instead, saying why on the status line and in the Error Log. With live validation on, the validation-cancelling subclass extends `VellumCommandStack` instead. |
 | `initializeEditingDomain` | `VellumReflectiveItemProviderAdapterFactory`, not EMF's reflective factory | EMF's crashes on feature-map rows of types with no generated item providers. |
 | `isDirty`, `doSave`, `isSaveAsAllowed`, and a new `isVellumModel` | Not dirty, nothing to save, and no Save As, on a `vellum:` input | A Vellum model has no file. Its edits are recorded as they are made. Save As would point the live model at a file. |
 | the action-bar contributor's `createUndoAction` | returns `VellumUndoAction` | Edit ▸ Undo says which of its three outcomes an undo will have. |

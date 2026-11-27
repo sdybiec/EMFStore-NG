@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import org.eclipse.core.runtime.IConfigurationElement;
@@ -97,8 +98,10 @@ public final class ModelEditorOpener {
         if (REPORTED.firstTime(nsUri, choice.decision())) {
             LOG.info(EditorChoiceReport.message(modelName, nsUri, choice.decision()));
         }
-        // A live model is edited in one kind of editor at a time (LiveModels): say so before opening, not after.
-        String refused = LiveModels.refusal(projectId, nsUri, !selection.isReflective());
+        // A live model is edited in one kind of editor at a time (LiveModels): say so before opening, not after. An
+        // editor already known to refuse will not be opened, so the open is a reflective one for this purpose.
+        boolean generated = !selection.isReflective() && !CANNOT_RECORD.contains(selection.editorId());
+        String refused = LiveModels.refusal(projectId, nsUri, generated);
         if (refused != null) {
             throw new PartInitException(refused);
         }
@@ -109,20 +112,83 @@ public final class ModelEditorOpener {
             return openOrReport(page,
                     new ReflectiveModelEditorInput(projectId, modelName, nsUri, prepared), REFLECTIVE_EDITOR_ID);
         }
+        return openIn(page, selection.editorId(), projectId, modelName, nsUri, prepared);
+    }
+
+    /** Editors refused this session because they cannot record: each is tried once, so its open and close show once. */
+    private static final Set<String> CANNOT_RECORD = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Opens the live model in {@code editorId}, a purpose-built editor, on a {@code vellum:} URI; or, when that editor
+     * cannot record a live model, in the reflective editor instead, with a note saying why.
+     *
+     * <h2>Why fall back rather than fail</h2>
+     * An editor whose editing domain is not built on a {@code VellumCommandStack} cannot record the user's edits as
+     * the commands they ran, and is refused the model ({@link UnsupportedCommandStackException}); leaving it open would
+     * put in front of the user an editable model whose change package nobody can trust. The open used to fail there,
+     * with that message as an error. But the model has an editor that can record it, the reflective one, and a stock
+     * EMF editor is the commonest editor there is: failing made "a generated editor is registered" worse than "none
+     * is". So the refused editor is closed, the live model is taken back from it, and the reflective editor opens with
+     * the reason on the status line and in the Error Log. The editor is not tried again this session, so the user sees
+     * its open-and-close once and every later open goes straight to the reflective editor.
+     *
+     * <p>Public and separate from {@link #open} because the editor is the input: a test can name an editor that
+     * cannot record without registering it for a content type, which would route every model of that type to it.
+     */
+    public IEditorPart openIn(IWorkbenchPage page, String editorId, String projectId, String modelName, String nsUri,
+            PreparedLiveModel prepared) throws PartInitException {
+        if (CANNOT_RECORD.contains(editorId)) {
+            return openReflectiveInstead(page, editorId, projectId, modelName, nsUri, prepared, null);
+        }
         URIEditorInput input = new URIEditorInput(VellumModelUri.of(projectId, modelName, nsUri), modelName);
-        IEditorPart editor = page.openEditor(input, selection.editorId());
+        IEditorPart editor = page.openEditor(input, editorId);
         try {
             recordPerCommand(editor); // before keepClean: bind recording first, cosmetics after
         } catch (UnsupportedCommandStackException unsupported) {
-            // The editor opened and cannot record correctly, so it does not get to hold a live model. Close it and
-            // fail the open: leaving it up would put an editable model in front of the user that writes a change
-            // package nobody can trust, which is worse than not opening. The message names what the editor's author
-            // must change, and PartInitException is what the workbench already renders to the user.
+            List<Resource> held = resourcesOf(editor);
             page.closeEditor(editor, false);
-            throw new PartInitException(unsupported.getMessage(), unsupported);
+            // The close normally returns a lent live model through LiveModels' part listener. Returned here as well,
+            // and before the reflective editor asks for it, so nothing depends on when the platform fires that.
+            for (Resource resource : held) {
+                LiveModels.returnLent(resource); // a no-op for a resource that is not lent, or was already returned
+            }
+            CANNOT_RECORD.add(editorId);
+            return openReflectiveInstead(page, editorId, projectId, modelName, nsUri, prepared, unsupported);
         }
         keepClean(editor);
         return editor;
+    }
+
+    /**
+     * The reflective editor, in place of {@code editorId}, which cannot record: logged with the refusal the first
+     * time ({@code refusal} non-null), and said on the status line every time.
+     */
+    private IEditorPart openReflectiveInstead(IWorkbenchPage page, String editorId, String projectId, String modelName,
+            String nsUri, PreparedLiveModel prepared, UnsupportedCommandStackException refusal)
+            throws PartInitException {
+        String note = modelName + " opened in the reflective editor, because " + editorId
+                + " cannot record a live model: its editing domain is not built on a VellumCommandStack.";
+        if (refusal != null) {
+            LOG.warn(note + " It is not tried again this session. " + refusal.getMessage(), refusal);
+        }
+        String refused = LiveModels.refusal(projectId, nsUri, false);
+        if (refused != null) {
+            throw new PartInitException(refused);
+        }
+        IEditorPart reflective = openOrReport(page,
+                new ReflectiveModelEditorInput(projectId, modelName, nsUri, prepared), REFLECTIVE_EDITOR_ID);
+        if (reflective.getEditorSite() != null) {
+            reflective.getEditorSite().getActionBars().getStatusLineManager().setMessage(note);
+        }
+        return reflective;
+    }
+
+    private static List<Resource> resourcesOf(IEditorPart editor) {
+        if (editor instanceof IEditingDomainProvider provider && provider.getEditingDomain() != null
+                && provider.getEditingDomain().getResourceSet() != null) {
+            return List.copyOf(provider.getEditingDomain().getResourceSet().getResources());
+        }
+        return List.of();
     }
 
     /**
