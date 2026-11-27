@@ -75,6 +75,48 @@ class ADigestAndAChainAreReadWithoutTheSnapshotTest {
         }
 
         @Test
+        void is_written_by_the_insert_that_writes_the_blob() throws SQLException {
+            DataSource ds = freshDatabase();
+            JdbcPersistenceProvider provider = new JdbcPersistenceProvider(ds);
+            String project = "written";
+            Map<VersionId, Version> all = aHistoryWithSnapshotsEveryOtherVersion(provider, project);
+
+            try (Connection c = ds.getConnection(); Statement s = c.createStatement();
+                 java.sql.ResultSet rs = s.executeQuery("SELECT id, state_digest FROM versions")) {
+                int rows = 0;
+                while (rs.next()) {
+                    Version version = all.get(VersionId.of(rs.getString(1)));
+                    assertEquals(version.stateDigest(), rs.getString(2), "the column of " + version.id());
+                    rows++;
+                }
+                assertEquals(all.size(), rows);
+            }
+        }
+
+        @Test
+        void answers_with_every_blob_unreadable() throws SQLException {
+            // The counting proxy below sees calls made on the provider, and a provider falling back to its blob
+            // calls its own version(), which no proxy sees. So this asks with the blobs destroyed: a column that
+            // answers reads no blob, and any fallback to one fails loudly instead of quietly decoding.
+            DataSource ds = freshDatabase();
+            JdbcPersistenceProvider provider = new JdbcPersistenceProvider(ds);
+            String project = "unreadable";
+            Map<VersionId, Version> all = aHistoryWithSnapshotsEveryOtherVersion(provider, project);
+            try (Connection c = ds.getConnection(); Statement s = c.createStatement()) {
+                s.executeUpdate("UPDATE versions SET data = X'00'");
+            }
+            assertThrows(RuntimeException.class, () -> provider.version(project, all.keySet().iterator().next()),
+                    "the premise: no blob can be decoded now");
+
+            for (Version version : all.values()) {
+                assertEquals(version.stateDigest(), provider.stateDigestOf(project, version.id()),
+                        "the digest of " + version.id() + ", snapshot or not, from the columns alone");
+                assertEquals(version.historyChain(), provider.headerOf(project, version.id()).historyChain(),
+                        "and its chain");
+            }
+        }
+
+        @Test
         void and_an_absent_version_is_refused_rather_than_answered_null() {
             JdbcPersistenceProvider provider = new JdbcPersistenceProvider(freshDatabase());
             new RepositoryService(provider).share("absent", bookProject(), LOG);
