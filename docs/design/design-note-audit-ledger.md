@@ -42686,3 +42686,58 @@ transient by nature. A user who misses it has the Error Log line, written the fi
 in the product by hand. Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 63 ledger entries ago.
+
+## 2026-11-27 — A large-model sample, and four large-model rows in the performance router
+
+Sonoteca's user chose two more of the eight ways offered to let Vellum's adopters reuse what its large model
+taught: a sample, and rows in the router.
+
+**`36500fd6`, `LargeModelSample` in `repository-clientkit-samples`,** the second sample beside `SampleLibrary`.
+- **What it shows.** The three calls a client makes to open a large model at every launch, with a clock around
+  each:
+  - `open` takes the kept copy and resumes from it, or checks out, and says why it checked out;
+  - the session itself;
+  - `close` keeps a copy after the last push and then closes. It returns why nothing was kept, not throwing.
+- **`main` runs it against a server by URL.** It shares a synthetic library of the size asked for if the server
+  lacks the project, then launches twice and prints a checkout and then a resume.
+- **Client tier only**, as every sample is (ADR 0001).
+
+`2fd5a803` links it from the large-models guide's §1, beside the code it runs.
+
+**Tests.** `TheLargeModelSampleResumesTest` has seven, driving the sample against a real server over HTTP:
+- the first launch checks out and says why;
+- a clean close is resumed from;
+- what was committed elsewhere since is in the resumed project;
+- a launch that never closed cleanly costs the next one a checkout and nothing else;
+- a copy resume refuses is reported as the checkout it became;
+- a close with work never pushed keeps nothing and says so;
+- `main` prints a checkout and then a resume.
+
+**Falsified against `9139fb49`, each reverted with `git checkout HEAD --` and the jar reinstalled, all caught:**
+- `open` never resuming;
+- `close` never keeping;
+- `open` reporting a refused copy as a resume;
+- `main` sharing nothing.
+
+The third survived against `36500fd6`, because no test gave the sample a copy that resume would refuse. `9139fb49`
+adds one, a record stripped of its lineage.
+
+**`8701a95b`, four rows in `docs/diagnosing-performance.md`, three with a decision tree.** Each names a signal that
+exists, not one this would want:
+
+| symptom | signal | the guide's section |
+|---|---|---|
+| every launch a whole checkout | `Resumed.fullCheckoutBecause()` and the reason `KeptCopies.keep` returned | §1 |
+| a slow resume, or a slow `update` of an unchanged project | the `update` span, and `MAX(version)` in `schema_migrations` (rows before V16 answer the digest out of the snapshot) | §4 |
+| a slow checkout over HTTP | the `checkout` span against the client's wall time, which tells the route from the client's model build | §2 |
+| a slow export or import | the route the client sent | §3 |
+
+**Found, and not changed.** `vellum_http_requests_total` has no per-route label and no metric reports the schema
+version. So the router has to send an operator to a span, a reason string and a SQL query, where a labelled
+counter would do.
+
+**Run:** the whole `repository-integration-tests` module on `2fd5a803`, 1,593 tests, 0 failures, 60 skipped (the gated ones the verification map counts), `BUILD SUCCESS`.
+
+**What this cannot say.** Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 64 ledger entries ago.

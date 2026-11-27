@@ -60,6 +60,10 @@ kept.keep(project).ifPresent(why -> log.info("No copy kept: " + why));
 project.close();
 ```
 
+A runnable version, with a clock around each step, is
+[`LargeModelSample`](../repository-clientkit-samples/src/main/java/com/humanfactor/emf/repository/clientkit/samples/LargeModelSample.java):
+pointed at a server, it shares a synthetic library and launches twice, printing a checkout and then a resume.
+
 **Why it is safe to do at every launch.**
 
 - **`KeptCopies` keeps the order right.** A copy is two files, `<projectId>.xmi` and `<projectId>.version`, and the
