@@ -42584,6 +42584,56 @@ the product by hand. Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 61 ledger entries ago.
 
+## 2026-11-27 — A history bundle is exported as the response body
+
+**What was measured first.** `LargeModelOpenBenchmarkTest` showed export at 5.9 s against import's 1.3 s, at 628,146
+elements over loopback. A scratch harness split that, four rounds:
+
+| step | time |
+|---|---|
+| `provider.versions`, fetch and decode | 0.37-0.65 s |
+| encoding each version again into the bundle | 0.40-0.64 s |
+| **`exportHistory` in the server** | **1.00-1.20 s** |
+| **the same export over HTTP** | **5.47-5.94 s** |
+
+So the HTTP route, base64 inside JSON and parsed back, was four fifths of it. Import had that shape until the
+entry of 26 November on binary import gave it a route of its own.
+
+**What was built, `baef6857`.** `GET /projects/{id}/exportHistoryBinary` answers the bundle as the body, gzipped
+at the fastest level when the client accepts it, as the binary checkout is. `RepositoryHttpClient.exportHistory`
+asks for it first, and falls back to `/exportHistory` only on `no route:`; any other refusal is the answer. The
+route is in `openapi.yaml`, mapped to `exportHistory` in `HessianSurfaceParityTest`, and listed in
+`ClientRouteParityTest` as not for the browser client, for `exportHistory`'s reason.
+
+**Measured.** The harness over HTTP took 1.42-1.56 s for the same 99,714,798 bytes. The benchmark's median moved
+from 5.9 s to 1.5 s, and its other rows stayed within this machine's noise.
+
+**Tests.** `AHistoryExportsAsBytesTest` has six:
+- the client's export byte for byte the server's;
+- the real server answering the route itself with the raw bundle;
+- an exported bundle importing elsewhere as the same project;
+- an unauthenticated export refused;
+- against a stub that answers like an older server, the fallback;
+- against a stub that refuses otherwise, no fallback.
+
+**Falsified against `baef6857`, each reverted with `git checkout HEAD --` and the jar reinstalled, all caught:**
+- the client never asking for binary;
+- no fallback;
+- a fallback on any refusal;
+- the server without the route;
+- the server writing a bundle one byte short.
+
+**Also in this round, `b0cc41a0`.** The large-models guide's export row and its "unprofiled" lines are corrected.
+
+**Run:** on `b0cc41a0`, `repository-client` 253 tests, `repository-server` 1,137, and the whole `repository-integration-tests` module 1,586, none failing and 60 skipped.
+
+**Not done.** About half the server's second is decoding every stored version and encoding it again, although the
+stored blob is already in the codec's format. Copying the blob would have to decrypt it where encryption at rest
+is on, which touches the codec interface. Sonoteca's user chose the route without that. Nothing here ran on
+Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 62 ledger entries ago.
+
 ## 2026-11-27 — An editor that cannot record is replaced by the reflective editor, not fatal
 
 **The question.** Option 5 of the earlier answer, asked for: when the editor chosen for a model cannot record, open the
@@ -42635,4 +42685,4 @@ transient by nature. A user who misses it has the Error Log line, written the fi
 `init` rather than at the binding is still the error tab `openOrReport` describes, not a fallback. Nothing here was run
 in the product by hand. Nothing here ran on Windows.
 
-**Windows is green** — last green `5d391eea` (single reactor; read as tested), 62 ledger entries ago.
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 63 ledger entries ago.

@@ -1025,8 +1025,33 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
      * bytes {@link #importHistory} consumes; the caller writes it to a file or feeds it to another server.
      */
     public byte[] exportHistory(String projectId) {
-        Map<String, Object> resp = get("/projects/" + seg(projectId) + "/exportHistory");
-        return java.util.Base64.getDecoder().decode((String) resp.get("bundle"));
+        // As raw bytes first, the export half of importHistory's binary route (Sonoteca D-1031): the JSON route below
+        // wraps the bundle in base64, and at 628,146 elements took 5.5-5.9 s over HTTP for an export the server made
+        // in about one. A server from before the route answers "no route:", and only then is the JSON route asked.
+        String path = "/projects/" + seg(projectId);
+        HttpResponse<InputStream> resp = exchangeStream(HttpRequest.newBuilder(
+                base.resolve(path + "/exportHistoryBinary"))
+                .header("Accept-Encoding", HttpCompression.GZIP).GET());
+        try (InputStream body = HttpCompression.inflate(
+                resp.body(), resp.headers().firstValue("content-encoding").orElse(null))) {
+            if (resp.statusCode() / 100 != 2) {
+                BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8));
+                RuntimeException refused = mapError(resp.statusCode(), errorMessage(reader, resp.statusCode()),
+                        resp.headers().firstValue(QUOTA_SCOPE_HEADER).orElse(null),
+                        resp.headers().firstValue(CONFLICT_KIND_HEADER).orElse(null),
+                        resp.headers().firstValue(UNAVAILABLE_KIND_HEADER).orElse(null),
+                        LockUnavailableException.UNKNOWN_LEASE, resp.headers());
+                if (refused instanceof IllegalArgumentException && String.valueOf(refused.getMessage())
+                        .contains("no route:")) {
+                    Map<String, Object> json = get(path + "/exportHistory");
+                    return java.util.Base64.getDecoder().decode((String) json.get("bundle"));
+                }
+                throw refused;
+            }
+            return body.readAllBytes();
+        } catch (IOException e) {
+            throw new TransportException("failure reading a history bundle from " + base, e);
+        }
     }
 
     /**
