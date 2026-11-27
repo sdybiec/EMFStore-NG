@@ -6088,6 +6088,12 @@ public final class com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWor
   public void revert();
   public void close();
 }
+public final class com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopies {
+  public static com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopies in(java.nio.file.Path);
+  public java.nio.file.Path directory();
+  public java.util.Optional<com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopy> take(java.lang.String);
+  public java.util.Optional<java.lang.String> keep(com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject);
+}
 public final class com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopy extends java.lang.Record {
   public com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopy(java.lang.String, com.humanfactor.emf.repository.version.VersionId, java.nio.file.Path, java.lang.String);
   public final java.lang.String toString();

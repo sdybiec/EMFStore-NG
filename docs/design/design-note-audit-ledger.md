@@ -42329,6 +42329,85 @@ databases, which are now deleted after each run.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 57 ledger entries ago.
 
+## 2026-11-27 — What Sonoteca's large model taught, harvested: KeptCopies, a benchmark, and a guide
+
+Sonoteca's user asked for three things to come out of the last two days' work, so that Vellum's next adopter and
+its next contributor do not have to learn it again.
+
+**`de95c851`, `KeptCopies` in `clientkit.emf.workspace`.**
+- **What it is.** `EmfWorkspaceProject.keep` writes a copy and `EmfWorkspace.resume` takes one. What kept the
+  `KeptCopy` between sessions was each client's own, and Sonoteca's was the only one. The order it does things in
+  is its value, so it is here unchanged.
+- **The protocol.** A project is two files, a copy and a record of the version and lineage.
+  - `keep` deletes the record before writing the copy, and writes the record last through an atomic move.
+  - `take` deletes the record as it reads it, so a copy is offered to one launch.
+  - A dirty handle keeps nothing, and `keep` returns the reason rather than throwing.
+  - A project id that is not a file name has no copy.
+- **Tests.** `KeptCopiesOffersEachCopyOnceTest` has eight, beside `AHandleResumesFromWhatItKeptTest`.
+- **Falsified against `de95c851`, six caught:**
+  - `take` not deleting the record;
+  - `keep` not deleting it first;
+  - a dirty handle kept;
+  - the lineage not written;
+  - the id not checked;
+  - a record with no version taken as a copy.
+- **Published API.** One addition, `KeptCopies`; no removals.
+- **Sonoteca's own `KeptCopies` delegates to it now**, with its API unchanged.
+
+**`618fa726`, `LargeModelOpenBenchmarkTest`, opt-in under `vellum.bench`.**
+- **What it is.** Sonoteca's scratch harnesses, rebuilt on Vellum alone: a real JSON port on loopback over an H2
+  file store, and a synthetic library-shaped project. Each phase is timed after a warm round:
+  - the binary and JSON checkout routes, and an EMF checkout;
+  - `KeptCopies.keep`, and a resume;
+  - the three questions a resume asks the server;
+  - history export and import.
+- **Its guards assert mechanism, not time.** Every resume resumed, every route and handle holds the whole project,
+  the root carries a digest, and an import holds what was exported.
+- **Falsified.** A copy kept with no lineage was caught: the resume fell back, and the guard said why.
+- **At 628,146 elements**, medians of three:
+
+  | phase | median |
+  |---|---|
+  | binary checkout | 4.2 s |
+  | JSON checkout, streamed | 5.5 s |
+  | EMF checkout | 6.7 s |
+  | keep | 1.5 s |
+  | resume | 3.6 s |
+  | each server question | 45-48 ms |
+  | export | 5.9 s |
+  | import | 1.3 s |
+
+- **Two things in those numbers are new.**
+  - Export is four times slower than import, and nothing has profiled it.
+  - The benchmark's plain model checks out in half the time Sonoteca's richer one does at the same element count.
+    The guide says so, so that nobody plans around the plain model's figure.
+
+**`9c241185`, `docs/vellum-large-models-guide.md`**, indexed in `docs/README.md` beside the RCP SDK reference.
+- **For adopters:**
+  - open with `resume` from `KeptCopies`, and why that is safe;
+  - what the binary checkout route trades, and below what bandwidth it loses;
+  - moving a whole project, and the import ceiling;
+  - what a resume asks the server, and why an older server answers slowly;
+  - every phase's cost, and how to measure your own model.
+- **For contributors.** The hot-path rules, each from a defect this work found: no whole-version decode for one
+  field; one index per resource; no JDK locked streams on a single-threaded hot path; ask with the blobs destroyed,
+  because a counting proxy cannot see a fallback; some speed changes are held only by a measurement; and compare
+  jars alternately on one machine.
+
+**What the whole module run caught.** `InvocationInventoryTest` refused `618fa726`: the verification map said the
+`vellum.bench` gate carries 40 tests and the sources gate 41. `5b376b69` restates the gate's count and the skip
+table. The ungated row was measured on that commit, 60 in the integration module. The torture and bench rows are
+the one new test's arithmetic, since it is behind `vellum.bench` only, and the map says which rows are which.
+That moved an anchor: `FalsificationManifestTest` then refused `5b376b69`, because the `gate-count-reconciles` row
+named the old count. `edc84e9b` re-anchors the row on 41, and `replay-falsifications.py gate-count-reconciles`
+reproduced it, red and naming the injected defect.
+
+**Run:** on `61917c16`, `repository-clientkit-emf` 372 tests, and the whole `repository-integration-tests` module 1,580, none failing and 60 skipped.
+
+**What this cannot say.** The guide's numbers are loopback and this machine. Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 58 ledger entries ago.
+
 ## 2026-11-27 — The full sweep and the torture tiers on `3058c207`, with the stored digest and chain
 
 `3058c207` is the previous runs' ledger entry. It sits on the other session's `1034d815` and `210540ff`, which read a
@@ -42347,7 +42426,7 @@ version codec read without a lock, a branch point checked by its header, and the
 the unlocked buffers, with their ledger entries. This branch fast-forwarded onto them before this entry was written.
 Neither run above tested them; their entries record their own module runs. Nothing here ran on Windows.
 
-**Windows is green** — last green `5d391eea` (single reactor; read as tested), 58 ledger entries ago.
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 59 ledger entries ago.
 
 ## 2026-11-27 — Editor selection reports its choice; dynamic models stop opening in the sample's editor; INFO and WARN reach the Error Log
 
@@ -42439,6 +42518,7 @@ than a `namespace` or `namespacePattern` parameter is no longer matched; nothing
 that, and none was looked for further. The torture tiers were not run on this change: outside the workbench it changes
 only comments and one assertion message. Nothing here was run in the product by hand, so whether the user's reflective
 open was a historical version, a miss, or an older build is still unknown; the next open will now say, in the Error
-Log. Nothing here ran on Windows.
+Log. The other session's `de95c851` to `a76b86e1` (`KeptCopies`, the large-model benchmark and guide) were merged after
+these runs and are not in them; the merge ran the docs pass and the integration module. Nothing here ran on Windows.
 
-**Windows is green** — last green `5d391eea` (single reactor; read as tested), 59 ledger entries ago.
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 60 ledger entries ago.
