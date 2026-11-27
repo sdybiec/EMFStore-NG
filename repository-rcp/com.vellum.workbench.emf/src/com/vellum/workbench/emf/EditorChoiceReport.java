@@ -50,15 +50,17 @@ public final class EditorChoiceReport {
     }
 
     /**
-     * The decision, without the model's name: what was chosen, every lookup and what it found, and — when the choice
-     * is the reflective editor for a metamodel with generated code — why a generated editor may not have been found.
+     * The decision, without the model's name: what was chosen, every content-type lookup and what it found, every
+     * editor declared by file extension that was weighed ({@code byExtension}, {@code null} when a content type found
+     * one and they were not consulted), and — when the choice is the reflective editor for a metamodel with generated
+     * code — why a generated editor may not have been found.
      * This is the part that is the same for every model of a metamodel, so it is also what a report is deduplicated by.
      *
      * @param generatedPackage the class of the metamodel's generated {@code EPackage}, or {@code null} when the
      *                         metamodel is dynamic or not registered
      */
-    public static String decision(List<Lookup> lookups, EditorSelection selection, Set<String> fallbackEditorIds,
-            String generatedPackage) {
+    public static String decision(List<Lookup> lookups, ExtensionBoundEditors.Choice byExtension,
+            EditorSelection selection, Set<String> fallbackEditorIds, String generatedPackage) {
         StringBuilder text = new StringBuilder(selection.isReflective()
                 ? "the reflective editor" : selection.editorId());
         text.append(". ");
@@ -72,12 +74,26 @@ public final class EditorChoiceReport {
             }
             text.append(tried);
         }
+        if (byExtension != null) {
+            if (byExtension.lookups().isEmpty()) {
+                text.append(" No editor declared by file extension is linked to this namespace.");
+            } else {
+                StringJoiner found = new StringJoiner("; ", " Editors declared by file extension: ", ".");
+                for (ExtensionBoundEditors.Lookup lookup : byExtension.lookups()) {
+                    ExtensionBoundEditors.Candidate candidate = lookup.candidate();
+                    found.add(candidate.editorId() + " (extensions " + String.join(", ", candidate.extensions())
+                            + "; " + candidate.link().phrase() + ") → " + lookup.verdict().phrase());
+                }
+                text.append(found);
+            }
+        }
         if (selection.isReflective() && generatedPackage != null) {
             text.append(" The metamodel has generated code (").append(generatedPackage)
-                    .append("), so it may have a generated editor as well. An editor is found only through a")
-                    .append(" contentTypeBinding to a content type that declares this namespace; one declared")
-                    .append(" with extensions= instead, which is what EMF generates when the genmodel names no")
-                    .append(" content type, is not.");
+                    .append("), so it may have a generated editor as well. One is found through a")
+                    .append(" contentTypeBinding to a content type that declares this namespace, or, declared with")
+                    .append(" extensions=, when its bundle registers the namespace or requires the bundle that")
+                    .append(" registers its item providers; and it is taken only if its bundle requires the one that")
+                    .append(" provides VellumCommandStack, as an editor generated with the Vellum templates does.");
         }
         return text.toString();
     }

@@ -65,4 +65,5 @@ Import-Package: com.vellum.rcp.ui,
  org.eclipse.swt.widgets,
  org.eclipse.ui.handlers,
  org.eclipse.ui.progress,
- org.osgi.framework
+ org.osgi.framework,
+ org.osgi.framework.wiring

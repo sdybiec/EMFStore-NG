@@ -177,11 +177,12 @@ committed correctly and reverted in its author's own view. Hold a new editor to
 `EditedModelReachesTheSpaceContract` in `repository-clientkit-testkit`: it checks that the space holds what the
 editor shows after its edits, undos and redo.
 
-### 4.1 Editor selection — registered editor by content type, else reflective
+### 4.1 Editor selection — registered editor by content type, then by file extension, else reflective
 
 The workbench opens a model in the **EMF editor registered for that model's content type** when one exists (a
-metamodel's generated editor, contributed via the `org.eclipse.ui.editors` content-type binding); when none is
-registered it falls back to the **reflective editor**. This is a pure policy over a registry lookup, so it lives
+metamodel's generated editor, contributed via the `org.eclipse.ui.editors` content-type binding); failing that, in
+one **declared by file extension** that the bundles link to the namespace (below); and when neither is found it falls
+back to the **reflective editor**. This is a pure policy over a registry lookup, so it lives
 SWT-free in `core` and is headless-tested:
 
 ```text
@@ -201,7 +202,7 @@ ModelEditorSelector.select(contentTypeIds  // model's content types, most-specif
   *not registered*, so it never masks the reflective fallback and the reflective editor is never mistaken for a
   content-type editor. Pass a custom set to the selector to tune it for the workbench's registered editors.
 - **Binding (`repository-rcp/com.vellum.workbench.emf`):** the purpose-built-vs-fallback decision lives in the
-  (headless-tested) selector; the binding just reports which editor a content type declares. The first two subtleties
+  (headless-tested) selector; the binding just reports which editor a content type declares. Two subtleties both
   stem from a Vellum model having **no file on disk**:
   - *Detection is by namespace, not file name.* `ModelEditorOpener.namespaceContentTypes` takes the content types
     whose describer declares the model's nsURI (a `namespace` parameter, or a `namespacePattern` that matches it, as
@@ -221,15 +222,29 @@ ModelEditorSelector.select(contentTypeIds  // model's content types, most-specif
     for a content-type-only binding. A metamodel with no generated editor yields only the platform text editor's
     binding (a fallback-set id), so the reflective editor is used — never a text editor. Pinned end-to-end by
     `GeneratedEditorOpenTest`, which opens through the real selection path.
-  - *An editor declared by file extension is not found.* EMF's editor template writes a `contentTypeBinding` only
-    when the genmodel names a content type, and `extensions="…"` on the `<editor>` otherwise; only the first is
-    read here, so a generated editor of the second kind loses to the reflective editor.
+- **An editor declared by file extension is found through its bundle.** EMF's editor template writes a
+  `contentTypeBinding` only when the genmodel names a content type, and `extensions="…"` on the `<editor>`
+  otherwise. A file extension says nothing about a namespace, and until 2026-11-27 such an editor always lost to the
+  reflective editor. `ExtensionBoundEditors` is consulted when no content type found an editor, and links one to the
+  namespace by where it lives: its **own bundle** registers the namespace's generated package or item providers (all
+  tiers in one plug-in), or it **requires the bundle** that registers the namespace's item providers (EMF's default
+  model / edit / editor layout). Only item providers count at one remove, since every editor requires
+  `org.eclipse.emf.ecore`, which registers Ecore's package. The rules:
+  - *Only an editor that can record.* A live model is edited through `VellumCommandStack`, and an editor that builds
+    another stack is refused when it opens, which fails the open. A stock EMF editor is the usual find, so taking it
+    would turn a reflective open into an error. A candidate is taken only when its bundle is wired to the bundle that
+    provides `VellumCommandStack`, which the Vellum editor templates require; otherwise it is reported and passed over.
+  - *One or none.* The nearer link wins. A tie goes to the editor whose extensions include the package's name in lower
+    case, EMF's default. A tie still unbroken chooses none, and the report names every candidate.
+
+  Pinned by `ExtensionBoundEditorsTest`, against a fixture in the workbench test bundle: a namespace no content type
+  declares and an editor for it declared only by extension.
 - **The choice is reported, never silent.** Each open writes one line to the platform log (the Error Log view):
   the editor chosen, every content type tried with where it came from (the schema's family, a declaration of the
-  namespace, or a base type of one) and what it was bound to, and — when the reflective editor wins for a metamodel
-  with a generated `EPackage` — the sentence above about file-extension bindings, since that is the likeliest
-  reason. It is written once per
-  metamodel and decision in a session, so the second model of a metamodel adds nothing and a changed choice is
+  namespace, or a base type of one) and what it was bound to; when the content types found nothing, every editor
+  declared by file extension that was weighed, how it is linked and what became of it; and — when the reflective
+  editor still wins for a metamodel with a generated `EPackage` — how an editor is found and when it can be taken. It
+  is written once per metamodel and decision in a session, so the second model of a metamodel adds nothing and a changed choice is
   written again. The reflective editor renders the generated item providers (§3.1), so the two editors look alike
   and this line is the way to tell which one opened and why. Worded by `EditorChoiceReport`, from lookups recorded
   as the selector makes them; pinned by `TheEditorChoiceSaysWhyTest`.
@@ -348,7 +363,7 @@ operation and Commit would report "nothing to commit."
 | Hook | Use |
 |---|---|
 | Item-provider factories | a metamodel's generated (or custom) `ItemProviderAdapterFactory` composes in for labels/icons/menus; reflective is the fallback. |
-| Custom editors | register an EMF editor for the model's **content type** (§4.1); the reflective tree is the fallback when none is registered. |
+| Custom editors | register an EMF editor for the model's **content type**, or by file extension from a bundle linked to the namespace (§4.1); either way it must build a `VellumCommandStack`. The reflective tree is the fallback when none is found. |
 | Metamodel migration | when a checked-out version's metamodel evolved, `cambium` `ModelUpgrader` migrates on load. |
 | Large models | `tessera` `TesseraPartitioningStrategy` fragments very large models across resources. |
 

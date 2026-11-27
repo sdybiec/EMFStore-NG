@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.clientkit.editor.ModelEditorSelector;
 import com.vellum.workbench.emf.EditorChoiceReport;
 import com.vellum.workbench.emf.EditorChoiceReport.Lookup;
 import com.vellum.workbench.emf.EditorChoiceReport.Source;
+import com.vellum.workbench.emf.ExtensionBoundEditors;
 import com.vellum.workbench.emf.ModelEditorOpener;
 import com.vellum.workbench.emf.ModelEditorOpener.EditorChoice;
 import java.util.List;
@@ -34,6 +35,10 @@ public class TheEditorChoiceSaysWhyTest {
     private static final String EXTLIBRARY_CONTENT_TYPE = "org.eclipse.emf.examples.library.extendedLibrary";
     private static final Set<String> FALLBACKS = ModelEditorSelector.DEFAULT_FALLBACK_EDITOR_IDS;
 
+    /** What the opener hands the report when it consulted the editors declared by file extension and found none. */
+    private static final ExtensionBoundEditors.Choice NOTHING_BY_EXTENSION =
+            new ExtensionBoundEditors.Choice(List.of(), null);
+
     @Test
     public void theSampleOpensInItsGeneratedEditorAndTheReportSaysWhichLookupFoundIt() {
         EditorChoice choice = ModelEditorOpener.choose(EXTLibraryPackage.eNS_URI, null);
@@ -44,6 +49,8 @@ public class TheEditorChoiceSaysWhyTest {
                 + EXTLIBRARY_CONTENT_TYPE + " (declared for the namespace) → " + EXTLIBRARY_EDITOR_ID + ", chosen."));
         assertFalse("the hint is for a fallback, and this is not one: " + choice.decision(),
                 choice.decision().contains("generated code"));
+        assertFalse("a content type found the editor, so the editors declared by extension were not consulted: "
+                + choice.decision(), choice.decision().contains("file extension"));
     }
 
     /** The sample's own content type is tried first, and its base types after it, nearest first. */
@@ -70,21 +77,24 @@ public class TheEditorChoiceSaysWhyTest {
 
         assertTrue(choice.decision(), choice.selection().isReflective());
         assertEquals("the reflective editor. No content type matched: none declares this namespace and the schema"
-                + " offered none.", choice.decision());
+                + " offered none. No editor declared by file extension is linked to this namespace.",
+                choice.decision());
     }
 
     @Test
     public void aFallbackForAMetamodelWithGeneratedCodeSaysWhyItsEditorMayNotHaveBeenFound() {
         String decision = EditorChoiceReport.decision(
-                List.of(new Lookup("com.example.order", Source.NAMESPACE, null)),
+                List.of(new Lookup("com.example.order", Source.NAMESPACE, null)), NOTHING_BY_EXTENSION,
                 EditorSelection.reflectiveFallback(), FALLBACKS, "com.example.order.impl.OrderPackageImpl");
 
         assertEquals("the reflective editor. Content types tried, most specific first: com.example.order"
-                + " (declared for the namespace) → no editor bound. The metamodel has generated code"
-                + " (com.example.order.impl.OrderPackageImpl), so it may have a generated editor as well. An editor"
-                + " is found only through a contentTypeBinding to a content type that declares this namespace; one"
-                + " declared with extensions= instead, which is what EMF generates when the genmodel names no content"
-                + " type, is not.",
+                + " (declared for the namespace) → no editor bound. No editor declared by file extension is linked"
+                + " to this namespace. The metamodel has generated code (com.example.order.impl.OrderPackageImpl), so"
+                + " it may have a generated editor as well. One is found through a contentTypeBinding to a content"
+                + " type that declares this namespace, or, declared with extensions=, when its bundle registers the"
+                + " namespace or requires the bundle that registers its item providers; and it is taken only if its"
+                + " bundle requires the one that provides VellumCommandStack, as an editor generated with the Vellum"
+                + " templates does.",
                 decision);
     }
 
@@ -95,7 +105,7 @@ public class TheEditorChoiceSaysWhyTest {
                         new Lookup("com.example.order", Source.NAMESPACE, null),
                         new Lookup("org.eclipse.core.runtime.xml", Source.BASE_TYPE,
                                 "org.eclipse.ui.DefaultTextEditor")),
-                EditorSelection.reflectiveFallback(), FALLBACKS, null);
+                null, EditorSelection.reflectiveFallback(), FALLBACKS, null);
 
         assertEquals("the reflective editor. Content types tried, most specific first: com.example.offered"
                 + " (from the schema) → no editor bound; com.example.order (declared for the namespace) → no editor"
@@ -107,7 +117,7 @@ public class TheEditorChoiceSaysWhyTest {
     public void noContentTypeAtAllIsSaidInsteadOfAnEmptyList() {
         assertEquals("the reflective editor. No content type matched: none declares this namespace and the schema"
                 + " offered none.",
-                EditorChoiceReport.decision(List.of(), EditorSelection.reflectiveFallback(), FALLBACKS, null));
+                EditorChoiceReport.decision(List.of(), null, EditorSelection.reflectiveFallback(), FALLBACKS, null));
     }
 
     @Test

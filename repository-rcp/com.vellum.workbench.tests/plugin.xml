@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+
+   <!-- The by-extension fixture (ExtensionBoundEditorsTest): a namespace registered here, which no content type
+        declares, and an editor for it declared only with extensions=, as EMF generates one when the genmodel names no
+        content type. The class is the sample's editor, which this bundle can load; the fixture is never opened. -->
+   <extension point="org.eclipse.emf.ecore.generated_package">
+      <package
+            uri="urn:vellum:test:declared-by-extension"
+            class="com.vellum.workbench.tests.byextension.ByExtensionPackage"/>
+   </extension>
+
+   <extension point="org.eclipse.ui.editors">
+      <editor
+            id="com.vellum.workbench.tests.byExtensionEditor"
+            name="By-extension fixture editor"
+            extensions="byextension"
+            class="org.eclipse.emf.examples.extlibrary.presentation.EXTLibraryEditor"
+            contributorClass="org.eclipse.emf.examples.extlibrary.presentation.EXTLibraryActionBarContributor">
+      </editor>
+   </extension>
+
+</plugin>

@@ -250,24 +250,39 @@ public final class ModelEditorOpener {
         List<String> ids = new ArrayList<>(offered);
         ids.addAll(declared.all()); // editorContentTypeIds, from the lists already in hand
         EditorSelection selection = new ModelEditorSelector(recording).select(ids);
-        return new EditorChoice(selection, EditorChoiceReport.decision(lookups, selection,
-                ModelEditorSelector.DEFAULT_FALLBACK_EDITOR_IDS, generatedPackage(nsUri)));
+        EPackage registered = registeredPackage(nsUri);
+        ExtensionBoundEditors.Choice byExtension = null;
+        if (selection.isReflective()) {
+            // Only when no content type found one: a content-type binding names its content exactly, and a file
+            // extension is linked to a namespace only through the bundle it lives in (ExtensionBoundEditors).
+            byExtension = ExtensionBoundEditors.choose(ExtensionBoundEditors.candidates(nsUri),
+                    registered == null ? null : registered.getName(), ModelEditorSelector.DEFAULT_FALLBACK_EDITOR_IDS);
+            if (byExtension.editorId() != null) {
+                selection = EditorSelection.registered(byExtension.editorId());
+            }
+        }
+        return new EditorChoice(selection, EditorChoiceReport.decision(lookups, byExtension, selection,
+                ModelEditorSelector.DEFAULT_FALLBACK_EDITOR_IDS, generatedPackage(registered)));
     }
 
     /**
-     * The class of {@code nsUri}'s generated {@code EPackage}, or {@code null} when the metamodel is dynamic (an
+     * The class of a generated {@code EPackage}, or {@code null} when the metamodel is dynamic (an
      * {@link EPackageImpl} itself, as one loaded from an {@code .ecore} is) or not registered at all.
      *
      * <p>Resolving a registered descriptor loads the model bundle's package, which every open of such a model does
      * anyway; a failure to resolve one says nothing about the editor, so it is read as "no generated code".
      */
-    static String generatedPackage(String nsUri) {
+    static String generatedPackage(EPackage ePackage) {
+        return ePackage == null || ePackage.getClass() == EPackageImpl.class ? null : ePackage.getClass().getName();
+    }
+
+    /** {@code nsUri}'s registered package, or {@code null} when none is registered or it cannot be resolved. */
+    private static EPackage registeredPackage(String nsUri) {
         if (nsUri == null) {
             return null;
         }
         try {
-            EPackage ePackage = EPackage.Registry.INSTANCE.getEPackage(nsUri);
-            return ePackage == null || ePackage.getClass() == EPackageImpl.class ? null : ePackage.getClass().getName();
+            return EPackage.Registry.INSTANCE.getEPackage(nsUri);
         } catch (RuntimeException unresolvable) {
             return null;
         }
