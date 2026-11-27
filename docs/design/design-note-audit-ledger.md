@@ -42029,3 +42029,72 @@ other stream codecs are. The client's binary read still builds a map per element
 of the 10.5, and the next cost to measure. Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 52 ledger entries ago.
+
+## 2026-11-27 — The binary checkout reads and writes through buffers without a lock
+
+**What the profile named.** The last entry left the client's binary read as the next cost to measure: 6 s of a
+10.5 s `client.checkout`. The guess there was the map it builds per element. A JFR profile of `readCheckoutBinary`
+over a saved 628,146-element checkout, five reads, does not support that guess:
+- `readNeutral` was 80% of the read, and `decodeElement` 12%;
+- `readString` was 48%, and `DataInputStream.readFully` 39%;
+- `AbstractQueuedSynchronizer.signalNext`, inside `ReentrantLock.unlock`, was 12% by itself.
+
+Since Java 19, `BufferedInputStream` takes its internal lock on every call. The neutral codec makes a call for each
+tag, length and string, about two million strings in this checkout. A scratch reader of the same format, through a
+buffer with no lock, took 2.3-2.7 s against 4.2-4.8, with all 628,146 elements identical. A cache of short strings
+on top added nothing, though 1.8 million sampled strings had only 153,000 distinct values. Reading into the maps,
+without the decode, was 0.9-1.2 s.
+
+**What was built, `f21133c6`.** `writeCheckoutBinary` and `readCheckoutBinary` buffer through two classes of their
+own, `UnlockedBufferedInput` and `UnlockedBufferedOutput`, under the same `DataInputStream` and `DataOutputStream`.
+The format is unchanged. `04f77c0c` makes the two classes package-private, which publishes nothing, so their
+contract can be tested.
+
+**Measured at 100,000 synthetic tracks over loopback:**
+
+| | before | after |
+|---|---|---|
+| the read of the saved checkout, alone | 4.7-5.3 s | 2.9-3.7 s |
+| the server's response on `checkout-binary` | 8.0-9.1 s | 6.3-6.9 s |
+| the client's inflate and read | 6.1-6.5 s | 4.3-4.7 s |
+| `client.checkout` | 10.4-11.0 s | 7.9-8.5 s |
+| Sonoteca's whole `LibraryRepository.checkout` | 15.6-17.6 s | 13.6-13.7 s |
+
+The JSON route's response was the control, with no code changed. It went from 12.9-15.4 s to 11.6-12.1 s between
+the two runs, so up to about a tenth of each difference is the machine. The real reader stays short of the scratch
+one's 2.3-2.7 s. The difference is `DataInputStream`'s own per-call cost, kept so the codec shared with operations
+did not change.
+
+**Tests:**
+- `ABinaryCheckoutCrossesEveryBufferEdgeTest`, four whole-checkout tests:
+  - strings of every length either side of the 64 KiB buffer, and one of several buffers;
+  - a source that hands over seven bytes at a time;
+  - a sink that takes five at a time;
+  - the closing marker in the sink at the end of the write.
+- `TheCheckoutBuffersKeepEveryByteTest`, four tests of the two streams' own contract, byte by byte across their
+  edges.
+
+**Falsified against `04f77c0c`, each reverted with `git checkout HEAD --`:**
+- **Caught:**
+  - a single-byte read returning a signed byte;
+  - a partial fill taken as the end of the stream;
+  - a flush that leaves the buffer undrained;
+  - a long write that skips the drain before it;
+  - a single-byte write that wraps without draining.
+- **Two of these survived against `f21133c6`**: the signed byte and the wrapping write. The codec calls the
+  single-byte methods only for small tag values, and those rarely fall on a buffer's last byte, so every whole
+  checkout passed. They are why `04f77c0c` tests the streams directly.
+- **Equivalent, and not caught:** a long read passed through at one byte short. The caller loops, so it stays
+  correct, and the direct path only saves a copy.
+
+**Run:** `repository-core`, 389 tests, and the whole `repository-integration-tests` module, 1,559 tests, none
+failing and 59 skipped. The published API did not move.
+
+**Found, and not changed.** `writeProjectStream` and `readProjectStream`, the snapshot stream, buffer through the
+JDK's locked streams too, and so do `encodeOpBinary` and `decodeOpBinary` through `ByteArrayInputStream`. These are
+not the checkout, and nothing here measured them.
+
+**What this cannot say.** `WireCodec` is transpiled for the browser, the two classes are `@GwtIncompatible`, and the
+browser tiers were not run. Nothing here ran over a real network or on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 53 ledger entries ago.
