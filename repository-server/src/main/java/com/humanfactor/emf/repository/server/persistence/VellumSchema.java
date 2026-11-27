@@ -128,8 +128,10 @@ public final class VellumSchema {
         // `data` stays authoritative. They exist because the commit path needs three of them and the blob can
         // be hundreds of megabytes: reading it to learn a branch name is what exhausted a heap twice. A row
         // written before the columns existed has them null, which JdbcPersistenceProvider.headerOf treats as
-        // "ask the blob" rather than as "no branch" — so there is no backfill and no migration window in which
-        // an old row reads wrong. HeaderColumnsAgreeWithTheBlobTest is what keeps the copy honest.
+        // "ask the blob" rather than as "no branch" — so there is no migration window in which an old row reads
+        // wrong. The first fallback fills the row's columns from its decode (Sonoteca D-1034), which is the
+        // backfill, done by the provider because only its codec can decode an encrypted blob.
+        // HeaderColumnsAgreeWithTheBlobTest is what keeps the copy honest.
         ddl.put("versions", List.of(
                 "CREATE TABLE IF NOT EXISTS versions (project VARCHAR, id VARCHAR, data " + SNAPSHOT_BYTES
                         + ", PRIMARY KEY (project, id))",
@@ -389,8 +391,9 @@ public final class VellumSchema {
                     "ALTER TABLE projects ADD COLUMN IF NOT EXISTS fragmenting VARCHAR"),
             // V16: versions.state_digest, so a lineage or an update can ask for a snapshot's digest without
             // decoding the project it is the digest of (Sonoteca D-1027). Additive and nullable with V11's
-            // reading of null, "ask the blob", so no backfill and no window in which an old row answers wrong:
-            // an older node ignores the column, and a newer one writes it on every insert.
+            // reading of null, "ask the blob", so no window in which an old row answers wrong: an older node
+            // ignores the column, and a newer one writes it on every insert. An old row's column is filled by
+            // the first question that falls back to its blob (Sonoteca D-1034); before that, nothing filled it.
             Migration.sql(16, "add versions.state_digest so the digest is read without decoding the snapshot",
                     "ALTER TABLE versions ADD COLUMN IF NOT EXISTS state_digest VARCHAR"));
 

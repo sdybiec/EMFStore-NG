@@ -1300,6 +1300,10 @@ public final class ServerLauncher {
         if (cache.profiler() != null) {
             performanceMetrics.trackReuseDistance(cache.profiler());
         }
+        if (store instanceof JdbcPersistenceProvider jdbcStore) {
+            // The raw store, not the cached provider: the fallbacks happen below the cache (Sonoteca D-1034).
+            performanceMetrics.trackBlobFallbacks(jdbcStore::blobFallbacks);
+        }
 
         VersioningEngine engine = new VersioningEngine(provider, snapshots).withMetrics(performanceMetrics);
         RepositoryService repositoryService = new RepositoryService(engine).withMetrics(performanceMetrics);

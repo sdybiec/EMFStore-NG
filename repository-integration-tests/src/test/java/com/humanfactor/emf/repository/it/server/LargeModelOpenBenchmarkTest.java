@@ -104,7 +104,8 @@ class LargeModelOpenBenchmarkTest {
         ds.setURL("jdbc:h2:file:" + dir.resolve("store").toAbsolutePath() + ";DB_CLOSE_DELAY=-1");
         InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("ada", "pw");
         SessionManager sessions = new SessionManager(users);
-        RepositoryService service = new RepositoryService(new JdbcPersistenceProvider(ds));
+        JdbcPersistenceProvider store = new JdbcPersistenceProvider(ds);
+        RepositoryService service = new RepositoryService(store);
         RepositoryHttpServer server = new RepositoryHttpServer(
                 new SecuredRepositoryService(service, sessions, new AclAuthorizationStrategy()), sessions, 0).start();
         server.maxRequestBytes(1L << 30); // the share below is one JSON body of the whole project
@@ -156,6 +157,20 @@ class LargeModelOpenBenchmarkTest {
                 timed(warm, "historyChain of the root", () -> client.historyChain(PROJECT, root));
                 timed(warm, "update of an unchanged project", () -> client.update(PROJECT, Branch.DEFAULT, head));
 
+                // The root as a build before the columns wrote it, which is what every store upgraded across V16
+                // holds (Sonoteca D-1034). The first question decodes it and fills the row; the second reads the
+                // column. Before D-1034 every question was the first.
+                asABuildBeforeTheColumnsWroteIt(ds, root);
+                long fellBack = store.blobFallbacks().get(JdbcPersistenceProvider.FALLBACK_STATE_DIGEST);
+                assertEquals(digest, timed(warm, "storedDigest of an old root, first ask",
+                        () -> client.storedDigest(PROJECT, root)), "the blob's answer is the column's");
+                assertEquals(fellBack + 1, store.blobFallbacks().get(JdbcPersistenceProvider.FALLBACK_STATE_DIGEST),
+                        "the first ask fell back to the blob");
+                assertEquals(digest, timed(warm, "storedDigest of an old root, second ask",
+                        () -> client.storedDigest(PROJECT, root)));
+                assertEquals(fellBack + 1, store.blobFallbacks().get(JdbcPersistenceProvider.FALLBACK_STATE_DIGEST),
+                        "and the second read the column the first one filled");
+
                 byte[] history = timed(warm, "exportHistory", () -> client.exportHistory(PROJECT));
                 String copy = PROJECT + "-" + round;
                 timed(warm, "importHistory (binary route)", () -> {
@@ -168,6 +183,19 @@ class LargeModelOpenBenchmarkTest {
             print();
         } finally {
             server.stop();
+        }
+    }
+
+    private static void asABuildBeforeTheColumnsWroteIt(JdbcDataSource ds, VersionId id) {
+        try (java.sql.Connection c = ds.getConnection();
+             java.sql.PreparedStatement ps = c.prepareStatement("UPDATE versions SET seq = NULL, branch = NULL, "
+                     + "prev = NULL, merged_from = NULL, history_chain = NULL, has_snapshot = NULL, "
+                     + "state_digest = NULL WHERE project = ? AND id = ?")) {
+            ps.setString(1, PROJECT);
+            ps.setString(2, id.value());
+            assertEquals(1, ps.executeUpdate(), "the root's row");
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException(e);
         }
     }
 
