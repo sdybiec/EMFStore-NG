@@ -42328,3 +42328,117 @@ databases, which are now deleted after each run.
 **What this cannot say.** PostgreSQL was not run. Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 57 ledger entries ago.
+
+## 2026-11-27 — The full sweep and the torture tiers on `3058c207`, with the stored digest and chain
+
+`3058c207` is the previous runs' ledger entry. It sits on the other session's `1034d815` and `210540ff`, which read a
+version's stored digest and history chain from columns and which that entry said it had not tested. This is their
+test. Postgres was down again (stale pid file) when the job started, and was started; it was checked again before
+the torture tiers.
+- **The sweep: all 55 pass** (logs `/tmp/vellum-tiers-7pf7v0`, 23.2 minutes of tier time). The integration module ran
+  **1567** tests, 0 failures, 59 skipped.
+- **The torture tiers: BUILD SUCCESS in 15:09, 1567 tests, 0 failures, 41 skipped.** The delta is 18, the
+  gate-annotation count (18 in 7 files). The seven gated classes ran their 44 tests, none failing.
+  `TortureContentionTest` took 209.4 s and `HttpTortureTest` 173.9 s.
+- **`ADigestAndAChainAreReadWithoutTheSnapshotTest` ran in both**, its 8 tests in three nested classes, none failing.
+
+**What it did not cover.** While this ran, the other session pushed six commits, `5789553c` to `2ffea712`: the
+version codec read without a lock, a branch point checked by its header, and the workspace's snapshot stream through
+the unlocked buffers, with their ledger entries. This branch fast-forwarded onto them before this entry was written.
+Neither run above tested them; their entries record their own module runs. Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 58 ledger entries ago.
+
+## 2026-11-27 — Editor selection reports its choice; dynamic models stop opening in the sample's editor; INFO and WARN reach the Error Log
+
+**The question.** The user saw the Extended Library sample open in the reflective editor rather than its
+generated one, and asked what the options are for preferring generated editors. Reading the code first: the
+preference already exists. Every open from the Model Explorer goes through `OpenModelHandler` to
+`ModelEditorOpener.open`, which probes the model's content type and takes the first purpose-built editor bound to
+it; the built product binds exactly one editor to a content type, the sample's; and `OpenModelScenarioTest` opens
+the sample through the explorer's *Open Model* and asserts the generated editor. So what was seen is either an open
+that is reflective on purpose (a historical version, which `OpenVersionHandler` always opens read-only in the
+reflective editor) or a lookup that missed, and a miss said nothing anywhere. Option 1 of the answer was to make the
+choice visible, and the user asked for it.
+
+**One more gap, found by reading EMF's template rather than assumed.** EMF 2.43's `editor/plugin.xmljet` writes a
+`contentTypeBinding` only when the genmodel names a content type, and `extensions="…"` on the `<editor>` otherwise.
+`WorkbenchEditorRegistry` reads only the first, so a generated editor of the second kind always loses to the
+reflective editor. The sample names a content type, so this is not what was seen; it is what the report's hint says.
+
+**What was built first.** `ModelEditorOpener.choose` wraps the editor registry and records each lookup as
+`ModelEditorSelector` makes it, so the report lists exactly what the selector tried, in its order, and stops where it
+stopped, with no second walk over the ids to disagree with the first. `EditorChoiceReport` words it: the editor
+chosen; each content type, where it came from and what it was bound to; and, when the reflective editor wins for a
+metamodel whose `EPackage` is generated, the file-extension sentence. It goes to the platform log at INFO, once per
+metamodel and decision in a session, so the second model of a metamodel adds nothing and a changed choice is written
+again. "Generated" is read as the registered `EPackage` not being an `EPackageImpl` itself, which is what loading an
+`.ecore` gives.
+
+**What its first run found.** The new test's second case asked for the reflective editor on a namespace nothing
+declares, and got `EXTLibraryEditorID`. The report said why, which is the point of it: the content probe had returned
+eleven content types for that namespace, `org.eclipse.core.runtime.text`, `org.eclipse.emf.ecore` and
+`org.eclipse.emf.emof` among them, with `extendedLibrary` last. With no
+file name the platform keeps every content type it cannot rule out, and the sample's was the only one bound to a
+purpose-built editor. So **in the workbench, the model of any dynamic metamodel was routed to the Extended Library
+editor**. Nothing caught it: every test that opens through selection opens the sample, whose own type sorts first, and
+`ContentTypeSelectionTest` checked the probe with `contains`, which is true in both namespaces. That is the opposite of
+what the user saw, so it does not explain the question; it is a defect found while building the answer. The user
+chose to fix it here.
+
+**The fix.** Selection reads declarations instead of probing. `ModelEditorOpener.namespaceContentTypes` takes the
+content types whose describer names the nsURI in a `namespace` parameter, or matches it by `namespacePattern` (EMF's
+`RootXMLContentHandlerImpl$Describer` takes both), from both content-type extension points, then each one's base
+types, nearest first. A simple id is qualified by its contributing bundle, as the platform does, and the platform's
+registry says which spelling it holds. An undeclared namespace now matches nothing and opens reflectively; the sample's
+list starts `extendedLibrary`, then `org.eclipse.emf.ecore.xmi`. The prose that called the probe correct was changed
+with it: the onboarding note §4.1, ADR 0014's phase 6 (with a dated sentence saying what it used to claim), and seven
+comments and messages across `repository-clientkit`, `repository-emf`, `-clientkit-jsonld`, the integration tests and
+the workbench tests. `ContentTypeSelectionTest` is kept, since what it asserts is still true of the platform, and its
+javadoc now says it no longer pins selection and why `contains` could not have.
+
+**And the report reached no one: a second defect, in the logging seam.** With the sweep green, the report line was
+looked for in the test runtime's `.log`, where the Error Log view reads it, and was not there, though the suite opens
+the sample many times. That log held only ERROR entries, and `MetamodelStartup`'s INFO line, written on every start,
+was missing too. A guard that logs a token and reads the file failed. Making INFO the configured level for
+`com.vellum` loggers through the OSGi `LoggerAdmin` was tried first, from the R7 rule that an unconfigured level is
+WARN, and was wrong: with a WARN control added, both lines failed and the runtime wrote no `.log` at all.
+`EquinoxLogWriter.isLoggable`, disassembled from the product's `org.eclipse.osgi`, gives the real rule. The writer
+takes entries of every level from its own logger name, `org.eclipse.equinox.logger`, and from any other name only
+errors. `PlatformLog` named each logger after its class, so since ADR 0010's logging roll-out no INFO or WARN line
+from the workbench has reached the Error Log, including the ones that roll-out moved off `Platform.getLog`, which had.
+`PlatformLog` now logs under Equinox's name, attributed to the calling class's bundle, with the class name leading the
+message. The level change was removed. `WhatPlatformLogWritesReachesTheLogFileTest` holds both levels, read from the
+file, and both of its tests failed before the fix. ADR 0010's phase 1 has a dated note saying what its proof did not
+check.
+
+**Tests.** `TheEditorChoiceSaysWhyTest`, eight, in the workbench test bundle. Three run the real selection against the
+running platform: the sample's report names its declared content type first, the generated editor and *chosen*,
+without the hint; its list is `extendedLibrary`, then `org.eclipse.emf.ecore.xmi`, and holds no type that declares
+another namespace; and an undeclared namespace opens reflectively having tried nothing, which is the defect above,
+asserted to the word. Five fix the wording over given lookups, including the case nothing in this runtime produces, a
+generated metamodel that still falls back, and the once-per-decision rule. `WhatPlatformLogWritesReachesTheLogFileTest`,
+two, above.
+
+**Run.** All on `2ffea712` plus this change.
+- **Two full sweeps.** The first, with the report and the selection fix, passed all 55 (`/tmp/vellum-tiers-qPLnXl`).
+- **The second**, with the logging fix as well, passed 52. The three `rcp-resolve` workbench tiers refused on
+  `WorkbenchOutputIsCompleteTest`: the renamed guard's old `.class` was still in `com.vellum.workbench.tests/target`,
+  which an incremental Tycho build does not remove. That was a correct refusal, not a defect. After a Tycho `clean`,
+  the `rcp-resolve` workflow passed 5 of 5 (`/tmp/vellum-tiers-QqO9CF`).
+- **Tests.** Both workbench suite runs, with live models on and off, ran `TheEditorChoiceSaysWhyTest` (8) and
+  `WhatPlatformLogWritesReachesTheLogFileTest` (2), none failing. The integration module ran 1571 tests, 0 failures,
+  59 skipped.
+- **The log.** The runtime's `.log` after the suite holds the editor-choice line once, though the suite opens the
+  sample many times, beside `MetamodelStartup`'s INFO line and the warnings tests provoke on purpose. Those lines had
+  been missing.
+
+**What this cannot say.** The report explains a miss; it does not prevent one. Editors declared by file extension are
+still not found, which is option 2 of the answer. A metamodel whose content type declares its namespace some other way
+than a `namespace` or `namespacePattern` parameter is no longer matched; nothing in this workbench declares one like
+that, and none was looked for further. The torture tiers were not run on this change: outside the workbench it changes
+only comments and one assertion message. Nothing here was run in the product by hand, so whether the user's reflective
+open was a historical version, a miss, or an older build is still unknown; the next open will now say, in the Error
+Log. Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 59 ledger entries ago.
