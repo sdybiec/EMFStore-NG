@@ -42805,3 +42805,39 @@ rather than done. Separately: the template-directory refusal leaves the model an
 IDE route was not run; it shares the template with the Maven one. Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 65 ledger entries ago.
+
+## 2026-11-27 — The codegen module gets a CI job, and a count-based wait in a workbench test waits by name
+
+**The question.** The last entry raised that `repository-rcp/emf-codegen` is in no reactor and no workflow, so its
+tests ran only by hand. Those tests include the two that keep the Vellum templates, their committed precompiled
+classes and the sample bundles in step. The user asked for a CI step.
+
+**What was built.**
+- **The job.** `rcp-resolve` gains a `codegen` job: JDK 21, then `mvn -B -e -ntp -f repository-rcp/emf-codegen/pom.xml
+  test`. It is a job of its own, beside `tycho-resolve` rather than a step behind it, because it needs no install, no
+  Tycho and no display, and its failure should be its own red. The vendored Cambium plugin resolves from
+  `third-party/m2` through the root `.mvn/maven.config` tail, which Maven finds by searching up from the module's pom.
+- **The count.** `ci-tiers.mjs` classifies the step as a Maven tier unaided, `test` being one of its goals, and
+  `--list` now says 56. CLAUDE.md's paragraph moved both halves, headline and "treat the", as it asks, and
+  `verification-map.md` has a row for the tier with no count in it.
+
+**The workbench run with live models off failed once, on a test this change does not touch.**
+`MultiServerRootsLiveTest.theViewShowsOneRootPerConnectedServer` failed at 0.4 s with *"a root for server B"*. No
+workbench code had changed since the last green run of both modes. Three runs of the class alone, in the same mode,
+passed in 1.6-2.0 s. Reading the test found a race whatever the cause: it waited for `getAllItems().length >= 2` and
+then asserted two particular roots by name. In the failing run two roots were there and one was not B's. The other
+tests that save a server remove it again, so which root it was is **not known**.
+
+The wait now names both roots, the condition that is asserted. A root that never appears still fails, with the same
+message, so nothing the test checks is weakened. The next `rcp-resolve` run passed 6 of 6, with that test passing in
+both modes. One pass does not show the race is gone, and the stray root is unexplained.
+
+**Run.** `rcp-resolve` through the runner: the first run failed only the test above, and the new tier passed, 22 tests
+in 13.8 s. After the wait, 6 of 6 passed (`/tmp/vellum-tiers-jBCFkK`). The docs pass ran 122. The rest of the sweep
+was not run: the workflow change adds one tier to one workflow, and the other five workflows' lists are unchanged.
+
+**What this cannot say.** The job has not run on GitHub's runners. `rcp-resolve` runs on pull requests and manual
+dispatch only, and none has run since. A fresh runner resolves the module's EMF jars from Maven Central, which this
+container needed too, so the first CI run pays that download. Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 66 ledger entries ago.

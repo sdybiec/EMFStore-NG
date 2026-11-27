@@ -111,11 +111,16 @@ public class MultiServerRootsLiveTest extends WorkbenchBotTest {
         SWTBotView repositories = bot.viewById(REPOSITORIES_VIEW_ID);
         repositories.show();
         SWTBotTree tree = showViewTree("com.vellum.workbench.ui.modelRepositories");
-        bot.waitUntil(condition(() -> tree.getAllItems().length >= 2,
-                "the two server roots did not both appear in the Model Repositories view"));
-
         String labelA = "localhost:" + serverA.port();
         String labelB = "localhost:" + serverB.port();
+        // Waited for by name, not by count. The wait was `getAllItems().length >= 2`, and once, in the full suite with
+        // live models off, it was met while B's root had not yet appeared: two roots were there, one of them not B's,
+        // and the assertion below failed at 0.4 s, where three runs of this class alone pass in 1.6-2.0 s. Which root
+        // the other was is not known. A count cannot say which roots it counted; the names are what is asserted, so
+        // the names are what is waited for, and a root that never appears still fails below with the same message.
+        bot.waitUntil(condition(() -> hasRoot(tree, labelA) && hasRoot(tree, labelB),
+                "the two server roots did not both appear in the Model Repositories view"));
+
         assertTrue("a root for server A (" + labelA + ")", hasRoot(tree, labelA));
         assertTrue("a root for server B (" + labelB + ")", hasRoot(tree, labelB));
         // Waited for rather than asserted outright: the view renders its roots from the saved-server registry at
