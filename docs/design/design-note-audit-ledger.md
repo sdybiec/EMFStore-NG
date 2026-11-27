@@ -42098,3 +42098,82 @@ not the checkout, and nothing here measured them.
 browser tiers were not run. Nothing here ran over a real network or on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 53 ledger entries ago.
+
+## 2026-11-27 — A version's stored digest and history chain are read from columns
+
+**What the profile named.** Sonoteca profiled its resume over HTTP at 100,000 synthetic tracks (628,146 elements),
+an open from the copy kept at the last clean close. It took 10.2-11.8 s. The client's own thread was a minority of
+the samples; the embedded server's `HTTP-Dispatcher` was most of them. Every one of those samples was in
+`VersioningEngine.version`, decoding the whole stored version (`BinaryVersionCodec.readProject`). It was decoding
+it for `storedDigest` and `historyChain`. Each call, timed alone over HTTP:
+
+| call | before | after |
+|---|---|---|
+| `storedDigest(v0)` | 1.36-1.45 s | 7-47 ms |
+| `historyChain(v0)` | 1.36-1.42 s | 44-48 ms |
+| `update(v0)`, which asks both | 2.62-2.98 s | 47-52 ms |
+| `headOf`, a column read, for comparison | 43-51 ms | 43-51 ms |
+
+- **Why the root.** The blob writes the digest after the snapshot, and the root version always carries one. A kept
+  copy's lineage (the entry of 26 November on kept copies) names the root's digest.
+- **What a resume asked.** Four of these questions: two for the lineage, and two inside `update`. Keeping the copy
+  at close asked a fifth.
+- **Beyond a resume.** Every `update` of an open handle whose head is a snapshot version asked two.
+
+**What was built:**
+- **`1034d815`, the history chain.** `RepositoryService.historyChain` reads the `history_chain` column through
+  `headerOf` (D-207), which already existed and was not used here.
+- **`1034d815`, the digest.** `storedDigest` and `stateDigest` read a new `versions.state_digest` column through
+  `PersistenceProvider.stateDigestOf`, written in the INSERT that writes the blob. The read has three answers:
+  - `has_snapshot = false` answers null;
+  - a digest in the column is the answer;
+  - anything else falls back to the blob, as before. That covers a row written before V16, a row from before
+    V11's `has_snapshot`, and a snapshot that has no digest.
+- **The schema.** Migration 16 adds the column, and `TABLE_DDL` adds it beside `has_snapshot`. The two blob
+  rewrites, `rewriteOnRead` and `reencode`, change only the format and not the content, so the column cannot go
+  stale.
+- **The decorators.** `CachingPersistenceProvider` answers from a resident version and otherwise forwards.
+  `FaultInjectingPersistenceProvider` forwards.
+
+**Measured in Sonoteca's harness**, before and after the jar:
+- the resume over HTTP took **5.0-6.4 s, against 10.2-11.8 s**;
+- the close that keeps the copy took 2.0-2.5 s, against 3.1-3.8 s.
+
+**Tests, `ADigestAndAChainAreReadWithoutTheSnapshotTest`, eight:**
+- the column against the blob on every version of a history with snapshots every second version;
+- the column read directly after the insert;
+- with every blob destroyed, the digest and the chain still answered for every version;
+- an absent version refused;
+- rows with `state_digest` nulled, and with `has_snapshot` nulled too, answering out of the blob;
+- a lineage and an update decoding no version, through a counting provider;
+- the answers equal to the whole version's.
+
+**Falsified, each reverted with `git checkout HEAD --` and the jar reinstalled after each:**
+- **Against `210540ff`, all eight caught:**
+  - `storedDigest` through `engine.version`;
+  - `historyChain` through `engine.version`;
+  - `has_snapshot = false` not answered from the column;
+  - a null column answering null instead of the blob;
+  - a null `has_snapshot` read as no snapshot;
+  - the insert writing no digest;
+  - the caching provider not forwarding, caught by `CachingProviderDelegationTest`;
+  - migration 16 missing, caught by `SchemaSourceOfTruthTest`.
+- **Two survived against `1034d815`**: the insert writing no digest, and `has_snapshot = false` ignored. Both fall
+  back to the blob, and the provider's fallback calls its own `version()`, which the counting proxy never sees. The
+  destroyed-blob test, in `210540ff`, is what catches them.
+- **The same blind spot is in `VersionHeaderReadsNoProjectTest` and `TheWalkAsksAColumnTest`.** Both count
+  through a proxy, so a provider's internal fallback to its blob is invisible to them. Neither is changed here.
+
+**Run:** `repository-server`, 1,135 tests, and the whole `repository-integration-tests` module, 1,565 tests, none
+failing and 59 skipped (on `1034d815`; the two tests `210540ff` adds ran with their class).
+
+**Found, and not changed.**
+- `VersioningEngine` line 689 decodes a version to check that it exists.
+- The version codec reads through `ByteArrayInputStream`, whose `read` is synchronized; it was 54% of the decode's
+  own time in this profile. A whole-version decode still pays that wherever one is needed, a checkout's resolve
+  among them.
+
+**What this cannot say.** PostgreSQL was not run; the column and the migration are plain SQL the other columns
+already use there. Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 54 ledger entries ago.
