@@ -276,9 +276,21 @@ be the editor's own, first as a hand edit and then generated.
   `isDirty()` stays `false`.
 
 The generated `.editor` bundle is shipped and content-type-bound; models with no generated editor still open in the
-reflective editor (§3), which renders the same generated ItemProviders via the registry (§3.1). Trade-off: a large
-model materializes on the UI thread on this path (the reflective editor prepares off-thread), so heavier models are
-better opened in the reflective editor.
+reflective editor (§3), which renders the same generated ItemProviders via the registry (§3.1).
+
+**Where the generated editor's model is built.** The Vellum templates change the editor's command stack, dirty
+state, save and undo, not its load: that is EMF's own `createModel`, which calls `getResource(uri, true)` from
+`createPages`, on the UI thread. What that costs depends on what `VellumLiveResourceFactory` hands back.
+- **With live models on, the default,** `LiveModels.lend` hands the editor the space's own live resource. It was
+  built when the space opened, which for Open Model is inside the handler's progress worker, off the UI thread, so
+  the UI thread only takes the loan: a URI change and a recorder. Pinned by `AGeneratedEditorBorrowsTheLiveModelTest`.
+- **With live models off** (`-Dvellum.structuredSpaces=false`), or when the space holds no loaded resource for the
+  namespace, the factory makes a `VellumLiveResource` copy, and its `load` builds the whole model on the UI thread.
+  Open Model's off-thread prepare is then unused, because only the reflective editor takes it.
+
+Either editor builds its viewers on the UI thread, as any SWT editor does. Neither mode has been timed on a large
+model. Until 2026-11-27 this paragraph said a large model always materializes on the UI thread on this path. That
+was true before live models became the default, and is now true only of the copy.
 
 ## 5. Workspace ⇄ versioned project
 
