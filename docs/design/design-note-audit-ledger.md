@@ -42275,3 +42275,56 @@ locked streams, and so does `ProjectHistoryBundle`'s import. None of them was me
 Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 56 ledger entries ago.
+
+## 2026-11-27 — The three locked streams left, measured; only the workspace's snapshot stream is changed
+
+**What was measured.** The last two entries named three paths still reading through the JDK's locked streams, and
+none had been measured. Sonoteca's user asked for each to be measured, and changed only where the measurement
+shows the lock matters. All three ran on the same 628,146-element project, over loopback, under JFR after one
+warm round:
+
+| path | timing | lock's share of its samples |
+|---|---|---|
+| history bundle, `exportHistory` and `importHistory` | export 1.8-2.3 s, import 3.1-3.4 s (208 MB) | **0%** of the import |
+| the workspace's snapshot stream, `writeProjectStream` and `readProjectStream` | write 3.6-5.2 s, read 4.2-7.3 s (347 MB) | **47%** of the write, **21%** of the read |
+| the pending log's operation codec, `encodeOpBinary` and `decodeOpBinary` | 3.2 µs a round trip, a million of them | about 10% |
+
+- **The bundle's time is elsewhere.** It goes to `ModifiedUtf8.decode` and `SnapshotIndex.slotOf`, the encode of
+  the version blob walking the lazy snapshot index. `ByteArrayInputStream` took no sample at all.
+- **The operation codec is not worth a change.** It works on one operation at a time, and 3.2 µs is nothing
+  beside writing the record to disk.
+- **Sonoteca reaches only the bundle**, through promotion. It uses neither `FilesystemWorkspaceStore` nor the
+  file-backed pending log. The snapshot stream is changed for Vellum's own workspace users.
+
+**What was built, `09e539ce`.** `writeProjectStream` and `readProjectStream` buffer through the checkout's
+`UnlockedBufferedOutput` and `UnlockedBufferedInput`, from the entry of 27 November on those buffers, in place of
+`BufferedOutputStream` and `BufferedInputStream`. The format is unchanged.
+
+**Measured alternately** with the core jar from before this commit, two runs each of four rounds:
+
+| | before | after |
+|---|---|---|
+| write, mean | 4.41 s (3.77-6.20) | 2.83 s (2.34-3.69) |
+| read, mean | 4.49 s (3.86-5.85) | 3.32 s (2.59-4.10) |
+
+**Tests.** `TheSnapshotStreamCrossesEveryBufferEdgeTest` has three, in `repository-core`:
+- strings either side of the 64 KiB buffer, read through a source that gives seven bytes at a time;
+- the same bytes written whatever the sink takes at once;
+- everything in the sink when the write returns.
+
+The buffers' own contract stays with `TheCheckoutBuffersKeepEveryByteTest`.
+
+**Falsified against `09e539ce`.** The write's final flush removed was caught: two of the three tests fail.
+Putting the JDK's buffered streams back changes speed and not behaviour, so no test catches it. The tables above
+are what hold it.
+
+**Run:** on `09e539ce`, `repository-core` 392 tests, `repository-client` 253, and the whole `repository-integration-tests` module 1,571, none failing and 59 skipped.
+
+**Also recorded.** Sonoteca saw a whole HTTP open slow down for every jar after its container restarted, while the
+server-only timings held. It did not reproduce later: checkout 13.2-15.2 s and resume 4.8-5.9 s, against
+12.2-13.2 s and 4.7-5.6 s before. The cause was not found. For part of that time the disk was full of harness
+databases, which are now deleted after each run.
+
+**What this cannot say.** PostgreSQL was not run. Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 57 ledger entries ago.
