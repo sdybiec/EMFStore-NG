@@ -42979,3 +42979,77 @@ stale 22.
 service. CI will run it on its next push.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 69 ledger entries ago.
+
+## 2026-11-27 — A past version opens read-only in the editor its edits use
+
+**The question.** Option 2 of the answer on history, asked for. Every past version opened in the reflective editor,
+because the generated editor could load only the live, recorded model. The user wanted history to look the way
+editing does.
+
+**What was built, `e0882fca`.** `ModelEditorOpener.openHistorical` opens a past version in the editor a live open of
+the model would use, when that is a purpose-built editor that can record; otherwise in the reflective editor, as
+before.
+- **No stock editors for history.** A stock EMF editor needs no recorder to show history, but using one would make
+  history look different from editing for exactly the metamodels where the two already differ.
+- **The fetch stays where it was.** `OpenVersionHandler` still fetches the snapshot off the display thread.
+- **The hand-over.** The opener offers the snapshot under the version's `vellum:` URI, which gains an optional fourth
+  segment for the version. `VellumLiveResourceFactory` serves such a URI only from what was offered (`HistoricalModels`)
+  and refuses one with nothing offered, rather than fetch on the display thread.
+- **Read-only.** The opener marks the snapshot read-only in the editor's `AdapterFactoryEditingDomain`. EMF.Edit 2.23's
+  `Set`, `Add`, `Remove`, `Move` and `Replace` commands and `ItemPropertyDescriptor.canSetProperty` consult that flag,
+  found by searching the jar's bytecode for `isReadOnly`. `ItemProviderAdapter.createCommand` does not, which is why
+  the guarantee is stated per command. No recorder is installed.
+- **The watch.** A change made past the domain is counted and logged once.
+- **The fallback.** An editor with no such domain holding the snapshot is closed, and the reflective editor opens
+  instead.
+- **Naming and finding.** The tab reads *model @ version (read-only)*. `findHistorical` lets the handler find an open
+  version in either kind of editor before it fetches.
+
+Presence on a past version is unchanged: the reflective history editor already reported its project, and a generated
+one does through its URI.
+
+**Tests.** `AVersionOpensReadOnlyInTheEditorItsEditsUseTest`, three, needing no server; the snapshot is built locally
+and handed over as the handler would.
+- **The generated open.** It opens in `EXTLibraryEditorID` with the version in its title, and holds the very snapshot
+  it was given. The snapshot is read-only, and a set, an add and a delete are all unexecutable. The property sheet will
+  not set a name. There is no recorder, and the editor is never dirty. A direct `setName` is counted once, and the open
+  version is found again by `findHistorical`.
+- **The reflective fallback.** A version of the dynamic Library metamodel, which has no generated editor, opens in the
+  reflective editor.
+- **The refusal.** A version URI with nothing handed over is refused.
+
+**Falsified against `87837109`**, the same change before the rendering's lock was folded in, one injection per build,
+reverted from `HEAD`:
+- **No read-only mark** failed the first test, with read-only false, all three commands executable and the name
+  settable.
+- **No watch** failed it on the change count, 0 against 1.
+- **A live copy for an un-offered URI** failed the refusal test, which reported the copy's own *project is not checked
+  out*.
+- **Dropping the rule** that a refused editor is not used for history did *not* fail anything, and is **unpinned**.
+  The runtime's only editor that cannot record, `StockStackEditor`, is bound to nothing, so `choose()` never returns
+  it. A fixture that a live open first refuses and history then reaches would pin it.
+
+**A failure that was not this change.** `OpenModelScenarioTest`, run alone, failed waiting 5 s for the Model
+Explorer's dirty marker: twice with the change, twice under a clean build. On the unchanged commit it passed once and
+then failed once. It passes and fails on the same code when it is the only class, and has passed in every full suite,
+including this change's. It was not investigated further. The assertions before that wait run inside a `syncExec`,
+where a failure does not fail the test, so the run cannot say whether the edit was recorded.
+
+**The rendering.** `RenderedTwinsTest` refused because `vellum-rcp-index.md` changed. Its twin,
+`rendered/vellum-rcp-index.html`, was read: it describes the notes at the level of cards and makes no claim about which
+editor shows a version, so nothing in it was contradicted. Its lock row was moved to the note's new hash.
+
+**Run.** On `e0882fca`, the `rcp-resolve` workflow passed 6 of 6 (`/tmp/vellum-tiers-j4DFnB`), including the
+display-thread scans. Both workbench runs had the new test at 3, with `AHistoricalEditorRefusesToFetchItsOwnSnapshotTest`
+and `OpenModelScenarioTest` passing. The docs pass ran 122.
+
+**What this cannot say.**
+- **No real version.** Open Version against a server was not driven: the tests hand over a built snapshot, and the
+  handler's fetch is unchanged code.
+- **Read-only has an edge.** It is as strong as an editor's use of commands, and the watch only reports a bypass. The
+  status-line note is not asserted.
+- **The merge.** It brought the other session's `ca6b467a` to `c489c792` (PostgreSQL column-read tests and a CI
+  change). None of the runs above tested them, and their entry records their own.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 70 ledger entries ago.
