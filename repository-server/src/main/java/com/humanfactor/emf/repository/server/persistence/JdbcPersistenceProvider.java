@@ -66,6 +66,29 @@ public final class JdbcPersistenceProvider
      */
     private boolean lazySnapshotReads = true;
 
+    /**
+     * The questions about one field that a row could not answer from its columns, by question.
+     *
+     * <p>Each is a row an older build wrote, asked about by this one: the answer came out of the blob, and
+     * for every question but {@code branch} that meant decoding the whole version. Seeded with every question
+     * at zero, so a scrape shows the series from boot and "none yet" reads differently from "not measured".
+     * See {@link #fillColumns} for why the count falls back to zero in practice.
+     */
+    private final Map<String, java.util.concurrent.atomic.LongAdder> blobFallbacks = Map.of(
+            FALLBACK_HEADER, new java.util.concurrent.atomic.LongAdder(),
+            FALLBACK_STATE_DIGEST, new java.util.concurrent.atomic.LongAdder(),
+            FALLBACK_HAS_SNAPSHOT, new java.util.concurrent.atomic.LongAdder(),
+            FALLBACK_BRANCH, new java.util.concurrent.atomic.LongAdder());
+
+    /** The {@link #blobFallbacks()} question {@link #headerOf} asks. */
+    public static final String FALLBACK_HEADER = "header";
+    /** The {@link #blobFallbacks()} question {@link #stateDigestOf} asks. */
+    public static final String FALLBACK_STATE_DIGEST = "state-digest";
+    /** The {@link #blobFallbacks()} question {@link #carriesSnapshot} asks. */
+    public static final String FALLBACK_HAS_SNAPSHOT = "has-snapshot";
+    /** The {@link #blobFallbacks()} question {@link #branchOf} asks. */
+    public static final String FALLBACK_BRANCH = "branch";
+
     public JdbcPersistenceProvider(DataSource dataSource) {
         this.dataSource = dataSource;
         init();
@@ -625,12 +648,12 @@ public final class JdbcPersistenceProvider
      *
      * <p><b>A null {@code branch} means the row predates the columns, not that it has no branch.</b> Every
      * version has one, and the column is written in the same INSERT as the blob, so null can only mean a row
-     * written by an older build. Those fall back to the blob — which is why there is no backfill and no window
-     * during which an upgraded database answers wrong. {@code history_chain} is genuinely nullable (a version
-     * written before chains existed has none), so it cannot serve as the sentinel and {@code branch} does.
+     * written by an older build. Those fall back to the blob, so there is no window during which an upgraded
+     * database answers wrong. {@code history_chain} is genuinely nullable (a version written before chains
+     * existed has none), so it cannot serve as the sentinel and {@code branch} does.
      *
-     * <p>Deliberately not read-repairing, for the reason the branch read gave: {@code reencodeOnRead} upgrades a
-     * row's format when a read decodes it, and this read does not decode it. The next full read still upgrades.
+     * <p>A row read from its columns is not touched. A row that falls back is decoded, and {@link #fromTheBlob}
+     * writes its columns from that decode, so it falls back once (Sonoteca D-1034).
      */
     @Override
     public VersionHeader headerOf(String projectId, VersionId id) {
@@ -645,30 +668,90 @@ public final class JdbcPersistenceProvider
                     throw new IllegalArgumentException("no such version: " + id + " in " + projectId);
                 }
                 String branch = rs.getString(1);
-                if (branch == null) {
-                    return headerFromBlob(projectId, id);
+                if (branch != null) {
+                    long seq = rs.getLong(2);
+                    return new VersionHeader(id, branch, (int) seq, versionId(rs.getString(3)),
+                            versionId(rs.getString(4)), rs.getString(5));
                 }
-                long seq = rs.getLong(2);
-                return new VersionHeader(id, branch, (int) seq, versionId(rs.getString(3)),
-                        versionId(rs.getString(4)), rs.getString(5));
             }
         } catch (SQLException e) {
             throw fail("headerOf", e);
         }
+        return VersionHeader.of(fromTheBlob(FALLBACK_HEADER, projectId, id));
     }
 
     /**
-     * The header of a row written before the columns existed, out of the blob.
+     * The version of a row whose columns could not answer {@code question}, decoded, with the row's null columns
+     * filled from it.
      *
-     * <p>Decodes, because the sequence and the history chain are not reachable from the blob's leading bytes:
-     * {@code writeVersion} puts the chain last, after the change package and the snapshot. That is the cost this
-     * whole change avoids, and it is the right cost to pay here — it is what every build before D-207 paid on
-     * every commit, so an un-upgraded row is no worse off than it was, and it stops as soon as the row is
-     * rewritten. {@code branchOf} below still answers from the blob's header alone, which is cheaper and is all
-     * that caller needs.
+     * <p>Decodes, because a row written before the columns existed has nowhere else to answer from: the sequence
+     * and the history chain are not reachable from the blob's leading bytes, and the digest is written after the
+     * whole snapshot. That is what every build before the columns paid on every such question.
+     *
+     * <p><b>It used to stop there, and the cost never stopped.</b> Every column's note said an old row pays "once,
+     * and stops as soon as it is rewritten", but no write ever touched these columns again: the INSERT is the only
+     * statement that sets them, and {@code reencodeOnRead} rewrites {@code data} alone. So a store upgraded across
+     * V16 answered its root's digest out of the snapshot on every question for good, and the root is the version
+     * every kept copy's lineage asks about: 1.4 s a question at 628,146 elements, four a resume (Sonoteca D-1034).
+     * Now the decode this method has to do anyway is written back, and the next question reads a column.
      */
-    private VersionHeader headerFromBlob(String projectId, VersionId id) {
-        return VersionHeader.of(version(projectId, id));
+    private Version fromTheBlob(String question, String projectId, VersionId id) {
+        blobFallbacks.get(question).increment();
+        Version version = version(projectId, id);
+        fillColumns(projectId, version);
+        return version;
+    }
+
+    /**
+     * Writes the header columns of a row an older build wrote, from {@code version}, which is that row decoded.
+     *
+     * <p>The same seven values the INSERT writes, from the same accessors of the same version, so a filled row is
+     * the row this build would have written. Only a row with a column still unwritten is touched: {@code branch}
+     * null is D-207's sentinel, {@code has_snapshot} null is V11's, and a null {@code state_digest} on a row that
+     * carries a snapshot is V16's.
+     *
+     * <p><b>Best effort, as {@link #rewriteOnRead} is.</b> The caller already has its answer from the blob, so a
+     * failed write is swallowed and the next question decodes again. It cannot write a wrong value: every one is
+     * a copy of what the blob says, the blob of a stored version does not change, and two nodes filling one row
+     * write the same bytes. An older node ignores the columns, so a rolling upgrade is unaffected.
+     *
+     * <p>Not a schema migration, though it is one in effect. Filling these columns means decoding the blob, and
+     * on an encrypting store only this provider's codec can: a {@code Migration} is handed a connection and
+     * nothing else. Filling on the first question also costs a node's boot nothing, where a pass over every old
+     * row would decode the whole history before the first request.
+     */
+    private void fillColumns(String projectId, Version version) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "UPDATE versions SET seq = ?, branch = ?, prev = ?, merged_from = ?, history_chain = ?, "
+                             + "has_snapshot = ?, state_digest = ? WHERE project = ? AND id = ? "
+                             + "AND (branch IS NULL OR has_snapshot IS NULL "
+                             + "OR (state_digest IS NULL AND has_snapshot = TRUE))")) {
+            ps.setLong(1, version.sequence());
+            ps.setString(2, version.branch());
+            ps.setString(3, version.previous() == null ? null : version.previous().value());
+            ps.setString(4, version.mergedFrom() == null ? null : version.mergedFrom().value());
+            ps.setString(5, version.historyChain());
+            ps.setBoolean(6, version.hasSnapshot());
+            ps.setString(7, version.stateDigest());
+            ps.setString(8, projectId);
+            ps.setString(9, version.id().value());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            // best effort -- the answer came from the blob, and an unfilled row only asks the blob again
+        }
+    }
+
+    /**
+     * How many questions about one field each fell back to the blob since this provider was built, by question:
+     * {@link #FALLBACK_HEADER}, {@link #FALLBACK_STATE_DIGEST}, {@link #FALLBACK_HAS_SNAPSHOT} and
+     * {@link #FALLBACK_BRANCH}. A rising count is old rows being asked about; since the first question fills a
+     * row, it should rise once per old row and stop, and one that keeps rising is a fill that is not landing.
+     */
+    public Map<String, Long> blobFallbacks() {
+        Map<String, Long> out = new java.util.TreeMap<>();
+        blobFallbacks.forEach((question, count) -> out.put(question, count.sum()));
+        return out;
     }
 
     /**
@@ -691,7 +774,13 @@ public final class JdbcPersistenceProvider
                     throw new IllegalArgumentException("no such version: " + id + " in " + projectId);
                 }
                 String branch = rs.getString(1);
-                return branch != null ? branch : codec.branchOf(projectId, blobOf(projectId, id));
+                if (branch != null) {
+                    return branch;
+                }
+                // The header sniff, not a decode, so there is nothing whole to fill the row from: counted, and
+                // the row is filled by the first question that does decode it.
+                blobFallbacks.get(FALLBACK_BRANCH).increment();
+                return codec.branchOf(projectId, blobOf(projectId, id));
             }
         } catch (SQLException e) {
             throw fail("branchOf", e);
@@ -713,9 +802,8 @@ public final class JdbcPersistenceProvider
      * then skipped, resolving from an ancestor and replaying further than it needed to. Still correct, still
      * slower, and only the no-longer-lazy path would show it.
      *
-     * <p>Deliberately not read-repairing, and deliberately no backfill, for the reason {@code headerOf} gives.
-     * An un-upgraded row pays exactly what every build before this paid, once, and stops as soon as it is
-     * rewritten.
+     * <p>A row with the column null is decoded once, and {@link #fromTheBlob} fills its columns from that decode
+     * (Sonoteca D-1034). Before that, it paid the decode on every question, for good.
      */
     @Override
     public boolean carriesSnapshot(String projectId, VersionId id) {
@@ -729,14 +817,14 @@ public final class JdbcPersistenceProvider
                     throw new IllegalArgumentException("no such version: " + id + " in " + projectId);
                 }
                 boolean stored = rs.getBoolean(1);
-                if (rs.wasNull()) {
-                    return version(projectId, id).hasSnapshot(); // written before the column existed
+                if (!rs.wasNull()) {
+                    return stored;
                 }
-                return stored;
             }
         } catch (SQLException e) {
             throw fail("carriesSnapshot", e);
         }
+        return fromTheBlob(FALLBACK_HAS_SNAPSHOT, projectId, id).hasSnapshot(); // written before the column
     }
 
     /**
@@ -747,10 +835,12 @@ public final class JdbcPersistenceProvider
      *   <li>{@code has_snapshot} false: no snapshot, so no digest, and this build wrote that down;
      *   <li>{@code state_digest} present: the digest, copied from the version in the INSERT that wrote the blob;
      *   <li>anything else is a row written before one of the columns existed, or a snapshot that genuinely has
-     *       no digest (one restored from a blob older than digests), and the blob answers. That costs what every
-     *       read cost before this, once per such row and question, and never gives a different answer.
+     *       no digest (one restored from a blob older than digests), and the blob answers. That costs a decode,
+     *       and never gives a different answer.
      * </ul>
-     * Not read-repairing: like {@link #headerOf}, this read declines to decode, so it has nothing to write back.
+     * A row that falls back has its columns filled from that decode by {@link #fromTheBlob}, so the next question
+     * reads the column (Sonoteca D-1034). A snapshot with no digest still falls back each time: its column stays
+     * null because the blob's answer is null.
      */
     @Override
     public String stateDigestOf(String projectId, VersionId id) {
@@ -772,11 +862,11 @@ public final class JdbcPersistenceProvider
                 if (digest != null) {
                     return digest;
                 }
-                return version(projectId, id).stateDigest();
             }
         } catch (SQLException e) {
             throw fail("stateDigestOf", e);
         }
+        return fromTheBlob(FALLBACK_STATE_DIGEST, projectId, id).stateDigest();
     }
 
     @Override

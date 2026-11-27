@@ -53,6 +53,7 @@ public final class PerformanceMetrics {
     private final LongAccumulator softConflictViolations = new LongAccumulator((prev, next) -> next, -1);
 
     private volatile Supplier<ConformanceAuditSource> conformanceAudit; // optional (§14.1, ADR 0019 slice 5)
+    private volatile Supplier<? extends java.util.Map<String, ? extends Number>> blobFallbacks;
     private volatile Supplier<CacheStatsSource> snapshotCache; // optional (spec §12, §13.3.1)
     private volatile ReuseDistanceProfiler reuseProfiler;      // optional cache diagnostic (spec §13.3.1)
 
@@ -170,6 +171,15 @@ public final class PerformanceMetrics {
      */
     public void trackConformanceAudit(Supplier<ConformanceAuditSource> source) { this.conformanceAudit = source; }
 
+    /**
+     * Attaches the store's count of one-field questions that fell back to the blob, by question (Sonoteca D-1034):
+     * {@code metrics.trackBlobFallbacks(jdbcProvider::blobFallbacks)}. Not attached, the family is not exported,
+     * because an in-memory store has no columns to fall back from and a zero would claim it had been measured.
+     */
+    public void trackBlobFallbacks(Supplier<? extends java.util.Map<String, ? extends Number>> source) {
+        this.blobFallbacks = source;
+    }
+
     // ---- reads ----
 
     public Histogram resolveReplayDepth() { return resolveReplayDepth; }
@@ -225,6 +235,16 @@ public final class PerformanceMetrics {
 
     /** Renders this slice onto the shared exporter (spec §13.3). */
     public void export(PrometheusExporter exporter) {
+        // Questions about one field that a row's columns could not answer, so the blob did (Sonoteca D-1034). A
+        // row an older build wrote falls back once and is then filled, so the expected shape after an upgrade is
+        // a rise that stops; one that keeps rising is old rows being asked about and never filled.
+        Supplier<? extends java.util.Map<String, ? extends Number>> fallbacks = blobFallbacks;
+        if (fallbacks != null) {
+            exporter.counter("vellum_store_blob_fallbacks_total",
+                    "One-field questions (header, state-digest, has-snapshot, branch) a stored row could not answer "
+                            + "from its columns, so the version's blob was read -- for all but branch, decoded whole",
+                    "question", fallbacks.get());
+        }
         exporter.histogram("vellum_resolve_replay_depth",
                 "Change packages replayed to materialize a version (snapshot-interval tuning)", resolveReplayDepth);
         exporter.gauge("vellum_resolve_replay_depth_peak",

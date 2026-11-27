@@ -133,10 +133,14 @@ A resume and every `update` ask the server for the stored digest of a version an
 stored with the version, and on a store migrated to V16 both are read from columns (`state_digest`,
 `history_chain`) without touching the version's blob.
 
-**Why this matters on an older server.** The blob writes the digest after the snapshot, so a store from before
-V16 decoded the whole snapshot to answer. The root always carries a snapshot, and the lineage asks about the
-root. At 628,146 elements that was 1.4 s a question, and four questions a resume. A row written before V16 still
-answers correctly, only slowly, until it is rewritten.
+**Why this matters on a store from before V16.** The blob writes the digest after the snapshot, so a row with no
+`state_digest` decodes the whole snapshot to answer. The root always carries a snapshot, and the lineage asks
+about the root. At 628,146 elements that was 1.4 s a question, and four questions a resume.
+
+**Such a row is decoded once.** The first question that falls back to the blob writes the row's columns from that
+decode, so on a store upgraded across V16 the first resume of each project is slow and the next is not.
+`vellum_store_blob_fallbacks_total{question}` counts the fallbacks. Until Sonoteca D-1034 nothing filled the
+columns, and an old root decoded on every question for good.
 
 ## 5. Rules for Vellum contributors, each from a defect this work found
 
@@ -144,6 +148,9 @@ answers correctly, only slowly, until it is rewritten.
   - `PersistenceProvider` has `headerOf`, `carriesSnapshot`, `stateDigestOf` and `branchOf` for exactly this.
   - A new field a hot path needs gets a column, written in the INSERT that writes the blob, with null meaning
     "ask the blob". A row from before the column then answers right, only slowly.
+  - **And the fallback fills the column from its decode**, or the old row is slow for good: a store's oldest
+    rows are its roots, and its roots are what every lineage asks about. Count the fallbacks on `/metrics`, so
+    an operator can see the fill land.
   - Three paths did this decode: the lineage questions, `update`, and `createBranch`'s existence check.
 - **Build a per-resource index once.** `EmfElementIds.forResource` returns the memo already attached to a
   resource. A project and its recorders each walking the whole resource for ids was a fifth of a model build.
