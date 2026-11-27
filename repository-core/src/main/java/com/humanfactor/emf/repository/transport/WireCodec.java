@@ -654,7 +654,7 @@ public final class WireCodec {
     @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — the browser uses the JSON codec
     public static void writeCheckoutBinary(String version, String branch, Project project, OutputStream raw)
             throws IOException {
-        DataOutputStream out = new DataOutputStream(new java.io.BufferedOutputStream(raw, 1 << 16));
+        DataOutputStream out = new DataOutputStream(new UnlockedBufferedOutput(raw));
         out.writeInt(CHECKOUT_MAGIC);
         writeNeutral(version, out);
         writeNeutral(branch, out);
@@ -673,7 +673,7 @@ public final class WireCodec {
     /** Reads {@link #writeCheckoutBinary}'s form, an element at a time. */
     @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — the browser uses the JSON codec
     public static BinaryCheckout readCheckoutBinary(InputStream raw) throws IOException {
-        DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(raw, 1 << 16));
+        DataInputStream in = new DataInputStream(new UnlockedBufferedInput(raw));
         if (in.readInt() != CHECKOUT_MAGIC) {
             throw new IOException("not a binary checkout");
         }
@@ -684,6 +684,121 @@ public final class WireCodec {
             project.addElement(decodeElement(readNeutral(in)));
         }
         return new BinaryCheckout(version, branch, project);
+    }
+
+    /**
+     * A read buffer without a lock, for the one thread that reads a checkout.
+     *
+     * <p>Since Java 19 {@link java.io.BufferedInputStream} takes a lock on every call, and the neutral codec makes a
+     * call for each tag, length and string: on a 628,146-element checkout the locking was most of the read. Read
+     * through this, under the same {@link DataInputStream}, the checkout took 2.9-3.7 s against 4.7-5.3, and the
+     * server's write gained alike through {@link UnlockedBufferedOutput} (Sonoteca D-1026). A checkout's stream is
+     * read by one thread from start to end, so there is nothing for the lock to protect.
+     */
+    @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — the browser uses the JSON codec
+    private static final class UnlockedBufferedInput extends InputStream {
+        private final InputStream in;
+        private final byte[] buf = new byte[1 << 16];
+        private int pos;
+        private int lim;
+
+        UnlockedBufferedInput(InputStream in) {
+            this.in = in;
+        }
+
+        private boolean fill() throws IOException {
+            int n = in.read(buf, 0, buf.length);
+            if (n <= 0) {
+                return false;
+            }
+            pos = 0;
+            lim = n;
+            return true;
+        }
+
+        @Override
+        public int read() throws IOException {
+            if (pos == lim && !fill()) {
+                return -1;
+            }
+            return buf[pos++] & 0xff;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            if (len == 0) {
+                return 0;
+            }
+            if (pos == lim) {
+                if (len >= buf.length) {
+                    return in.read(b, off, len); // a long string goes straight into its own array
+                }
+                if (!fill()) {
+                    return -1;
+                }
+            }
+            int n = Math.min(len, lim - pos);
+            System.arraycopy(buf, pos, b, off, n);
+            pos += n;
+            return n;
+        }
+
+        @Override
+        public void close() throws IOException {
+            in.close();
+        }
+    }
+
+    /** The write side of {@link UnlockedBufferedInput}, for the one thread that writes a checkout. */
+    @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — the browser uses the JSON codec
+    private static final class UnlockedBufferedOutput extends OutputStream {
+        private final OutputStream out;
+        private final byte[] buf = new byte[1 << 16];
+        private int pos;
+
+        UnlockedBufferedOutput(OutputStream out) {
+            this.out = out;
+        }
+
+        @Override
+        public void write(int b) throws IOException {
+            if (pos == buf.length) {
+                drain();
+            }
+            buf[pos++] = (byte) b;
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) throws IOException {
+            if (len > buf.length - pos) {
+                drain();
+                if (len >= buf.length) {
+                    out.write(b, off, len);
+                    return;
+                }
+            }
+            System.arraycopy(b, off, buf, pos, len);
+            pos += len;
+        }
+
+        private void drain() throws IOException {
+            if (pos > 0) {
+                out.write(buf, 0, pos);
+                pos = 0;
+            }
+        }
+
+        @Override
+        public void flush() throws IOException {
+            drain();
+            out.flush();
+        }
+
+        @Override
+        public void close() throws IOException {
+            flush();
+            out.close();
+        }
     }
 
     /** "VCK1", so a body that is not one is refused rather than misread. */
