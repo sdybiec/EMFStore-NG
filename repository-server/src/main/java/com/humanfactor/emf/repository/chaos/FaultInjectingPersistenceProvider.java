@@ -148,6 +148,13 @@ public final class FaultInjectingPersistenceProvider implements PersistenceProvi
         return delegate.headerOf(projectId, id);
     }
 
+    /** Forwarded, for {@link #headerOf}'s reason: the default would decode through this wrapper's own read. */
+    @Override
+    public String stateDigestOf(String projectId, VersionId id) {
+        maybeFail(failReads, "stateDigestOf");
+        return delegate.stateDigestOf(projectId, id);
+    }
+
     /**
      * And the snapshot-presence read, which is the one every resolve now takes once per step (ADR 0017 phase 8).
      *

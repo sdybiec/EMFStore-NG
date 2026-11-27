@@ -141,7 +141,10 @@ public final class VellumSchema {
                 // V11, ADR 0017 phase 8. Unlike the five above, `false` is a real value here, so NULL is the
                 // "written before this column" sentinel and `branch` cannot stand in for it — a row written
                 // between D-207 and phase 8 has a branch and no has_snapshot.
-                "ALTER TABLE versions ADD COLUMN IF NOT EXISTS has_snapshot BOOLEAN"));
+                "ALTER TABLE versions ADD COLUMN IF NOT EXISTS has_snapshot BOOLEAN",
+                // V16, Sonoteca D-1027: the snapshot's digest, which the blob writes after the whole project.
+                // NULL is "ask the blob", as above; has_snapshot = false is what says a version has none.
+                "ALTER TABLE versions ADD COLUMN IF NOT EXISTS state_digest VARCHAR"));
         ddl.put("branches", List.of(
                 "CREATE TABLE IF NOT EXISTS branches (project VARCHAR, name VARCHAR, head VARCHAR, "
                         + "PRIMARY KEY (project, name))"));
@@ -383,7 +386,13 @@ public final class VellumSchema {
             // it rather than a degraded one. Back-filling would be worse than leaving it null, because a
             // declaration published later is not what an existing snapshot was partitioned under.
             Migration.sql(15, "add projects.fragmenting, the half of the containment declaration that cuts",
-                    "ALTER TABLE projects ADD COLUMN IF NOT EXISTS fragmenting VARCHAR"));
+                    "ALTER TABLE projects ADD COLUMN IF NOT EXISTS fragmenting VARCHAR"),
+            // V16: versions.state_digest, so a lineage or an update can ask for a snapshot's digest without
+            // decoding the project it is the digest of (Sonoteca D-1027). Additive and nullable with V11's
+            // reading of null, "ask the blob", so no backfill and no window in which an old row answers wrong:
+            // an older node ignores the column, and a newer one writes it on every insert.
+            Migration.sql(16, "add versions.state_digest so the digest is read without decoding the snapshot",
+                    "ALTER TABLE versions ADD COLUMN IF NOT EXISTS state_digest VARCHAR"));
 
     private static Migration baselineV1() {
         List<String> stmts = new ArrayList<>();

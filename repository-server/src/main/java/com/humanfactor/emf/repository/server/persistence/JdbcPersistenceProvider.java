@@ -739,6 +739,46 @@ public final class JdbcPersistenceProvider
         }
     }
 
+    /**
+     * The digest from its column, or out of the blob for a row the column cannot speak for (Sonoteca D-1027).
+     *
+     * <p>Three answers from two columns, for the reason {@link #carriesSnapshot} has its sentinel:
+     * <ul>
+     *   <li>{@code has_snapshot} false: no snapshot, so no digest, and this build wrote that down;
+     *   <li>{@code state_digest} present: the digest, copied from the version in the INSERT that wrote the blob;
+     *   <li>anything else is a row written before one of the columns existed, or a snapshot that genuinely has
+     *       no digest (one restored from a blob older than digests), and the blob answers. That costs what every
+     *       read cost before this, once per such row and question, and never gives a different answer.
+     * </ul>
+     * Not read-repairing: like {@link #headerOf}, this read declines to decode, so it has nothing to write back.
+     */
+    @Override
+    public String stateDigestOf(String projectId, VersionId id) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT has_snapshot, state_digest FROM versions WHERE project = ? AND id = ?")) {
+            ps.setString(1, projectId);
+            ps.setString(2, id.value());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalArgumentException("no such version: " + id + " in " + projectId);
+                }
+                boolean hasSnapshot = rs.getBoolean(1);
+                boolean known = !rs.wasNull();
+                String digest = rs.getString(2);
+                if (known && !hasSnapshot) {
+                    return null;
+                }
+                if (digest != null) {
+                    return digest;
+                }
+                return version(projectId, id).stateDigest();
+            }
+        } catch (SQLException e) {
+            throw fail("stateDigestOf", e);
+        }
+    }
+
     @Override
     public List<Version> versions(String projectId) {
         List<Version> out = new ArrayList<>();
@@ -946,7 +986,7 @@ public final class JdbcPersistenceProvider
         // the same INSERT as the blob they copy, so a row cannot exist with one and not the other.
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO versions (project, id, data, seq, branch, prev, merged_from, history_chain, "
-                        + "has_snapshot) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                        + "has_snapshot, state_digest) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
             ps.setString(1, projectId);
             ps.setString(2, version.id().value());
             // The blob, encoded once into a buffer sized exactly and handed over without a copy (D-219,
@@ -1018,6 +1058,9 @@ public final class JdbcPersistenceProvider
             // here and not derived: a row with has_snapshot = false says "no snapshot, and this build wrote
             // that down", while null says "ask the blob".
             ps.setBoolean(9, version.hasSnapshot());
+            // Sonoteca D-1027. The digest is inside the snapshot's part of the blob, after every element, so
+            // this copy is what lets a lineage or an update ask for it without decoding the project.
+            ps.setString(10, version.stateDigest());
             ps.executeUpdate();
             } // the partitioning scope: closed after the write, so nothing outside this insert inherits it
         }

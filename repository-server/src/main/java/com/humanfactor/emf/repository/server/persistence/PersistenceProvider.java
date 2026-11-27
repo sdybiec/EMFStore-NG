@@ -112,6 +112,21 @@ public interface PersistenceProvider {
         return version(projectId, id).hasSnapshot();
     }
 
+    /**
+     * The state digest stored on a version, or null where none is, without decoding the version (Sonoteca
+     * D-1027).
+     *
+     * <p>Only a snapshot carries a digest, and the blob writes it after the snapshot, so reading it out of the
+     * blob decodes the whole project the version holds. The root version always holds one, and every kept copy's
+     * lineage names the root's digest: at 628,146 elements that was 1.4 s a question, asked twice a resume.
+     *
+     * <p>The default decodes, for {@link #carriesSnapshot}'s reason: a provider that does not override it is slow,
+     * not wrong. A delegating provider should forward it.
+     */
+    default String stateDigestOf(String projectId, VersionId id) {
+        return version(projectId, id).stateDigest();
+    }
+
     /** All versions of a project (unordered). */
     List<Version> versions(String projectId);
 

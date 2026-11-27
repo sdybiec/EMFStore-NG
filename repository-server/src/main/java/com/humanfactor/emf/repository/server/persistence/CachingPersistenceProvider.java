@@ -200,6 +200,21 @@ public final class CachingPersistenceProvider
         return delegate.headerOf(projectId, id);
     }
 
+    /** The digest, from the cache when the version is resident and from the store otherwise (D-1027). */
+    @Override
+    public String stateDigestOf(String projectId, VersionId id) {
+        if (cacheableProject.test(projectId)) {
+            Version cached = cache.peek(projectId, id);
+            if (cached != null) {
+                if (reuseProfiler != null) {
+                    reuseProfiler.access(key(projectId, id), -1);
+                }
+                return cached.stateDigest();
+            }
+        }
+        return delegate.stateDigestOf(projectId, id);
+    }
+
     /**
      * Whether a version carries a snapshot, from the cache when it is resident and from the store otherwise
      * (ADR 0017 phase 8).

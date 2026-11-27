@@ -973,6 +973,16 @@ public final class VersioningEngine {
         return read(projectId, () -> provider.version(projectId, versionId));
     }
 
+    /** A version's header, read-locked, without its change package or snapshot (D-207). */
+    public VersionHeader headerOf(String projectId, VersionId versionId) {
+        return read(projectId, () -> provider.headerOf(projectId, versionId));
+    }
+
+    /** The digest stored on a version, or null where none is, read-locked and without decoding it (D-1027). */
+    public String stateDigestOf(String projectId, VersionId versionId) {
+        return read(projectId, () -> provider.stateDigestOf(projectId, versionId));
+    }
+
     /**
      * The ancestry of a branch head, oldest first, <b>without any version's snapshot</b> (spec §6.3).
      *

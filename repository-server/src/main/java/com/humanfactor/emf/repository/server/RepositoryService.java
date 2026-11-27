@@ -540,10 +540,10 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     public String stateDigest(String projectId, VersionId version) {
         try (Span span = tracer.start("state-digest")) {
             span.attribute("project", projectId).attribute("version", version.value());
-            Version stored = engine.version(projectId, version);
-            if (stored != null && stored.stateDigest() != null) {
+            String stored = engine.stateDigestOf(projectId, version);
+            if (stored != null) {
                 span.attribute("source", "stored");
-                return stored.stateDigest();
+                return stored;
             }
             span.attribute("source", "computed");
             return ProjectDigest.of(engine.resolve(projectId, version));
@@ -565,8 +565,9 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
      * folding them together is how "could not check" starts arriving as "checked, and fine".
      */
     public String storedDigest(String projectId, VersionId version) {
-        Version stored = engine.version(projectId, version);
-        return stored == null ? null : stored.stateDigest();
+        // Not engine.version: that decodes the whole snapshot to reach a field the blob writes after it, and the
+        // root, which every kept copy's lineage asks about, always holds one (Sonoteca D-1027).
+        return engine.stateDigestOf(projectId, version);
     }
 
     /**
@@ -577,8 +578,8 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
      * chains, which a caller must read as "cannot verify from here", not as a mismatch.
      */
     public String historyChain(String projectId, VersionId version) {
-        Version stored = engine.version(projectId, version);
-        return stored == null ? null : stored.historyChain();
+        // The header's column (D-207), not engine.version, which decoded a snapshot for one field (D-1027).
+        return engine.headerOf(projectId, version).historyChain();
     }
 
     /**
