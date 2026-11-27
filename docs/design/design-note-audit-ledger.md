@@ -42177,3 +42177,71 @@ failing and 59 skipped (on `1034d815`; the two tests `210540ff` adds ran with th
 already use there. Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 54 ledger entries ago.
+
+## 2026-11-27 — The version codec reads without a lock, a branch point is checked by its header, and three tests read no blob
+
+The last entry left three things found and not changed. Sonoteca's user chose all three.
+
+**The codec's lock, measured first.** A JFR profile of the server during three binary checkouts of a 628,146-element
+project (Sonoteca's harness, over loopback) put self time here:
+- `ByteArrayInputStream.read`, a `synchronized` method, 19.6% of the server thread's samples;
+- `DataInputStream.readFully` above it, 12.1%.
+
+Both are under `BlobBackedProject.elementForReading`, which decodes each element out of the stored blob as the
+checkout writes it, and under the version decode.
+
+**What was built, `5789553c`:**
+- **`UnlockedByteArrayInput`, package-private in `server.codec`.** It is a slice of a byte array without the
+  monitor. It answers `read()`, `read(byte[], int, int)` and `skip` as `ByteArrayInputStream` does, with the same
+  end of slice; nothing in the codec marks, resets or asks `available`. `BinaryVersionCodec`'s seven readers and
+  `BlobBackedProject.decode` use it. The Java-serialization read of legacy blobs keeps its `ByteArrayInputStream`.
+- **The branch point, by its header.** `VersioningEngine.createBranch` decoded the branch point to see that it
+  existed. A branch point is often the root, so that was the whole project. It asks `headerOf`, which refuses an
+  absent version with the same exception.
+- **The blind spot, closed.** `VersionHeaderReadsNoProjectTest` and `TheWalkAsksAColumnTest` each gain one test
+  that asks with every blob destroyed: the header columns, `branchOf`, and `has_snapshot`.
+
+**Measured alternately**, with the server jar from before and after this commit swapped in, two runs each of four
+rounds:
+
+| | before | after |
+|---|---|---|
+| the server's `checkout-binary` response, mean | 7.89 s (6.98-8.54) | 6.52 s (5.69-8.35) |
+| `client.checkout`, mean | 9.97 s (8.82-11.87) | 8.43 s (7.40-9.36) |
+
+The ranges overlap, and this machine moved up to a tenth between runs in the last entries. So the means are the
+claim, and the claim is about a sixth.
+
+**Tests:**
+- `TheUnlockedByteSliceReadsAsByteArrayInputStreamDoesTest`, two, in `repository-server`. It runs 500 random
+  slices, often past the array's end, each through 60 random reads and skips, side by side with
+  `ByteArrayInputStream`. It also reads a slice to its end and past it.
+- `ABranchPointIsCheckedWithoutItsSnapshotTest`, two: a branch created at a root whose blob is destroyed, and an
+  absent version still refused.
+- The two destroyed-blob tests named above.
+
+**Falsified against `26ac8fbf`, each reverted with `git checkout HEAD --` and the jar reinstalled, all caught:**
+- the slice returning a signed byte;
+- the slice not clipped to the array;
+- a negative skip going back;
+- 0 instead of -1 at the end;
+- a read ignoring its offset;
+- `createBranch` decoding the branch point;
+- `headerOf` always falling back to the blob;
+- `carriesSnapshot` always falling back to the blob.
+
+The last two are the blind-spot mutants: every counted test passed them before this commit. The new destroyed-blob
+tests catch them.
+
+**What the whole module run caught.** `RebaseLoopsWaitTest` refused `5789553c`. The destroyed-blob header test
+commits in a loop and did not say why it cannot race, which a loop of commits must. `26ac8fbf` adds the
+`RETRY-POLICY` note.
+
+**Run:** `repository-server`, 1,137 tests, none failing and 23 skipped. The whole `repository-integration-tests`
+module ran on `5789553c` and failed only `RebaseLoopsWaitTest`. It ran again on `26ac8fbf`: 1,571 tests, none failing and 59 skipped.
+
+**What this cannot say.** The snapshot stream and the operation codec named two entries ago still buffer through
+locked streams, and so does `ProjectHistoryBundle`'s import. None of them was measured. PostgreSQL was not run.
+Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 55 ledger entries ago.
