@@ -17,12 +17,42 @@ import java.util.concurrent.atomic.LongAdder;
  */
 public final class RequestCounters {
 
+    /**
+     * The route of a request over an RPC binding, which has methods rather than routes: the Hessian port today.
+     * Counted under one name so that the routes still add up to {@link #requests()}.
+     */
+    public static final String RPC_ROUTE = "rpc";
+
     private final LongAdder requests = new LongAdder();
     private final LongAdder errors = new LongAdder();
     private final LongAdder rateLimited = new LongAdder();
+    private final java.util.concurrent.ConcurrentHashMap<String, LongAdder> byRoute =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
+    /** Counts one request over an RPC binding, under {@link #RPC_ROUTE}. */
     public void recordRequest() {
+        recordRequest(RPC_ROUTE);
+    }
+
+    /**
+     * Counts one request, and one against {@code route} (Sonoteca D-1034).
+     *
+     * <p>{@code route} becomes a label value, so the caller passes one of a closed set -- a path template, never
+     * the path a client sent. A label from the request itself would let any caller mint a series per request.
+     */
+    public void recordRequest(String route) {
         requests.increment();
+        byRoute.computeIfAbsent(route, r -> new LongAdder()).increment();
+    }
+
+    /**
+     * Requests by route since start, in route order. The values add up to {@link #requests()}: which of a
+     * client's routes a node is answering, where the total says only how many.
+     */
+    public java.util.Map<String, Long> requestsByRoute() {
+        java.util.Map<String, Long> out = new java.util.TreeMap<>();
+        byRoute.forEach((route, n) -> out.put(route, n.sum()));
+        return out;
     }
 
     public void recordError() {

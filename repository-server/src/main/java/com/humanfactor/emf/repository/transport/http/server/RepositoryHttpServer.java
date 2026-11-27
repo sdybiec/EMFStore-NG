@@ -768,6 +768,75 @@ public final class RepositoryHttpServer {
         }
     }
 
+    /**
+     * The routes a request is counted against, as {@code deploy/api/openapi.yaml} writes their paths (Sonoteca
+     * D-1034). Every path the contract documents except the three this edge answers uncounted: {@code /metrics},
+     * {@code /healthz} and {@code /readyz}. {@code CountedRoutesAreTheContractsTest} holds this to the contract.
+     *
+     * <p>Closed, because the route becomes a Prometheus label. Anything else a caller sends is {@link #OTHER_ROUTE}:
+     * a label built from the path would give every caller a series per request it could invent.
+     */
+    static final java.util.Set<String> COUNTED_ROUTES = java.util.Set.of(
+            "/login",
+            "/logout",
+            "/stream-tickets",
+            "/projects",
+            "/metamodels",
+            "/projects/{projectId}/share",
+            "/projects/{projectId}/checkout",
+            "/projects/{projectId}/checkout-partition",
+            "/projects/{projectId}/declaration",
+            "/projects/{projectId}/checkoutVersion",
+            "/projects/{projectId}/checkout-stream",
+            "/projects/{projectId}/checkout-binary",
+            "/projects/{projectId}/checkoutVersion-stream",
+            "/projects/{projectId}/head",
+            "/projects/{projectId}/metamodel",
+            "/projects/{projectId}/commit",
+            "/projects/{projectId}/commit-stream",
+            "/projects/{projectId}/changes",
+            "/projects/{projectId}/update",
+            "/projects/{projectId}/history",
+            "/projects/{projectId}/stateDigest",
+            "/projects/{projectId}/historyChain",
+            "/projects/{projectId}/canonicalForm",
+            "/projects/{projectId}/branches",
+            "/projects/{projectId}/events",
+            "/projects/{projectId}/delete",
+            "/projects/{projectId}/contentType",
+            "/projects/{projectId}/metamodelContent",
+            "/projects/{projectId}/conformanceSchema",
+            "/projects/{projectId}/validate",
+            "/projects/{projectId}/exportHistory",
+            "/projects/{projectId}/importHistory",
+            "/projects/{projectId}/exportHistoryBinary",
+            "/projects/{projectId}/importHistoryBinary",
+            "/projects/{projectId}/acl",
+            "/projects/{projectId}/tags",
+            "/projects/{projectId}/lock",
+            "/projects/{projectId}/renewlock",
+            "/projects/{projectId}/unlock",
+            "/blobs",
+            "/blobs/{hash}");
+
+    /** The route of a request whose path is none of {@link #COUNTED_ROUTES}: a typo, a probe, an older client. */
+    static final String OTHER_ROUTE = "other";
+
+    /** The {@link #COUNTED_ROUTES} template {@code path} matches, or {@link #OTHER_ROUTE}. */
+    static String routeOf(String[] path) {
+        String template;
+        if (path.length == 1) {
+            template = "/" + path[0];
+        } else if (path.length == 2 && path[0].equals("blobs")) {
+            template = "/blobs/{hash}";
+        } else if (path.length == 3 && path[0].equals("projects")) {
+            template = "/projects/{projectId}/" + path[2];
+        } else {
+            return OTHER_ROUTE;
+        }
+        return COUNTED_ROUTES.contains(template) ? template : OTHER_ROUTE;
+    }
+
     private void dispatch0(ServerExchange exchange) throws IOException {
         try {
             // Cross-origin (SPA) support — applied before anything else so preflight and CORS headers cover every
@@ -802,7 +871,7 @@ public final class RepositoryHttpServer {
                 }
             }
 
-            counters.recordRequest();
+            counters.recordRequest(routeOf(path));
             if (rateLimiter != null && !rateLimiter.tryAcquire(rateLimitKey(exchange))) {
                 counters.recordRateLimited();
                 exchange.setResponseHeader("Retry-After",
@@ -995,6 +1064,13 @@ public final class RepositoryHttpServer {
     private String renderMetrics() {
         PrometheusExporter exporter = new PrometheusExporter()
                 .counter("vellum_http_requests_total", "HTTP requests handled", counters.requests())
+                // Which routes, where the total says how many (Sonoteca D-1034): a client on the JSON checkout or
+                // export route reads here as that route, which no span says, because a span names the service
+                // operation and both routes call the same one. Adds up to the total above.
+                .counter("vellum_http_route_requests_total",
+                        "HTTP requests handled, by the route's path as the API contract writes it; rpc for the "
+                                + "Hessian port and other for a path the contract does not have",
+                        "route", counters.requestsByRoute())
                 .counter("vellum_http_errors_total", "HTTP requests answered with an error status", counters.errors())
                 .counter("vellum_http_rate_limited_total", "HTTP requests rejected by the rate limiter",
                         counters.rateLimited())

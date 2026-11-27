@@ -2010,8 +2010,11 @@ public final class com.humanfactor.emf.repository.protocol.RateLimiter {
   public synchronized boolean tryAcquire(java.lang.String);
 }
 public final class com.humanfactor.emf.repository.protocol.RequestCounters {
+  public static final java.lang.String RPC_ROUTE;
   public com.humanfactor.emf.repository.protocol.RequestCounters();
   public void recordRequest();
+  public void recordRequest(java.lang.String);
+  public java.util.Map<java.lang.String, java.lang.Long> requestsByRoute();
   public void recordError();
   public void recordRateLimited();
   public long requests();
