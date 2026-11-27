@@ -213,9 +213,19 @@ The brief wants per-element history too. No first-class API today, so two tiers:
 ## 9. Open a historical version (read-only) — implemented
 
 The History Browser's *Open Version (Read-Only)* (`OpenVersionHandler`, emf bundle) → `checkoutVersion(project, id)`
-→ a read-only `Project` opened in the reflective editor's **read-only mode** (`ReflectiveModelEditorInput` carrying a
-`version`; `ReflectiveModelEditor.initHistorical` maps the snapshot with **no editing domain and no change recorder**,
-so nothing it shows flows back to the workspace or server). The project id is the browser's bound project; the
+→ a read-only `Project`, fetched off the display thread, opened in **the editor a live open of the model would
+use** (`ModelEditorOpener.openHistorical`), so history looks the way editing does:
+- **a generated editor**, when a live open would choose one that can record. The snapshot is handed to it under the
+  version's `vellum:` URI (`HistoricalModels`; the factory refuses such a URI with nothing handed over, rather than
+  fetch on the display thread), with no recorder. It is marked read-only in the editor's editing domain, which EMF's
+  `Set`/`Add`/`Remove`/`Move`/`Replace` commands and property sheet honour, and watched for a change made past the
+  domain. The tab reads *model @ version (read-only)*. An editor with no EMF editing domain holding the snapshot is
+  closed, and the reflective editor opens instead;
+- **otherwise the reflective editor's read-only mode**, as before (`ReflectiveModelEditorInput` carrying a `version`;
+  `ReflectiveModelEditor.initHistorical` maps the snapshot with **no editing domain and no change recorder**).
+
+Either way nothing it shows flows back to the workspace or server. Until 2026-11-27 every version opened in the
+reflective editor, because the generated editor could load only the live, recorded model. The project id is the browser's bound project; the
 metamodel URI is prompted (prefilled from the M2 registry), and a historical version opens **beside** the live editor
 (the input's `version` makes it value-distinct). `hasSnapshot` picks the materialized-snapshot fast path server-side;
 otherwise the server folds the log. Streaming (`checkoutVersionStream`) stays available for very large versions.

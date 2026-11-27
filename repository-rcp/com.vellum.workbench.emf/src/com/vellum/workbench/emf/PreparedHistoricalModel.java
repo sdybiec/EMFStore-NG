@@ -22,5 +22,5 @@ import org.eclipse.emf.ecore.xmi.XMIResource;
  * @param version   the version it is a snapshot of (guarded for the same reason, and the identity that matters here)
  * @param resource  the EMF resource built from the snapshot's domain, ready to show read-only
  */
-record PreparedHistoricalModel(String projectId, VersionId version, XMIResource resource) {
+public record PreparedHistoricalModel(String projectId, VersionId version, XMIResource resource) {
 }

@@ -27,7 +27,9 @@ import org.eclipse.ui.handlers.HandlerUtil;
 /**
  * Opens the version selected in the History Browser as a <b>read-only</b> model (M7; drill-down
  * {@code vellum-rcp-history-browser.md} §9): the server materializes the point-in-time {@code Project} via
- * {@code checkoutVersion}, and the reflective editor shows it with no change recorder — a viewer over history. The
+ * {@code checkoutVersion}, and an editor shows it with no change recorder — a viewer over history. The editor is the
+ * one a live open of the model would use, marked read-only, or else the reflective editor
+ * ({@link ModelEditorOpener#openHistorical}). The
  * project id comes from the browser's bound project; the metamodel namespace URI is resolved from the id persisted
  * with the project at share time (ADR 0008 phase 4) — so a project shared with a recorded, registered metamodel
  * opens straight to history with no prompt. The prompt survives only as a fallback for a legacy project that records
@@ -73,10 +75,10 @@ public final class OpenVersionHandler extends AbstractHandler {
         }
         // Already open? Activate it and FETCH NOTHING. The editor input excludes the snapshot from identity, so
         // openEditor would activate this same editor and never call init — which would make the round trip below
-        // pure waste. The live Open Model path has this trait too; here it is cheap to avoid, so it is avoided.
-        ReflectiveModelEditorInput identity =
-                new ReflectiveModelEditorInput(project.projectId(), project.projectId(), nsUri, version);
-        IEditorPart alreadyOpen = page.findEditor(identity);
+        // pure waste. The live Open Model path has this trait too; here it is cheap to avoid, so it is avoided. Either
+        // kind of editor may hold it, since a version opens in the editor a live open would use.
+        IEditorPart alreadyOpen = ModelEditorOpener.findHistorical(
+                page, project.projectId(), project.projectId(), nsUri, version);
         if (alreadyOpen != null) {
             page.activate(alreadyOpen);
             return null;
@@ -103,10 +105,9 @@ public final class OpenVersionHandler extends AbstractHandler {
         }
 
         try {
-            // A historical version is read-only, so it always opens in the reflective editor (no change recorder) —
-            // never the live-recording generated editor shell that content-type selection would otherwise pick.
-            opener.openReflective(page, new ReflectiveModelEditorInput(
-                    project.projectId(), project.projectId(), nsUri, version, prepared));
+            // Read-only, in the editor a live open of the model would use, or the reflective one (openHistorical):
+            // the snapshot is handed over, recorded nowhere, and marked read-only in the editor's editing domain.
+            opener.openHistorical(page, project.projectId(), project.projectId(), nsUri, prepared);
         } catch (PartInitException failed) {
             MessageDialog.openError(shell, "Open Version",
                     "Could not open " + project.projectId() + " @ " + version.value() + ".\n\n" + failed.getMessage());

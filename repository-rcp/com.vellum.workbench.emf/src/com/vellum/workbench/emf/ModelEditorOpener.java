@@ -5,8 +5,10 @@ import com.humanfactor.emf.repository.clientkit.editor.EditorSelection;
 import com.humanfactor.emf.repository.clientkit.editor.ModelEditorSelector;
 import com.humanfactor.emf.repository.clientkit.mapping.ContentType;
 import com.humanfactor.emf.repository.clientkit.repo.WorkspaceActions;
+import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.logging.PlatformLog;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -21,9 +23,11 @@ import org.eclipse.core.runtime.content.IContentType;
 import org.eclipse.core.runtime.content.IContentTypeManager;
 import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.ui.URIEditorInput;
+import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.impl.EPackageImpl;
 import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.domain.EditingDomain;
 import org.eclipse.emf.edit.domain.IEditingDomainProvider;
 import org.eclipse.ui.IEditorPart;
@@ -192,11 +196,88 @@ public final class ModelEditorOpener {
     }
 
     /**
-     * Open a specific model input in the reflective editor, bypassing content-type selection. Used for opens that
-     * must <em>not</em> route to a registered generated editor: a read-only historical version (a
-     * {@link ReflectiveModelEditorInput} bound to a {@code VersionId}) needs the reflective editor's read-only,
-     * recorder-free path — the generated editor shell (§4.2) always materializes a <em>live</em>, change-recorded
-     * model, which is wrong for a point-in-time viewer.
+     * Opens a past version, read-only: in the editor a live open of the same model would use, when that is a
+     * purpose-built editor that can record and an EMF editing domain can be marked read-only; otherwise in the
+     * reflective editor, as before. {@code prepared} is the snapshot, fetched off the display thread.
+     *
+     * <h2>Why the live open's editor, and only that</h2>
+     * The point is that history looks the way editing does. A model whose live opens fall back to the reflective
+     * editor, because no editor is found or the one found cannot record, gets the reflective editor for history too.
+     * A stock EMF editor could show history, which needs no recorder, but then history would look different from
+     * editing for exactly the metamodels where the two already differ.
+     *
+     * <h2>What makes it read-only</h2>
+     * The snapshot is handed to the editor under its version's {@code vellum:} URI ({@link HistoricalModels}), never
+     * recorded, never lent from the live model, and marked read-only in the editor's
+     * {@link AdapterFactoryEditingDomain}, which EMF's {@code Set}, {@code Add}, {@code Remove}, {@code Move} and
+     * {@code Replace} commands and its property sheet consult. It is also watched for a change made past the domain. An editor without such a domain, or one
+     * that did not load the snapshot it was offered, is closed and the reflective editor opens instead.
+     */
+    public IEditorPart openHistorical(IWorkbenchPage page, String projectId, String modelName, String nsUri,
+            PreparedHistoricalModel prepared) throws PartInitException {
+        ReflectiveModelEditorInput reflective =
+                new ReflectiveModelEditorInput(projectId, modelName, nsUri, prepared.version(), prepared);
+        EditorSelection selection = choose(nsUri, null).selection();
+        if (selection.isReflective() || CANNOT_RECORD.contains(selection.editorId())) {
+            return openReflective(page, reflective);
+        }
+        URI uri = VellumModelUri.of(projectId, modelName, nsUri, prepared.version());
+        URIEditorInput input = new URIEditorInput(uri, historicalName(modelName, prepared.version()));
+        IEditorPart open = page.findEditor(input);
+        if (open != null) {
+            page.activate(open);
+            return open;
+        }
+        HistoricalModels.offer(uri, prepared.resource());
+        IEditorPart editor;
+        try {
+            editor = page.openEditor(input, selection.editorId());
+        } finally {
+            HistoricalModels.withdraw(uri); // taken by the factory if the editor loaded it; withdrawn if it did not
+        }
+        if (!(editor instanceof IEditingDomainProvider provider)
+                || !(provider.getEditingDomain() instanceof AdapterFactoryEditingDomain domain)
+                || !domain.getResourceSet().getResources().contains(prepared.resource())) {
+            page.closeEditor(editor, false);
+            LOG.warn(historicalName(modelName, prepared.version()) + " opened in the reflective editor, because "
+                    + selection.editorId() + " has no EMF editing domain holding the version, so it could not be"
+                    + " made read-only.");
+            return openReflective(page, reflective);
+        }
+        if (domain.getResourceToReadOnlyMap() == null) {
+            domain.setResourceToReadOnlyMap(new HashMap<>());
+        }
+        domain.getResourceToReadOnlyMap().put(prepared.resource(), Boolean.TRUE);
+        HistoricalModels.watch(prepared.resource(), selection.editorId());
+        if (editor.getEditorSite() != null) {
+            editor.getEditorSite().getActionBars().getStatusLineManager().setMessage(
+                    historicalName(modelName, prepared.version()) + ": a past version, which cannot be edited.");
+        }
+        return editor;
+    }
+
+    /**
+     * The editor already showing {@code version} of the model, in either kind of editor, or {@code null}. Asked
+     * before the version is fetched, so an open version costs no round trip.
+     */
+    public static IEditorPart findHistorical(IWorkbenchPage page, String projectId, String modelName, String nsUri,
+            VersionId version) {
+        IEditorPart reflective = page.findEditor(new ReflectiveModelEditorInput(projectId, modelName, nsUri, version));
+        return reflective != null ? reflective : page.findEditor(
+                new URIEditorInput(VellumModelUri.of(projectId, modelName, nsUri, version)));
+    }
+
+    /** A past version's tab: the model, the version, and that it is read-only. */
+    static String historicalName(String modelName, VersionId version) {
+        return modelName + " @ " + version.value() + " (read-only)";
+    }
+
+    /**
+     * Open a specific model input in the reflective editor, bypassing content-type selection: a live model, or a
+     * read-only past version (a {@link ReflectiveModelEditorInput} bound to a {@code VersionId}), which then opens
+     * with no editing domain and no recorder. A past version reaches here from {@link #openHistorical} when no editor a
+     * live open would use can show it. Until 2026-11-27 every past version came here, because the generated editor
+     * shell (§4.2) could only load the live, recorded model.
      */
     public IEditorPart openReflective(IWorkbenchPage page, ReflectiveModelEditorInput input) throws PartInitException {
         String refused = input.isReadOnly() ? null

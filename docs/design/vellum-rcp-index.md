@@ -282,7 +282,8 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   `NotificationChangeRecorder` so every EMF edit becomes a recorded operation on the `ProjectSpace` — feeding the same
   pending change set the M5 Commit dialog sends. The same editor also serves a **read-only historical mode** (M7 §9):
   when its input carries a `version`, it materializes the `checkoutVersion` snapshot with no editing domain and no
-  recorder — a viewer over history that opens beside the live editor. A live editor also implements the
+  recorder — a viewer over history that opens beside the live editor. A version opens there when a live open of the
+  model would not use a generated editor; otherwise that generated editor shows it, read-only (§9). A live editor also implements the
   `WorkspaceViewEditor` seam so the realtime `AutoUpdateService` can **re-materialize it** after a remote commit
   advances its (shared) `ProjectSpace`; an editor with uncommitted local edits is left untouched. The metamodel is
   resolved through a `MetamodelResolver` seam backed
