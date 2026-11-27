@@ -219,7 +219,7 @@ jobs:
         # self-disabling suite is run by a step that sets its variable: it cannot expand a pattern, and said so
         # by reporting its own scan as the suspect. So the list is explicit, and a third class forgotten here is
         # caught by InvocationInventoryTest's count reconciliation against the verification map.
-        run: mvn -B -ntp -Ppostgres-it -pl repository-server -am -Dtest=PostgresStoreIntegrationTest,PostgresPartitionedReadIntegrationTest,PostgresCachedPartitionedReadIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test
+        run: mvn -B -ntp -Ppostgres-it -pl repository-server -am -Dtest=PostgresStoreIntegrationTest,PostgresPartitionedReadIntegrationTest,PostgresCachedPartitionedReadIntegrationTest,PostgresVersionsStoreTest -Dsurefire.failIfNoSpecifiedTests=false test
 
   # The replay tool's skip rule decides what NOT to run, so a bug in it is silent by construction: it can only
   # cause a row to be skipped that should have been replayed, and the report then reads "skipped" rather than
