@@ -140,6 +140,22 @@ class TheLargeModelSampleResumesTest {
     }
 
     @Test
+    void aCopyResumeRefusesIsReportedAsTheCheckoutItBecameWithTheReason() throws Exception {
+        LargeModelSample.close(kept, LargeModelSample.open(workspace, kept, PROJECT, metamodel).project());
+        // A record from before lineages were kept: the copy is there, and resume will not trust it.
+        Path record = dir.resolve("kept").resolve(PROJECT + ".version");
+        String version = java.nio.file.Files.readAllLines(record, StandardCharsets.UTF_8).get(0);
+        java.nio.file.Files.writeString(record, version + "\n", StandardCharsets.UTF_8);
+
+        Opened opened = LargeModelSample.open(workspace, kept, PROJECT, metamodel);
+
+        assertFalse(opened.resumed(), "a refused copy is a checkout, and the sample must not call it a resume");
+        assertTrue(opened.checkedOutBecause().orElse("").contains("history"), opened.toString());
+        assertEquals(ELEMENTS, objectsIn(opened.project()));
+        opened.project().close();
+    }
+
+    @Test
     void aCloseWithWorkNeverPushedKeepsNothingAndSaysSo() {
         Opened opened = LargeModelSample.open(workspace, kept, PROJECT, metamodel);
         opened.project().edit(res -> {
