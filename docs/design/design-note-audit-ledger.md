@@ -42912,6 +42912,31 @@ test ran it against PostgreSQL.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 67 ledger entries ago.
 
+## 2026-11-27 — The full sweep and the torture tiers on `a060d4f1`, with the codegen job
+
+`a060d4f1` is the commit that gave `repository-rcp/emf-codegen` its job in `rcp-resolve`. It carries everything this
+session added to editor selection: the report, the namespace lookup, the editors declared by extension, the fallback
+from an editor that cannot record, and the content-type requirement. It also carries the other session's binary
+history export and large-model sample. A sync before the run found the remote at the same commit, so nothing was
+merged. The reactor, the engine bundle and the server dist were rebuilt first, and `staleArtifacts([])` printed `[]`.
+Postgres was down again (stale pid file) and was started; it was checked again before the torture tiers.
+- **The sweep: all 56 pass** (logs `/tmp/vellum-tiers-nslXf6`), with 0 skipped, so the Postgres tier ran. The
+  integration module ran **1593** tests, 0 failures, 60 skipped. This is the first sweep with the codegen tier in it.
+  `MultiServerRootsLiveTest` passed in both workbench runs, its second green run since its wait was made to name both
+  roots; that still does not explain the stray root.
+- **The torture tiers: BUILD SUCCESS in 15:31, 1593 tests, 0 failures, 42 skipped.** The delta is 18, the
+  gate-annotation count (18 in 7 files). The seven gated classes ran their 44 tests, none failing.
+  `TortureContentionTest` took 208.6 s and `HttpTortureTest` 173.9 s. The 42 against the 41 of earlier runs is the
+  other session's bench-gated `LargeModelOpenBenchmarkTest`, which this flag does not open; the delta is what counts.
+
+**What it did not cover.** While this ran, the other session pushed `7a396515` to `9013148b`: an old row's columns
+filled by the first question that decodes it, and requests counted by route (`JdbcPersistenceProvider`,
+`VellumSchema`, `RepositoryHttpServer`, `RequestCounters` and more). This branch merged them before this entry was
+written, and neither run above tested them; the merge ran the docs pass and the integration module, and their own
+entry records their runs. Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 68 ledger entries ago.
+
 ## 2026-11-27 — The old-row fill and the column reads, on a real PostgreSQL
 
 The previous entry ended "nothing here ran on PostgreSQL". Sonoteca's user chose to close that before anything
@@ -42953,4 +42978,4 @@ stale 22.
 **What this cannot say.** Nothing here ran on Windows. PostgreSQL ran locally, not in CI's `postgres:16`
 service. CI will run it on its next push.
 
-**Windows is green** — last green `5d391eea` (single reactor; read as tested), 68 ledger entries ago.
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 69 ledger entries ago.
