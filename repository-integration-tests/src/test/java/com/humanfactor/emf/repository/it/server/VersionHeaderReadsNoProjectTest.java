@@ -143,6 +143,8 @@ class VersionHeaderReadsNoProjectTest {
             RepositoryService service = new RepositoryService(provider);
             String project = "unreadable";
             service.share(project, bookProject(), LOG);
+            // RETRY-POLICY: not a retry loop. One thread, one service, three sequential commits onto the head
+            // each has just read, so nothing contends and a refusal would be a failure, not a race to retry.
             for (int i = 0; i < 3; i++) {
                 service.commit(project, Branch.DEFAULT, service.headOf(project, Branch.DEFAULT),
                         setTitle("t" + i), LOG, "author");
