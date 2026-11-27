@@ -23,8 +23,6 @@ import com.humanfactor.emf.repository.operation.ReparentOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import com.humanfactor.emf.repository.api.LockToken;
 
-import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -122,7 +120,9 @@ public final class WireCodec {
     public static void writeProjectStream(Project project, OutputStream rawOut) throws IOException {
         List<ModelElementId> ids = new ArrayList<>();
         project.elementIds().forEach(ids::add); // ids only — cheap; gives a stable count and iteration order
-        DataOutputStream out = new DataOutputStream(new BufferedOutputStream(rawOut));
+        // The checkout's unlocked buffer: under the JDK's, the lock was 47% of writing a 628,146-element project
+        // (Sonoteca D-1029). The stream is written by one thread from start to end.
+        DataOutputStream out = new DataOutputStream(new UnlockedBufferedOutput(rawOut));
         out.writeInt(SNAPSHOT_MAGIC);
         out.writeInt(SNAPSHOT_VERSION);
         out.writeInt(ids.size());
@@ -143,7 +143,8 @@ public final class WireCodec {
      */
     @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — the browser uses the JSON codec, not the binary/stream variants
     public static Project readProjectStream(InputStream rawIn) throws IOException {
-        DataInputStream in = new DataInputStream(new BufferedInputStream(rawIn));
+        // Unlocked for writeProjectStream's reason; the lock was a fifth of reading the same project (D-1029).
+        DataInputStream in = new DataInputStream(new UnlockedBufferedInput(rawIn));
         int magic = in.readInt();
         if (magic != SNAPSHOT_MAGIC) {
             throw new IOException("not a Vellum project snapshot stream (magic 0x" + Integer.toHexString(magic) + ")");
