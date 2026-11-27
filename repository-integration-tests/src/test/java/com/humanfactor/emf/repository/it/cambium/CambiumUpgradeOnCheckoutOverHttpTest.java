@@ -205,7 +205,7 @@ class CambiumUpgradeOnCheckoutOverHttpTest {
         assertSame(state, WorkspaceActions.upgradeOnCheckout(alice, "lib", state));
         assertFalse(upgrades.get() > 0);
         assertTrue(WorkspaceActions.editorContentTypeIds(version("1")).isEmpty(),
-                "Cambium models are EMF models: the family offers no editor ids and leaves the XMI probe to route");
+                "Cambium models are EMF models: the family offers no editor ids and leaves the namespace to route");
     }
 
     private Project stateAtV1() {

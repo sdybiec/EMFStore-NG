@@ -201,11 +201,18 @@ ModelEditorSelector.select(contentTypeIds  // model's content types, most-specif
   *not registered*, so it never masks the reflective fallback and the reflective editor is never mistaken for a
   content-type editor. Pass a custom set to the selector to tune it for the workbench's registered editors.
 - **Binding (`repository-rcp/com.vellum.workbench.emf`):** the purpose-built-vs-fallback decision lives in the
-  (headless-tested) selector; the binding just reports which editor a content type declares. Two subtleties both
+  (headless-tested) selector; the binding just reports which editor a content type declares. The first two subtleties
   stem from a Vellum model having **no file on disk**:
-  - *Detection is by content, not file name.* `ModelEditorOpener` feeds a minimal XMI probe carrying the metamodel
-    namespace to `findContentTypesFor(probe, null)`, so a generated content type's namespace describer recognizes
-    the model even though its name has no metamodel-specific extension. Pinned by `ContentTypeSelectionTest`.
+  - *Detection is by namespace, not file name.* `ModelEditorOpener.namespaceContentTypes` takes the content types
+    whose describer declares the model's nsURI (a `namespace` parameter, or a `namespacePattern` that matches it, as
+    EMF's generated `RootXMLContentHandlerImpl$Describer` declarations have), then each one's base types, nearest
+    first. An unknown or dynamic namespace matches nothing, so its model opens in the reflective editor.
+    Until 2026-11-27 this was a probe: a minimal XMI document in the namespace handed to
+    `findContentTypesFor(probe, null)`. With no file name the platform returns every content type it cannot rule
+    out, which for an undeclared namespace was nearly all of them, the sample's `extendedLibrary` among them; as the
+    only one bound to a purpose-built editor it won, so a dynamic metamodel's model was routed to the Extended
+    Library editor. The probe looked right only where a matching type existed to sort first. The report below found
+    it on its first run. Pinned by `TheEditorChoiceSaysWhyTest`.
   - *Editor resolution reads the `contentTypeBinding` from the extension registry* — **not**
     `IEditorRegistry.getDefaultEditor(name, contentType)`. That API resolves primarily by file name and, for our
     extensionless synthetic name, collapses to the universal `org.eclipse.ui.DefaultTextEditor` (which would open a
@@ -214,6 +221,18 @@ ModelEditorSelector.select(contentTypeIds  // model's content types, most-specif
     for a content-type-only binding. A metamodel with no generated editor yields only the platform text editor's
     binding (a fallback-set id), so the reflective editor is used — never a text editor. Pinned end-to-end by
     `GeneratedEditorOpenTest`, which opens through the real selection path.
+  - *An editor declared by file extension is not found.* EMF's editor template writes a `contentTypeBinding` only
+    when the genmodel names a content type, and `extensions="…"` on the `<editor>` otherwise; only the first is
+    read here, so a generated editor of the second kind loses to the reflective editor.
+- **The choice is reported, never silent.** Each open writes one line to the platform log (the Error Log view):
+  the editor chosen, every content type tried with where it came from (the schema's family, a declaration of the
+  namespace, or a base type of one) and what it was bound to, and — when the reflective editor wins for a metamodel
+  with a generated `EPackage` — the sentence above about file-extension bindings, since that is the likeliest
+  reason. It is written once per
+  metamodel and decision in a session, so the second model of a metamodel adds nothing and a changed choice is
+  written again. The reflective editor renders the generated item providers (§3.1), so the two editors look alike
+  and this line is the way to tell which one opened and why. Worded by `EditorChoiceReport`, from lookups recorded
+  as the selector makes them; pinned by `TheEditorChoiceSaysWhyTest`.
 
 ### 4.2 Generated editor shell — the `vellum:` URI seam
 

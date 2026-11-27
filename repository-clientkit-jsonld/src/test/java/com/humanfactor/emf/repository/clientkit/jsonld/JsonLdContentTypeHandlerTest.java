@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
  * <p>Three things here are decisions rather than mechanics, and each is asserted because the alternative is plausible:
  * a plain {@code @context} publishes <em>nothing</em> and is still resolvable; a Rubric fetched under the wrong key is
  * <em>refused</em> rather than installed; and the editor content types this family offers are the payoff of routing by
- * schema identity, which exists because a JSON-LD document has nothing an XMI probe can recognize.
+ * schema identity, which exists because a JSON-LD document has no namespace an EMF content type declares.
  */
 class JsonLdContentTypeHandlerTest {
 

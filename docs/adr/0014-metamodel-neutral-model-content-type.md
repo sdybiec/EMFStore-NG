@@ -284,8 +284,12 @@ other, since answering with it is indistinguishable from never having declared a
      that owns the schema *contribute* ids to the front of the most-specific-first list `ModelEditorSelector` already
      consumes — the one direction the naming rule above permits (editor derived from schema, never the reverse).
      `OpenModelHandler` reads the node's `CONTENT_TYPE` stamp and passes it; EMF's handler contributes nothing,
-     because the synthetic-XMI probe already routes an EMF model correctly, and that non-change is asserted against
-     the live platform registry rather than argued (`SchemaDerivedEditorRoutingTest`).
+     because the content types declared for an EMF model's namespace already route it, and that non-change is
+     asserted against the live platform registry rather than argued (`SchemaDerivedEditorRoutingTest`). Until
+     2026-11-27 this sentence said a synthetic-XMI probe routed it "correctly"; the probe also returned content types
+     it could not rule out, and in the workbench, which ships the sample editor, routed every dynamic metamodel's
+     model to the Extended Library editor. Selection now
+     reads which content types declare the namespace (`vellum-rcp-emf-onboarding.md` §4.1).
      **What is still true of the original hedge:** this pays off with a non-EMF editor family in play, and no such
      editor ships. The mechanism is proven end to end against a registered content type; the JSON editor that would
      make it matter to a user is an editor, not a seam, and is not built here.
