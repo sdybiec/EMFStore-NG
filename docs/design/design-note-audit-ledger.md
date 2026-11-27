@@ -42522,3 +42522,64 @@ Log. The other session's `de95c851` to `a76b86e1` (`KeptCopies`, the large-model
 these runs and are not in them; the merge ran the docs pass and the integration module. Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 60 ledger entries ago.
+
+## 2026-11-27 — An editor declared by file extension is found through its bundle, if it can record
+
+**The question.** Option 2 of the earlier answer, asked for: find the editors EMF generates when a genmodel names no
+content type. EMF 2.43's `editor/plugin.xmljet` writes `extensions="…"` on the `<editor>` in that case and no
+`contentTypeBinding`, and selection read only the second, so such an editor always lost to the reflective editor. A
+file extension says nothing about a namespace, and a Vellum model has no file, so the link has to come from somewhere
+else. It comes from the bundle the editor lives in.
+
+**What was built, `cf7610c3`.** `ExtensionBoundEditors` is consulted only when no content type found an editor, so it
+cannot change a content-type choice. An editor declared by extension is linked to the namespace when its **own bundle**
+registers the namespace's generated package or item providers (all tiers in one plug-in), or when it **requires the
+bundle** that registers the namespace's item providers (EMF's default model, edit and editor plug-ins; the editor
+requires its edit plug-in). Requirements are read from the OSGi wiring, required bundles and imported packages alike.
+A bundle that merely registers a package does not link at one remove, because every editor's bundle requires
+`org.eclipse.emf.ecore`, which registers Ecore's, and every editor declared by extension would become an Ecore editor.
+
+**One decision the request did not make, taken here and said plainly.** A live model is edited through
+`VellumCommandStack`, and an editor that builds any other stack is refused when it opens
+(`UnsupportedCommandStackException`), which fails the open. An editor found by extension is most often a stock EMF
+editor. Taking it unconditionally would turn a model that opens today, in the reflective editor, into an error. So a
+candidate is taken only when its bundle is wired to the bundle that provides `VellumCommandStack`, which the Vellum
+editor templates add to the editor's `Require-Bundle`. One that is not is listed in the report as passed over, and
+why. Falling back from a refused editor at open, for content-type editors as well, is option 5, and is not done here.
+
+**Choosing.** The nearer link wins. A tie goes to the editor whose extensions include the package's name in lower
+case, the default a genmodel derives. A tie still unbroken chooses none, since registry order is not a preference.
+The report lists every candidate weighed, its extensions, its link and its verdict. When nothing is linked it says
+that. The hint for a generated metamodel that still opens reflectively now says how either kind of editor is found,
+and when one can be taken.
+
+**Tests.** `ExtensionBoundEditorsTest`, nine. Three run against the platform, with a fixture the workbench test bundle
+contributes in a new `plugin.xml`: a namespace, `urn:vellum:test:declared-by-extension`, registered through
+`generated_package` by a hand-written `EPackageImpl` subclass and declared by no content type, and an editor for it
+declared only by `extensions="byextension"`. That editor's class is the sample's; it is never opened. The three tests:
+- the fixture is found through its own bundle and can record, since the test bundle imports `clientkit.emf`;
+- `choose` opens that namespace in it, and the report reads as expected to the word;
+- the fixture is not an Ecore candidate, though its bundle requires `org.eclipse.emf.ecore`.
+
+Six fix the rules over given candidates: the nearer link wins, the conventional extension breaks a tie, an unbroken
+tie chooses none, an editor that cannot record is passed over even when nearer, editors that cannot record alone
+choose none, and a generic or reflective id is never chosen. `TheEditorChoiceSaysWhyTest` follows the new wording.
+
+**Falsified against `cf7610c3`**, three injections in one build, reverted from `HEAD`:
+- dropping the record gate from `choose` failed the two cannot-record tests;
+- letting a package's bundle link at one remove failed the Ecore test;
+- making record detection always false failed both fixture tests.
+
+Those were exactly the five tests predicted; the other four passed.
+
+**Run.** On `cf7610c3`, the `rcp-resolve` workflow passed 5 of 5 (`/tmp/vellum-tiers-g74mh7`). Both workbench suite
+runs had `ExtensionBoundEditorsTest` at 9 and `TheEditorChoiceSaysWhyTest` at 8, none failing. The docs pass ran 122.
+The rest of the sweep was not run: this changes only the workbench and the onboarding note, which nothing else reads.
+
+**What this cannot say.** The link is a heuristic over bundle layout. An editor that reaches its edit plug-in only by
+re-export, or whose plug-ins are split some other way, is not linked, and nothing measured how common either is. No
+real third-party editor declared by extension was tried; the fixture stands in for one, and only for the
+one-plug-in layout. The required-bundle link is held only by a test over given candidates. Nothing here was run in
+the product by hand. Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 61 ledger entries ago.
