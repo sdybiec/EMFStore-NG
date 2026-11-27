@@ -198,6 +198,26 @@ class TheWalkAsksAColumnTest {
         }
 
         /**
+         * And it answers with every blob destroyed, which is what reading no blob means (Sonoteca D-1028).
+         *
+         * <p>The counting provider these tests use sees calls made on the provider, and a provider falling back
+         * to its blob calls its own {@code version()}, which no proxy sees. So a column that quietly fell back on
+         * every row would pass the counted tests above; it cannot pass this one.
+         */
+        @Test
+        void answers_with_every_blob_unreadable() throws SQLException {
+            Fixture f = seeded();
+            List<Version> all = f.provider.versions(f.project);
+            try (Connection c = f.dataSource.getConnection(); Statement s = c.createStatement()) {
+                s.executeUpdate("UPDATE versions SET data = X'00'");
+            }
+            for (Version version : all) {
+                assertEquals(version.hasSnapshot(), f.provider.carriesSnapshot(f.project, version.id()),
+                        "has_snapshot of " + version.id() + " from the column alone");
+            }
+        }
+
+        /**
          * And a row written before the column existed answers from its blob.
          *
          * <p>Simulated the way D-207's own test simulates it: by nulling the column on rows this build wrote,

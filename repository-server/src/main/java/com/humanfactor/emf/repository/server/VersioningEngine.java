@@ -686,7 +686,9 @@ public final class VersioningEngine {
     /** Creates a new branch whose head starts at an existing version (the branch point). */
     public Branch createBranch(String projectId, VersionId fromVersion, String newBranchName) {
         return write(projectId, () -> {
-            provider.version(projectId, fromVersion); // validate
+            // That it exists, which headerOf refuses as version() does, without decoding the snapshot a branch
+            // point may carry (Sonoteca D-1028).
+            provider.headerOf(projectId, fromVersion);
             if (provider.branch(projectId, newBranchName) != null) {
                 throw AlreadyExistsException.branch(projectId, newBranchName);
             }

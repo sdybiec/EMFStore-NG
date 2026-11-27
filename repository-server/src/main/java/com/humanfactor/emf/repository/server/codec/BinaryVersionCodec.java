@@ -319,7 +319,7 @@ public final class BinaryVersionCodec implements VersionCodec {
         }
         int format = data[2] & 0xFF;
         int bodyEnd = bodyEnd(data, format);           // validates + strips any CRC32 trailer
-        Counting counting = new Counting(new ByteArrayInputStream(data, 3, bodyEnd - 3));
+        Counting counting = new Counting(new UnlockedByteArrayInput(data, 3, bodyEnd - 3));
         Collector collector = new Collector(counting);
         Version walked;
         try (DataInputStream in = new DataInputStream(counting)) {
@@ -356,7 +356,7 @@ public final class BinaryVersionCodec implements VersionCodec {
         // FORMAT_1 and FORMAT_2 share a body layout and differ only in framing; FORMAT_3 adds one trailing field
         // inside the snapshot. So the reader takes the format rather than the body being assumed uniform — the
         // shape the original comment here prescribed for exactly this change.
-        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data, 3, bodyEnd - 3))) {
+        try (DataInputStream in = new DataInputStream(new UnlockedByteArrayInput(data, 3, bodyEnd - 3))) {
             return readVersion(in, format);
         } catch (IOException e) {
             throw new PersistenceException("decode version (binary)", e);
@@ -405,7 +405,7 @@ public final class BinaryVersionCodec implements VersionCodec {
             throw new PersistenceException("unknown binary version format: " + format, null);
         }
         try (DataInputStream in = new DataInputStream(
-                new ByteArrayInputStream(data, 3, data.length - 3))) {
+                new UnlockedByteArrayInput(data, 3, data.length - 3))) {
             readStr(in);              // the id, which this caller does not want
             return readStr(in);
         } catch (IOException truncatedHeader) {
@@ -455,7 +455,7 @@ public final class BinaryVersionCodec implements VersionCodec {
         }
         int format = data[2] & 0xFF;
         int end = bodyEnd(data, format);
-        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data, 3, end - 3))) {
+        try (DataInputStream in = new DataInputStream(new UnlockedByteArrayInput(data, 3, end - 3))) {
             return readVersion(in, format, DROPPING, true);
         } catch (IOException e) {
             throw new PersistenceException("read version metadata (binary)", e);
@@ -514,7 +514,7 @@ public final class BinaryVersionCodec implements VersionCodec {
         }
         int format = data[2] & 0xFF;
         int end = bodyEnd(data, format);
-        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data, 3, end - 3))) {
+        try (DataInputStream in = new DataInputStream(new UnlockedByteArrayInput(data, 3, end - 3))) {
             readStr(in);                      // id
             readStr(in);                      // branch
             in.readInt();                     // sequence
@@ -585,7 +585,7 @@ public final class BinaryVersionCodec implements VersionCodec {
         }
         int format = data[2] & 0xFF;
         int end = bodyEnd(data, format);
-        Counting counting = new Counting(new ByteArrayInputStream(data, 3, end - 3));
+        Counting counting = new Counting(new UnlockedByteArrayInput(data, 3, end - 3));
         Collector collector = new Collector(counting);
         try (DataInputStream in = new DataInputStream(counting)) {
             readVersion(in, format, collector);
@@ -628,7 +628,7 @@ public final class BinaryVersionCodec implements VersionCodec {
         }
         int format = data[2] & 0xFF;
         int end = bodyEnd(data, format);
-        Counting counting = new Counting(new ByteArrayInputStream(data, 3, end - 3));
+        Counting counting = new Counting(new UnlockedByteArrayInput(data, 3, end - 3));
         Collector collector = new Collector(counting);
         try (DataInputStream in = new DataInputStream(counting)) {
             readVersion(in, format, collector, false, CurrentWork.current());

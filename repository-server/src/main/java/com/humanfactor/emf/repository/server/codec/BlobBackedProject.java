@@ -5,7 +5,6 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.persistence.PersistenceException;
 
-import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -242,7 +241,7 @@ public final class BlobBackedProject implements Project, ByteBackedProject {
 
     private ModelElement decode(int offset, int length) {
         try (DataInputStream in =
-                new DataInputStream(new ByteArrayInputStream(base.blob(), offset, length))) {
+                new DataInputStream(new UnlockedByteArrayInput(base.blob(), offset, length))) {
             return BinaryVersionCodec.readElementAt(in);
         } catch (IOException e) {
             throw new PersistenceException("read element at " + offset + " (" + length + " bytes)", e);

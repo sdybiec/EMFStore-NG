@@ -129,6 +129,35 @@ class VersionHeaderReadsNoProjectTest {
             assertNull(provider.headerOf(project, second).mergedFrom(), "and is not a merge either");
         }
 
+        /**
+         * And answers with every blob destroyed, which is what reading no blob means (Sonoteca D-1028).
+         *
+         * <p>The counting provider below sees calls made on the provider, and a provider falling back to its blob
+         * calls its own {@code version()}, which no proxy sees. A header that fell back on every row would pass
+         * the commit-path test; it cannot pass this one.
+         */
+        @Test
+        void answers_with_every_blob_unreadable() throws SQLException {
+            DataSource ds = freshDatabase();
+            JdbcPersistenceProvider provider = new JdbcPersistenceProvider(ds);
+            RepositoryService service = new RepositoryService(provider);
+            String project = "unreadable";
+            service.share(project, bookProject(), LOG);
+            for (int i = 0; i < 3; i++) {
+                service.commit(project, Branch.DEFAULT, service.headOf(project, Branch.DEFAULT),
+                        setTitle("t" + i), LOG, "author");
+            }
+            List<Version> all = provider.versions(project);
+            try (Connection c = ds.getConnection(); Statement s = c.createStatement()) {
+                s.executeUpdate("UPDATE versions SET data = X'00'");
+            }
+            for (Version version : all) {
+                assertEquals(VersionHeader.of(version), provider.headerOf(project, version.id()),
+                        "the header of " + version.id() + " from the columns alone");
+                assertEquals(version.branch(), provider.branchOf(project, version.id()), "and its branch");
+            }
+        }
+
         /** An absent version is an absent version either way, which is what the merge path's check relies on. */
         @Test
         void and_an_absent_version_is_refused_rather_than_invented() {
