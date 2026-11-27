@@ -225,7 +225,9 @@ ModelEditorSelector.select(contentTypeIds  // model's content types, most-specif
 - **An editor declared by file extension is found through its bundle.** EMF's editor template writes a
   `contentTypeBinding` only when the genmodel names a content type, and `extensions="…"` on the `<editor>`
   otherwise. A file extension says nothing about a namespace, and until 2026-11-27 such an editor always lost to the
-  reflective editor. `ExtensionBoundEditors` is consulted when no content type found an editor, and links one to the
+  reflective editor. With the Vellum switch on, generation now refuses a package that names no content type
+  (`ContentTypeRequirement`; the guide's §1), so an editor generated with the Vellum templates is always found by
+  content type, and this axis remains for editors generated some other way. `ExtensionBoundEditors` is consulted when no content type found an editor, and links one to the
   namespace by where it lives: its **own bundle** registers the namespace's generated package or item providers (all
   tiers in one plug-in), or it **requires the bundle** that registers the namespace's item providers (EMF's default
   model / edit / editor layout). Only item providers count at one remove, since every editor requires

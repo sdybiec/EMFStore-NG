@@ -42742,6 +42742,106 @@ counter would do.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 64 ledger entries ago.
 
+## 2026-11-27 — The Vellum templates refuse a package with no content type, and a command gives one
+
+**The question.** Options 1 and 3 of the answer on content types, asked for together. The workbench finds a Vellum
+editor through the content type whose describer declares the model's namespace. EMF 2.43's model template writes that
+content type, with `<parameter name="namespace" value="nsURI"/>`, only when a genPackage has a
+`contentTypeIdentifier`, and its editor template binds the editor to it only then. Without one, the editor is declared
+by `extensions=`. A content-type id equal to the nsURI was considered and not done: the lookup reads the describer's
+parameter, not the id, and an id full of `/` and `:` that changes with every nsURI version buys nothing.
+
+**Option 1, `6220c9b6`.** With the Vellum switch on, generation refuses every package of the genmodel's own, nested
+ones included, that has a concrete class and a namespace and names no content type. `ContentTypeRequirement` holds the
+rule. It is enforced twice, in the same words:
+- **`vellum/switch.jetinc`** throws it for the template directory, in the IDE and through Cambium's plugin, where no
+  Java of this module runs. A template is reached only at the editor tier, so the model and edit tiers have been
+  written by then. EMF's model templates offer no include point, and overriding `Header.xmljetinc`, which every tier
+  includes and users customise, was not worth it.
+- **`VellumGenModelGeneratorAdapter.doPreGenerate`** throws it for the precompiled route, so no tier is written.
+
+The first version *returned* an `ERROR` diagnostic there, and the test caught it writing everything anyway. EMF's
+`Generator.canContinue`, disassembled, stops after pre-generate only on `CANCEL`. A `CANCEL` was no better: Cambium's
+`GenerationEngine` fails a build only on severity exactly `ERROR`, so it would read as a silent success. Thrown, it
+stops the generator at once. Cambium's engine passes it through unwrapped, which Maven reports as a failed execution.
+
+**Option 3.** `ContentTypeIdentifiers`, run through `exec:java`, gives each such package its qualified Java package
+name (the sample: `org.eclipse.emf.examples.extlibrary`). An EMF load-and-save was tried first, on the sample, and
+was not byte-identical: EMF writes attributes in model order, and the sample's `dynamicTemplates` and
+`templateDirectory` were added by hand at the end of the tag. So EMF decides what each package needs, and the file is
+edited as text, the attribute inserted before `ecorePackage=` where EMF writes it. Package tags are matched to
+packages in pre-order, and a count mismatch refuses. The edited text is loaded again before the file is written. The
+pom sets `exec.cleanupDaemonThreads=false`, because EMF's reference-queue thread otherwise prints an
+`InterruptedException` at the end of every run.
+
+**Tests**, in `repository-rcp/emf-codegen`, now 22:
+- `AGenmodelWithoutAContentTypeIsRefusedTest`, five. Three routes refuse: plain EMF with the factory, writing nothing;
+  Cambium's plugin with the factory, writing no tier of three; and the template directory. The template's text is
+  compared with `ContentTypeRequirement.refusal`. With the switch off nothing is refused, and EMF still declares by
+  extension. The sample is not refused.
+- `ContentTypeIdentifiersTest`, four. The output equals the sample byte for byte, but for the identifier's value. A
+  genmodel needing nothing is not written, timestamp included. A dry run writes nothing. A stray tag is refused and
+  leaves the file alone.
+- `RegeneratingTheSampleChangesNothingTest` and `TheCompiledTemplatesAreFreshTest` pass: the template change emits
+  nothing when the rule holds, and the committed precompiled templates were regenerated from it.
+
+The first draft spelled the guide's path out in the expected message. `DocReadingTestsAreTaggedTest` refused it,
+reasonably, since it cannot tell a quoted path from a read, so the expected text now comes from `refusal` itself.
+
+**Falsified against `5abdb73c`**, the same change before that test fix, one injection per run, reverted from `HEAD`:
+- no throw in `switch.jetinc` failed the template-directory test;
+- no throw in `doPreGenerate` failed both "nothing written" tests, since the compiled templates still refuse, but
+  late;
+- inserting the attribute at the tag's end failed the byte-equality test.
+
+**Run.** The module passed 22 of 22. The docs pass ran 122. Only the workbench's own sample genmodel carries the switch,
+and it names its content type, so nothing else in the tree is refused. The SDK sample's genmodel has no switch.
+
+**What this cannot say. `repository-rcp/emf-codegen` is in no reactor and no CI tier.** Its pom says it is standalone,
+and nothing in `.github/workflows` runs it, so these 22 tests, `TheCompiledTemplatesAreFreshTest` and
+`RegeneratingTheSampleChangesNothingTest` among them, run only by hand. This container also had to resolve the module's
+dependencies online before it could run at all. Adding a tier would change what the gate checks, so it is raised
+rather than done. Separately: the template-directory refusal leaves the model and edit tiers written, as above. The
+IDE route was not run; it shares the template with the Maven one. Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 65 ledger entries ago.
+
+## 2026-11-27 — The codegen module gets a CI job, and a count-based wait in a workbench test waits by name
+
+**The question.** The last entry raised that `repository-rcp/emf-codegen` is in no reactor and no workflow, so its
+tests ran only by hand. Those tests include the two that keep the Vellum templates, their committed precompiled
+classes and the sample bundles in step. The user asked for a CI step.
+
+**What was built.**
+- **The job.** `rcp-resolve` gains a `codegen` job: JDK 21, then `mvn -B -e -ntp -f repository-rcp/emf-codegen/pom.xml
+  test`. It is a job of its own, beside `tycho-resolve` rather than a step behind it, because it needs no install, no
+  Tycho and no display, and its failure should be its own red. The vendored Cambium plugin resolves from
+  `third-party/m2` through the root `.mvn/maven.config` tail, which Maven finds by searching up from the module's pom.
+- **The count.** `ci-tiers.mjs` classifies the step as a Maven tier unaided, `test` being one of its goals, and
+  `--list` now says 56. CLAUDE.md's paragraph moved both halves, headline and "treat the", as it asks, and
+  `verification-map.md` has a row for the tier with no count in it.
+
+**The workbench run with live models off failed once, on a test this change does not touch.**
+`MultiServerRootsLiveTest.theViewShowsOneRootPerConnectedServer` failed at 0.4 s with *"a root for server B"*. No
+workbench code had changed since the last green run of both modes. Three runs of the class alone, in the same mode,
+passed in 1.6-2.0 s. Reading the test found a race whatever the cause: it waited for `getAllItems().length >= 2` and
+then asserted two particular roots by name. In the failing run two roots were there and one was not B's. The other
+tests that save a server remove it again, so which root it was is **not known**.
+
+The wait now names both roots, the condition that is asserted. A root that never appears still fails, with the same
+message, so nothing the test checks is weakened. The next `rcp-resolve` run passed 6 of 6, with that test passing in
+both modes. One pass does not show the race is gone, and the stray root is unexplained.
+
+**Run.** `rcp-resolve` through the runner: the first run failed only the test above, and the new tier passed, 22 tests
+in 13.8 s. After the wait, 6 of 6 passed (`/tmp/vellum-tiers-jBCFkK`). The docs pass ran 122. The rest of the sweep
+was not run: the workflow change adds one tier to one workflow, and the other five workflows' lists are unchanged.
+
+**What this cannot say.** The job has not run on GitHub's runners. `rcp-resolve` runs on pull requests and manual
+dispatch only, and none has run since. A fresh runner resolves the module's EMF jars from Maven Central, which this
+container needed too, so the first CI run pays that download. Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 66 ledger entries ago.
+
 ## 2026-11-27 — An old row's columns are filled by the first question that decodes it; requests are counted by route
 
 Sonoteca's user chose a per-route request counter and a schema-version metric, so that the large-model rows of
@@ -42810,4 +42910,4 @@ all ten caught.
 **What this cannot say.** Nothing here ran on Windows or on PostgreSQL. The fill's `UPDATE` is plain SQL, but no
 test ran it against PostgreSQL.
 
-**Windows is green** — last green `5d391eea` (single reactor; read as tested), 65 ledger entries ago.
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 67 ledger entries ago.

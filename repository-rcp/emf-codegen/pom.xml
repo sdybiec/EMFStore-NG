@@ -57,6 +57,9 @@
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- For `exec:java` of com.vellum.codegen.ContentTypeIdentifiers (docs/vellum-generated-editor-guide.md): EMF leaves a
+         daemon thread polling a reference queue, which exec:java would otherwise interrupt and print a stack for. -->
+    <exec.cleanupDaemonThreads>false</exec.cleanupDaemonThreads>
     <!-- Inputs / outputs, overridable on the command line. -->
     <extlib.genmodel>${project.basedir}/../org.eclipse.emf.examples.library/model/extlibrary.genmodel</extlib.genmodel>
     <extlib.model.src>${project.basedir}/../org.eclipse.emf.examples.library/src</extlib.model.src>

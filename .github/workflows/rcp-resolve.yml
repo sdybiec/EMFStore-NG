@@ -54,6 +54,33 @@ jobs:
       - name: Split-package / manifest-hygiene lint
         run: python3 repository-rcp/tools/check-split-packages.py
 
+  # The EMF code generator for the workbench's sample bundles and for anyone's Vellum-aware editor:
+  # repository-rcp/emf-codegen, the Vellum editor templates, their precompiled classes and the generator adapter
+  # factory. Standalone by design (no parent, in no reactor), and until this job in no workflow either, so its tests ran
+  # only when someone ran them by hand. They are what keep three things true that nothing else checks:
+  #   - the committed precompiled templates are what the templates compile to (TheCompiledTemplatesAreFreshTest);
+  #   - regenerating the sample bundles through the plugin changes no Java file
+  #     (RegeneratingTheSampleChangesNothingTest), so a template change cannot drift from the editor it generates;
+  #   - a switched-on genmodel without a content type is refused on every route
+  #     (AGenmodelWithoutAContentTypeIsRefusedTest), so a Vellum editor is always found by namespace.
+  # A job of its own: it needs JDK 21 and Maven Central, plus the Cambium plugin from third-party/m2, which the root
+  # .mvn/maven.config adds as a local-repository tail and Maven finds by searching up from the module's pom.
+  # It needs no install, no Tycho and no display, so it runs beside the Tycho job, and its failure is a red job of its
+  # own rather than one more step behind a resolve.
+  codegen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Codegen module tests (templates, precompiled classes, sample regeneration, content types)
+        run: mvn -B -e -ntp -f repository-rcp/emf-codegen/pom.xml test
+
   # Expensive: skipped on push (run it locally during iteration), runs on PR and manual dispatch.
   tycho-resolve:
     needs: manifest-lint
