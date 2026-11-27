@@ -42741,3 +42741,67 @@ counter would do.
 **What this cannot say.** Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 64 ledger entries ago.
+
+## 2026-11-27 — The Vellum templates refuse a package with no content type, and a command gives one
+
+**The question.** Options 1 and 3 of the answer on content types, asked for together. The workbench finds a Vellum
+editor through the content type whose describer declares the model's namespace. EMF 2.43's model template writes that
+content type, with `<parameter name="namespace" value="nsURI"/>`, only when a genPackage has a
+`contentTypeIdentifier`, and its editor template binds the editor to it only then. Without one, the editor is declared
+by `extensions=`. A content-type id equal to the nsURI was considered and not done: the lookup reads the describer's
+parameter, not the id, and an id full of `/` and `:` that changes with every nsURI version buys nothing.
+
+**Option 1, `6220c9b6`.** With the Vellum switch on, generation refuses every package of the genmodel's own, nested
+ones included, that has a concrete class and a namespace and names no content type. `ContentTypeRequirement` holds the
+rule. It is enforced twice, in the same words:
+- **`vellum/switch.jetinc`** throws it for the template directory, in the IDE and through Cambium's plugin, where no
+  Java of this module runs. A template is reached only at the editor tier, so the model and edit tiers have been
+  written by then. EMF's model templates offer no include point, and overriding `Header.xmljetinc`, which every tier
+  includes and users customise, was not worth it.
+- **`VellumGenModelGeneratorAdapter.doPreGenerate`** throws it for the precompiled route, so no tier is written.
+
+The first version *returned* an `ERROR` diagnostic there, and the test caught it writing everything anyway. EMF's
+`Generator.canContinue`, disassembled, stops after pre-generate only on `CANCEL`. A `CANCEL` was no better: Cambium's
+`GenerationEngine` fails a build only on severity exactly `ERROR`, so it would read as a silent success. Thrown, it
+stops the generator at once. Cambium's engine passes it through unwrapped, which Maven reports as a failed execution.
+
+**Option 3.** `ContentTypeIdentifiers`, run through `exec:java`, gives each such package its qualified Java package
+name (the sample: `org.eclipse.emf.examples.extlibrary`). An EMF load-and-save was tried first, on the sample, and
+was not byte-identical: EMF writes attributes in model order, and the sample's `dynamicTemplates` and
+`templateDirectory` were added by hand at the end of the tag. So EMF decides what each package needs, and the file is
+edited as text, the attribute inserted before `ecorePackage=` where EMF writes it. Package tags are matched to
+packages in pre-order, and a count mismatch refuses. The edited text is loaded again before the file is written. The
+pom sets `exec.cleanupDaemonThreads=false`, because EMF's reference-queue thread otherwise prints an
+`InterruptedException` at the end of every run.
+
+**Tests**, in `repository-rcp/emf-codegen`, now 22:
+- `AGenmodelWithoutAContentTypeIsRefusedTest`, five. Three routes refuse: plain EMF with the factory, writing nothing;
+  Cambium's plugin with the factory, writing no tier of three; and the template directory. The template's text is
+  compared with `ContentTypeRequirement.refusal`. With the switch off nothing is refused, and EMF still declares by
+  extension. The sample is not refused.
+- `ContentTypeIdentifiersTest`, four. The output equals the sample byte for byte, but for the identifier's value. A
+  genmodel needing nothing is not written, timestamp included. A dry run writes nothing. A stray tag is refused and
+  leaves the file alone.
+- `RegeneratingTheSampleChangesNothingTest` and `TheCompiledTemplatesAreFreshTest` pass: the template change emits
+  nothing when the rule holds, and the committed precompiled templates were regenerated from it.
+
+The first draft spelled the guide's path out in the expected message. `DocReadingTestsAreTaggedTest` refused it,
+reasonably, since it cannot tell a quoted path from a read, so the expected text now comes from `refusal` itself.
+
+**Falsified against `5abdb73c`**, the same change before that test fix, one injection per run, reverted from `HEAD`:
+- no throw in `switch.jetinc` failed the template-directory test;
+- no throw in `doPreGenerate` failed both "nothing written" tests, since the compiled templates still refuse, but
+  late;
+- inserting the attribute at the tag's end failed the byte-equality test.
+
+**Run.** The module passed 22 of 22. The docs pass ran 122. Only the workbench's own sample genmodel carries the switch,
+and it names its content type, so nothing else in the tree is refused. The SDK sample's genmodel has no switch.
+
+**What this cannot say. `repository-rcp/emf-codegen` is in no reactor and no CI tier.** Its pom says it is standalone,
+and nothing in `.github/workflows` runs it, so these 22 tests, `TheCompiledTemplatesAreFreshTest` and
+`RegeneratingTheSampleChangesNothingTest` among them, run only by hand. This container also had to resolve the module's
+dependencies online before it could run at all. Adding a tier would change what the gate checks, so it is raised
+rather than done. Separately: the template-directory refusal leaves the model and edit tiers written, as above. The
+IDE route was not run; it shares the template with the Maven one. Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 65 ledger entries ago.
