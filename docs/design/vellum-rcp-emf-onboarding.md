@@ -231,14 +231,23 @@ ModelEditorSelector.select(contentTypeIds  // model's content types, most-specif
   model / edit / editor layout). Only item providers count at one remove, since every editor requires
   `org.eclipse.emf.ecore`, which registers Ecore's package. The rules:
   - *Only an editor that can record.* A live model is edited through `VellumCommandStack`, and an editor that builds
-    another stack is refused when it opens, which fails the open. A stock EMF editor is the usual find, so taking it
-    would turn a reflective open into an error. A candidate is taken only when its bundle is wired to the bundle that
-    provides `VellumCommandStack`, which the Vellum editor templates require; otherwise it is reported and passed over.
+    another stack is refused when it opens and replaced by the reflective editor (below). A stock EMF editor is the
+    usual find, so taking it would open and close it for nothing. A candidate is taken only when its bundle is wired to
+    the bundle that provides `VellumCommandStack`, which the Vellum editor templates require; otherwise it is reported
+    and passed over, and the model goes straight to the reflective editor.
   - *One or none.* The nearer link wins. A tie goes to the editor whose extensions include the package's name in lower
     case, EMF's default. A tie still unbroken chooses none, and the report names every candidate.
 
   Pinned by `ExtensionBoundEditorsTest`, against a fixture in the workbench test bundle: a namespace no content type
   declares and an editor for it declared only by extension.
+- **An editor that cannot record is replaced, not fatal.** Whatever chose it, an editor whose editing domain is not
+  built on `VellumCommandStack` is refused the live model when it opens (`UnsupportedCommandStackException`), because
+  the change package it would record is wrong in ways nothing can detect. Until 2026-11-27 the open failed there, with
+  the refusal as an error, so a model whose only registered editor was a stock EMF editor could not be opened at all.
+  Now `ModelEditorOpener.openIn` closes the refused editor, takes the live model back from it, and opens the
+  reflective editor, with the reason on the status line and, the first time, in the Error Log. The editor is not
+  tried again that session, so later opens go straight to the reflective editor. Pinned by
+  `ARefusedEditorOpensTheReflectiveEditorTest`, with a test-bundle editor built on a plain `BasicCommandStack`.
 - **The choice is reported, never silent.** Each open writes one line to the platform log (the Error Log view):
   the editor chosen, every content type tried with where it came from (the schema's family, a declaration of the
   namespace, or a base type of one) and what it was bound to; when the content types found nothing, every editor

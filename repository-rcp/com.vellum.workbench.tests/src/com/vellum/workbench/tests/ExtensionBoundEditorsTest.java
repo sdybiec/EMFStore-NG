@@ -93,9 +93,9 @@ public class ExtensionBoundEditorsTest {
     }
 
     /**
-     * A stock EMF editor builds its own command stack and is refused when it opens on a live model, which fails the
-     * open. Taking one here would turn a model that opened in the reflective editor into an error, so it is passed
-     * over, and a recording editor linked less closely is still taken.
+     * A stock EMF editor builds its own command stack and is refused when it opens on a live model, which closes it
+     * and opens the reflective editor in its place. Taking one here would show that open and close for nothing, so it
+     * is passed over, and a recording editor linked less closely is still taken.
      */
     @Test
     public void anEditorThatCannotRecordIsPassedOverEvenWhenNearer() {

@@ -14,7 +14,7 @@ The Vellum Workbench opens a metamodel's generated EMF editor on a `vellum:` URI
 §4.2) and does most of the work from outside it:
 - the global `vellum:` resource factory loads the live model;
 - `ModelEditorOpener` binds the editor's command stack to the recorder, and refuses an editor whose stack cannot
-  record correctly;
+  record correctly, opening the model in the reflective editor instead;
 - `keepClean` marks the stack saved after every command;
 - `LiveModels` keeps one kind of editor on a model at a time;
 - presence works through the selection service and `IViewerProvider`;
