@@ -42741,3 +42741,73 @@ counter would do.
 **What this cannot say.** Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 64 ledger entries ago.
+
+## 2026-11-27 — An old row's columns are filled by the first question that decodes it; requests are counted by route
+
+Sonoteca's user chose a per-route request counter and a schema-version metric, so that the large-model rows of
+the performance router could name signals an operator has. Designing the second found that no schema version can
+tell the case it was for, and why.
+
+**What was found.** No write ever set the header columns (D-207), `has_snapshot` (V11) or `state_digest` (V16) of
+a row an older build wrote.
+- The INSERT is the only statement that sets them, and `reencodeOnRead` rewrites `data` alone.
+- The notes on `headerOf`, `carriesSnapshot` and both migrations said such a row pays the decode "once, and stops
+  as soon as it is rewritten". Nothing rewrote one.
+- So on a store upgraded across V16 the root's digest came out of the snapshot on every question, for good. The
+  root is what every kept copy's lineage asks about. D-1027's gain reached new stores only, and every Sonoteca
+  library made before it is an old store.
+- A schema-version gauge would read 16 throughout. The router's own branch for this said "a one-time cost per old
+  row", which was false.
+
+**`7a396515`, the fill.** `headerOf`, `stateDigestOf` and `carriesSnapshot` fall back to the blob as before, and
+now write the row's null columns from the version they decoded: the seven values the INSERT writes, from the same
+accessors. Only a row with a column still unwritten is touched. It is best effort, as `rewriteOnRead` is.
+- **Not a V17 migration**, which is what the user was offered. A `Migration` gets a connection and nothing else,
+  and decoding needs the provider's codec, which may encrypt. Filling on the first question also costs a boot
+  nothing.
+- **`vellum_store_blob_fallbacks_total{question}`**, from a JDBC store only, seeded at zero for `header`,
+  `state-digest`, `has-snapshot` and `branch`. `branchOf` sniffs the blob's leading bytes, so it counts and fills
+  nothing. After an upgrade the counter should rise once per old row and stop.
+- **Measured** with `LargeModelOpenBenchmarkTest`, which gains the phase: 628,146 elements, the root's columns
+  nulled each round, medians of three. The first ask took 518 ms and the second 47 ms, against 43 ms for a row this
+  build wrote. The benchmark asserts the first ask fell back once and the second not at all.
+
+**`3703bd1b`, the route counter.** `vellum_http_route_requests_total{route}`.
+- The route is the path template as `deploy/api/openapi.yaml` writes it, from a closed set of the contract's 41
+  paths less `/metrics`, `/healthz` and `/readyz`, which are answered uncounted. Anything else is `other`, so a
+  caller cannot mint a series. The Hessian port counts as `rpc`, so the routes add up to the total.
+- `vellum_http_requests_total` is unchanged, because tests and `slos-and-alerting.md` read it bare.
+- Why the spans could not do this: they name the service operation, which both checkout routes call. And tracing
+  samples nothing on a default node.
+- **Published API, additions only:** `RequestCounters.RPC_ROUTE`, `recordRequest(String)` and `requestsByRoute()`.
+  `repository-server` is not pinned.
+
+**`cfc46ac2`, docs.** The router's resume and checkout trees read the two counters. The false "one-time cost"
+line and the `schema_migrations` signal are gone. `slos-and-alerting.md` lists both families, and the large-models
+guide gains the rule that a fallback must fill its column.
+
+**Tests.**
+- `AnOldRowIsFilledTheFirstTimeItIsAskedTest` has six. Each nulls the columns, asks once, and then destroys every
+  blob, so a row the fill missed fails loudly. That is D-1028's lesson, that counting cannot see a provider's own
+  fallback.
+- `ARequestIsCountedAgainstItsRouteTest` has five, on a launched node: the binary checkout and export routes, an
+  invented path, Hessian as `rpc` with the sum equal to the total, and an old root's fallback counted once.
+- `CountedRoutesAreTheContractsTest` has three, and holds the set to `openapi.yaml`.
+
+**Falsified against `cfc46ac2`,** each reverted with `git checkout HEAD --` and the jar reinstalled:
+all ten caught.
+- The fill does nothing; it skips a row from between V11 and V16; it writes every row as carrying a snapshot; the
+  header fallback decodes without filling.
+- The digest fallback is not counted; the launcher does not track the fallbacks.
+- The route label is taken from the path; a route is missing from the set; the edge counts every request as
+  `rpc`; the Hessian port counts no route.
+- Three of them first read SURVIVED, and it was the harness. Its filter sent every test name containing
+  "Counted" to the server module, and `ARequestIsCountedAgainstItsRouteTest` contains it, so that test never ran
+  against those three. With exact names, all three were caught.
+
+**Run:** `repository-core` and `repository-server` on `cfc46ac2`, 1,140 server tests, 0 failures, 23 skipped; the whole `repository-integration-tests` module, 1,604 tests, 0 failures, 60 skipped (the gated ones the verification map counts), `BUILD SUCCESS`.
+
+**What this cannot say.** Nothing here ran on Windows or on PostgreSQL. The fill's `UPDATE` is plain SQL, but no
+test ran it against PostgreSQL.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 65 ledger entries ago.
