@@ -19,8 +19,8 @@ import org.junit.jupiter.api.Test;
  * family with no opinion.
  *
  * <p>All three are the ordinary case, not errors. A model shared before the stamp existed records nothing; a headless
- * consumer binds no handlers at all; and EMF deliberately contributes no ids because the platform's XMI probe already
- * routes it. The open path asks this for every model, so each must be a quiet empty list.
+ * consumer binds no handlers at all; and EMF deliberately contributes no ids because the content types declared for
+ * its namespace already route it. The open path asks this for every model, so each must be a quiet empty list.
  */
 class EditorContentTypeDispatchTest {
 

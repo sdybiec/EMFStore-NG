@@ -195,10 +195,10 @@ public final class CambiumContentTypeHandler implements ContentTypeHandler {
     }
 
     /**
-     * No opinion — Cambium models are EMF models, so the RCP's existing content probe (a synthetic XMI document
-     * carrying the nsURI, matched by a generated content type's XMI namespace describer) already routes them. The
-     * schema-derived route exists for a family that has nothing to probe <em>with</em>; answering here would add a
-     * second source of truth for a question the probe already answers correctly.
+     * No opinion — Cambium models are EMF models, so the RCP's existing lookup (the content types whose describer
+     * declares the model's nsURI, as a generated content type's XMI namespace describer does) already routes them.
+     * The schema-derived route exists for a family whose models declare no such content type; answering here would
+     * add a second source of truth for a question the namespace already answers.
      */
     @Override
     public List<String> editorContentTypeIds(ContentType contentType) {

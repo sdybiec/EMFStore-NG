@@ -23,10 +23,9 @@ import org.junit.Test;
  * <p>Two claims, and the second is the one that had to be true before any of this could ship:
  *
  * <ol>
- *   <li>A family's own offer comes <b>first</b>, ahead of everything the platform's content probe found.</li>
- *   <li><b>EMF is untouched.</b> Its handler contributes no ids — the synthetic-XMI probe already routes an EMF model
- *       correctly — so the list the opener builds for an EMF model is byte-for-byte the list it built before this
- *       existed. That is asserted here against the live registry rather than argued, because "the EMF path is
+ *   <li>A family's own offer comes <b>first</b>, ahead of every content type declared for the namespace.</li>
+ *   <li><b>EMF is untouched.</b> Its handler contributes no ids — the content types declared for an EMF model's
+ *       namespace already route it — so the list the opener builds for an EMF model is exactly the namespace's. That is asserted here against the live registry rather than argued, because "the EMF path is
  *       unchanged" is the claim every phase of ADR 0014 has had to make and the one a unit test over a fake registry
  *       cannot make.</li>
  * </ol>
@@ -36,27 +35,27 @@ public class SchemaDerivedEditorRoutingTest {
     private static final String SCHEME = "demo";
     private static final String OFFERED = "com.example.demo.contentType";
 
-    /** The probe's own answer for a real generated metamodel — the baseline every claim below is relative to. */
+    /** The namespace's own answer for a real generated metamodel — the baseline every claim below is relative to. */
     @Test
-    public void theProbeFindsAContentTypeForAGeneratedMetamodel() {
-        List<String> probed = ModelEditorOpener.editorContentTypeIds(EXTLibraryPackage.eNS_URI, null);
-        assertFalse("the platform's content probe matched nothing for the ExtendedLibrary namespace, so every "
-                + "comparison in this class would be against an empty list and prove nothing", probed.isEmpty());
+    public void theNamespaceDeclaresAContentTypeForAGeneratedMetamodel() {
+        List<String> declared = ModelEditorOpener.editorContentTypeIds(EXTLibraryPackage.eNS_URI, null);
+        assertFalse("no content type declares the ExtendedLibrary namespace, so every "
+                + "comparison in this class would be against an empty list and prove nothing", declared.isEmpty());
     }
 
     @Test
     public void anEmfModelsRoutingIsUnchangedByTheSchemaAxis() {
-        List<String> probed = ModelEditorOpener.editorContentTypeIds(EXTLibraryPackage.eNS_URI, null);
+        List<String> declared = ModelEditorOpener.editorContentTypeIds(EXTLibraryPackage.eNS_URI, null);
         List<String> withSchema = ModelEditorOpener.editorContentTypeIds(EXTLibraryPackage.eNS_URI,
                 ContentType.of(ContentType.SCHEME_EMF, EXTLibraryPackage.eNS_URI));
 
         assertEquals("the EMF family offers no editor ids, so passing its schema content-type must change nothing",
-                probed, withSchema);
+                declared, withSchema);
     }
 
     @Test
     public void aFamilysOfferComesAheadOfWhatTheProbeFound() {
-        List<String> probed = ModelEditorOpener.editorContentTypeIds(EXTLibraryPackage.eNS_URI, null);
+        List<String> declared = ModelEditorOpener.editorContentTypeIds(EXTLibraryPackage.eNS_URI, null);
         ContentTypes.bind(offering(OFFERED));
         try {
             List<String> routed = ModelEditorOpener.editorContentTypeIds(
@@ -64,20 +63,20 @@ public class SchemaDerivedEditorRoutingTest {
 
             assertEquals("the family's offer is the most specific id and must be tried first",
                     OFFERED, routed.get(0));
-            assertEquals("everything the probe found must still follow it, in order",
-                    probed, routed.subList(1, routed.size()));
+            assertEquals("everything declared for the namespace must still follow it, in order",
+                    declared, routed.subList(1, routed.size()));
         } finally {
             ContentTypes.unbind(SCHEME);
         }
     }
 
-    /** An unbound family, or one with nothing to say, leaves the list exactly as the probe built it. */
+    /** An unbound family, or one with nothing to say, leaves the list exactly as the namespace built it. */
     @Test
     public void anUnboundFamilyChangesNothing() {
-        List<String> probed = ModelEditorOpener.editorContentTypeIds(EXTLibraryPackage.eNS_URI, null);
+        List<String> declared = ModelEditorOpener.editorContentTypeIds(EXTLibraryPackage.eNS_URI, null);
         List<String> routed = ModelEditorOpener.editorContentTypeIds(
                 EXTLibraryPackage.eNS_URI, ContentType.of("never-bound", "acme/order"));
-        assertEquals(probed, routed);
+        assertEquals(declared, routed);
         assertTrue("sanity: nothing in this test leaked a binding", ContentTypes.handlerFor(
                 ContentType.of("never-bound", "acme/order")).isEmpty());
     }

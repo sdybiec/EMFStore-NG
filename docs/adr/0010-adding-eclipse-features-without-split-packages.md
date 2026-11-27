@@ -178,6 +178,14 @@ shipped**, each one annotated below with what a resolve corrected along the way.
    `LoggerFactory` is resolved via `FrameworkUtil` rather than DS (still pure `Import-Package`); and it degrades to
    `System.Logger` when no log service is present, so a call is always safe. Rolling the same conversion across
    `app` / `emf` / `dev` is folded into phase 2.
+
+   **What the proof did not check, found 2026-11-27.** It never looked in the log. `PlatformLog` named each OSGi
+   logger after its class, and Equinox's log writer takes entries of every level only from its own logger name,
+   `org.eclipse.equinox.logger`, and only errors from any other. So from the roll-out below until that date no INFO or
+   WARN line from the workbench reached the `.log` file or the Error Log view, including the ones the roll-out moved
+   off `Platform.getLog(...).log(new Status(...))`, which had. Errors were unaffected. `PlatformLog` now logs under
+   Equinox's name, attributed to the caller's bundle with the class name leading the message, and
+   `WhatPlatformLogWritesReachesTheLogFileTest` reads the file to check both levels.
 2. **Convert one bundle to `Import-Package` — DONE, including the SDK half.** Migrate `com.vellum.workbench.ui`
    (dropping the redundant `Require-Bundle: com.humanfactor.emf.repository-clientkit`), establish the exception list,
    then roll the same conversion across `app` / `emf` / `dev`. The platform half and the logging roll-out are recorded

@@ -35,9 +35,11 @@ import org.eclipse.swt.widgets.Display;
  * opener or a progress dialog's worker, and then confined: any later access from another thread is logged and
  * recorded in {@link WorkspaceProjections#breaches()}. Under {@code -Dvellum.confinement=report} it is also printed
  * with its stack to standard error, where a test run's output can be searched for it; under {@code strict}, also
- * thrown. {@code report} exists because the platform log was not a reliable place to look: a warning logged through
- * the OSGi log service did not reliably reach the workspace {@code .log}, so an audit that found no breach there
- * proved nothing.
+ * thrown. {@code report} was added because the platform log was no place to look. Until
+ * {@code WhatPlatformLogWritesReachesTheLogFileTest}, no warning logged through {@code PlatformLog} reached the
+ * workspace {@code .log} at all: Equinox's log writer takes only errors from a logger not named as its own, so an
+ * audit that found no breach there proved nothing. The warning, and its stack, now reach the log. {@code report}
+ * stays, because a fixed prefix on standard error is easier to search in a test run's output.
  *
  * <p><b>Which metamodels.</b> Those the project's own {@code Model} nodes name, first, so their types win any
  * collision; then every other registered metamodel, so a model added later with another one still routes to a live

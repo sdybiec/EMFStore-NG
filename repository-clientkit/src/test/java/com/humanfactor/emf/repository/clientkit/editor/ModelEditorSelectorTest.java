@@ -100,8 +100,8 @@ class ModelEditorSelectorTest {
 
     /**
      * The schema-derived route (ADR 0014 phase 6). A family's own editor content-type id, prepended by
-     * {@code ModelEditorOpener} ahead of the ids the platform's content probe finds, wins — because a family naming
-     * its editor is a stronger statement than a describer recognizing a byte pattern.
+     * {@code ModelEditorOpener} ahead of the content types declared for the model's namespace, wins — because a
+     * family naming its editor is a stronger statement than a describer naming a namespace.
      *
      * <p>No new mechanism: this is the existing most-specific-first list with one more source feeding it, which is why
      * EMF — whose handler contributes nothing — is unaffected, and why an id no editor is registered for costs one

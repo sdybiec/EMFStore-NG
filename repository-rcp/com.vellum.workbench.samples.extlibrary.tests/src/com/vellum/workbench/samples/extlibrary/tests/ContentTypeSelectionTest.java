@@ -13,11 +13,16 @@ import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
 import org.junit.Test;
 
 /**
- * Pins the editor auto-selection for the generated editor shell. A Vellum model has no file on disk, so
- * {@code ModelEditorOpener} detects its content type by feeding a minimal XMI probe (carrying the metamodel
- * namespace) to the platform content-type manager — the generated content type's namespace describer then
- * recognizes it. This test asserts that the same probe resolves to the generated {@code extendedLibrary} content
- * type, which is what makes {@code ModelEditorSelector} pick the generated editor over the reflective fallback.
+ * The generated {@code extendedLibrary} content type is registered and its namespace describer recognizes an XMI
+ * document in the sample's namespace: the platform's content-type manager, given a minimal one with no file name,
+ * returns it.
+ *
+ * <p>This no longer pins editor selection, and why is worth keeping. {@code ModelEditorOpener} used to choose from
+ * exactly this probe, and this test's {@code contains} was its whole check. But with no file name the platform
+ * returns every content type it cannot rule <em>out</em>, so the same probe in an <em>undeclared</em> namespace
+ * returned {@code extendedLibrary} too, and a dynamic metamodel's model was routed to the Extended Library editor;
+ * {@code contains} could not see that. Selection now reads which content types declare the namespace, and
+ * {@code TheEditorChoiceSaysWhyTest}, in the workbench tests, pins both directions.
  *
  * <p>Runs headlessly: the content type comes from the generated model bundle's
  * {@code org.eclipse.core.contenttype.contentTypes} extension, active in the OSGi runtime.
@@ -29,12 +34,12 @@ public class ContentTypeSelectionTest {
 
     @Test
     public void namespaceProbeResolvesToTheGeneratedContentType() throws Exception {
-        // Mirrors ModelEditorOpener.namespaceProbe: a minimal XMI doc whose root is in the metamodel namespace.
+        // A minimal XMI doc whose root is in the metamodel namespace, as ModelEditorOpener's probe used to build.
         String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                 + "<v:Root xmlns:xmi=\"http://www.omg.org/XMI\" xmi:version=\"2.0\" xmlns:v=\""
                 + EXTLibraryPackage.eNS_URI + "\"/>";
 
-        // Detection is by content with a null file name (a Vellum model has no file), matching ModelEditorOpener.
+        // By content with a null file name, since a Vellum model has no file.
         List<String> ids = matchByContent(xml);
         assertTrue("the namespace probe must resolve to the generated content type; got " + ids,
                 ids.contains(EXTLIBRARY_CONTENT_TYPE));

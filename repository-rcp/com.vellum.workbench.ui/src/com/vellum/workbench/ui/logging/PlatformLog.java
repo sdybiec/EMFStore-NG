@@ -28,6 +28,12 @@ import org.osgi.service.log.LoggerFactory;
  * {@link System.Logger}</b>, so a call is always safe and never null-checks at the call site. The log service is a
  * framework-lifetime singleton, so the resolved factory is cached and deliberately never unget.
  *
+ * <p><b>One logger name, Equinox's.</b> The OSGi logger behind every instance is {@value #EQUINOX_LOGGER}, attributed
+ * to the bundle of the class it was made for, and the class's name leads the message. Equinox's log writer takes
+ * entries of every level from that name and only errors from any other, so a logger named for its class, which this
+ * class used until {@code WhatPlatformLogWritesReachesTheLogFileTest}, wrote no INFO or WARN line to the Error Log at
+ * all.
+ *
  * <p><b>Messages are literal, not templates.</b> Callers pass pre-built strings (as {@code System.Logger} /
  * {@code java.util.logging} do), so every message is handed to the OSGi logger as the argument of a {@code "{}"} format
  * rather than as the format itself — otherwise a stray {@code {}} in the text (e.g. inside a formatted exception
@@ -37,21 +43,31 @@ public final class PlatformLog {
 
     private static volatile LoggerFactory loggerFactory;
 
+    /**
+     * The name of Equinox's own logger, the one {@code Platform.getLog} writes through. The platform log file, and so
+     * the Error Log view, takes entries of every level from this name and only errors from any other: Equinox's log
+     * writer checks the logger's name before its level. So every logger here is this one, attributed to its caller's
+     * bundle, and the class it was made for goes into the message instead of the name.
+     */
+    static final String EQUINOX_LOGGER = "org.eclipse.equinox.logger";
+
     private final String name;
+    private final Bundle owner;
     private volatile Logger osgiLogger;
 
-    private PlatformLog(String name) {
+    private PlatformLog(String name, Bundle owner) {
         this.name = name;
+        this.owner = owner;
     }
 
     /** A logger named for {@code owner} (the usual form: {@code PlatformLog.forClass(Foo.class)}). */
     public static PlatformLog forClass(Class<?> owner) {
-        return new PlatformLog(owner.getName());
+        return new PlatformLog(owner.getName(), FrameworkUtil.getBundle(owner));
     }
 
     /** A logger with an explicit name. */
     public static PlatformLog forName(String name) {
-        return new PlatformLog(name);
+        return new PlatformLog(name, null);
     }
 
     // --- info / warn / error (the levels the workbench's background paths use) -----------------------------------
@@ -63,7 +79,7 @@ public final class PlatformLog {
     public void info(String message) {
         Logger logger = logger();
         if (logger != null) {
-            logger.info(LITERAL, message);
+            logger.info(LITERAL, tagged(message));
         } else {
             System.getLogger(name).log(System.Logger.Level.INFO, message);
         }
@@ -74,7 +90,7 @@ public final class PlatformLog {
         Logger logger = logger();
         if (logger != null) {
             if (logger.isInfoEnabled()) {
-                logger.info(LITERAL, message.get());
+                logger.info(LITERAL, tagged(message.get()));
             }
         } else {
             System.getLogger(name).log(System.Logger.Level.INFO, message);
@@ -84,7 +100,7 @@ public final class PlatformLog {
     public void warn(String message) {
         Logger logger = logger();
         if (logger != null) {
-            logger.warn(LITERAL, message);
+            logger.warn(LITERAL, tagged(message));
         } else {
             System.getLogger(name).log(System.Logger.Level.WARNING, message);
         }
@@ -95,7 +111,7 @@ public final class PlatformLog {
         Logger logger = logger();
         if (logger != null) {
             if (logger.isWarnEnabled()) {
-                logger.warn(LITERAL, message.get());
+                logger.warn(LITERAL, tagged(message.get()));
             }
         } else {
             System.getLogger(name).log(System.Logger.Level.WARNING, message);
@@ -105,7 +121,7 @@ public final class PlatformLog {
     public void warn(String message, Throwable thrown) {
         Logger logger = logger();
         if (logger != null) {
-            logger.warn(LITERAL, message, thrown); // message -> {}, the trailing Throwable is the exception
+            logger.warn(LITERAL, tagged(message), thrown); // message -> {}, the trailing Throwable is the exception
         } else {
             System.getLogger(name).log(System.Logger.Level.WARNING, message, thrown);
         }
@@ -116,7 +132,7 @@ public final class PlatformLog {
         Logger logger = logger();
         if (logger != null) {
             if (logger.isWarnEnabled()) {
-                logger.warn(LITERAL, message.get(), thrown);
+                logger.warn(LITERAL, tagged(message.get()), thrown);
             }
         } else {
             System.getLogger(name).log(System.Logger.Level.WARNING, message, thrown);
@@ -126,7 +142,7 @@ public final class PlatformLog {
     public void error(String message) {
         Logger logger = logger();
         if (logger != null) {
-            logger.error(LITERAL, message);
+            logger.error(LITERAL, tagged(message));
         } else {
             System.getLogger(name).log(System.Logger.Level.ERROR, message);
         }
@@ -137,7 +153,7 @@ public final class PlatformLog {
         Logger logger = logger();
         if (logger != null) {
             if (logger.isErrorEnabled()) {
-                logger.error(LITERAL, message.get());
+                logger.error(LITERAL, tagged(message.get()));
             }
         } else {
             System.getLogger(name).log(System.Logger.Level.ERROR, message);
@@ -147,7 +163,7 @@ public final class PlatformLog {
     public void error(String message, Throwable thrown) {
         Logger logger = logger();
         if (logger != null) {
-            logger.error(LITERAL, message, thrown);
+            logger.error(LITERAL, tagged(message), thrown);
         } else {
             System.getLogger(name).log(System.Logger.Level.ERROR, message, thrown);
         }
@@ -158,11 +174,16 @@ public final class PlatformLog {
         Logger logger = logger();
         if (logger != null) {
             if (logger.isErrorEnabled()) {
-                logger.error(LITERAL, message.get(), thrown);
+                logger.error(LITERAL, tagged(message.get()), thrown);
             }
         } else {
             System.getLogger(name).log(System.Logger.Level.ERROR, message, thrown);
         }
+    }
+
+    /** The message as the log shows it: the logger's name first, since the OSGi logger's name is Equinox's. */
+    private String tagged(String message) {
+        return "[" + name + "] " + message;
     }
 
     // --- service acquisition -------------------------------------------------------------------------------------
@@ -173,7 +194,8 @@ public final class PlatformLog {
         if (cached == null) {
             LoggerFactory factory = loggerFactory();
             if (factory != null) {
-                cached = factory.getLogger(name);
+                Bundle bundle = owner != null ? owner : FrameworkUtil.getBundle(PlatformLog.class);
+                cached = factory.getLogger(bundle, EQUINOX_LOGGER, Logger.class);
                 osgiLogger = cached;
             }
         }

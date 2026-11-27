@@ -285,9 +285,9 @@ public final class WorkspaceActions {
      * specific first, or an empty list when no handler is bound or the family has no opinion (ADR 0014 phase 6).
      *
      * <p>A one-line dispatch, here rather than at the call site because the call site is in the RCP and the thing
-     * being dispatched on is the schema seam. {@code ModelEditorSelector} consumes the result ahead of the ids the
-     * platform's own content probe finds, and still requires each to resolve to a purpose-built registered editor —
-     * so this widens what may be offered and decides nothing.
+     * being dispatched on is the schema seam. {@code ModelEditorSelector} consumes the result ahead of the content
+     * types the platform holds declared for the model's namespace, and still requires each to resolve to a
+     * purpose-built registered editor — so this widens what may be offered and decides nothing.
      */
     public static java.util.List<String> editorContentTypeIds(ContentType contentType) {
         if (contentType == null) {

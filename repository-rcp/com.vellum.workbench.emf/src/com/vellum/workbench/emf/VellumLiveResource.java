@@ -33,10 +33,16 @@ import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
  * editor makes becomes a recorded operation on the space — the same pending change set the M5 Commit dialog sends.
  * {@link #save} is a no-op: there is no file, and edits are already persisted to the pending log as they are made.
  *
- * <p>Note the generated editor still tracks a command-stack "dirty" state of its own, so it may prompt to save on
- * close; saving is harmless (a no-op) and closing without saving does <em>not</em> discard already-recorded edits —
- * versioning is Commit, discarding is Revert. Large models materialize on the UI thread here (unlike the reflective
- * editor's off-thread prepare); the sample is small, and heavier models are opened in the reflective editor.
+ * <p>Closing without saving does <em>not</em> discard already-recorded edits: versioning is Commit, discarding is
+ * Revert. So the editor is never shown dirty. An editor generated with the Vellum templates answers {@code isDirty}
+ * itself on a {@code vellum:} input, and {@code ModelEditorOpener.keepClean} marks any other's command stack saved
+ * after each change.
+ *
+ * <p><b>This is the copy, made only when there is no live model to lend.</b> That is when live models are off
+ * ({@code -Dvellum.structuredSpaces=false}), or the space holds no loaded resource for the namespace
+ * ({@link LiveModels#lend}). Then {@link #load} builds the whole model on the UI thread, in the generated editor's
+ * {@code createModel}, unlike the reflective editor's off-thread prepare. With live models on, the default, the
+ * editor borrows the space's own resource instead, which was built off the UI thread when the space opened.
  */
 public final class VellumLiveResource extends XMIResourceImpl {
 

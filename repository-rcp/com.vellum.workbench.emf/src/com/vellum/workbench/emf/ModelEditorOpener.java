@@ -1,20 +1,27 @@
 package com.vellum.workbench.emf;
 
+import com.humanfactor.emf.repository.clientkit.editor.EditorRegistry;
 import com.humanfactor.emf.repository.clientkit.editor.EditorSelection;
 import com.humanfactor.emf.repository.clientkit.editor.ModelEditorSelector;
 import com.humanfactor.emf.repository.clientkit.mapping.ContentType;
 import com.humanfactor.emf.repository.clientkit.repo.WorkspaceActions;
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
+import com.vellum.workbench.ui.logging.PlatformLog;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
+import org.eclipse.core.runtime.IConfigurationElement;
+import org.eclipse.core.runtime.IExtensionRegistry;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.core.runtime.content.IContentType;
 import org.eclipse.core.runtime.content.IContentTypeManager;
 import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.ui.URIEditorInput;
+import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.impl.EPackageImpl;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.edit.domain.EditingDomain;
 import org.eclipse.emf.edit.domain.IEditingDomainProvider;
@@ -33,16 +40,33 @@ import org.eclipse.ui.PartInitException;
  * live, versioned model with no modification. The reflective editor, by contrast, takes a {@link
  * ReflectiveModelEditorInput} and adopts the off-thread-prepared model when one is supplied.
  *
- * <p>Content type is resolved by <em>content</em>, not file name: a Vellum model has no file on disk, so a minimal
- * XMI probe carrying the metamodel namespace lets a generated content type's namespace describer recognize it — a
- * bare name match would miss it, since a model name carries no metamodel-specific extension.
+ * <p>Content type is resolved by <em>namespace</em>, not file name: a Vellum model has no file on disk, and its name
+ * carries no metamodel-specific extension, so the content types are the ones whose describer declares the model's
+ * namespace ({@link #namespaceContentTypes}).
+ *
+ * <p><b>The choice is reported.</b> Each open logs, to the platform log (the Error Log view), which editor was chosen,
+ * every content type tried and what each was bound to — once per metamodel and decision in a session, so a fallback
+ * to the reflective editor is never silent and an editor that opens many models does not fill the log
+ * ({@link EditorChoiceReport}).
  */
 public final class ModelEditorOpener {
 
     /** The reflective editor contributed by this bundle (declared in {@code plugin.xml}). */
     public static final String REFLECTIVE_EDITOR_ID = ModelEditorSelector.VELLUM_REFLECTIVE_EDITOR_ID;
 
-    private final ModelEditorSelector selector = new ModelEditorSelector(new WorkbenchEditorRegistry());
+    private static final PlatformLog LOG = PlatformLog.forClass(ModelEditorOpener.class);
+
+    /** The decisions reported this session; see {@link EditorChoiceReport.Seen}. */
+    private static final EditorChoiceReport.Seen REPORTED = new EditorChoiceReport.Seen();
+
+    /**
+     * The editor chosen for a model, and the decision in {@link EditorChoiceReport}'s words.
+     *
+     * @param selection the editor to open
+     * @param decision  which editor, every content type tried and what it was bound to
+     */
+    public record EditorChoice(EditorSelection selection, String decision) {
+    }
 
     /**
      * Open the live checked-out model {@code modelName} of {@code projectId} (metamodel {@code nsUri}). Chooses a
@@ -57,18 +81,22 @@ public final class ModelEditorOpener {
     /**
      * As {@link #open(IWorkbenchPage, String, String, String, PreparedLiveModel)}, additionally offering the model's
      * <b>schema</b> content-type ({@code schema}, as stamped on its structure node — ADR 0014) to the family that owns
-     * it, so a family with no probeable serialization can route its own editor.
+     * it, so a family whose models declare no content type for their namespace can route its own editor.
      *
      * <p><b>Two axes, one ordering.</b> The ids a {@code ContentTypeHandler} derives from the schema go <em>ahead</em>
-     * of the ones the platform's content probe finds, because a family naming its own editor is a stronger statement
-     * than a describer recognizing a byte pattern. Nothing else changes: the ids are still most-specific-first,
+     * of the ones declared for the namespace, because a family naming its own editor is a stronger statement than a
+     * describer naming a namespace. Nothing else changes: the ids are still most-specific-first,
      * {@link ModelEditorSelector} still requires each to resolve to a purpose-built registered editor, and an
-     * unmatched id costs one lookup. For EMF — whose handler contributes nothing, because the XMI probe below already
-     * answers correctly — the list is byte-for-byte what it was.
+     * unmatched id costs one lookup. For EMF — whose handler contributes nothing, because the namespace's own
+     * declarations already answer — the list is exactly the namespace's.
      */
     public IEditorPart open(IWorkbenchPage page, String projectId, String modelName, String nsUri,
             PreparedLiveModel prepared, ContentType schema) throws PartInitException {
-        EditorSelection selection = selector.select(editorContentTypeIds(nsUri, schema));
+        EditorChoice choice = choose(nsUri, schema);
+        EditorSelection selection = choice.selection();
+        if (REPORTED.firstTime(nsUri, choice.decision())) {
+            LOG.info(EditorChoiceReport.message(modelName, nsUri, choice.decision()));
+        }
         // A live model is edited in one kind of editor at a time (LiveModels): say so before opening, not after.
         String refused = LiveModels.refusal(projectId, nsUri, !selection.isReflective());
         if (refused != null) {
@@ -198,49 +226,192 @@ public final class ModelEditorOpener {
     }
 
     /**
+     * Chooses the editor for a model of {@code nsUri}, recording what the selector looked up as it looked it up.
+     *
+     * <p>The registry is wrapped rather than the selection re-derived: each lookup is noted as {@link
+     * ModelEditorSelector} makes it, so the decision lists exactly the content types it tried, in its order, and
+     * stops where it stopped. A second walk over the ids would be a second implementation of the policy, free to
+     * disagree with the first.
+     */
+    public static EditorChoice choose(String nsUri, ContentType schema) {
+        List<String> offered = WorkspaceActions.editorContentTypeIds(schema);
+        NamespaceContentTypes declared = namespaceContentTypes(nsUri);
+        EditorRegistry registry = new WorkbenchEditorRegistry();
+        List<EditorChoiceReport.Lookup> lookups = new ArrayList<>();
+        EditorRegistry recording = contentTypeId -> {
+            Optional<String> editorId = registry.editorForContentType(contentTypeId);
+            lookups.add(new EditorChoiceReport.Lookup(contentTypeId,
+                    offered.contains(contentTypeId) ? EditorChoiceReport.Source.SCHEMA
+                            : declared.declared().contains(contentTypeId) ? EditorChoiceReport.Source.NAMESPACE
+                            : EditorChoiceReport.Source.BASE_TYPE,
+                    editorId.orElse(null)));
+            return editorId;
+        };
+        List<String> ids = new ArrayList<>(offered);
+        ids.addAll(declared.all()); // editorContentTypeIds, from the lists already in hand
+        EditorSelection selection = new ModelEditorSelector(recording).select(ids);
+        EPackage registered = registeredPackage(nsUri);
+        ExtensionBoundEditors.Choice byExtension = null;
+        if (selection.isReflective()) {
+            // Only when no content type found one: a content-type binding names its content exactly, and a file
+            // extension is linked to a namespace only through the bundle it lives in (ExtensionBoundEditors).
+            byExtension = ExtensionBoundEditors.choose(ExtensionBoundEditors.candidates(nsUri),
+                    registered == null ? null : registered.getName(), ModelEditorSelector.DEFAULT_FALLBACK_EDITOR_IDS);
+            if (byExtension.editorId() != null) {
+                selection = EditorSelection.registered(byExtension.editorId());
+            }
+        }
+        return new EditorChoice(selection, EditorChoiceReport.decision(lookups, byExtension, selection,
+                ModelEditorSelector.DEFAULT_FALLBACK_EDITOR_IDS, generatedPackage(registered)));
+    }
+
+    /**
+     * The class of a generated {@code EPackage}, or {@code null} when the metamodel is dynamic (an
+     * {@link EPackageImpl} itself, as one loaded from an {@code .ecore} is) or not registered at all.
+     *
+     * <p>Resolving a registered descriptor loads the model bundle's package, which every open of such a model does
+     * anyway; a failure to resolve one says nothing about the editor, so it is read as "no generated code".
+     */
+    static String generatedPackage(EPackage ePackage) {
+        return ePackage == null || ePackage.getClass() == EPackageImpl.class ? null : ePackage.getClass().getName();
+    }
+
+    /** {@code nsUri}'s registered package, or {@code null} when none is registered or it cannot be resolved. */
+    private static EPackage registeredPackage(String nsUri) {
+        if (nsUri == null) {
+            return null;
+        }
+        try {
+            return EPackage.Registry.INSTANCE.getEPackage(nsUri);
+        } catch (RuntimeException unresolvable) {
+            return null;
+        }
+    }
+
+    /**
      * The editor content-type ids to try for a model, most-specific first: the ids the model's <b>schema</b> family
      * offers for {@code schema} (ADR 0014 — empty when it records none, no handler is bound, or the family has no
-     * opinion), then the ids the platform's content probe finds for {@code nsUri}.
+     * opinion), then the content types declared for {@code nsUri} and their base types
+     * ({@link #namespaceContentTypes}).
      *
      * <p>Public and standalone because it is the whole of the routing decision and a pure function of its two inputs
-     * — which is what makes "a family's offer outranks the probe, and an unregistered offer costs one lookup" a thing
-     * a test can state rather than a property of an editor-opening side effect.
+     * — which is what makes "a family's offer outranks the namespace's declarations, and an unregistered offer costs
+     * one lookup" a thing a test can state rather than a property of an editor-opening side effect.
      */
     public static List<String> editorContentTypeIds(String nsUri, ContentType schema) {
         List<String> ids = new ArrayList<>(WorkspaceActions.editorContentTypeIds(schema));
-        ids.addAll(contentTypeIds(nsUri));
+        ids.addAll(namespaceContentTypes(nsUri).all());
         return ids;
     }
 
     /**
-     * The content-type ids for a model with root namespace {@code nsUri}. Detection is by <em>content</em> with a
-     * {@code null} file name (a Vellum model has no file, so a name carries no useful extension): the platform then
-     * runs content-type describers against the probe, and a generated content type's namespace describer matches it.
+     * The content types declared for models of {@code nsUri}: every content type whose describer names it by a
+     * {@code namespace} parameter, or matches it by a {@code namespacePattern} one, as EMF's generated content types do
+     * ({@code RootXMLContentHandlerImpl$Describer}), and then the base types of each, most specific first.
+     *
+     * <h2>Why read the declarations rather than probe</h2>
+     * This used to hand the platform a minimal XMI document in the namespace, with no file name, and take every type
+     * {@code findContentTypesFor} returned. That answers a different question. With no name the platform considers
+     * every content type and keeps any it cannot rule <em>out</em>, so for a namespace nothing declares it returned
+     * nearly all of them, the generated {@code extendedLibrary} type among them; that was the only one bound to a
+     * purpose-built editor, so the selector chose the Extended Library editor for a model of a dynamic metamodel.
+     * The probe only looked right for a namespace that has a content type, because the matching type sorts first.
+     * {@link EditorChoiceReport} found it the first time it listed what was tried.
+     *
+     * <p>A declaration is exact: an unknown or dynamic namespace matches nothing and falls back to the reflective
+     * editor, and a generated one matches the content type its genmodel names, as before.
      */
-    private static List<String> contentTypeIds(String nsUri) {
+    static NamespaceContentTypes namespaceContentTypes(String nsUri) {
         IContentTypeManager manager = Platform.getContentTypeManager();
-        if (manager == null) {
-            return List.of();
+        IExtensionRegistry extensions = Platform.getExtensionRegistry();
+        if (nsUri == null || nsUri.isBlank() || manager == null || extensions == null) {
+            return new NamespaceContentTypes(List.of(), List.of());
         }
-        List<String> ids = new ArrayList<>();
-        try (InputStream probe = namespaceProbe(nsUri)) {
-            for (IContentType contentType : manager.findContentTypesFor(probe, null)) {
-                ids.add(contentType.getId());
+        Set<String> declared = new LinkedHashSet<>();
+        for (String point : CONTENT_TYPE_POINTS) {
+            for (IConfigurationElement element : extensions.getConfigurationElementsFor(point)) {
+                if ("content-type".equals(element.getName()) && declaresNamespace(element, nsUri)) {
+                    IContentType type = contentTypeOf(manager, element);
+                    if (type != null) {
+                        declared.add(type.getId());
+                    }
+                }
             }
-        } catch (IOException ignored) {
-            // Fall through with whatever matched (or nothing, ⇒ reflective).
         }
-        return ids;
+        Set<String> bases = new LinkedHashSet<>();
+        for (String id : declared) {
+            IContentType type = manager.getContentType(id);
+            for (IContentType base = type.getBaseType(); base != null; base = base.getBaseType()) {
+                if (!declared.contains(base.getId())) {
+                    bases.add(base.getId());
+                }
+            }
+        }
+        return new NamespaceContentTypes(List.copyOf(declared), List.copyOf(bases));
     }
 
     /**
-     * A minimal XMI document whose root element is in namespace {@code nsUri}, for content-type matching. It carries
-     * the XMI namespace so a generated content type's XMI namespace describer ({@code kind="xmi"}) recognizes it.
+     * What {@link #namespaceContentTypes} found.
+     *
+     * @param declared the content types that declare the namespace
+     * @param bases    their base types, nearest first, none repeated
      */
-    static InputStream namespaceProbe(String nsUri) {
-        String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                + "<v:Root xmlns:xmi=\"http://www.omg.org/XMI\" xmi:version=\"2.0\" xmlns:v=\""
-                + (nsUri == null ? "" : nsUri) + "\"/>";
-        return new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8));
+    record NamespaceContentTypes(List<String> declared, List<String> bases) {
+
+        List<String> all() {
+            List<String> all = new ArrayList<>(declared);
+            all.addAll(bases);
+            return all;
+        }
+    }
+
+    /** The content-type extension point, and the one it replaced, which still carries old declarations. */
+    private static final List<String> CONTENT_TYPE_POINTS =
+            List.of("org.eclipse.core.contenttype.contentTypes", "org.eclipse.core.runtime.contentTypes");
+
+    private static boolean declaresNamespace(IConfigurationElement contentType, String nsUri) {
+        for (IConfigurationElement describer : contentType.getChildren("describer")) {
+            for (IConfigurationElement parameter : describer.getChildren("parameter")) {
+                String value = parameter.getAttribute("value");
+                if (value == null) {
+                    continue;
+                }
+                if ("namespace".equals(parameter.getAttribute("name")) && value.equals(nsUri)) {
+                    return true;
+                }
+                if ("namespacePattern".equals(parameter.getAttribute("name")) && matches(value, nsUri)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean matches(String pattern, String nsUri) {
+        try {
+            return Pattern.matches(pattern, nsUri);
+        } catch (PatternSyntaxException malformed) {
+            return false; // the platform ignores a describer it cannot build, and so does this
+        }
+    }
+
+    /**
+     * The registered content type a declaration made. A simple id is qualified by the contributing bundle, and one
+     * containing a dot is taken as written; both are tried, and the platform's own registry says which it holds.
+     */
+    private static IContentType contentTypeOf(IContentTypeManager manager, IConfigurationElement element) {
+        String id = element.getAttribute("id");
+        if (id == null || id.isBlank()) {
+            return null;
+        }
+        String qualified = element.getNamespaceIdentifier() + '.' + id;
+        List<String> candidates = id.indexOf('.') < 0 ? List.of(qualified, id) : List.of(id, qualified);
+        for (String candidate : candidates) {
+            IContentType type = manager.getContentType(candidate);
+            if (type != null) {
+                return type;
+            }
+        }
+        return null;
     }
 }
