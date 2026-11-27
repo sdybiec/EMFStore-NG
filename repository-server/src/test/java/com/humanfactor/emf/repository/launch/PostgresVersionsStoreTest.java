@@ -140,6 +140,26 @@ class PostgresVersionsStoreTest {
         }
     }
 
+    @Test
+    void aRowWithASnapshotAndNoDigestIsFilledByTheDigestQuestion() throws SQLException {
+        // A row written between V11 and V16: has_snapshot set, state_digest not. Only the third clause of the
+        // fill's condition selects it, so this is the case that says that clause is the one PostgreSQL runs.
+        String project = project();
+        JdbcPersistenceProvider provider = new JdbcPersistenceProvider(pool);
+        Map<VersionId, Version> all = aHistoryWithSnapshotsEveryOtherVersion(provider, project);
+        execute("UPDATE versions SET state_digest = NULL WHERE project = ?", project);
+
+        for (Version version : all.values()) {
+            provider.stateDigestOf(project, version.id());
+        }
+        execute("UPDATE versions SET data = decode('00', 'hex') WHERE project = ?", project);
+
+        for (Version version : all.values()) {
+            assertEquals(version.stateDigest(), provider.stateDigestOf(project, version.id()),
+                    "the digest of " + version.id() + " from the column the first question filled");
+        }
+    }
+
     // ---- fixtures ------------------------------------------------------------------------------------------
 
     private static String project() {
