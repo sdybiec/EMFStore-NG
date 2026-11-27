@@ -42178,6 +42178,36 @@ already use there. Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 54 ledger entries ago.
 
+## 2026-11-27 — The full sweep and the torture tiers on `1764fc83`, with the binary checkout
+
+`1764fc83` brings the other session's checkout work:
+- `GET /projects/{id}/checkout-binary`, which `RepositoryHttpClient.checkout` asks for first (`8cd24281`, and
+  `78c1ca6d` for the magic-number refusal);
+- the model build's sizing and its one id memo per resource (`5f8bc08d`, `3db977d1`);
+- the binary checkout's buffers without a lock (`f21133c6`, `04f77c0c`).
+
+It was a fast-forward from `7d4427ec`. That left the server dist and the transpiled engine bundle stale, as
+`staleArtifacts([])` said, because `repository-core` changed. The reactor install, the engine bundle and the server
+dist were rebuilt, and it printed `[]`. Postgres was down again (stale pid file) when the job started, and was
+started; it was checked again before the torture tiers.
+- **The sweep: all 55 pass** (logs `/tmp/vellum-tiers-zVQ51C`, 21.3 minutes of tier time). The integration module ran
+  **1559** tests, 0 failures, 59 skipped.
+- **The torture tiers: BUILD SUCCESS in 14:38, 1559 tests, 0 failures, 41 skipped.** The delta is 18, the
+  gate-annotation count (18 in 7 files). The seven gated classes ran their 44 tests, none failing.
+  `TortureContentionTest` took 207.4 s and `HttpTortureTest` 173.8 s.
+- **Every test class the range added or changed ran in the sweep, none failing:**
+  - `ACheckoutComesAsBytesTest`, 7 tests;
+  - `ABinaryCheckoutCrossesEveryBufferEdgeTest` and `TheCheckoutBuffersKeepEveryByteTest`, 4 each;
+  - `AResourceHasOneIdMemoTest`, 3;
+  - `ClientRouteParityTest`, 5, and `HessianSurfaceParityTest`, 6.
+
+**What it did not cover.** While this ran, the other session pushed `1034d815` and `210540ff`, which read a version's
+stored digest and history chain from columns (`VellumSchema`, `JdbcPersistenceProvider`, `VersioningEngine` and
+four more), and their ledger entry, `f9f01445`. This branch fast-forwarded onto them before this entry was
+written. Neither run above tested them; that entry records its own runs.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 55 ledger entries ago.
+
 ## 2026-11-27 — The version codec reads without a lock, a branch point is checked by its header, and three tests read no blob
 
 The last entry left three things found and not changed. Sonoteca's user chose all three.
@@ -42244,4 +42274,4 @@ module ran on `5789553c` and failed only `RebaseLoopsWaitTest`. It ran again on 
 locked streams, and so does `ProjectHistoryBundle`'s import. None of them was measured. PostgreSQL was not run.
 Nothing here ran on Windows.
 
-**Windows is green** — last green `5d391eea` (single reactor; read as tested), 55 ledger entries ago.
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 56 ledger entries ago.
