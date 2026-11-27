@@ -42911,3 +42911,46 @@ all ten caught.
 test ran it against PostgreSQL.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 67 ledger entries ago.
+
+## 2026-11-27 — The old-row fill and the column reads, on a real PostgreSQL
+
+The previous entry ended "nothing here ran on PostgreSQL". Sonoteca's user chose to close that before anything
+else, and it is closed here. That entry's text stands; this one supersedes its last paragraph.
+
+**Why it needed doing.** Every test of the header columns, `has_snapshot` and `state_digest` ran on H2. The fill
+is a best-effort `UPDATE` whose condition reads a `BOOLEAN`: `has_snapshot IS NULL` and `has_snapshot = TRUE`.
+A dialect that compared it differently, or a driver that answered SQL NULL as false, would leave every old row
+unfilled, and nothing would fail, because the fill swallows its error.
+
+**`ca6b467a` and `9016e3d7`, `PostgresVersionsStoreTest`**, opt-in beside `PostgresStoreIntegrationTest`
+(`POSTGRES_URL`, `-Ppostgres-it`). It migrates the schema through `SchemaMigrator` and works on a project of its
+own per case, since the database outlives a run. Four tests:
+- the columns agree with the blob as the INSERT writes them, and no question falls back;
+- an old row is filled by its first question, with the columns read back equal to what the INSERT wrote, and
+  then answers with the project's blobs destroyed (`decode('00', 'hex')`, PostgreSQL's spelling of `X'00'`);
+- a null `has_snapshot` is not read as false, and the question that asked it fills the digest;
+- a row with a snapshot and no digest is filled by the digest question.
+
+**Run against PostgreSQL 16.15**, a throwaway cluster on port 55432, deleted after. The driver was 42.7.4 from the
+profile. CI's whole class list ran 26 tests, 0 failures, 0 skipped. The rows were read back from the server with
+`psql`, so the run could not have hit H2.
+
+**Falsified on PostgreSQL against `9016e3d7`,** each reverted with `git checkout HEAD --`; all four caught:
+- the fill does nothing;
+- the fill's condition misses a row from between V11 and V16;
+- a null `has_snapshot` is read as false;
+- the digest is always read from the blob.
+
+The second survived the first three cases, because each of them also nulled `has_snapshot`, which selects the
+row by another clause. `9016e3d7` adds the case only that clause selects.
+
+**`ci(postgres-dialect)`.** The job names its classes, so the new one is added there. Otherwise CI would never
+run it. `verification-map.md` counts 26 behind `POSTGRES_URL`, up from 22; `InvocationInventoryTest` refused the
+stale 22.
+
+**Run:** `repository-server` on `bcc3a000` without a database, 1,144 tests, 0 failures, 27 skipped (the four new ones among them, as gated); the whole `repository-integration-tests` module, 1,604 tests, 0 failures, 60 skipped, `BUILD SUCCESS`.
+
+**What this cannot say.** Nothing here ran on Windows. PostgreSQL ran locally, not in CI's `postgres:16`
+service. CI will run it on its next push.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 68 ledger entries ago.
