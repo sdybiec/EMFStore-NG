@@ -28,7 +28,7 @@ at 628,146 elements over loopback, an H2 file store, medians of three rounds aft
 | `KeptCopies.keep` at close | 1.5 s |
 | **`EmfWorkspace.resume` from the kept copy** | **3.6 s** |
 | each question a resume asks the server: the root's digest, a history chain, an update | 45–48 ms |
-| `exportHistory` | 5.9 s |
+| `exportHistory` (the binary route) | 1.5 s |
 | `importHistory` (the binary route) | 1.3 s |
 
 The benchmark's model is plain: books with four attributes, shelves referencing them, no containment. **Yours
@@ -106,9 +106,10 @@ other refusal is the answer and is thrown.
 ## 3. Moving a whole project between servers
 
 `exportHistory` returns a project's whole history as one bundle, and `importHistory` puts it on another server,
-where the importer becomes the owner. The client sends the bundle as the raw body of
-`POST /projects/{id}/importHistoryBinary`. Against an older server it falls back to the JSON route, which wraps
-the bundle in base64 inside a body capped by `vellum.request.max-bytes`.
+where the importer becomes the owner. Both go as raw bytes: the client asks for
+`GET /projects/{id}/exportHistoryBinary` and sends the bundle as the body of
+`POST /projects/{id}/importHistoryBinary`. Against an older server each falls back to its JSON route, which wraps
+the bundle in base64, and the import's JSON body is capped by `vellum.request.max-bytes`.
 
 - **The binary route has its own ceiling, `vellum.import.max-bytes`**, 1 GiB by default. A bundle over it is
   refused with `PayloadTooLargeException`. Tell your user that the server's operator can raise it, rather than
@@ -117,7 +118,10 @@ the bundle in base64 inside a body capped by `vellum.request.max-bytes`.
   authenticated caller can impose.
 - **The bundle is read whole into one array** before it is decoded. The server's memory for an import is the
   bundle plus its decode; 1 GiB is a backstop, not a measured safe size.
-- **Export is the slower half** (5.9 s against 1.3 s above), and nobody has profiled it yet.
+- **Export went from 5.9 s to 1.5 s over HTTP** when it got its binary route. The server makes the bundle in
+  about a second, and the base64 round trip was the rest. About half of that second is the server decoding every
+  stored version and encoding each again, though the stored blob is already in the codec's format; copying it
+  would have to decrypt where encryption at rest is on, so it is not done.
 
 ## 4. What a resume asks the server, and why it is cheap
 
@@ -175,7 +179,7 @@ less than the features each element has and what you build over the handle.
 ## What is not solved
 
 - **The EMF model build is most of a checkout**, and scales with your metamodel, not with Vellum.
-- **Export** is unprofiled.
+- **Export re-encodes every stored version**, about half a second at 628,146 elements.
 - **A whole-version decode** is as slow as ever where one is really needed, a checkout's resolve among them; the
   codec no longer locks, but it still decodes.
 - **The operation codec** and the history bundle's import read through the JDK's streams. Both were measured
