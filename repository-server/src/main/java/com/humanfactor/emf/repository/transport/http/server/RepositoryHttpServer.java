@@ -1334,6 +1334,15 @@ public final class RepositoryHttpServer {
                         return Json.obj("canonicalForm", server.canonicalForm(sid, projectId, VersionId.of(at)));
                     }
                     break;
+                case "exportHistoryBinary":
+                    if (method.equals("GET")) {
+                        // The bundle as the body (Sonoteca D-1031). The JSON route below wraps it in base64 and parses
+                        // it back: at 628,146 elements that was 5.5-5.9 s over HTTP for an export the server makes in
+                        // about one. Asked before a byte is written, so a refusal is a clean status.
+                        binaryBundle(ex, server.exportHistory(sid, projectId));
+                        return HANDLED;
+                    }
+                    break;
                 case "exportHistory":
                     if (method.equals("GET")) {
                         // The full-history bundle, base64-wrapped in JSON. (A production path would stream binary for
@@ -2005,6 +2014,19 @@ public final class RepositoryHttpServer {
         try (OutputStream raw = ex.beginResponse(200, ServerExchange.CHUNKED);
              OutputStream os = compressed ? new FastGzip(raw) : raw) {
             WireCodec.writeCheckoutBinary(r.version().value(), r.branch(), r.project(), os);
+        }
+    }
+
+    /** A history bundle as raw bytes, gzipped at the fastest level when the client accepts it, as a checkout is. */
+    private void binaryBundle(ServerExchange ex, byte[] bundle) throws IOException {
+        ex.setResponseHeader("Content-Type", "application/octet-stream");
+        boolean compressed = HttpCompression.accepts(ex.requestHeader("Accept-Encoding"));
+        if (compressed) {
+            ex.setResponseHeader("Content-Encoding", HttpCompression.GZIP);
+        }
+        try (OutputStream raw = ex.beginResponse(200, ServerExchange.CHUNKED);
+             OutputStream os = compressed ? new FastGzip(raw) : raw) {
+            os.write(bundle);
         }
     }
 

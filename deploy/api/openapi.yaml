@@ -751,6 +751,23 @@ paths:
               schema: { type: object, properties: { imported: { type: string } } }
         "403": { $ref: '#/components/responses/Forbidden' }
 
+  /projects/{projectId}/exportHistoryBinary:
+    get:
+      summary: Export a project's full history as the raw response body
+      description: >-
+        The same bundle as exportHistory, as the body instead of base64 in JSON; gzip at the fastest level when the
+        client accepts it. The Java client asks for this first and falls back to exportHistory on a server that has
+        no such route. Requires ADMINISTER.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The bundle, as importHistoryBinary takes it.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
   /projects/{projectId}/importHistoryBinary:
     post:
       summary: Import a history bundle sent as the raw request body

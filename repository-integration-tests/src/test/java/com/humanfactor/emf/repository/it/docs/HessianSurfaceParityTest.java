@@ -99,6 +99,8 @@ class HessianSurfaceParityTest {
             Map.entry("declaration", "declarationOf"),
             Map.entry("delete", "deleteProject"),
             Map.entry("exportHistory", "exportHistory"),
+            // The JSON port's raw-bytes form of the same export: over RPC the bundle was always a byte[].
+            Map.entry("exportHistoryBinary", "exportHistory"),
             Map.entry("head", "headOf"),
             Map.entry("history", "history"),
             Map.entry("importHistory", "importHistory"),

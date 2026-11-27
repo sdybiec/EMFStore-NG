@@ -90,6 +90,8 @@ class ClientRouteParityTest {
                     "importHistory", "the ingest half of the bulk transfer above; same reasoning",
                     "importHistoryBinary", "importHistory's raw-bytes form, for bundles past the JSON body ceiling; "
                             + "the same reasoning",
+                    "exportHistoryBinary", "exportHistory's raw-bytes form, without the base64 the JSON route parses; "
+                            + "the same reasoning",
                     "checkout-binary", "checkout in WireCodec's tagged binary, which has a Java reader and no browser one; "
                             + "the SPA takes checkout-stream, whose NDJSON it already parses"));
 
