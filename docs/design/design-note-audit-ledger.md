@@ -43071,3 +43071,42 @@ was merged. The reactor, the engine bundle and the server dist were rebuilt firs
 **What it did not cover.** Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 71 ledger entries ago.
+
+## 2026-11-28 — The wide read-only views hide and show columns from the header
+
+Asked for: native hide/show columns in the wide read-only views (option 1 of the Nebula question). `b3a8b03f` adds
+`HideableColumns` to the ui bundle and installs it on four tables: Sync Trace, Client Health's incidents, Join
+Diagnostics and the History Browser. Client Health's counters table has two columns, so it is left alone. Right-clicking
+the header shows a check item per column and *Show All Columns*. A row still gets the view's own menu, because the
+header menu is swapped in only for a click inside the header's height. A hidden column has width 0 and cannot be
+resized. It comes back at the width it had, and the last visible column cannot be hidden. What is hidden is stored by
+column title, per view id, in the ui bundle's instance preferences.
+
+Why native rather than Nebula Grid or NatTable: neither view edits or groups anything, and both alternatives are
+custom-drawn widgets from outside the release train that SWTBot cannot drive as tables. The class javadoc says so.
+
+**Two findings while writing the test.**
+- **GTK widens the last column to fill the table.** With A and B hidden, C read 318 instead of the 70 it was given.
+  So the test asserts that C is shown, not its width.
+- **Join Diagnostics hides its table while it has nothing to show,** so a search for visible tables found none.
+  `HideableColumns.of(control)` now returns what was installed, and the per-view check finds each table by column title,
+  visible or not, and asks it. The right-click swap is asserted once, on a plain table, rather than through four views.
+
+**Falsified, committed first and reverted from `HEAD`, each under a clean Tycho build.**
+- A: header detection always false. Caught by `theHeaderGetsTheColumnMenuAndARowKeepsItsOwn`.
+- B: saved state not loaded. Caught by `aColumnHidesShowsAtItsWidthAndStaysHiddenNextTime` ("next time").
+- C: last-column guard removed. Caught by the same test ("hide the last").
+- D: Join Diagnostics' install removed. Caught by `theFourWideViewsOfferIt`.
+
+None of the four is in the manifest, because each needs a Tycho build.
+
+**Run.** On `b3a8b03f`, the `rcp-resolve` workflow passed 6 of 6 (`/tmp/vellum-tiers-58EHB5`). Both workbench runs had
+the new test at 3. The docs pass ran 140, none failing.
+
+**What this cannot say.**
+- **No real right-click.** The test sends `SWT.MenuDetect` with display coordinates and checks which menu is set. Whether
+  GTK then pops it up over the header was not seen, and neither was a real drag on a hidden column's edge.
+- **Persistence is checked within one workbench.** Preferences are flushed, but the restart that reads them was not run.
+- Nothing here ran on Windows, where the header height and last-column behaviour differ.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 72 ledger entries ago.
