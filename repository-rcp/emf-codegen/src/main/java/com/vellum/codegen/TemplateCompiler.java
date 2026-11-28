@@ -19,7 +19,7 @@ import org.eclipse.emf.codegen.jet.JETMark;
  * from here first and {@code Header.javajetinc} still resolves from EMF.
  *
  * <p><b>Why precompiled as well.</b> The sample genmodel names {@code templates/} as its template directory, and the
- * codegen plugin compiles it headless from Cambium {@code 1a72d21}, which is how {@code -Pemf-regen} regenerates the
+ * codegen plugin, ModelForge, compiles it headless, which is how {@code -Pemf-regen} regenerates the
  * sample. These classes are the other route, for a build that takes the templates as a library rather than a
  * directory: the generator adapters here name them ({@link VellumEditorTemplates}), and plain EMF needs no compiler
  * to run them.

@@ -26,7 +26,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Verifies that emf-codegen-maven-plugin emitted the EDITOR tier (the {@code ...extlibrary.presentation} package) from
+ * Verifies that the ModelForge plugin emitted the EDITOR tier (the {@code ...extlibrary.presentation} package) from
  * extlibrary.genmodel during {@code generate-sources}. This module is generate-only — the Editor tier extends the
  * Eclipse UI/workbench stack and compiles only inside an Eclipse/OSGi runtime (the Tycho bundle
  * {@code repository-rcp/org.eclipse.emf.examples.library.editor}) — so this test reads the generated <em>source text</em>

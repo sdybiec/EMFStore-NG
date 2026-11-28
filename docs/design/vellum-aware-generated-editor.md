@@ -8,6 +8,12 @@ EMF taking the hooks. (Cambium has the plugin change on its default branch since
 against EMF codegen **2.43**, the version `repository-rcp/emf-codegen` pins. Every template fact below was checked
 in that jar, not recalled.
 
+**The plugin has moved (2026-11-28).** Cambium's `emf-codegen-maven-plugin` is now its own project,
+[ModelForge](https://github.com/sdybiec/ModelForge): `com.humanfactor.modelforge:modelforge-maven-plugin`, goals
+`modelforge:generate` and `modelforge:generate-all`, package `com.humanfactor.modelforge`. Its `1.0.0` holds every
+Cambium change this note names, under those coordinates with the same parameters, and is what this repository vendors
+now. The Cambium commits below are that plugin's history, and are left as written.
+
 ## Where it stands
 
 The Vellum Workbench opens a metamodel's generated EMF editor on a `vellum:` URI (`vellum-rcp-emf-onboarding.md`
@@ -360,7 +366,7 @@ is issue #122 and pull request #124, `JETCompiler` outside Eclipse issue #121 an
 0 ─ 1 contract ─ 2 sample by hand ─ 3 templates ─ 4 headless run* ─ 5 regenerate ─ 6 docs
                                              └──── 7 upstream (independent)
   (0 to 6 done; 7 filed as EMF #120)
-* step 4.4 is in Cambium, on its default branch, and vendored here
+* step 4.4 is in ModelForge 1.0.0 (from Cambium), and vendored here
 ```
 
 Phases 1–3 were done and tested entirely in this repository, and phase 3's checks run without the plugin change.
@@ -379,7 +385,7 @@ Phases 1–3 were done and tested entirely in this repository, and phase 3's che
   that branch's *generated text* on the sample genmodel with live validation switched on. That editor is never
   compiled or opened, so the contract has not yet run on a live-validation editor. Phase 5 is the place for that.
 - **Headless dynamic templates** did not work with EMF alone, which was the experiment this list asked for (phase
-  4). The plugin compiles them from Cambium `1a72d21`, and the regen uses that. The precompiled classes remain the
+  4). The plugin compiles them (from Cambium `1a72d21`, so in every ModelForge), and the regen uses that. The precompiled classes remain the
   library route, so every template change is still followed by recompiling them, and a test fails until that is done.
 - **The plugin reaches into EMF's adapters.** It reads `getTemplatePath` (private), `getJETEmitterDescriptors` and
   `getInputPathNames` (protected), and fills `jetEmitters` and `gifEmitters` (protected fields), by reflection,

@@ -19,11 +19,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The vendored build plugin is the bytes this repository says it is, and it is still wired in.
  *
  * <h2>Why bytes rather than a version number</h2>
- * {@code third-party/m2} holds a jar built from a sibling project whose source is not in this repository, so
- * nothing here can rebuild it and nothing can review a diff of it. A version number would not notice a rebuild
- * under the same {@code -SNAPSHOT}, which is exactly what a snapshot invites: the file changes, the coordinates
- * do not, and every build after that runs a generator nobody chose. The hash is the only description of the
- * artifact this repository can actually hold, so it holds that.
+ * {@code third-party/m2} holds ModelForge's plugin jar, built from its {@code v1.0.0} tag. Its source is public but
+ * not in this repository, so nothing here can review a diff of the jar, and its build is not byte-reproducible (it
+ * sets no {@code project.build.outputTimestamp}), so a rebuild of the same tag is a different file. A version number
+ * would not notice a swap under the same coordinates, which is what the previous plugin's {@code -SNAPSHOT} invited:
+ * the file changes, the coordinates do not, and every build after that runs a generator nobody chose. The hash is
+ * the only description of the artifact this repository can actually hold, so it holds that.
  *
  * <p>This proves identity, not provenance — it says the file is the one that was reviewed, not that the file is
  * good. That is the honest limit of vendoring a binary and it is written down in
@@ -38,19 +39,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class VendoredPluginTest {
 
-    private static final Path VENDORED = Path.of("..", "third-party", "m2", "com", "humanfactor", "emf");
+    private static final Path VENDORED = Path.of("..", "third-party", "m2", "com", "humanfactor", "modelforge");
 
     /**
      * Recorded with {@code sha256sum} at the time each artifact was vendored; see the README for the refresh
      * procedure, which ends in re-pinning these.
      */
     private static final Map<String, String> EXPECTED = new LinkedHashMap<>(Map.of(
-            "emf-codegen-maven-plugin/4.2.3-SNAPSHOT/emf-codegen-maven-plugin-4.2.3-SNAPSHOT.jar",
-            "e5e52370deaf3104b1874aae3ea2232408e938d32538ca0c98662869af193b98",
-            "emf-codegen-maven-plugin/4.2.3-SNAPSHOT/emf-codegen-maven-plugin-4.2.3-SNAPSHOT.pom",
-            "b90e4baa3e8da6c84a20dbeacd0cd8c726c50df53624243ee3c4692d4b466b77",
-            "emodel-parent/4.2.3-SNAPSHOT/emodel-parent-4.2.3-SNAPSHOT.pom",
-            "f5ee35eb127f0d416be5a209e14c2a942bb1a476dba24e4b1e802708b7b05a61"));
+            "modelforge-maven-plugin/1.0.0/modelforge-maven-plugin-1.0.0.jar",
+            "ecf9692d251c970a38b72dc83ed8d9a46f38d312757cb3634923f4dbc8df60c8",
+            "modelforge-maven-plugin/1.0.0/modelforge-maven-plugin-1.0.0.pom",
+            "74904525b0309f9143875077cb7b3b3b05c1a486d0521a21dc2661a37112a4e0"));
 
     @Test
     void everyVendoredArtifactIsTheOneThatWasReviewed() {
@@ -64,14 +63,14 @@ class VendoredPluginTest {
                 "a vendored build artifact is not the file that was reviewed. It cannot be rebuilt from this "
                         + "repository and its source is not here, so the hash is the only description of it this "
                         + "repository holds — see third-party/m2/README.md, and re-pin only after refreshing it "
-                        + "deliberately from the sibling project.");
+                        + "deliberately from a ModelForge release tag.");
     }
 
     /**
      * The tail is still configured, and it still names this directory.
      *
      * <p>Asserted on the file rather than by resolving an artifact, because the resolution succeeds on a machine
-     * that has the plugin installed anyway — which is every machine that has ever built the sibling project, and
+     * that has the plugin installed anyway — which is every machine that has ever installed ModelForge, and
      * so exactly the machines where the regression would not show.
      */
     @Test

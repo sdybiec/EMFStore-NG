@@ -5,8 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.humanfactor.emf.codegen.maven.GenerationEngine;
-import com.humanfactor.emf.codegen.maven.GenerationException;
+import com.humanfactor.modelforge.GenerationEngine;
+import com.humanfactor.modelforge.GenerationException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -46,7 +46,7 @@ class AGenmodelWithoutAContentTypeIsRefusedTest {
     /**
      * The plugin with the factory, as the guide configures it for a build that takes the templates as a library: the
      * refusal stops the generator before the model tier too, since the factory's model adapter is the one that
-     * refuses. Cambium's engine passes the refusal through as it is thrown, not as a {@code GenerationException}, and
+     * refuses. ModelForge's engine passes the refusal through as it is thrown, not as a {@code GenerationException}, and
      * Maven reports an unchecked exception from a plugin as a failed execution, so the build still fails with it.
      */
     @Test

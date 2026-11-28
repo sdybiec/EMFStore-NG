@@ -949,7 +949,7 @@ def isolated(args):
     # Hard-linked from the shared repository so the third-party half costs no time and no disk — except for the
     # project's own group, which is copied for real. An install publishes its artifact by REPLACING the file, and
     # through a hard link that would write into the shared repository, which is the hazard this whole function
-    # exists to remove. Copied rather than deleted: `com.humanfactor.emf` also holds a build plugin that this
+    # exists to remove. Copied rather than deleted: `com.humanfactor` also held a build plugin that this
     # reactor does not produce, so deleting the group left the build unable to resolve its own codegen plugin.
     shared = os.path.join(os.path.expanduser("~"), ".m2", "repository")
     first_use = not os.path.isdir(repo)

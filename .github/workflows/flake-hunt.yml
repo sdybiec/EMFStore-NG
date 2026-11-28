@@ -32,8 +32,9 @@
 #
 #   Could not find artifact com.humanfactor.emf:emf-codegen-maven-plugin:jar:4.2.0-SNAPSHOT
 #
-# because `vellum-sdk-emf-sample-editor` runs that plugin on every build and it is built from a sibling project
-# published to no remote. The soak was narrowed to `-pl repository-transport-hessian -am` to get any sample at
+# because `vellum-sdk-emf-sample-editor` runs that plugin on every build and it was built from a sibling project
+# published to no remote. (It is ModelForge now, com.humanfactor.modelforge:modelforge-maven-plugin, published to a
+# registry that needs a token even to read, so it is still vendored.) The soak was narrowed to `-pl repository-transport-hessian -am` to get any sample at
 # all, and 24 runs of that closure reproduced nothing — evidence, but against the wrong population, since a
 # trigger that depends on contention with the rest of the build could not appear in it.
 #

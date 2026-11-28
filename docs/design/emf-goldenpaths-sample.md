@@ -26,8 +26,8 @@ Vellum changed to edit type-safely.** Registering the generated package was the 
 
 - **[`vellum-sdk-emf-sample-model`](../../vellum-sdk-emf-sample-model/)** — the type-safe Extended Library model. Now
   built as **Option A1 (generate from the `.genmodel`)**: the 35 `org.eclipse.emf.examples.extlibrary` Model sources are
-  regenerated in a plain-Maven, JDK-only build by [`emf-codegen-maven-plugin`](https://github.com/sdybiec/EMF-Model-Evolution)
-  (`emf-codegen:generate`, `projectTypes=MODEL`) directly from `extlibrary.ecore`/`.genmodel` under `resources/model` —
+  regenerated in a plain-Maven, JDK-only build by [ModelForge](https://github.com/sdybiec/ModelForge)
+  (`modelforge:generate`, `projectTypes=MODEL`; the plugin was Cambium's `emf-codegen-maven-plugin` until it moved) directly from `extlibrary.ecore`/`.genmodel` under `resources/model` —
   no Eclipse / Tycho / p2 runtime. `extlibrary.genmodel` is the single source of truth; the generated Java stays
   source-controlled and is regenerated **in place** over `src/main/java` so JMerge preserves the classic example's one
   `@generated NOT` hand edit — `Writer.getName`/`setName`, which split the derived, transient, volatile `name` into
@@ -265,8 +265,8 @@ Everything hinges on a plain-Maven module being able to `import org.eclipse.emf.
 | **A4 — Depend on the RCP bundle** | Point the sample at `org.eclipse.emf.examples.library` | Rejected: drags Tycho/OSGi/Eclipse runtime into a module whose whole point is "clone and run with a JDK." |
 
 **Recommend A1 — and A1 is now what ships.** The module first landed as A2 (vendoring) while the codegen path was
-unproven off an Eclipse runtime; it now generates from the `.genmodel` with `emf-codegen-maven-plugin`
-([EMF-Model-Evolution](https://github.com/sdybiec/EMF-Model-Evolution)), which runs the EMF generator + JMerge in a
+unproven off an Eclipse runtime; it now generates from the `.genmodel` with [ModelForge](https://github.com/sdybiec/ModelForge)
+(Cambium's `emf-codegen-maven-plugin` when this landed), which runs the EMF generator + JMerge in a
 plain-Maven build with no Tycho/p2. One source of truth (`extlibrary.ecore`/`.genmodel`), JDK-only, reusable. The one
 wrinkle the proof surfaced: the classic metamodel ships a single `@generated NOT` hand edit (`Writer.getName`/`setName`),
 so the module generates **in place** over the committed `src/main/java` — JMerge refreshes the `@generated` methods and
@@ -285,7 +285,7 @@ standalone). The **EDITOR tier**
 Tycho RCP `.editor` bundle, so this module generates and verifies the sources without compiling them. That is the point
 where the OSGi seam stops being incidental, and it is exactly the deeper RCP integration this proof unblocks. That
 integration then landed on the generator side: the RCP `emf-codegen` harness (a bespoke ~100-line EMF `Generator`
-driver) was replaced by the **same `emf-codegen-maven-plugin`**, regenerating the `org.eclipse.emf.examples.library` /
+driver) was replaced by the **same codegen plugin**, now ModelForge, regenerating the `org.eclipse.emf.examples.library` /
 `.edit` / `.editor` bundles' Java **in place** (`mvn -f repository-rcp/emf-codegen/pom.xml -Pemf-regen generate-sources`)
 so JMerge preserves their `@generated NOT` edits (`Writer.getName`/`setName` and `Library.getStock`/`getBooks`) — one
 code generator now serves the whole repo, samples and RCP alike. The generated `EXTLibraryEditor` was already registered

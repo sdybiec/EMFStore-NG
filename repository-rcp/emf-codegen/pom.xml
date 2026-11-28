@@ -9,14 +9,15 @@
        org.eclipse.emf.examples.library / .edit / .editor bundles from model/extlibrary.genmodel, headlessly, without
        an Eclipse IDE.
 
-       It now drives the SAME generator the plain-Maven sample tiers use — emf-codegen-maven-plugin
-       (com.humanfactor.emf, from the EMF-Model-Evolution project) — instead of a hand-rolled EMF Generator harness, so
+       It now drives the SAME generator the plain-Maven sample tiers use — ModelForge
+       (com.humanfactor.modelforge:modelforge-maven-plugin, https://github.com/sdybiec/ModelForge) — instead of a
+       hand-rolled EMF Generator harness, so
        there is one code generator across the whole repo. Run it with:
 
          mvn -f repository-rcp/emf-codegen/pom.xml -Pemf-regen generate-sources
 
        extlibrary.genmodel sets dynamicTemplates="true" and templateDirectory="/emf-codegen/templates", as a genmodel
-       does for the Eclipse IDE, and the plugin compiles those templates headless (Cambium 1a72d21) the way the IDE
+       does for the Eclipse IDE, and the plugin compiles those templates headless the way the IDE
        does: this module's templates/ first, EMF's own after. So the editor comes from the Vellum editor templates, and
        the model and edit tiers from EMF's, since templates/ holds only the editor's. The genmodel's Vellum annotation
        turns them on, and the editor's Vellum code (VellumCommandStack, VellumReflectiveItemProviderAdapterFactory, the
@@ -75,8 +76,8 @@
          mvn -f repository-rcp/emf-codegen/pom.xml verify
 
        Nothing here needs an Eclipse workspace. EMF itself compiles a genmodel's dynamic templates only inside a running
-       Eclipse (JETEmitter checks EMFPlugin.IS_ECLIPSE_RUNNING); emf-codegen-maven-plugin compiles them headless from
-       Cambium 1a72d21, which -Pemf-regen uses. The precompiled classes here are the other route, for a build that
+       Eclipse (JETEmitter checks EMFPlugin.IS_ECLIPSE_RUNNING); ModelForge compiles them headless, which
+       -Pemf-regen uses. The precompiled classes here are the other route, for a build that
        takes the templates as a library. -->
   <!-- codegen.ecore and codegen name the platform and JDT bundles by version range, which Maven resolves to the
        newest it can find, and offline only when it has already seen the range's metadata. Pinned to what it resolved
@@ -102,9 +103,9 @@
     <!-- The plugin's own engine, which RegeneratingTheSampleChangesNothingTest runs as -Pemf-regen does. Resolved, like
          the plugin, from the vendored copy in third-party/m2. -->
     <dependency>
-      <groupId>com.humanfactor.emf</groupId>
-      <artifactId>emf-codegen-maven-plugin</artifactId>
-      <version>4.2.3-SNAPSHOT</version>
+      <groupId>com.humanfactor.modelforge</groupId>
+      <artifactId>modelforge-maven-plugin</artifactId>
+      <version>1.0.0</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -176,9 +177,9 @@
       <build>
         <plugins>
           <plugin>
-            <groupId>com.humanfactor.emf</groupId>
-            <artifactId>emf-codegen-maven-plugin</artifactId>
-            <version>4.2.3-SNAPSHOT</version>
+            <groupId>com.humanfactor.modelforge</groupId>
+            <artifactId>modelforge-maven-plugin</artifactId>
+            <version>1.0.0</version>
             <!-- Pin the code generator to codegen.ecore 2.43 (the EMF 2.43 release train the reactor's Maven pins
                  now name, and the EMF era of the Eclipse 2025-09 target the workbench runs against), overriding the
                  plugin's default 2.35 so the emitted code stays idiomatic to the EMF the workbench actually compiles

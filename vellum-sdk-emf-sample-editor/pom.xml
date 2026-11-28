@@ -15,7 +15,7 @@
 
   <name>Vellum SDK — EMF sample editor (Extended Library, generate-only)</name>
   <description>Completes the three-tier EMF code-generation proof: this module runs
-    emf-codegen-maven-plugin (emf-codegen:generate, projectTypes=EDITOR) over the same extlibrary.genmodel that drives
+    ModelForge (modelforge:generate, projectTypes=EDITOR) over the same extlibrary.genmodel that drives
     the Model and EDIT modules, emitting the EDITOR tier
     (org.eclipse.emf.examples.extlibrary.presentation — EXTLibraryEditor, EXTLibraryActionBarContributor,
     EXTLibraryModelWizard, EXTLibraryEditorPlugin) into target/generated-sources/emf-editor. It is deliberately
@@ -48,11 +48,11 @@
            (EXTLibraryEditor.initializeEditingDomain, which builds a VellumCommandStack) that JMerge preserves
            there — see repository-rcp/emf-codegen. -->
       <plugin>
-        <groupId>com.humanfactor.emf</groupId>
-        <artifactId>emf-codegen-maven-plugin</artifactId>
-        <version>4.2.3-SNAPSHOT</version>
+        <groupId>com.humanfactor.modelforge</groupId>
+        <artifactId>modelforge-maven-plugin</artifactId>
+        <version>1.0.0</version>
         <!-- No consumer-side EMF version pins are needed: the plugin resolves an internally-consistent EMF closure on
-             its own (see emf-codegen-maven-plugin's own pom, which aligns codegen/codegen.ecore/ecore/ecore.xmi/common
+             its own (see ModelForge's own pom, which aligns codegen/codegen.ecore/ecore/ecore.xmi/common
              to one coherent release whose common has CommonUtil.newURL). Earlier attempts to pin the closure from here
              fought the plugin's transitive version ranges and only moved the breakage around; the real fix lives in the
              plugin. -->

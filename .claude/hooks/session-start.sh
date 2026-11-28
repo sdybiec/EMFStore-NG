@@ -1,12 +1,11 @@
 #!/bin/bash
 # SessionStart hook — install what a fresh container cannot resolve on its own. Two halves, both idempotent:
 #
-#   1. The Maven reactor pins com.humanfactor.emf:emf-codegen-maven-plugin, which lives in the sibling Cambium
-#      repo (EMF-Model-Evolution) and is pinned here as a -SNAPSHOT, so it is not published anywhere public.
-#      The three EMF sample tiers run it to regenerate the Extended Library sources, so without it a full
-#      `mvn test` stops with
+#   1. The Maven reactor pins com.humanfactor.modelforge:modelforge-maven-plugin (ModelForge), which is published
+#      only to a GitHub Packages registry that needs a token even to read. It is vendored in third-party/m2, so this
+#      half normally has nothing to do; without it the three EMF sample tiers stop a full `mvn test` with
 #
-#        Could not find artifact com.humanfactor.emf:emf-codegen-maven-plugin:jar:<version>
+#        Could not find artifact com.humanfactor.modelforge:modelforge-maven-plugin:jar:<version>
 #
 #   2. The browser tier is ten npm packages outside the Maven reactor, and a fresh container has no
 #      node_modules for any of them, so every typecheck and vitest suite is unrunnable until they are installed.
@@ -38,59 +37,58 @@ fi
 echo '{"async": true, "asyncTimeout": 600000}'
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
-CAMBIUM_URL="https://github.com/sdybiec/EMF-Model-Evolution.git"
-CAMBIUM_DIR="$HOME/.cache/vellum/EMF-Model-Evolution"
 
-# ---- 1. the Maven plugin Cambium owns ---------------------------------------------------------------------
+# ---- 1. the codegen plugin, ModelForge --------------------------------------------------------------------
+
+MODELFORGE_URL="https://github.com/sdybiec/ModelForge.git"
 
 maven_bootstrap() {
-  # The version is read from the pom rather than hardcoded, so that if the sample tiers are ever bumped to a
-  # newer Cambium the hook follows instead of installing a stale one and leaving the build broken anyway.
+  # The version is read from the pom rather than hardcoded, so that a bump of the sample tiers is followed
+  # instead of installing a stale one and leaving the build broken anyway.
   local version jar
-  version="$(sed -n '/<artifactId>emf-codegen-maven-plugin<\/artifactId>/,/<\/version>/p' \
+  version="$(sed -n '/<artifactId>modelforge-maven-plugin<\/artifactId>/,/<\/version>/p' \
     "$PROJECT_DIR/vellum-sdk-emf-sample-model/pom.xml" \
     | sed -n 's:.*<version>\(.*\)</version>.*:\1:p' | head -1)"
 
   if [ -z "$version" ]; then
-    echo "session-start: WARNING — could not read the emf-codegen-maven-plugin version from" \
+    echo "session-start: WARNING — could not read the modelforge-maven-plugin version from" \
          "vellum-sdk-emf-sample-model/pom.xml; skipping." >&2
     return 0
   fi
 
-  # The vendored copy (third-party/m2, a local-repository tail) is the one the build is pinned to. ~/.m2 is
-  # searched first, so installing whatever Cambium's default branch holds would shadow it with a build that need
-  # not match the pinned one (before 2026-11-21 it lacked generatorAdapterFactories) — and Maven only warns about
-  # an unknown parameter, so the Vellum editor regen would quietly generate EMF's editor instead.
-  if [ -f "$PROJECT_DIR/third-party/m2/com/humanfactor/emf/emf-codegen-maven-plugin/$version/emf-codegen-maven-plugin-$version.jar" ]; then
-    echo "session-start: emf-codegen-maven-plugin $version is vendored in third-party/m2; nothing to install."
+  # The vendored copy (third-party/m2, a local-repository tail) is the one the build is pinned to, by hash in
+  # VendoredPluginTest. ~/.m2 is searched first, so an install would shadow it with a rebuild, which is a
+  # different jar even from the same tag.
+  if [ -f "$PROJECT_DIR/third-party/m2/com/humanfactor/modelforge/modelforge-maven-plugin/$version/modelforge-maven-plugin-$version.jar" ]; then
+    echo "session-start: modelforge-maven-plugin $version is vendored in third-party/m2; nothing to install."
     return 0
   fi
 
-  jar="$HOME/.m2/repository/com/humanfactor/emf/emf-codegen-maven-plugin/$version/emf-codegen-maven-plugin-$version.jar"
+  jar="$HOME/.m2/repository/com/humanfactor/modelforge/modelforge-maven-plugin/$version/modelforge-maven-plugin-$version.jar"
   if [ -f "$jar" ]; then
-    echo "session-start: emf-codegen-maven-plugin $version already installed."
+    echo "session-start: modelforge-maven-plugin $version already installed."
     return 0
   fi
 
-  echo "session-start: emf-codegen-maven-plugin $version missing from ~/.m2; building it from Cambium."
-  if install_cambium && [ -f "$jar" ]; then
-    echo "session-start: installed emf-codegen-maven-plugin $version."
+  echo "session-start: modelforge-maven-plugin $version missing from ~/.m2; building it from its v$version tag."
+  if install_modelforge "$version" && [ -f "$jar" ]; then
+    echo "session-start: installed modelforge-maven-plugin $version."
   else
-    echo "session-start: WARNING — could not install emf-codegen-maven-plugin $version." >&2
+    echo "session-start: WARNING — could not install modelforge-maven-plugin $version." >&2
     echo "session-start:   a full 'mvn test' will fail in the EMF sample tiers; everything else still builds:" >&2
     echo "session-start:     mvn -pl repository-integration-tests -am test" >&2
     echo "session-start:   to retry by hand, see 'One out-of-reactor dependency' in README.md." >&2
   fi
 }
 
-install_cambium() {
-  if [ -d "$CAMBIUM_DIR/.git" ]; then
-    git -C "$CAMBIUM_DIR" pull --ff-only --quiet || true   # best effort; a stale clone may still hold the version
-  else
-    mkdir -p "$(dirname "$CAMBIUM_DIR")"
-    git clone --depth 1 --quiet "$CAMBIUM_URL" "$CAMBIUM_DIR"
-  fi
-  mvn -q -f "$CAMBIUM_DIR/pom.xml" -pl emf-codegen-maven-plugin -am install -DskipTests
+install_modelforge() {
+  local clone
+  clone="$(mktemp -d)"
+  git clone --depth 1 --branch "v$1" --quiet "$MODELFORGE_URL" "$clone" \
+    && mvn -q -f "$clone/pom.xml" -Prelease install -DskipTests
+  local status=$?
+  rm -rf "$clone"
+  return $status
 }
 
 # ---- 2. the browser tier ----------------------------------------------------------------------------------

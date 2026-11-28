@@ -25,7 +25,7 @@ public class VellumGenModelGeneratorAdapter extends GenModelGeneratorAdapter {
      * <p><b>Thrown, not returned.</b> The {@code Generator} stops after this step only on a {@code CANCEL}, not on an
      * {@code ERROR} ({@code canContinue}), so an error diagnostic here refused nothing: every file was written and the
      * refusal arrived afterwards, which {@code AGenmodelWithoutAContentTypeIsRefusedTest} caught. And a {@code CANCEL}
-     * reads as success to a caller that fails only on {@code ERROR}, as Cambium's engine does. An exception stops the
+     * reads as success to a caller that fails only on {@code ERROR}, as ModelForge's engine does. An exception stops the
      * generator at once, and every caller reports it.
      */
     @Override

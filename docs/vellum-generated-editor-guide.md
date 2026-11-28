@@ -88,14 +88,15 @@ dynamicTemplates="true" templateDirectory="/my.project/templates"
 **In the Eclipse IDE**, then **Generate Editor Code** as usual. EMF compiles the templates as it generates. The
 include files read nothing but `genModel`, so they need nothing else on the template classpath.
 
-**In Maven**, `emf-codegen-maven-plugin` compiles them the same way, the directory first and EMF's own templates
-after. Map the template directory's project, since outside Eclipse there is no workspace:
+**In Maven**, [ModelForge](https://github.com/sdybiec/ModelForge) compiles them the same way, the directory first and
+EMF's own templates after. ModelForge publishes to GitHub Packages, which needs a token even to read; its README
+says how to add the registry. This repository vendors it instead, in [`third-party/m2`](../third-party/m2/README.md). Map the template directory's project, since outside Eclipse there is no workspace:
 
 ```xml
 <plugin>
-  <groupId>com.humanfactor.emf</groupId>
-  <artifactId>emf-codegen-maven-plugin</artifactId>
-  <version>4.2.3-SNAPSHOT</version>
+  <groupId>com.humanfactor.modelforge</groupId>
+  <artifactId>modelforge-maven-plugin</artifactId>
+  <version>1.0.0</version>
   <executions>
     <execution>
       <goals><goal>generate</goal></goals>
@@ -116,10 +117,11 @@ after. Map the template directory's project, since outside Eclipse there is no w
 </plugin>
 ```
 
-- **The plugin version matters.** The plugin compiles a genmodel's dynamic templates from Cambium `1a72d21` on.
+- **The plugin version matters.** Every ModelForge release compiles a genmodel's dynamic templates. Under its old
+  name, Cambium's `com.humanfactor.emf:emf-codegen-maven-plugin`, it did so from Cambium `1a72d21` on.
   Before that, from `665646e5`, it refused such a genmodel, and before that it generated every template as an empty
   string with a successful build. In place, JMerge then emptied your editor of every `@generated` member. This
-  repository vendors `ca54028` as `4.2.3-SNAPSHOT` ([`third-party/m2`](../third-party/m2/README.md)).
+  repository vendors ModelForge `1.0.0` ([`third-party/m2`](../third-party/m2/README.md)).
 - **Both URIs in the mapping end in `/`**, or EMF does not treat it as covering the directory. An unmapped template
   directory is refused before anything is written.
 - **A template that does not compile fails the run**, naming the template and the compiler's message, before anything
@@ -139,7 +141,7 @@ and the Maven route compiles what it would compile, but nothing has generated th
 
 The same templates also ship compiled, with a generator adapter factory that names the classes:
 `com.vellum.codegen.VellumGeneratorAdapterFactory`, in the `repository-rcp/emf-codegen` module.
-`emf-codegen-maven-plugin` generates through it with its `generatorAdapterFactories` parameter. Use this when the
+ModelForge generates through it with its `generatorAdapterFactories` parameter. Use this when the
 templates should come from a dependency rather than a directory in your build.
 
 That module is not published anywhere, so install it once:
@@ -152,9 +154,9 @@ Then, in the build that generates your editor, add it as a dependency of the plu
 
 ```xml
 <plugin>
-  <groupId>com.humanfactor.emf</groupId>
-  <artifactId>emf-codegen-maven-plugin</artifactId>
-  <version>4.2.3-SNAPSHOT</version>
+  <groupId>com.humanfactor.modelforge</groupId>
+  <artifactId>modelforge-maven-plugin</artifactId>
+  <version>1.0.0</version>
   <dependencies>
     <dependency>
       <groupId>com.vellum.tools</groupId>
@@ -183,8 +185,8 @@ Then, in the build that generates your editor, add it as a dependency of the plu
 </plugin>
 ```
 
-- **The plugin version matters here too.** `generatorAdapterFactories` exists from Cambium `da9eea66` on. An older
-  build only **warns**, and the build still succeeds:
+- **The plugin version matters here too.** Every ModelForge release has `generatorAdapterFactories`. The old Cambium
+  plugin has it from `da9eea66` on. An older build only **warns**, and the build still succeeds:
 
   ```
   [WARNING] Parameter 'generatorAdapterFactories' is unknown for plugin 'emf-codegen-maven-plugin:4.2.0-SNAPSHOT:generate (default)'

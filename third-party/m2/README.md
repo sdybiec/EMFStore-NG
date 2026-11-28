@@ -8,25 +8,24 @@ already in `~/.m2`, on any machine, online or offline.
 
 | Artifact | Why it is here |
 |---|---|
-| `com.humanfactor.emf:emf-codegen-maven-plugin:4.2.3-SNAPSHOT` (jar + pom) | `vellum-sdk-emf-sample-editor` runs it in `generate-sources` on **every** ordinary build; that module exists to prove the EMF generator emits the Editor tier from a plain JDK build, and `ExtendedLibraryEditorGenerationTest` asserts what it produced. `repository-rcp/emf-codegen`'s `-Pemf-regen` runs it to regenerate the Vellum-aware editor from the genmodel's template directory, and that module's `RegeneratingTheSampleChangesNothingTest` runs its engine. |
-| `com.humanfactor.emf:emodel-parent:4.2.3-SNAPSHOT` (pom only) | The plugin's pom inherits its EMF version pins from it, so the plugin does not resolve without it. |
+| `com.humanfactor.modelforge:modelforge-maven-plugin:1.0.0` (jar + pom) | `vellum-sdk-emf-sample-editor` runs it in `generate-sources` on **every** ordinary build; that module exists to prove the EMF generator emits the Editor tier from a plain JDK build, and `ExtendedLibraryEditorGenerationTest` asserts what it produced. `repository-rcp/emf-codegen`'s `-Pemf-regen` runs it to regenerate the Vellum-aware editor from the genmodel's template directory, and that module's `RegeneratingTheSampleChangesNothingTest` runs its engine. |
 
-**Built from** Cambium at `ca54028`, the head of its default branch when vendored (2026-11-24): 4.2.3 plus
-- the `generatorAdapterFactories`/`generatorClasspath` parameters (`da9eea66`);
-- `uriMappings` as a `Properties`, so a URI can be written (`813b05e7`);
-- the refusal of a genmodel with `dynamicTemplates` outside Eclipse, `ignoreDynamicTemplates` to generate from the
-  precompiled templates instead, and a failure on any empty generated file (`665646e5`);
-- in place of that refusal, the headless compiling of a genmodel's dynamic templates, as Eclipse compiles them, with
-  `ignoreDynamicTemplates` kept (`1a72d21`);
-- a `forceOverwrite` that takes effect, where EMF used to overwrite it with the genmodel's value (`ca54028`).
+**Built from** [ModelForge](https://github.com/sdybiec/ModelForge) at its `v1.0.0` tag (`16dde07`), with
+`mvn -Prelease package`, which ran its 20 tests. The pom is the one that build installs, `.flattened-pom.xml`, with
+`${revision}` resolved to `1.0.0`. It has no parent, so nothing else is needed for it to resolve.
 
-Across those five builds only the jar has changed; both poms are byte-identical to the `da9eea66` build's. Cambium's head and this copy are the same commit now, but nothing keeps them so, which is why the
-vendored copy, not Cambium's head, is what the build resolves. Replaced `4.2.0-SNAPSHOT`, whose plugin pom differed only in its version and whose EMF pins
-(codegen.ecore 2.43.0 and the rest) are the same.
+ModelForge is the plugin that used to be Cambium's `com.humanfactor.emf:emf-codegen-maven-plugin`, moved to a
+project of its own. Its 1.0.0 is the build this directory held before, `4.2.3-SNAPSHOT` from Cambium `ca54028`, under
+new coordinates: the same classes, the same mojo signatures and parameters, and the same EMF runtime. What changed
+is the group and artifact ids, the goal prefix (`modelforge:` for `emf-codegen:`) and the Java package
+(`com.humanfactor.modelforge` for `com.humanfactor.emf.codegen.maven`). It replaced that build and the
+`emodel-parent` pom it inherited from.
 
-Both come from a sibling project, `com.humanfactor.emf:emodel`, which is published to no remote this build can
-reach and whose source is not in this repository. Before this directory existed, the full reactor built **only on
-a machine that had run `mvn install` in that sibling project**:
+Why still vendored: ModelForge publishes to GitHub Packages, which needs a token even to read. Every build here
+would need one, CI included, and today none does.
+
+Before this directory existed, the full reactor built **only on a machine that had run `mvn install` in the
+project that held the plugin**:
 
 ```
 [ERROR] Plugin com.humanfactor.emf:emf-codegen-maven-plugin:4.2.0-SNAPSHOT or one of its
@@ -34,42 +33,44 @@ a machine that had run `mvn install` in that sibling project**:
 [ERROR] com.humanfactor.emf:emf-codegen-maven-plugin:jar:4.2.0-SNAPSHOT
 ```
 
-That is reproducible in one command — move `~/.m2/repository/com/humanfactor/emf/emf-codegen-maven-plugin` aside
-and run `mvn -o -DskipTests install`. It is how this was found: the CI flake-hunt soak could not run the full
-reactor and had to be narrowed to one module, and the same ceiling applied to every clean-machine build.
+That is reproducible in one command: move the plugin's directory in `~/.m2/repository` aside, and this directory
+with it, and run `mvn -o -DskipTests install`. It is how this was found: the CI flake-hunt soak could not run the
+full reactor and had to be narrowed to one module, and the same ceiling applied to every clean-machine build.
 
 ## The cost, stated plainly
 
-**These are binaries whose source is not in this repository**, so they cannot be rebuilt from here — the tree is
-now reproducible on any machine, and the plugin inside it is not. That is a real trade and it is the reason the
-files are byte-identical copies of what the sibling project installs: nothing is hand-derived, so there is no
-second, subtly-different definition of the plugin that could drift from the real one. `VendoredPluginTest` pins
-their SHA-256s, so a swap is a failing build rather than a surprise.
+**This is a binary whose source is not in this repository.** The source is public, at a tag, but the build is not
+byte-reproducible: ModelForge sets no `project.build.outputTimestamp`, so a rebuild of `v1.0.0` here gave a jar with a
+different hash, while the pom's hash held. So the jar is the reviewed copy, not something the tag reproduces bit for
+bit. `VendoredPluginTest` pins both SHA-256s, so a swap is a failing build rather than a surprise.
 
-The better end state is the sibling project publishing to a remote this build can reach, or its source living
-here as a module. Either would retire this directory.
+The better end state is a remote this build can read without a token, or the plugin's source as a module here.
+Either would retire this directory.
 
-## Refreshing after a plugin change
+## Refreshing after a ModelForge release
 
-Rebuild the sibling project, then copy the installed artifacts and re-pin the hashes:
+Build the release tag, copy the jar and the flattened pom, and re-pin the hashes:
 
 ```sh
-V=4.2.3-SNAPSHOT
-M=~/.m2/repository/com/humanfactor/emf
-D=third-party/m2/com/humanfactor/emf
-cp $M/emf-codegen-maven-plugin/$V/emf-codegen-maven-plugin-$V.{jar,pom} $D/emf-codegen-maven-plugin/$V/
-cp $M/emodel-parent/$V/emodel-parent-$V.pom                             $D/emodel-parent/$V/
-sha256sum $D/*/$V/*   # paste into VendoredPluginTest
+V=1.0.1
+git clone --depth 1 --branch v$V https://github.com/sdybiec/ModelForge.git /tmp/modelforge
+mvn -f /tmp/modelforge/pom.xml -Prelease package
+D=third-party/m2/com/humanfactor/modelforge/modelforge-maven-plugin/$V
+mkdir -p $D
+cp /tmp/modelforge/target/modelforge-maven-plugin-$V.jar $D/
+cp /tmp/modelforge/.flattened-pom.xml                    $D/modelforge-maven-plugin-$V.pom
+sha256sum $D/*   # paste into VendoredPluginTest
 ```
 
-Then verify the way the defect was found, not by assuming: hide the originals and build offline.
+Then bump `<version>` wherever the plugin is named: the three sample-tier poms and `repository-rcp/emf-codegen`,
+twice there, as plugin and as test dependency. Remove the old version's directory.
+
+Then verify the way the defect was found, not by assuming: make sure `~/.m2` does not have it, and build offline.
 
 ```sh
-mv ~/.m2/repository/com/humanfactor/emf/emf-codegen-maven-plugin{,.hidden}
-mv ~/.m2/repository/com/humanfactor/emf/emodel-parent{,.hidden}
+mv ~/.m2/repository/com/humanfactor/modelforge{,.hidden} 2>/dev/null
 mvn -o -B -DskipTests clean install     # must succeed
-mv ~/.m2/repository/com/humanfactor/emf/emf-codegen-maven-plugin{.hidden,}
-mv ~/.m2/repository/com/humanfactor/emf/emodel-parent{.hidden,}
+mv ~/.m2/repository/com/humanfactor/modelforge{.hidden,} 2>/dev/null
 ```
 
 ## Adding something else here

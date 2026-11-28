@@ -78,29 +78,29 @@ and tests the whole product in one command — and the browser tier is npm, outs
 
 ### One out-of-reactor dependency
 
-Everything the reactor needs resolves from Maven Central except one build-time plugin, which lives in the
-sibling **Cambium** repo and is published nowhere public:
+Everything the reactor needs resolves from Maven Central except one build-time plugin,
+[ModelForge](https://github.com/sdybiec/ModelForge), the EMF code generator that used to ship inside Cambium:
 
 ```
-com.humanfactor.emf:emf-codegen-maven-plugin:4.2.3-SNAPSHOT
+com.humanfactor.modelforge:modelforge-maven-plugin:1.0.0
 ```
 
-It is **vendored**, in [`third-party/m2`](third-party/m2/README.md), a local-repository tail that
-`.mvn/maven.config` wires in, so a clean machine builds offline with nothing to install. The copy is Cambium at
-`ca54028`, on its default branch since 2026-11-24. It has the `generatorAdapterFactories` parameter (from
-`da9eea66`), a `uriMappings` that can hold a URI (from `813b05e7`), a failure on any empty generated file (from
-`665646e5`), and the headless compiling of a genmodel's dynamic templates, which used to empty the generated code
-with a successful build (from `1a72d21`), and a `forceOverwrite` that takes effect (from `ca54028`). `repository-rcp/emf-codegen` regenerates the Vellum-aware editor through
-the last of these. `VendoredPluginTest` pins its hashes.
+ModelForge publishes to GitHub Packages, which needs a token even to read, so it is **vendored**, in
+[`third-party/m2`](third-party/m2/README.md), a local-repository tail that `.mvn/maven.config` wires in. A clean
+machine builds offline with nothing to install and no token. The copy is ModelForge's `v1.0.0` tag. That release is
+the Cambium build this repository vendored before (`4.2.3-SNAPSHOT`, Cambium `ca54028`) under new coordinates,
+with `generatorAdapterFactories`, a `uriMappings` that can hold a URI, the headless compiling of a genmodel's dynamic
+templates, a failure on any empty generated file, and a `forceOverwrite` that takes effect.
+`repository-rcp/emf-codegen` regenerates the Vellum-aware editor through it. `VendoredPluginTest` pins its hashes.
 
 The three EMF sample tiers — `vellum-sdk-emf-sample-model`, `-edit`, `-editor` — run it to regenerate the
 Extended Library sources from `extlibrary.genmodel` ([`emf-goldenpaths-sample.md`](docs/design/emf-goldenpaths-sample.md)).
 `tools/setup.sh` and the web session's start hook both leave it alone when the vendored copy is present, because
-`~/.m2` is searched before the tail: an install from whatever Cambium holds at the time would shadow the pinned
-build with one that need not match it, and Maven only *warns* about a parameter a plugin does not know.
+`~/.m2` is searched before the tail, and an install there would shadow the pinned copy with a rebuild, which is a
+different jar.
 
-To move to a newer Cambium build, follow [`third-party/m2/README.md`](third-party/m2/README.md): rebuild, copy,
-re-pin, and bump the `<version>` in the three sample-tier poms and `repository-rcp/emf-codegen`.
+To move to a newer ModelForge release, follow [`third-party/m2/README.md`](third-party/m2/README.md): build the tag,
+copy, re-pin, and bump the `<version>` in the three sample-tier poms and `repository-rcp/emf-codegen`.
 
 Only working on the server, client or tests? Their dependency closure excludes the sample tiers, so this is not
 needed at all:

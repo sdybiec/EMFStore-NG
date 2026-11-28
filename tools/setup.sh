@@ -10,7 +10,7 @@
 # Usage:
 #   tools/setup.sh                 # everything below
 #   tools/setup.sh --hooks-only    # just the git hooks (touches nothing outside this checkout)
-#   tools/setup.sh --no-plugin     # skip the ~/.m2 install
+#   tools/setup.sh --no-plugin     # skip the ~/.m2 install of the codegen plugin
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -56,45 +56,45 @@ fi
 
 # ---- 2. the one out-of-reactor plugin ----------------------------------------------------------------------
 #
-# The reactor pins a -SNAPSHOT of com.humanfactor.emf:emf-codegen-maven-plugin, which lives in the sibling
-# Cambium repo and is published nowhere public. Only the three EMF sample tiers run it, so a server/client/test
-# build does not need it — which is why this reports rather than insists when it cannot be installed.
+# The reactor pins com.humanfactor.modelforge:modelforge-maven-plugin (ModelForge), which is published only to a
+# GitHub Packages registry that needs a token even to read. Only the three EMF sample tiers and
+# repository-rcp/emf-codegen run it, so a server/client/test build does not need it — which is why this reports
+# rather than insists when it cannot be installed.
 #
-# Per machine, not per checkout: a fresh container starts with a cold ~/.m2 and needs it again. That is the
-# usual reason a build that worked yesterday fails today.
-# Read from the pom that declares it rather than hardcoded here. The README warns this can drift from
-# Cambium's release.version, and a setup script asserting a stale number would install the wrong artifact and
-# report success — which is worse than not looking.
-version=$(sed -n '/<artifactId>emf-codegen-maven-plugin<\/artifactId>/{n;s/.*<version>\(.*\)<\/version>.*/\1/p;}' \
+# It is vendored in third-party/m2, so this normally has nothing to do. The fallback, for a checkout whose
+# vendored copy is missing, builds the pinned release from its tag; per machine, not per checkout.
+# Read from the pom that declares it rather than hardcoded here, so a bump of the pom is followed rather than
+# contradicted.
+version=$(sed -n '/<artifactId>modelforge-maven-plugin<\/artifactId>/{n;s/.*<version>\(.*\)<\/version>.*/\1/p;}' \
     vellum-sdk-emf-sample-model/pom.xml | head -1)
 if [ -z "$version" ]; then
-    say "emf-codegen-maven-plugin" "SKIPPED — cannot read its version from vellum-sdk-emf-sample-model/pom.xml"
+    say "modelforge-maven-plugin" "SKIPPED — cannot read its version from vellum-sdk-emf-sample-model/pom.xml"
     plugin=false
     version="(unknown)"
 fi
-installed="$HOME/.m2/repository/com/humanfactor/emf/emf-codegen-maven-plugin/$version"
+installed="$HOME/.m2/repository/com/humanfactor/modelforge/modelforge-maven-plugin/$version"
 
-vendored="third-party/m2/com/humanfactor/emf/emf-codegen-maven-plugin/$version"
+vendored="third-party/m2/com/humanfactor/modelforge/modelforge-maven-plugin/$version"
 
 if [ "$plugin" = false ]; then
-    say "emf-codegen-maven-plugin" "skipped (--no-plugin)"
+    say "modelforge-maven-plugin" "skipped (--no-plugin)"
 elif [ -d "$vendored" ]; then
-    # The pinned copy the build resolves through .mvn/maven.config. Installing Cambium's default branch into
-    # ~/.m2 would shadow it (~/.m2 is searched first) with a build that may lack what this repository needs.
-    say "emf-codegen-maven-plugin" "vendored in third-party/m2 ($version); nothing to install"
+    # The pinned copy the build resolves through .mvn/maven.config, and the one VendoredPluginTest pins by hash.
+    # ~/.m2 is searched first, so an install would shadow it with a rebuild, which is a different jar.
+    say "modelforge-maven-plugin" "vendored in third-party/m2 ($version); nothing to install"
 elif [ -d "$installed" ]; then
-    say "emf-codegen-maven-plugin" "already in ~/.m2 ($version)"
+    say "modelforge-maven-plugin" "already in ~/.m2 ($version)"
 elif ! command -v mvn >/dev/null 2>&1; then
-    say "emf-codegen-maven-plugin" "SKIPPED — no mvn on PATH"
+    say "modelforge-maven-plugin" "SKIPPED — no mvn on PATH"
 else
-    say "emf-codegen-maven-plugin" "installing $version from Cambium..."
+    say "modelforge-maven-plugin" "installing $version from ModelForge's v$version tag..."
     clone=$(mktemp -d)
     trap 'rm -rf "$clone"' EXIT
-    if git clone --depth 1 -q https://github.com/sdybiec/EMF-Model-Evolution.git "$clone/cambium" \
-        && mvn -q -f "$clone/cambium/pom.xml" -pl emf-codegen-maven-plugin -am install -DskipTests; then
-        say "emf-codegen-maven-plugin" "installed"
+    if git clone --depth 1 --branch "v$version" -q https://github.com/sdybiec/ModelForge.git "$clone/modelforge" \
+        && mvn -q -f "$clone/modelforge/pom.xml" -Prelease install -DskipTests; then
+        say "modelforge-maven-plugin" "installed"
     else
-        say "emf-codegen-maven-plugin" "FAILED — see README 'One out-of-reactor dependency'"
+        say "modelforge-maven-plugin" "FAILED — see README 'One out-of-reactor dependency'"
         echo "      Only the three EMF sample tiers need it. This still works without it:"
         echo "          mvn -pl repository-integration-tests -am test"
     fi
