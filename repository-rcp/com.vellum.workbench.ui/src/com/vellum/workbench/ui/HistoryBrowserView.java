@@ -109,6 +109,7 @@ public final class HistoryBrowserView extends ViewPart {
         getSite().getPage().addSelectionListener(selectionListener);
         showFor(currentSelection());
         createContextMenu();
+        HideableColumns.install(tree, ID); // after the rows' menu, which a click below the header still gets
         getSite().setSelectionProvider(viewer);
     }
 

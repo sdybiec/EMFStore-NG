@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.client.health.IncidentRecord;
 import com.humanfactor.emf.repository.client.health.IncidentRecorder;
 import com.humanfactor.emf.repository.client.health.IncidentSink;
 import com.vellum.rcp.ui.BackgroundWork;
+import com.vellum.workbench.ui.HideableColumns;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.SessionListener;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -141,6 +142,7 @@ public final class ClientHealthView extends ViewPart {
         column(incidents, IncidentRecord.class, "Last", 80,
                 record -> TIME.format(Instant.ofEpochMilli(record.lastSeenAt())));
         column(incidents, IncidentRecord.class, "Summary", 420, IncidentRecord::summary);
+        HideableColumns.install(incidents.getTable(), ID + ".incidents"); // the counters' two columns need none
 
         split.setWeights(new int[] {55, 45});
 

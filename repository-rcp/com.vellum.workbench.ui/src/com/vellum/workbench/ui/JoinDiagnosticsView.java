@@ -56,6 +56,7 @@ public final class JoinDiagnosticsView extends ViewPart {
         column("Value types", 160);
         column("Occurrences", 90);
         column("Cause", 260);
+        HideableColumns.install(table, ID);
 
         IAction clear = new Action("Clear") {
             @Override

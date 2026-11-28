@@ -3,6 +3,7 @@ package com.vellum.workbench.dev;
 import com.humanfactor.emf.repository.clientkit.diag.DiagnosticsRecorder;
 import com.humanfactor.emf.repository.clientkit.diag.TraceEntry;
 import com.vellum.rcp.ui.BackgroundWork;
+import com.vellum.workbench.ui.HideableColumns;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -82,6 +83,7 @@ public final class SyncTraceView extends ViewPart {
         column("Trace", 90, e -> shortTrace(e.traceId()));
         column("Status", 110, TraceEntry::status);
         column("Detail", 260, e -> e.detail() == null ? "" : e.detail());
+        HideableColumns.install(table, ID); // eight columns: the header's menu hides the ones not wanted
 
         // Selecting a row posts the TraceEntry as this part's selection, so the Change-Package Inspector and Server
         // Status views correlate to it (M10 §5).
