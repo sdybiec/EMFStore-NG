@@ -43053,3 +43053,21 @@ and `OpenModelScenarioTest` passing. The docs pass ran 122.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 70 ledger entries ago.
+
+## 2026-11-28 — The full sweep and the torture tiers on `2e4970ba`, with history in the generated editor
+
+`2e4970ba` adds the read-only history open to the generated editor, and the other session's PostgreSQL column-read
+tests merged before it. A sync before the run, and another during it, found the remote at the same commit, so nothing
+was merged. The reactor, the engine bundle and the server dist were rebuilt first, and `staleArtifacts([])` printed
+`[]`. Postgres was down again (stale pid file) and was started; it was checked again before the torture tiers.
+- **The sweep: all 56 pass** (logs `/tmp/vellum-tiers-KAydel`), with 0 skipped, so the Postgres tier ran with the
+  other session's widened test list. The integration module ran **1604** tests, 0 failures, 60 skipped.
+- **The workbench tests.** Both workbench runs passed with `AVersionOpensReadOnlyInTheEditorItsEditsUseTest` at 3, and
+  with `OpenModelScenarioTest` and `MultiServerRootsLiveTest`, the two that have failed only outside a full suite.
+- **The torture tiers: BUILD SUCCESS in 14:29, 1604 tests, 0 failures, 42 skipped.** The delta is 18, the
+  gate-annotation count (18 in 7 files). The seven gated classes ran their 44 tests, none failing.
+  `TortureContentionTest` took 207.6 s and `HttpTortureTest` 173.6 s.
+
+**What it did not cover.** Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 71 ledger entries ago.
