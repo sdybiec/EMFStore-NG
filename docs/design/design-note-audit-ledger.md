@@ -43174,3 +43174,60 @@ ran 140, none failing.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 73 ledger entries ago.
+
+## 2026-11-29 — ModelForge 1.0.3
+
+Asked for: synchronize with the remote, then move to ModelForge 1.0.3. The remote was at `8c54f918`, this branch's own
+head, so nothing was merged. `75612796` makes the move.
+
+**What changed since 1.0.0, checked against the jars rather than taken from the changelog.**
+- 1.0.1 split the engine into a `modelforge-core` jar under a `modelforge-parent` pom. `javap -p` against the 1.0.0
+  jar finds one change: `IsolatedGeneration` and its three `run` methods became public. `GenerationEngine`,
+  `GenerationException` and both mojos have the same members.
+- 1.0.2 pinned the Eclipse platform under the generator. The plugin descriptor's dependency list is 1.0.0's,
+  artifact for artifact and version for version, plus `modelforge-core:1.0.3`, so the pins name what already resolved.
+- 1.0.3 added a Maven Central workflow. **Nothing is on Central**: the search API has no artifact in the group, and the
+  group's `maven-metadata.xml` answered 404. Some probes answered 429, so the search result is the one relied on.
+
+**The release has jars now, so those are what is vendored.**
+- The release page's download links answered 404. The API's asset URLs, authenticated, served both jars, and each
+  matched the SHA-256 digest GitHub records for it.
+- The poms are not attached, so the three are the `.flattened-pom.xml` files from a `mvn -Prelease package` of the tag
+  (`ec5cd6d`). That build ran ModelForge's 20 tests.
+- That build's jars hold the same entries as the release's. They differ only in what the JDK writes: the manifests say
+  JDK 17 for the release and 21 here, and `javap -p` of every differing class shows the same members.
+- So the earlier gap, "not the published artifact", is closed for the jars, though not for the poms.
+
+**Moved.**
+- `third-party/m2` holds the five files, and 1.0.0 is gone. `VendoredPluginTest` pins all five.
+- The three sample tiers and `repository-rcp/emf-codegen` name 1.0.3. That module's test dependency is now
+  `modelforge-core`, where `GenerationEngine` lives.
+- README, the guide's two configuration blocks, the design note, the root pom's comment and
+  `third-party/m2/README.md` say 1.0.3. That README's refresh recipe now fetches the release's jars and builds the
+  tag for its poms.
+
+**Checked.**
+- `~/.m2/repository/com/humanfactor` held only `emf` before and after, so resolution was the tail's.
+- An offline `install -DskipTests` ran `modelforge:1.0.3:generate` and passed.
+- `-Pemf-regen` generated 4, 22 and 32 files, and the generated trees were unchanged.
+- The codegen module ran 22 tests, none failing, and `VendoredPluginTest` 2.
+- **Falsified, committed first, restored from `HEAD` and confirmed with `cmp`:**
+  - one byte appended to the core jar failed `VendoredPluginTest` (1 of 2);
+  - with the parent pom moved aside, the editor sample stopped: *"Plugin
+    com.humanfactor.modelforge:modelforge-maven-plugin:1.0.3 or one of its dependencies could not be resolved"*.
+    So the parent is needed. That nothing else is missing is the offline build's result, not this one's.
+
+**Run.** On `75612796`, after `staleArtifacts([])` printed `[]` and Postgres was started again (stale pid file):
+**the sweep, all 56 pass** (`/tmp/vellum-tiers-pVznxl`), 0 skipped. That includes `supply-chain`'s `verify`, whose
+reactor resolves the plugin, at 1604 integration tests with 60 skipped, and the codegen tier at 22. The docs pass
+ran 140, none failing.
+
+**What this cannot say.**
+- **The poms are not the publisher's.** A second build of the tag gave all three the same hashes, so they are what
+  the tag builds. What GitHub Packages serves was not fetched.
+- **The fallback install was not run.** `setup.sh` and the start hook still build the tag with `-Prelease install`,
+  which installs all three modules.
+- **The torture tiers were not run.** The change reaches none of the server code they test.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 74 ledger entries ago.
