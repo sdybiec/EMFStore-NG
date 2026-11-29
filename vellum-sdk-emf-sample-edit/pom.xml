@@ -79,7 +79,7 @@
       <plugin>
         <groupId>com.humanfactor.modelforge</groupId>
         <artifactId>modelforge-maven-plugin</artifactId>
-        <version>1.0.0</version>
+        <version>1.0.3</version>
         <configuration>
           <genmodel>${project.basedir}/../vellum-sdk-emf-sample-model/src/main/resources/model/extlibrary.genmodel</genmodel>
           <projectTypes>EDIT</projectTypes>

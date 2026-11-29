@@ -19,9 +19,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The vendored build plugin is the bytes this repository says it is, and it is still wired in.
  *
  * <h2>Why bytes rather than a version number</h2>
- * {@code third-party/m2} holds ModelForge's plugin jar, built from its {@code v1.0.0} tag. Its source is public but
- * not in this repository, so nothing here can review a diff of the jar, and its build is not byte-reproducible (it
- * sets no {@code project.build.outputTimestamp}), so a rebuild of the same tag is a different file. A version number
+ * {@code third-party/m2} holds ModelForge's plugin and core jars, the ones attached to its {@code v1.0.3} release, and
+ * the poms a build of that tag installs. Its source is public but not in this repository, so nothing here can review
+ * a diff of a jar, and its build is not byte-reproducible (it sets no {@code project.build.outputTimestamp}), so a
+ * rebuild of the same tag is a different file. A version number
  * would not notice a swap under the same coordinates, which is what the previous plugin's {@code -SNAPSHOT} invited:
  * the file changes, the coordinates do not, and every build after that runs a generator nobody chose. The hash is
  * the only description of the artifact this repository can actually hold, so it holds that.
@@ -46,10 +47,16 @@ class VendoredPluginTest {
      * procedure, which ends in re-pinning these.
      */
     private static final Map<String, String> EXPECTED = new LinkedHashMap<>(Map.of(
-            "modelforge-maven-plugin/1.0.0/modelforge-maven-plugin-1.0.0.jar",
-            "ecf9692d251c970a38b72dc83ed8d9a46f38d312757cb3634923f4dbc8df60c8",
-            "modelforge-maven-plugin/1.0.0/modelforge-maven-plugin-1.0.0.pom",
-            "74904525b0309f9143875077cb7b3b3b05c1a486d0521a21dc2661a37112a4e0"));
+            "modelforge-maven-plugin/1.0.3/modelforge-maven-plugin-1.0.3.jar",
+            "5373abe169159b87ead487782731cfef13c1c7e0df0d0705cd890f9fc31e3d9e",
+            "modelforge-maven-plugin/1.0.3/modelforge-maven-plugin-1.0.3.pom",
+            "3bb7e1476ae55e80548c459a66c9bbb76078240af7a9f6723a99c31ba4922198",
+            "modelforge-core/1.0.3/modelforge-core-1.0.3.jar",
+            "bafe95f626190f8d6556c9a4a2f68451e91bf33a0739b0633b52d8d0b52bbd90",
+            "modelforge-core/1.0.3/modelforge-core-1.0.3.pom",
+            "d1acc2fa0f7d67fa8fc45b8a9c220b43c244944f91e037c33ff48f01b947293d",
+            "modelforge-parent/1.0.3/modelforge-parent-1.0.3.pom",
+            "3c8a9e0c3b59c48e45012b23a8345c2497e821275458c78685ca430fd60fe6dc"));
 
     @Test
     void everyVendoredArtifactIsTheOneThatWasReviewed() {

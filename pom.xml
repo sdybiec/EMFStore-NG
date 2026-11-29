@@ -209,7 +209,7 @@
     a reproducible build exists to rule out.
 
     WHY NOT GITHUB PACKAGES, where ModelForge publishes. Every build would need a token to read it, CI included,
-    and no build here needs one today. The vendored copy is ModelForge's v1.0.0 tag, built as released.
+    and no build here needs one today. The vendored jars are the ones attached to ModelForge's v1.0.3 release.
 
     WHY NOT A <pluginRepository> HERE, which was tried first. A file:// repository is still a *remote* repository
     to Maven, so `mvn -o` refuses it — "Cannot access vellum-vendored (file:///…) in offline mode" — and the CI

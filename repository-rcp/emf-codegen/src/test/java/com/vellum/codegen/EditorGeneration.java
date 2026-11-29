@@ -109,7 +109,7 @@ final class EditorGeneration {
         genModel.setDynamicTemplates(false);
         // On the genmodel: EMF's factory copies the genmodel's forceOverwrite over the generator's option whenever
         // the generator initializes, so setting the option did nothing (as it did nothing in the plugin, until
-        // Cambium ca54028, now in ModelForge 1.0.0).
+        // Cambium ca54028, in every ModelForge).
         genModel.setForceOverwrite(true);
         configure.accept(genModel);
 

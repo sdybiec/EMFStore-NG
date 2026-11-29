@@ -82,13 +82,14 @@ Everything the reactor needs resolves from Maven Central except one build-time p
 [ModelForge](https://github.com/sdybiec/ModelForge), the EMF code generator that used to ship inside Cambium:
 
 ```
-com.humanfactor.modelforge:modelforge-maven-plugin:1.0.0
+com.humanfactor.modelforge:modelforge-maven-plugin:1.0.3
 ```
 
 ModelForge publishes to GitHub Packages, which needs a token even to read, so it is **vendored**, in
 [`third-party/m2`](third-party/m2/README.md), a local-repository tail that `.mvn/maven.config` wires in. A clean
-machine builds offline with nothing to install and no token. The copy is ModelForge's `v1.0.0` tag. That release is
-the Cambium build this repository vendored before (`4.2.3-SNAPSHOT`, Cambium `ca54028`) under new coordinates,
+machine builds offline with nothing to install and no token. The jars are the ones attached to ModelForge's `v1.0.3`
+release. Its generator is the Cambium build this repository vendored before (`4.2.3-SNAPSHOT`, Cambium `ca54028`)
+under new coordinates, with its engine split into a `modelforge-core` jar and its Eclipse platform pinned in full,
 with `generatorAdapterFactories`, a `uriMappings` that can hold a URI, the headless compiling of a genmodel's dynamic
 templates, a failure on any empty generated file, and a `forceOverwrite` that takes effect.
 `repository-rcp/emf-codegen` regenerates the Vellum-aware editor through it. `VendoredPluginTest` pins its hashes.
@@ -99,8 +100,8 @@ Extended Library sources from `extlibrary.genmodel` ([`emf-goldenpaths-sample.md
 `~/.m2` is searched before the tail, and an install there would shadow the pinned copy with a rebuild, which is a
 different jar.
 
-To move to a newer ModelForge release, follow [`third-party/m2/README.md`](third-party/m2/README.md): build the tag,
-copy, re-pin, and bump the `<version>` in the three sample-tier poms and `repository-rcp/emf-codegen`.
+To move to a newer ModelForge release, follow [`third-party/m2/README.md`](third-party/m2/README.md): fetch the
+release's jars, build the tag for its poms, re-pin, and bump the `<version>` in the three sample-tier poms and `repository-rcp/emf-codegen`.
 
 Only working on the server, client or tests? Their dependency closure excludes the sample tiers, so this is not
 needed at all:

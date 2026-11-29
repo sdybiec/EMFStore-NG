@@ -50,7 +50,7 @@
       <plugin>
         <groupId>com.humanfactor.modelforge</groupId>
         <artifactId>modelforge-maven-plugin</artifactId>
-        <version>1.0.0</version>
+        <version>1.0.3</version>
         <!-- No consumer-side EMF version pins are needed: the plugin resolves an internally-consistent EMF closure on
              its own (see ModelForge's own pom, which aligns codegen/codegen.ecore/ecore/ecore.xmi/common
              to one coherent release whose common has CommonUtil.newURL). Earlier attempts to pin the closure from here

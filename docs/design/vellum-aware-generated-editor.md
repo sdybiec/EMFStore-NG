@@ -10,9 +10,9 @@ in that jar, not recalled.
 
 **The plugin has moved (2026-11-28).** Cambium's `emf-codegen-maven-plugin` is now its own project,
 [ModelForge](https://github.com/sdybiec/ModelForge): `com.humanfactor.modelforge:modelforge-maven-plugin`, goals
-`modelforge:generate` and `modelforge:generate-all`, package `com.humanfactor.modelforge`. Its `1.0.0` holds every
-Cambium change this note names, under those coordinates with the same parameters, and is what this repository vendors
-now. The Cambium commits below are that plugin's history, and are left as written.
+`modelforge:generate` and `modelforge:generate-all`, package `com.humanfactor.modelforge`. Its `1.0.0` held every
+Cambium change this note names, under those coordinates with the same parameters. This repository vendors `1.0.3`,
+the same generator with its engine in a separate `modelforge-core` jar. The Cambium commits below are that plugin's history, and are left as written.
 
 ## Where it stands
 
@@ -366,7 +366,7 @@ is issue #122 and pull request #124, `JETCompiler` outside Eclipse issue #121 an
 0 ─ 1 contract ─ 2 sample by hand ─ 3 templates ─ 4 headless run* ─ 5 regenerate ─ 6 docs
                                              └──── 7 upstream (independent)
   (0 to 6 done; 7 filed as EMF #120)
-* step 4.4 is in ModelForge 1.0.0 (from Cambium), and vendored here
+* step 4.4 is in ModelForge (from Cambium), and vendored here
 ```
 
 Phases 1–3 were done and tested entirely in this repository, and phase 3's checks run without the plugin change.
