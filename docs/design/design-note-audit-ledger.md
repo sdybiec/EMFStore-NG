@@ -43231,3 +43231,18 @@ ran 140, none failing.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 74 ledger entries ago.
+
+## 2026-11-29 — The full sweep and the torture tiers on `6ee535f6`, with ModelForge 1.0.3
+
+A run on request, of the head as pushed. The container had restarted (uptime 0 minutes on arrival). The checkout was
+intact and `HEAD` matched the remote at `6ee535f6`. The reactor was installed first, and `staleArtifacts([])` printed
+`[]`. Postgres was down again (stale pid file) and was started; it was checked again before the torture tiers.
+- **The sweep: all 56 pass** (`/tmp/vellum-tiers-HM9QxE`), 0 skipped. The integration module ran **1604** tests, 0
+  failures, 60 skipped. Both workbench runs had `AWideViewsColumnsCanBeHiddenTest` at 3.
+- **The torture tiers: BUILD SUCCESS in 15:19, 1604 tests, 0 failures, 42 skipped.** The delta is 18, the
+  gate-annotation count (18 in 7 files). The seven gated classes ran their 44 tests, none failing.
+  `TortureContentionTest` took 207.8 s and `HttpTortureTest` 174.8 s.
+
+**What it did not cover.** Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 75 ledger entries ago.
