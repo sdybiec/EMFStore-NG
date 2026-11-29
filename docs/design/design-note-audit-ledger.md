@@ -43110,3 +43110,67 @@ the new test at 3. The docs pass ran 140, none failing.
 - Nothing here ran on Windows, where the header height and last-column behaviour differ.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 72 ledger entries ago.
+
+## 2026-11-28 — The codegen plugin is ModelForge 1.0.0 now
+
+Asked for: move to [ModelForge](https://github.com/sdybiec/ModelForge), the project Cambium's
+`com.humanfactor.emf:emf-codegen-maven-plugin` has become. The choice made was to migrate and vendor `v1.0.0`, so CI
+needs no token. `9f6d3b30` does it.
+
+**What 1.0.0 is, checked rather than taken from its changelog.** The tag is `16dde07`. Against the jar vendored
+before (`4.2.3-SNAPSHOT`, Cambium `ca54028`):
+- the class list is the same, after the package rename;
+- `javap -p` of `GenerationEngine`, `GenerationException` and `GenerateMojo` is the same, after the package rename;
+- the plugin descriptor differs only in its name, description, coordinates, goal prefix (`modelforge` for
+  `emf-codegen`) and one goal description. Its parameters and dependency list are the same.
+
+So the migration is coordinates, two imports and prose.
+
+**Vendored from a local build, because nothing else could be had without a token.** The release has no assets, and
+GitHub Packages needs a token even to read. So the jar is the tag built here with `mvn -Prelease package`, which ran
+ModelForge's 20 tests. The pom is the build's `.flattened-pom.xml`, with `${revision}` resolved to `1.0.0` and no
+parent, so `emodel-parent` left with the old plugin. **The jar is not byte-reproducible**: a second build of the same
+tag gave `32f43fd5…` against the vendored `ecf9692d…`, while the pom's hash held. ModelForge sets no
+`project.build.outputTimestamp`. `third-party/m2/README.md` and `VendoredPluginTest`'s javadoc now say so, since "the
+tag" does not identify these bytes and the hash does.
+
+**Moved.**
+- The three sample-tier poms and `repository-rcp/emf-codegen` (plugin and test dependency), with their two tests'
+  imports.
+- `VendoredPluginTest`'s path and pins.
+- The fallback in `tools/setup.sh` and the session-start hook: it builds the pinned tag with `-Prelease` instead of
+  Cambium's head. Only `git clone --branch v1.0.0` was run. The install it follows with was not, because it would have
+  put a second copy in `~/.m2` ahead of the tail.
+- Prose: README, the guide (both configuration blocks now name ModelForge, and a line says where it is published),
+  `third-party/m2/README.md` (rewritten, with a refresh recipe from a release tag), the root pom's comment,
+  flake-hunt's, and the codegen and sample comments.
+- The design notes say where the plugin went. They keep the Cambium commit references as its history, because the
+  ledger and the notes cite them as such. `emf-goldenpaths-sample.html` and `design-notes-index.html` were updated
+  with their notes and re-locked.
+
+**Checked.**
+- **Resolution came from the tail.** The old plugin was not in `~/.m2`, ModelForge never was, and an offline
+  `mvn -o install -DskipTests` ran `modelforge:1.0.0:generate` in the editor sample and passed.
+  `~/.m2/repository/com/humanfactor` still held only `emf` afterwards.
+- **Every generation path writes what is committed.** `-Pemf-regen` in the model and edit samples generated 4 and 22
+  files, and `repository-rcp/emf-codegen`'s generated 32. `git status` showed no change under any of their source
+  trees.
+- **The codegen module**: `mvn -f repository-rcp/emf-codegen/pom.xml verify`, 22 tests, none failing.
+- **The pin, falsified**: one byte appended to the jar failed `VendoredPluginTest` (1 of 2), and restoring from `HEAD`
+  was confirmed with `cmp`.
+
+**Run.** On `9f6d3b30`, after `staleArtifacts([])` printed `[]` and Postgres was started again (stale pid file):
+**the sweep, all 56 pass** (`/tmp/vellum-tiers-SqwUL3`), 0 skipped. That includes `supply-chain`'s `verify`, whose
+reactor resolves the plugin, at 1604 integration tests with 60 skipped, and the codegen tier at 22. The docs pass
+ran 140, none failing.
+
+**What this cannot say.**
+- **Not the published artifact.** What GitHub Packages serves for `1.0.0` was not fetched, so whether it is these bytes
+  is unknown, and by the reproducibility finding probably not. What is known is that it is the tag, built here.
+- **The fallback install was not run**, as above.
+- **No token-free path past this copy.** A ModelForge `1.0.1` needs the refresh in `third-party/m2/README.md` by
+  hand.
+- **The torture tiers were not run.** The change reaches none of the server code they test.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 73 ledger entries ago.
