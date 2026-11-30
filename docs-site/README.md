@@ -23,7 +23,8 @@ pattern that stops matching checks nothing and passes. Every file the site serve
 tree must be linked from a page. Then it builds a temporary copy once per fault in its `INJECTIONS`, one fault each
 time: a drifted code block, a block naming a missing section, a link to a missing page, a missing image, a hook that
 publishes an allowed file no page links, a link to an explainer that links private claude.ai artifacts, and a
-design note linked outside a contributors box. Each must fail the build, naming the fault.
+design note linked outside a contributors box, and a deep dive whose note has changed. Each must fail the build,
+naming the fault. The build must also check at least six drawn-from notes.
 
 [`hooks.py`](hooks.py) makes the pages a site without changing them, so each still reads on GitHub:
 
@@ -47,6 +48,11 @@ design note linked outside a contributors box. Each must fail the build, naming 
   (`docs/design/`, `docs/adr/`) only inside `!!! contributors "For contributors"`; elsewhere it fails the build.
   Those notes are the argued record for people building Vellum, and a new reader sent into one is lost. The
   rendered explainers are exempt, and so are the served operator docs, which are the repository's own text.
+- **Deep dives are locked to their notes.** A Concepts page written *from* design notes, rather than quoting them,
+  lists them in its front matter as `drawn_from: {path: hash}`, the first 16 hex of each note's SHA-256. When a
+  note changes the build fails, naming the page and the new hash, until someone has read the page against the note
+  and recorded it. This is `RenderedTwinsTest`'s lock, for the site. *Conflicts and merging* and *Working offline*
+  are the two today, drawn from eight notes between them.
 - **Repository links are marked.** Any link that still leads into the repository, to the specification, a design
   note, an ADR or code, is drawn with a **source** badge and titled as leaving the site. The repository is private,
   so it needs access.
@@ -64,6 +70,8 @@ design note linked outside a contributors box. Each must fail the build, naming 
 | Build from source | the README's build sections, and `CLAUDE.md`'s CI runner |
 | Share a model and sync it | the Golden Paths tour, scenes 1–5, quoted |
 | How sync works | §7 of the specification, and its rendered diagrams |
+| Conflicts and merging, Working offline | written from the design notes each names in `drawn_from`, and locked to them |
+| Make a generated EMF editor Vellum-aware | **is** `docs/vellum-generated-editor-guide.md`, served from there |
 | Operate | its landing page follows `docs/README.md`'s operator and diagnosis reading paths; the 22 pages under it **are** the operator docs in `docs/`, served from there by `extra.pages_from`, not copies |
 
 ## Publishing

@@ -23,6 +23,11 @@ changing them:
   docs/adr/) only inside a contributors box (`!!! contributors`). Anywhere else is a warning, which fails the strict
   build: those notes are the argued record for people building Vellum, and a new reader sent into one is lost.
   The rendered explainers in docs/design/rendered/ are exempt, being written for readers.
+* A page written from design notes rather than quoting them (a Concepts deep dive) names them in its front matter,
+  `drawn_from: {<repository path>: <first 16 hex of its SHA-256>}`. A note whose hash no longer matches is a
+  warning, which fails the strict build until someone has read the page against the changed note and recorded the
+  new hash. This is RenderedTwinsTest's lock, for the site: a second account of a topic is only safe if a change to
+  the first one stops the build.
 * on_page_content marks every link into the repository (class `vl-repo`, styled as "source") and titles it, so a
   reader knows before clicking that it leaves the site for the source repository, which needs access.
 * A code block marked <!-- source: <repository path>#<section> --> must match that section of the file, between its
@@ -35,6 +40,7 @@ Modelled on ModelForge's tools/docs/hooks.py, which does the same for its site.
 """
 
 import glob
+import hashlib
 import logging
 import os
 import posixpath
@@ -247,8 +253,25 @@ def _check_contributor_links(markdown, page):
                             page.file.src_uri, repo_path)
 
 
+def _check_drawn_from(page):
+    """A page written from design notes is held to the versions of them it was checked against."""
+    for repo_path, recorded in (page.meta.get("drawn_from") or {}).items():
+        full = os.path.join(_state["root"], repo_path)
+        if not os.path.exists(full):
+            log.warning("%s is drawn from %s, which does not exist", page.file.src_uri, repo_path)
+            continue
+        with open(full, "rb") as note:
+            now = hashlib.sha256(note.read()).hexdigest()[:16]
+        _state["locked"] = _state.get("locked", 0) + 1
+        if str(recorded) != now:
+            log.warning("%s is drawn from %s, which has changed since the page was checked against it: read the "
+                        "page against the note, correct it if needed, then set its drawn_from hash to %s",
+                        page.file.src_uri, repo_path, now)
+
+
 def on_page_markdown(markdown, page, config, files):
     _check_sources(markdown, page)
+    _check_drawn_from(page)
     _check_contributor_links(markdown, page)
     page_repo_dir = _page_repo_dir(page.file.src_uri)
     page_site_dir = posixpath.dirname(page.file.src_uri)
@@ -282,3 +305,4 @@ def on_page_content(html, page, config, files):
 def on_post_build(config):
     # build.py holds this to a floor: a marker pattern that stops matching checks nothing and passes.
     log.info("checked %d code block(s) against their sources", _state["checked"])
+    log.info("checked %d drawn-from note(s) against their recorded hashes", _state.get("locked", 0))

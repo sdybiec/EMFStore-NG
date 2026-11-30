@@ -1,0 +1,107 @@
+---
+drawn_from:
+  docs/EMFStore-NG-Specification.md: c325a7d2fd8e5e22
+  docs/design/the-conflict-inbox.md: 74721e800a2fdeee
+  docs/design/sync-and-rebase.md: e85b3918a3700de1
+  docs/design/customizing-conflict-detection.md: 8a36623fe885e41c
+---
+
+# Conflicts and merging
+
+When two people edit the same model offline, most of what they do combines without anyone noticing: one renames a
+book, the other adds a writer, and both changes land. Vellum can tell, because it compares the **operations** each
+side recorded, not two versions of a file. This page explains when two operations conflict, which conflicts need a
+person, and what happens once one has chosen.
+
+## When two edits conflict
+
+Two operations conflict when the result of applying both depends on which goes first, or when applying one makes
+the other meaningless. Vellum checks this on the level of each element's attributes and references.
+
+| Ada does | Bob does | Result |
+|---|---|---|
+| Retitles book `b0` | Adds a writer | **No conflict**: different elements |
+| Retitles book `b0` | Changes `b0`'s page count | **No conflict**: different features |
+| Sets `b0`'s title to *A* | Sets `b0`'s title to *B* | **Hard**: one title has to win |
+| Deletes book `b0` | Retitles book `b0` | **Hard**: the retitle has nothing left to apply to |
+| Removes `w0` from a list | Adds `w0` to the same list | **Hard**: presence, not order |
+| Adds a book to the stock | Adds a different book to the stock | **Soft**: both are kept; only their order differs |
+
+**Soft** conflicts are merged for you. Both changes go in, and you get a warning, because what is at stake is a
+secondary property such as the order of a list. **Hard** conflicts are the ones where both changes cannot coexist
+without losing what one side meant, so they wait for a choice.
+
+!!! note "Conservative by design"
+
+    Working out exactly which operations conflict would be too expensive, so Vellum approximates, in one direction
+    only. It may report a conflict where none strictly exists; it never misses a real one.
+
+Some problems only show on the whole model, such as a cycle in a hierarchy the metamodel forbids. The server checks
+those in the background, at an interval, and reports them as warnings, without stopping anyone's work.
+
+## A choice is a cluster, not a pair
+
+Conflicting operations are grouped before you are asked anything. One **decision** is a set of local operations and
+a set of incoming ones that hang together: accepting one side means rejecting the other. So a decision may cover
+several operations on each side.
+
+That grouping has a consequence worth showing anyone who chooses. Keeping *their* side of a decision drops your
+operation **and every local operation that depends on it**. The SDK computes that set, so a merge screen can show
+the full cost of a choice before it is made.
+
+## Three ways to answer
+
+| Answer | In the SDK | Means |
+|---|---|---|
+| A blanket policy | `PreferLocalPolicy`, `PreferIncomingPolicy`, `TimeBasedLwwPolicy` (last writer wins), a per-feature policy | One rule for every decision in the merge |
+| A walk through the decisions | `InteractiveMergePolicy`, which asks for each decision in turn | A different side for each collision |
+| Not now | The prompt returns nothing | The workspace is left exactly as it was |
+
+A plain `update()` under the default policy reports a conflict and applies nothing; `resolve(policy)` then answers
+it, as the guide's [collision](../guides/share-and-sync.md#when-edits-collide) does. Declining is not an error: the
+project stays conflicted, and the user updates again when ready.
+
+## What happens after you choose
+
+The merge runs in two phases.
+
+1. **Decisions.** The choices above.
+2. **Rerecording.** Your workspace is rewound, the incoming operations are applied, and the local operations you
+   kept are applied again on top. Those re-applied operations become your new pending changes.
+
+Re-applying rather than copying matters. An operation runs again in its new context, so a recorded refactoring can
+reach more elements than it did when it was first recorded, such as ones the other side added.
+
+`push` uses the same machinery. It tries to commit first. If someone else's commit got there first, it updates,
+merges under the policy you gave it, and commits on top. That is the rebase in the guide's
+[fifth step](../guides/share-and-sync.md#5-push-and-update).
+
+## Fitting conflicts to your metamodel
+
+The default rules know nothing about your metamodel: every many-valued reference is treated as ordered, and nothing
+is assumed unique. A `FeatureConflictPolicy` adds what the metamodel means, by feature name:
+
+- **Order does not matter.** For a feature declared unordered, a soft ordering conflict becomes no conflict. A hard
+  add-against-remove stays hard, because it is about whether the element is there at all.
+- **A key must be unique.** For a feature keyed by an attribute, two people adding *different* elements with the
+  same key at the same time is a hard conflict.
+
+```java
+FeatureConflictPolicy.builder().unordered("tags").keyedBy("books", "isbn").build();
+```
+
+Or derive it from the metamodel: `EmfModelMapper.conflictPolicy(ePackage)` reads unordered references from
+`isOrdered() == false` and keys from containment targets with an ID attribute. An `EAnnotation` with source
+`http://humanfactor.com/emf/conflict` overrides either.
+
+A duplicate key can also arrive across two *separate* commits, which no merge ever compares. So the same policy is
+checked a second time, by the server, over the whole model.
+
+!!! contributors "For contributors"
+
+    This page is drawn from §8 and §9 of the [specification](../../../docs/EMFStore-NG-Specification.md) and from
+    the notes on [the conflict inbox](../../../docs/design/the-conflict-inbox.md),
+    [sync and the rebase loop](../../../docs/design/sync-and-rebase.md) and
+    [customizing conflict detection](../../../docs/design/customizing-conflict-detection.md). They are in the source
+    repository, which needs access, and the site's build fails when one of them changes until this page has been
+    checked against it again.

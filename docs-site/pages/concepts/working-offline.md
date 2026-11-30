@@ -1,0 +1,89 @@
+---
+drawn_from:
+  docs/EMFStore-NG-Specification.md: c325a7d2fd8e5e22
+  docs/design/the-pending-log.md: a88c634406c26263
+  docs/design/vellum-offline-client.md: 18df0a2377c63f24
+  docs/design/sync-and-rebase.md: e85b3918a3700de1
+---
+
+# Working offline
+
+A Vellum workspace needs the server for two things: committing, and fetching what others committed. Everything
+else, editing included, happens locally, so work carries on with no connection and catches up at the next sync.
+This page explains what a workspace keeps on disk, what survives a crash, and what happens when the network comes
+back.
+
+## What a workspace keeps
+
+| | Holds | Changes |
+|---|---|---|
+| **The base snapshot** | The model as of the last version this workspace synced with | On sync |
+| **The pending log** | Every operation recorded since then, not yet committed | On every edit |
+
+The model you see is the base with the pending operations replayed on top. Keeping the two apart is the design: the
+pending log is the only record of work nobody else has, so it is the part with the strict guarantees, and a damaged
+base can be repaired without losing it.
+
+```mermaid
+stateDiagram-v2
+    [*] --> InSync: share or checkout
+    InSync --> Pending: edit (recorded to the pending log)
+    Pending --> Pending: more edits, online or not
+    Pending --> InSync: push (committed, base advances)
+    InSync --> InSync: update (others' work arrives)
+    Pending --> Conflicted: update finds a hard conflict
+    Conflicted --> InSync: resolve with a policy
+    Conflicted --> Pending: decline (nothing changed)
+```
+
+## What survives a crash
+
+- **An edit is durable before it returns.** Recording an operation writes it to the pending log first, so a
+  process that dies a moment later loses nothing it acknowledged.
+- **A half-written operation is dropped, never half-applied.** If the process dies while an operation is being
+  written, that operation was never acknowledged, so discarding it loses nothing anyone was promised. Applying half
+  of it could corrupt the model.
+- **Reopening is not a special mode.** The workspace reads the base and the log, replays the pending operations,
+  and carries on exactly as before. Nothing downstream knows it recovered.
+
+Before a commit, the pending operations are tidied: an edit and its undo cancel out and store nothing.
+
+## When the network comes back
+
+`push` commits first, and only updates if the server has moved on.
+
+1. **Commit.** Send the pending operations with the version they were made against.
+2. **If the server refuses because someone else committed first:** update, merge any conflicts under your policy
+   (see [Conflicts and merging](conflicts-and-merging.md)), and commit again on top.
+
+Committing first is what makes recovery safe. Suppose a commit reached the server but its reply was lost. On
+reopening, the workspace still holds those operations as pending. Committing again is either refused as stale or
+recognised by its idempotency token, so it is applied once. Updating first would apply the committed change *and*
+replay the pending copy of it. For an operation like adding to a list, that adds the value twice.
+
+A push ends in one of four ways:
+
+| Outcome | Means |
+|---|---|
+| **Committed** | The new head version |
+| **Nothing to commit** | Nothing was pending; you get the current version, not an error |
+| **Conflict** | Your policy declined to settle a hard conflict, so you get the decisions to answer |
+| **Invalid** | The server will never accept these operations. Retrying will not help; the reasons say what to fix |
+
+A login that expired while you were offline is renewed when the workspace first needs the server, not before:
+editing never waits on it.
+
+## The same model in the browser
+
+The browser client, `@vellum/client`, works the same way, with its pending log and snapshot stored in the browser
+and the merge engine running in a web worker. The two implementations are held to each other by a shared corpus of
+merge cases, which both must agree on.
+
+!!! contributors "For contributors"
+
+    This page is drawn from §7 of the [specification](../../../docs/EMFStore-NG-Specification.md) and from the
+    notes on [the pending log](../../../docs/design/the-pending-log.md),
+    [the offline client](../../../docs/design/vellum-offline-client.md) and
+    [sync and the rebase loop](../../../docs/design/sync-and-rebase.md). They are in the source repository, which
+    needs access, and the site's build fails when one of them changes until this page has been checked against it
+    again.

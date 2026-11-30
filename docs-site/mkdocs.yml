@@ -22,6 +22,7 @@ extra:
   repo_branch: main
   # Documents served as pages from where they live in the repository, one copy: site path -> repository path.
   pages_from:
+    guides/generated-editors.md: docs/vellum-generated-editor-guide.md
     operate/deployment.md: docs/deployment.md
     operate/config-reference.md: docs/config-reference.md
     operate/authentication-and-access-control.md: docs/authentication-and-access-control.md
@@ -128,8 +129,11 @@ nav:
       - Build from source: getting-started/build.md
   - Guides:
       - Share a model and sync it: guides/share-and-sync.md
+      - Make a generated editor Vellum-aware: guides/generated-editors.md
   - Concepts:
       - How sync works: concepts/how-sync-works.md
+      - Conflicts and merging: concepts/conflicts-and-merging.md
+      - Working offline: concepts/working-offline.md
   - Operate:
       - operate/index.md
       - Deploy and configure:

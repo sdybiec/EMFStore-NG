@@ -46,6 +46,8 @@ SITE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SITE)
 REQUIREMENTS = os.path.join(SITE, "requirements.txt")
 MIN_SOURCE_BLOCKS = 5
+# The same kind of floor for the drawn-from lock: a front matter the hook stopped reading would check no note and pass.
+MIN_DRAWN_FROM = 6
 
 GUIDE = "pages/guides/share-and-sync.md"
 CONCEPTS = "pages/concepts/how-sync-works.md"
@@ -76,6 +78,9 @@ INJECTIONS = [
      "- [How sync works](../concepts/how-sync-works.md)",
      "- [How sync works](../concepts/how-sync-works.md), and [its note](../../../docs/design/sync-and-rebase.md)",
      "outside a contributors box"),
+    ("a note a deep dive is drawn from has changed", "pages/concepts/conflicts-and-merging.md",
+     "  docs/design/the-conflict-inbox.md: ", "  docs/design/the-conflict-inbox.md: 0",
+     "has changed since the page was checked against it"),
 ]
 
 
@@ -155,7 +160,13 @@ def main():
         fail("the build checked %s code block(s) against their sources, fewer than %d: the hook's marker "
              "pattern is checking less than the pages hold" % (checked.group(1) if checked else "no",
                                                                  MIN_SOURCE_BLOCKS))
-    print("docs-site: builds strict; %s code blocks checked against their sources" % checked.group(1))
+    locked = re.search(r"checked (\d+) drawn-from note\(s\)", output)
+    if not locked or int(locked.group(1)) < MIN_DRAWN_FROM:
+        print(output, file=sys.stderr)
+        fail("the build checked %s drawn-from note(s), fewer than %d: the deep dives' lock is checking less than "
+             "their front matter names" % (locked.group(1) if locked else "no", MIN_DRAWN_FROM))
+    print("docs-site: builds strict; %s code blocks checked against their sources, %s notes against their locks"
+          % (checked.group(1), locked.group(1)))
 
     for name, relative, old, new, expected in INJECTIONS:
         copy = tempfile.mkdtemp(prefix="vellum-docs-inject-")

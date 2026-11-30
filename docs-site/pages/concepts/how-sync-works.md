@@ -39,6 +39,10 @@ pending operations, is local, so work continues while offline and converges at t
 
 ## Go deeper
 
+- [Conflicts and merging](conflicts-and-merging.md): when two edits conflict, which ones need a person, and what
+  happens once one has chosen.
+- [Working offline](working-offline.md): what a workspace keeps, what survives a crash, and what `push` does when
+  the network comes back.
 - [The checkout sequence](../../../docs/published/vellum-checkout-sequence.html): what a checkout does, step by
   step, from the request to the model in the workspace.
 - §7 of the [specification](../../../docs/EMFStore-NG-Specification.md) is the full protocol, with the cases these
