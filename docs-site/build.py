@@ -72,6 +72,10 @@ INJECTIONS = [
      "- [How sync works](../concepts/how-sync-works.md), and "
      "[conflicts](../../../docs/design/rendered/customizing-conflict-detection.html)",
      "links a claude.ai artifact"),
+    ("a page links a design note outside a contributors box", GUIDE,
+     "- [How sync works](../concepts/how-sync-works.md)",
+     "- [How sync works](../concepts/how-sync-works.md), and [its note](../../../docs/design/sync-and-rebase.md)",
+     "outside a contributors box"),
 ]
 
 

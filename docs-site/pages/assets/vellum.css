@@ -158,3 +158,15 @@
   text-transform: uppercase;
   vertical-align: .15em;
 }
+
+/* The contributors box: the one place a page for users may offer a design note or ADR. */
+:root { --vl-contributors-icon: url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.6 16.6 19.2 12l-4.6-4.6L16 6l6 6-6 6zm-5.2 0L4.8 12l4.6-4.6L8 6l-6 6 6 6z"/></svg>'); }
+.md-typeset .admonition.contributors, .md-typeset details.contributors { border-color: #7A6E5C; }
+.md-typeset .contributors > .admonition-title, .md-typeset .contributors > summary {
+  background-color: color-mix(in srgb, #7A6E5C 12%, transparent);
+}
+.md-typeset .contributors > .admonition-title::before, .md-typeset .contributors > summary::before {
+  background-color: #7A6E5C;
+  -webkit-mask-image: var(--vl-contributors-icon);
+  mask-image: var(--vl-contributors-icon);
+}

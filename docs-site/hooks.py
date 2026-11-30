@@ -19,6 +19,10 @@ changing them:
   reads them itself: a relative link to a file the patterns allow is mounted too, and followed in turn; a relative
   link to anything else, or a link to a claude.ai artifact (private to its owner), is a warning, which fails the
   strict build. So an explainer on the site links only what the site serves, or the open web.
+* A page written for the site (one in pages/, not a served document) may link a design note or an ADR (docs/design/,
+  docs/adr/) only inside a contributors box (`!!! contributors`). Anywhere else is a warning, which fails the strict
+  build: those notes are the argued record for people building Vellum, and a new reader sent into one is lost.
+  The rendered explainers in docs/design/rendered/ are exempt, being written for readers.
 * on_page_content marks every link into the repository (class `vl-repo`, styled as "source") and titles it, so a
   reader knows before clicking that it leaves the site for the source repository, which needs access.
 * A code block marked <!-- source: <repository path>#<section> --> must match that section of the file, between its
@@ -212,8 +216,40 @@ def _check_sources(markdown, page):
                         page.file.src_uri, repo_path, name)
 
 
+_CONTRIBUTORS_BOX = re.compile(r'^(!!!|\?\?\?\+?) contributors\b')
+_CONTRIBUTOR_ONLY = re.compile(r'^docs/(design|adr)/(?!rendered/)')
+
+
+def _check_contributor_links(markdown, page):
+    """On a page written for the site, a design note or ADR may be linked only inside a contributors box."""
+    if page.file.src_uri in _state["source_of"]:
+        return  # a served document is the repository's own text
+    page_repo_dir = _page_repo_dir(page.file.src_uri)
+    boxed = fenced = False
+    for line in markdown.split("\n"):
+        if _FENCE.match(line):
+            fenced = not fenced
+        if fenced:
+            continue
+        if _CONTRIBUTORS_BOX.match(line):
+            boxed = True
+            continue
+        if boxed and line.strip() and not line.startswith("    "):
+            boxed = False
+        for match in _MD_LINK.finditer(line):
+            target = match.group(3)
+            if re.match(r'^[a-z][a-z0-9+.-]*:', target) or target.startswith(("#", "/")):
+                continue
+            repo_path = posixpath.normpath(posixpath.join(page_repo_dir, target.partition("#")[0]))
+            if _CONTRIBUTOR_ONLY.match(repo_path) and not boxed:
+                log.warning("%s links %s outside a contributors box (!!! contributors): a design note or ADR is "
+                            "for people building Vellum, so a page for its users offers it only there",
+                            page.file.src_uri, repo_path)
+
+
 def on_page_markdown(markdown, page, config, files):
     _check_sources(markdown, page)
+    _check_contributor_links(markdown, page)
     page_repo_dir = _page_repo_dir(page.file.src_uri)
     page_site_dir = posixpath.dirname(page.file.src_uri)
     out, fenced = [], False

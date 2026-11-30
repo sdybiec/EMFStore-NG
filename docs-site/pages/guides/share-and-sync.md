@@ -163,3 +163,8 @@ bob.push("bob retitles (resolved)");
   shaped the way it is, and how it generates its type-safe model from the `.genmodel`.
 - [Golden Paths for the Workspace SDK](../../../docs/design/rendered/vellum-sdk-golden-paths.html): the convenience
   layer this guide's `share`, `checkout`, `edit`, `push` and `update` belong to.
+
+!!! contributors "For contributors"
+
+    The [design note](../../../docs/design/emf-goldenpaths-sample.md) behind the sample records each decision and
+    the alternatives weighed. It is in the source repository, which needs access.
