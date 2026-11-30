@@ -43305,3 +43305,63 @@ skipped. That is the previous 1604 less `VendoredPluginTest`'s two, so the count
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 76 ledger entries ago.
+
+## 2026-11-30 — A docs site, prototyped on MkDocs Material
+
+Asked for: "Prototype the MkDocs Material docs site", option 1 of the docs-site question. `d1b6406f` adds
+`docs-site/`, in the setup ModelForge's own site uses.
+- Four pages: Home, Build from source, Share a model and sync it, How sync works.
+- `docs-site/hooks.py`, the config and a brand stylesheet in `docs/branding/README.md`'s palette, light and dark.
+
+It was built in a git worktree while the sweep above ran, and brought across afterwards.
+
+**What the hook does.**
+- It mounts `docs/branding/*.svg` and `docs/diagrams/*.svg` at their repository paths, so the site has no second copy
+  of any of them.
+- It rewrites links out of the pages to GitHub on `main`.
+- It fails the strict build when a block marked `<!-- source: path#section -->` differs from the file between its
+  `docs:start`/`docs:end` comments.
+- The guide's blocks come from `ExtendedLibraryGoldenPathsTour` (scenes 1–5 and the seed), which gains those
+  comments. `ExtendedLibraryGoldenPathsTourTest` runs the tour, and passed after them.
+
+**Falsified, each reverted from a backup confirmed with `cmp`:**
+- a code block edited in the page;
+- the start marker renamed in the source;
+- a link to a page that does not exist;
+- an image path that does not exist.
+
+Each aborted the strict build.
+
+- **The first round reported every case as passing.** The builds ran with `-q`, which hides warnings, and in strict
+  mode a hidden warning does not fail the build. Without it, the same three injections aborted. `docs-site/README.md`
+  says not to build with `-q`.
+- **The renamed marker was reported as drift, not as a missing section.** The hook accepted an end marker it had
+  never seen open. Fixed before the copy, and the falsification then reported *"no section 'resolve'"*.
+
+**Seen, once:** screenshots of the home page in both themes, the guide in both, and the concepts page.
+- The Mermaid sequence diagram rendered. Its lifelines took Mermaid's default purple until the stylesheet set
+  Material's sequence variables.
+- Material added a "Home" heading above the wordmark, because the page had no H1. The page now has a visually
+  hidden one.
+- Four cards sat three and one; they are now two by two.
+- The pinned Material 9.8.2 prints its own notice: end of life on **2027-05-05**. That settles the date the earlier
+  answer found two versions of.
+
+**Checks owed by the commit, which touches a source file and adds text files to the tree:**
+- `repository-core` 392 tests, including the whole-tree line-endings scan;
+- the integration module 1602, 60 skipped;
+- `tools/ReleaseGate.java`, *"every stated version agrees on 0.2.3"*.
+
+The pages name no Vellum version, so the gate has nothing of the site's to watch.
+
+**What this cannot say.**
+- **Nothing builds the site in CI.** A tier for it would be the 57th check, and a seventh workflow would change what
+  the gate is. Neither was added, and the check count stays 56.
+- **Not published.** The repository is private, so GitHub Pages needs a paid plan and would be public outside
+  Enterprise. Where it is hosted is undecided.
+- **Links into GitHub name `main`,** which exists but is not yet the default branch, and holds `42a43aaa`, without the
+  site.
+- **Zensical was not tried.** The hook is plain MkDocs API.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 77 ledger entries ago.
