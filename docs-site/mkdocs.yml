@@ -6,6 +6,7 @@
 #   mkdocs build -f docs-site/mkdocs.yml     # into docs-site/site/ (strict: any broken link, anchor or code copy fails)
 site_name: Vellum
 site_description: Operation-based, offline-capable version control for EMF models.
+site_url: https://sdybiec.github.io/EMFStore-NG/
 repo_url: https://github.com/sdybiec/EMFStore-NG
 repo_name: sdybiec/EMFStore-NG
 edit_uri: edit/main/docs-site/pages/

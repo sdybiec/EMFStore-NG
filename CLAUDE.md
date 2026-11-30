@@ -327,10 +327,14 @@ was a single wait in `run-spa-server-ui.mjs`, which three reruns passed, so the 
 been broken, and it is recorded in the ledger as broken. The summary line is the runner's own verdict: gate the push on it,
 every time.
 
+**Then publish the docs from it.** The `docs-pages` workflow publishes `docs-site/` to
+https://sdybiec.github.io/EMFStore-NG/, on dispatch only and from `main` only, so the site shows only swept commits.
+Dispatch it on `main` after each fast-forward. It is not push-triggered, because no workflow here is: see the
+workflow's own header.
+
 A ledger or document commit made after the sweep waits for the next one. That is the rule working: `main` holds
 only what a sweep has seen. If the ancestry check fails, `main` has moved some other way. Stop and ask; never force
-it. `main` was created at `42a43aaa`, and is meant to be the default branch, which is a GitHub setting no tool here
-changes.
+it. `main` was created at `42a43aaa` and is the default branch.
 
 ## Releasing
 

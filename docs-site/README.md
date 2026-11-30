@@ -43,9 +43,16 @@ missing image. Each must fail the build, naming the fault.
 | Share a model and sync it | the Golden Paths tour, scenes 1–5, quoted |
 | How sync works | §7 of the specification, and its rendered diagrams |
 
-## Not yet
+## Publishing
 
-Nothing publishes the site, and the source links name `main`.
+The `docs-pages` workflow publishes the site to **https://sdybiec.github.io/EMFStore-NG/**. It runs
+`build.py --site-dir _site`, which writes the site only after every check above has passed, and deploys that. It
+runs on dispatch only and refuses any ref but `main`. `main` moves only to a commit a full sweep passed on, so the
+published site never shows an unswept commit. Pages is set to deploy from GitHub Actions in the repository's
+settings.
+
+The repository is private and the site is not. Its links into the repository (source files, design notes) answer
+404 to anyone without access to it.
 
 Material for MkDocs reaches end of life on 2027-05-05, as its own build banner says. Its successor, Zensical,
 reads `mkdocs.yml`; the hook here is plain MkDocs API and would need checking against it.

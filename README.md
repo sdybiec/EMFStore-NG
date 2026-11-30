@@ -22,6 +22,7 @@ merge simply cannot happen.
 
 | You want to… | Read |
 |---|---|
+| Read the guides | [**The docs site**](https://sdybiec.github.io/EMFStore-NG/) ([source](docs-site/README.md)) |
 | Find your way around the docs | [**Documentation index & reading paths**](docs/README.md) |
 | Understand the design end to end | [**Specification**](docs/EMFStore-NG-Specification.md) |
 | See the diagrams | [`docs/diagrams/`](docs/diagrams/README.md) |

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Builds the docs site strict, then proves its guards fire. The CI tier for docs-site/.
 
-    python3 docs-site/build.py
+    python3 docs-site/build.py                    # the CI check
+    python3 docs-site/build.py --site-dir _site   # the same, then the site itself, for docs-pages to publish
 
 Two halves, and the second is why this is a script rather than a bare `mkdocs build` step:
 
@@ -27,6 +28,7 @@ local checks from the workflow YAML, and it recognises `python3 <script>.py` as 
 would run in CI and never locally, which is the drift that runner exists to end.
 """
 
+import argparse
 import hashlib
 import os
 import re
@@ -83,9 +85,9 @@ def python_with_mkdocs():
     return python
 
 
-def build(python, config):
-    """Runs a strict build of `config` into a temporary directory; returns (exit code, combined output)."""
-    out = tempfile.mkdtemp(prefix="vellum-docs-site-")
+def build(python, config, keep=None):
+    """Runs a strict build of `config`, into `keep` or a temporary directory; returns (exit code, output)."""
+    out = keep or tempfile.mkdtemp(prefix="vellum-docs-site-")
     try:
         env = dict(os.environ, NO_MKDOCS_2_WARNING="1", VELLUM_DOCS_ROOT=ROOT)
         # Never -q: it hides warnings, and a hidden warning does not fail a strict build.
@@ -93,10 +95,14 @@ def build(python, config):
                              env=env, capture_output=True, text=True)
         return run.returncode, run.stdout + run.stderr
     finally:
-        shutil.rmtree(out, ignore_errors=True)
+        if keep is None:
+            shutil.rmtree(out, ignore_errors=True)
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Build the docs site strict, then prove its guards fire.")
+    parser.add_argument("--site-dir", help="after every check passes, build the site into this directory")
+    args = parser.parse_args()
     python = python_with_mkdocs()
 
     code, output = build(python, os.path.join(SITE, "mkdocs.yml"))
@@ -133,6 +139,14 @@ def main():
             print("docs-site: injected %s — refused, as it must be" % name)
         finally:
             shutil.rmtree(copy, ignore_errors=True)
+
+    if args.site_dir:
+        # Written last, so a site that failed any check above is never there to publish.
+        code, output = build(python, os.path.join(SITE, "mkdocs.yml"), keep=os.path.abspath(args.site_dir))
+        if code != 0:
+            print(output, file=sys.stderr)
+            fail("the site built strict a moment ago and not now")
+        print("docs-site: wrote the site to " + args.site_dir)
 
     print("docs-site: PASS — builds strict, and all %d injections were refused" % len(INJECTIONS))
 
