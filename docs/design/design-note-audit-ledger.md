@@ -43524,3 +43524,40 @@ and narrowing the mount to what the pages link is the owner's call. Reported, no
 **The About field** still needs the site's URL by hand.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 81 ledger entries ago.
+
+## 2026-11-30 — The docs site publishes only the diagrams it shows
+
+Asked for: "Narrow the mount to only the diagrams the pages use". `3e6a3fbc`, with a message fix in `662b5048`.
+
+**Before.** `extra.mount` named `docs/branding/*.svg` and `docs/diagrams/*.svg`, and the hook served every match.
+The first deploy's artifact listed about fifty diagrams for the three the pages show, on a public site for a private
+repository.
+
+**After.**
+- **Linked files only.** The hook reads every page's links before the build, resolved the way it rewrites them, and
+  mounts a file only if a page links it *and* a pattern allows it. The patterns say where a page may take a file
+  from; the links say which files go.
+- **The result:** a `--site-dir` build serves five files from `docs/`: the two wordmarks, and the commit, update and
+  sync protocol diagrams.
+- **`build.py` now fails any build that serves a file from `docs/` that no built page references.** That is the
+  narrowing's own guard: a hook that went back to mounting everything would otherwise publish quietly and pass.
+
+**Proved twice.**
+- **A fifth injection**, run by the CI tier itself: a copy of the hook whose filter reads `if False:`. It must be
+  refused, and is.
+- **In the tree, committed first and reverted from `HEAD`**, the same edit to the real hook. `build.py` refused,
+  naming the diagrams that would have gone public:
+  *"published from the repository but linked from no page: docs/diagrams/administration-architecture.svg, …"*.
+- That run's last line said *"the site does not build strict"*, which was not the reason. It now names both causes.
+
+**Updated to match:** `docs-site/README.md` and the verification map's row. Both now describe the injections without
+a count, since the list will grow.
+
+**What this cannot say yet.**
+- **The live site still serves every diagram,** from the first deploy, until the next deploy replaces it. That needs
+  a sweep to carry this to `main` first.
+- A diagram linked only from a page's raw HTML would not be mounted. No page has raw-HTML links, and the strict build
+  would report the missing file.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 82 ledger entries ago.
