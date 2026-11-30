@@ -43365,3 +43365,57 @@ The pages name no Vellum version, so the gate has nothing of the site's to watch
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 77 ledger entries ago.
+
+## 2026-11-30 — `main` follows green sweeps, and the docs site is a gate check
+
+**`main` moves only by fast-forward, to a commit a full sweep passed on.** Asked for: "Fast-forward main after each
+green sweep".
+- `main` moved `42a43aaa` → `4de83ccc`, the commit the previous entry's sweep ran on.
+- The rule went into `CLAUDE.md` (`666d792e`), and a sweep on that commit passed 56 of 56 (`/tmp/vellum-tiers-dcxNIq`,
+  0 skipped).
+- `main` then moved to `666d792e`. Each move was preceded by an ancestry check, and neither needed force.
+- The ledger commits between those two sweeps waited for the second, which is the rule as written.
+
+**The docs site is the 57th check** (`9734ec98`). Asked for: "Add a CI tier that builds the docs site".
+- `supply-chain` gains a `docs-site` job that runs `python3 docs-site/build.py`. It is a job in an existing gate
+  workflow, not a seventh workflow, so the gate is the same six.
+- `--list` reads 57 across 6. `CLAUDE.md`'s count moved in both halves, and the verification map has a row.
+
+What the script does:
+- a strict build into a temporary directory, which must report at least five code blocks checked against their
+  sources;
+- then four builds of a temporary copy, each with one injected fault, each of which must fail naming it.
+
+**Why a script and not a `mkdocs build` step.** `run-ci-tiers.mjs` recognises `python3 <script>.py` as a check.
+Bare `mkdocs` would run in CI and never in a local sweep, which is the drift the runner exists to end. And the
+injections are what make a green build mean something. Their first round, by hand, "passed" every fault because
+`-q` hides warnings, and strict mode does not count a hidden one.
+
+**Where MkDocs comes from.** `build.py` provisions the pinned MkDocs in a virtualenv under
+`~/.cache/vellum/docs-site-<hash of requirements.txt>`, outside the tree. A virtualenv in `docs-site/` would have put
+thousands of third-party files in the path of the whole-tree scans, `WorkingTreeLineEndingsTest`'s first. Its first
+run here provisioned from PyPI; later runs need nothing.
+
+**The hook changed to allow the injected copies:**
+- it takes the repository from `VELLUM_DOCS_ROOT`;
+- it measures the pages from the config's own parent;
+- it logs the number of blocks checked.
+
+**Falsified, committed first, reverted from `HEAD`:** the hook's marker pattern renamed so that nothing matches. The
+strict build alone still passes, having checked nothing. `build.py` fails: *"the build checked 0 code block(s)
+against their sources, fewer than 5"*. The four injections are the script's own self-test, and all four are refused
+on the clean tree.
+
+**Checked before the commit:**
+- the docs pass;
+- `ci-tiers.test.ts` 19 of 19. Its `supply-chain` case asserts every check there but the PostgreSQL one is
+  unconditional, and the new one is.
+- `build.py` itself, PASS.
+
+**What this cannot say.**
+- **It has not run on GitHub.** `actions/setup-python@v5` and the runner image's `venv` were not exercised. Workflows
+  here fire on pull requests and dispatch, not on push, so nothing will run it until one of those happens.
+- **The default branch is still this one.** `main` is the default only once it is switched in GitHub.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 78 ledger entries ago.
