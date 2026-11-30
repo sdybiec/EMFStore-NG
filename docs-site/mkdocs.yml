@@ -49,6 +49,8 @@ extra:
   mount:
     - docs/branding/*.svg
     - docs/diagrams/*.svg
+    - docs/design/rendered/*.html
+    - docs/published/*.html
 
 validation:
   omitted_files: warn

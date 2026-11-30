@@ -143,3 +143,18 @@
   vertical-align: .15em;
   opacity: .75;
 }
+
+/* A link to a standalone explainer page: on the site, but outside its navigation. */
+.md-typeset a.vl-explainer::after {
+  content: "explainer";
+  display: inline-block;
+  margin-left: .3em;
+  padding: 0 .35em;
+  border-radius: .25em;
+  background: color-mix(in srgb, var(--md-accent-fg-color) 18%, transparent);
+  font-size: .62em;
+  line-height: 1.5;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  vertical-align: .15em;
+}

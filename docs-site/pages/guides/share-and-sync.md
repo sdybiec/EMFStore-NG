@@ -159,4 +159,7 @@ bob.push("bob retitles (resolved)");
 - The [sample's README](../../../vellum-sdk-emf-goldenpaths-sample/README.md) lists all twenty-nine scenes: live updates, undo, attachments, history, branches,
   access control and more.
 - [How sync works](../concepts/how-sync-works.md) explains what `push` and `update` do on the server.
-- The [design note](../../../docs/design/emf-goldenpaths-sample.md) records why the sample is shaped the way it is.
+- [The Golden Paths sample, explained](../../../docs/design/rendered/emf-goldenpaths-sample.html): why the sample is
+  shaped the way it is, and how it generates its type-safe model from the `.genmodel`.
+- [Golden Paths for the Workspace SDK](../../../docs/design/rendered/vellum-sdk-golden-paths.html): the convenience
+  layer this guide's `share`, `checkout`, `edit`, `push` and `update` belong to.

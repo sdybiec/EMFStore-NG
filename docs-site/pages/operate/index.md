@@ -31,6 +31,13 @@ Read these in order the first time.
 3. [Server internals](../../../docs/server-internals.md) is the model behind the router, for a symptom that does
    not fit one of its rows.
 
+## Go deeper
+
+- [Where the cache goes](../../../docs/published/where-the-cache-goes.html): what the snapshot cache holds, where its
+  memory goes, and what that means for sizing.
+- [The failure impact matrix](../../../docs/published/vellum-failure-impact-matrix.html): what each component's
+  failure does to commit, checkout, authentication, realtime and administration, and how far it reaches.
+
 ## Administer
 
 [The admin API, CLI and UI](../../../docs/admin-control.md),

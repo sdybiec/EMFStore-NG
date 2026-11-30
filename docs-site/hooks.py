@@ -15,6 +15,10 @@ changing them:
   document or a mounted file, it becomes a site-relative link, which MkDocs then validates; anywhere else in the
   repository it becomes a GitHub link. A link to a path that does not exist is left as it is, so the strict build
   reports it.
+* A mounted HTML file (a rendered explainer) is a page MkDocs never reads, so its links would go unchecked. The hook
+  reads them itself: a relative link to a file the patterns allow is mounted too, and followed in turn; a relative
+  link to anything else, or a link to a claude.ai artifact (private to its owner), is a warning, which fails the
+  strict build. So an explainer on the site links only what the site serves, or the open web.
 * on_page_content marks every link into the repository (class `vl-repo`, styled as "source") and titles it, so a
   reader knows before clicking that it leaves the site for the source repository, which needs access.
 * A code block marked <!-- source: <repository path>#<section> --> must match that section of the file, between its
@@ -37,6 +41,7 @@ from mkdocs.structure.files import File
 
 log = logging.getLogger("mkdocs.hooks.vellum")
 
+_HTML_LINK = re.compile(r'(?:href|src)="([^"]+)"')
 _MD_LINK = re.compile(r'(\]\()(<?)([^)\s>]+)(>?)((?:\s+"[^"]*")?\))')
 _FENCE = re.compile(r'^\s*(```|~~~)')
 _SOURCE_BLOCK = re.compile(
@@ -106,6 +111,12 @@ def _linked(config):
 
 def on_files(files, config):
     root = _state["root"]
+    allowed = set()
+    for pattern in config["extra"].get("mount", []):
+        matches = glob.glob(os.path.join(root, pattern))
+        if not matches:
+            log.warning("extra.mount: %s matches nothing", pattern)
+        allowed.update(os.path.relpath(path, root).replace(os.sep, "/") for path in matches)
     for site, repo in _state["source_of"].items():
         source = os.path.join(root, repo)
         if not os.path.exists(source):
@@ -113,18 +124,38 @@ def on_files(files, config):
             continue
         files.append(File.generated(config, site, abs_src_path=source))
     linked = _linked(config)
-    for pattern in config["extra"].get("mount", []):
-        matches = sorted(glob.glob(os.path.join(root, pattern)))
-        if not matches:
-            log.warning("extra.mount: %s matches nothing", pattern)
-        for path in matches:
-            rel = os.path.relpath(path, root).replace(os.sep, "/")
-            if rel not in linked:
-                continue  # allowed, but no page shows it, so it is not published
-            files.append(File(rel, root, config["site_dir"], config["use_directory_urls"]))
-            _state["mounted"].add(rel)
+    queue = sorted(linked)
+    while queue:
+        rel = queue.pop(0)
+        if rel in _state["mounted"]:
+            continue
+        if rel not in allowed:
+            continue  # not a mountable file: a page, a source file, or nothing (the strict build reports that)
+        files.append(File(rel, root, config["site_dir"], config["use_directory_urls"]))
+        _state["mounted"].add(rel)
+        if rel.endswith(".html"):
+            queue.extend(_explainer_links(rel, allowed))
     log.info("mounted %d linked file(s) from the repository", len(_state["mounted"]))
     return files
+
+
+def _explainer_links(rel, allowed):
+    """The repository files an explainer links that the site can serve; warns about every link it cannot."""
+    found = []
+    with open(os.path.join(_state["root"], rel), encoding="utf-8", errors="replace") as page:
+        html = page.read()
+    for target in sorted(set(_HTML_LINK.findall(html))):
+        if "claude.ai/" in target and "/artifact" in target:
+            log.warning("%s links a claude.ai artifact, which is private to its owner: %s", rel, target)
+            continue
+        if re.match(r'^[a-z][a-z0-9+.-]*:', target) or target.startswith(("#", "/", "data:")):
+            continue
+        path = posixpath.normpath(posixpath.join(posixpath.dirname(rel), target.partition("#")[0]))
+        if path in allowed:
+            found.append(path)
+        else:
+            log.warning("%s links %s, which the site does not serve", rel, path)
+    return found
 
 
 def _rewrite(target, page_repo_dir, page_site_dir):
@@ -200,11 +231,16 @@ def on_page_markdown(markdown, page, config, files):
 _REPO_TITLE = "Opens the source repository on GitHub, which needs access"
 
 
+_EXPLAINER_TITLE = "A standalone explainer page; use the browser's back button to return"
+
+
 def on_page_content(html, page, config, files):
-    """Marks each link into the repository, so it does not read as part of the site."""
+    """Marks each link into the repository, and each link to a standalone explainer, so neither reads as a page."""
     prefix = re.escape(_state["repo_url"] + "/")
-    return re.sub(r'<a href="(%s(?:blob|tree)/[^"]*)"' % prefix,
+    html = re.sub(r'<a href="(%s(?:blob|tree)/[^"]*)"' % prefix,
                   lambda m: '<a class="vl-repo" title="%s" href="%s"' % (_REPO_TITLE, m.group(1)), html)
+    return re.sub(r'<a href="([^"]*docs/(?:design/rendered|published)/[^"]*\.html)"',
+                  lambda m: '<a class="vl-explainer" title="%s" href="%s"' % (_EXPLAINER_TITLE, m.group(1)), html)
 
 
 def on_post_build(config):

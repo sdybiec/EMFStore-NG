@@ -34,6 +34,7 @@ would run in CI and never locally, which is the drift that runner exists to end.
 import argparse
 import hashlib
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -63,9 +64,14 @@ INJECTIONS = [
     ("an image that does not exist", CONCEPTS,
      "docs/diagrams/sync-protocol.svg", "docs/diagrams/no-such-diagram.svg",
      "no-such-diagram.svg"),
-    ("the hook publishes every allowed file, linked or not", "hooks.py",
-     "if rel not in linked:", "if False:",
-     "linked from no page"),
+    ("the hook publishes an allowed file no page links", "hooks.py",
+     "queue = sorted(linked)", "queue = sorted(linked | {'docs/diagrams/benchmark-index.svg'})",
+     "linked from no page: docs/diagrams/benchmark-index.svg"),
+    ("a page links an explainer that links private claude.ai artifacts", GUIDE,
+     "- [How sync works](../concepts/how-sync-works.md)",
+     "- [How sync works](../concepts/how-sync-works.md), and "
+     "[conflicts](../../../docs/design/rendered/customizing-conflict-detection.html)",
+     "links a claude.ai artifact"),
 ]
 
 
@@ -111,19 +117,22 @@ def build(python, config, keep=None):
 
 
 def unlinked_repository_files(site):
-    """Files the site serves from the repository's docs/ tree that no built page references."""
-    served = []
+    """Files the site serves from the repository's docs/ tree that no built page or explainer links."""
+    served = set()
     for folder, _, names in os.walk(os.path.join(site, "docs")):
-        served += [os.path.relpath(os.path.join(folder, n), site).replace(os.sep, "/") for n in names]
-    pages = []
+        served.update(os.path.relpath(os.path.join(folder, n), site).replace(os.sep, "/") for n in names)
+    referenced = set()
     for folder, _, names in os.walk(site):
         for name in names:
-            if name.endswith(".html"):
-                with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as page:
-                    pages.append(page.read())
-    everything = "\n".join(pages)
-    # A page in a subdirectory references a served file as ../../docs/..., which contains its site path.
-    return sorted(path for path in served if path not in everything)
+            if not name.endswith(".html"):
+                continue
+            here = os.path.relpath(folder, site).replace(os.sep, "/")
+            with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as page:
+                for target in re.findall(r'(?:href|src)="([^"#?]+)', page.read()):
+                    if re.match(r'^[a-z][a-z0-9+.-]*:', target) or target.startswith("/"):
+                        continue
+                    referenced.add(posixpath.normpath(posixpath.join(here, target)))
+    return sorted(served - referenced)
 
 
 def main():

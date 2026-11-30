@@ -57,5 +57,8 @@ server that keeps the full, fine-grained history.
 Contributing to Vellum? The specification, the ADRs and the design notes, where each decision is argued out, are
 in the [source repository](../../docs/README.md).
 
+New to the idea? [The case for Vellum](../../docs/published/the-case-for-vellum.html) is a two-page summary of the
+problem it solves and why it solves it on the model rather than the file.
+
 Vellum works with **Cambium**, for model evolution across metamodel versions, and **Tessera**, for partitioning
 large models.

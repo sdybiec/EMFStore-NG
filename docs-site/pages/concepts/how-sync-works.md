@@ -37,5 +37,9 @@ need a guaranteed round trip rather than optimistic retries.
 A workspace needs the server only to commit and update. Everything else, including editing, undo and the record of
 pending operations, is local, so work continues while offline and converges at the next sync.
 
-The full protocol, with the cases these diagrams leave out, is §7 of the
-[specification](../../../docs/EMFStore-NG-Specification.md).
+## Go deeper
+
+- [The checkout sequence](../../../docs/published/vellum-checkout-sequence.html): what a checkout does, step by
+  step, from the request to the model in the workspace.
+- §7 of the [specification](../../../docs/EMFStore-NG-Specification.md) is the full protocol, with the cases these
+  diagrams leave out.

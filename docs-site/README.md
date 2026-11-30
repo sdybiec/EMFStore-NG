@@ -21,8 +21,9 @@ build.
 `build.py` runs the strict build, and requires the hook to report at least five code blocks checked, since a marker
 pattern that stops matching checks nothing and passes. Every file the site serves from the repository's `docs/`
 tree must be linked from a page. Then it builds a temporary copy once per fault in its `INJECTIONS`, one fault each
-time: a drifted code block, a block naming a missing section, a link to a missing page, a missing image, and a hook
-that publishes every allowed file, linked or not. Each must fail the build, naming the fault.
+time: a drifted code block, a block naming a missing section, a link to a missing page, a missing image, a hook that
+publishes an allowed file no page links, and a link to an explainer that links private claude.ai artifacts. Each
+must fail the build, naming the fault.
 
 [`hooks.py`](hooks.py) makes the pages a site without changing them, so each still reads on GitHub:
 
@@ -35,6 +36,13 @@ that publishes every allowed file, linked or not. Each must fail the build, nami
 - **Documents served where they live.** `extra.pages_from` maps a site page to a document in the repository, so
   the operator docs are pages without a second copy. Their links resolve from their own directory: to another served
   document they become site links, checked like any other.
+- **Explainers, and what they link.** The rendered explainers in `docs/design/rendered/` and the hand-authored pages
+  in `docs/published/` are standalone HTML, which MkDocs never reads, so the hook reads their links itself. A
+  relative link to a file the patterns allow is mounted too (the Golden Paths explainer brings the Extended Library
+  tour it links), and anything else it links, or a claude.ai artifact (private to its owner), fails the build. That
+  is why only seven are on the site: the others link design notes or artifacts. A link to an explainer carries an
+  **explainer** badge, since the page has no site navigation. The rendered ones are locked to their notes by
+  `RenderedTwinsTest`. Nothing locks the published ones, which are hand-authored.
 - **Repository links are marked.** Any link that still leads into the repository, to the specification, a design
   note, an ADR or code, is drawn with a **source** badge and titled as leaving the site. The repository is private,
   so it needs access.
