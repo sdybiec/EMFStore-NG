@@ -12,7 +12,8 @@ changing them:
 * A code block marked <!-- source: <repository path>#<section> --> must match that section of the file, between its
   "docs:start <section>" and "docs:end <section>" lines, after both are dedented. The sources are compiled and tested
   by the build, so the code a page shows is code that runs. A page keeps its own copy, so it still reads on GitHub;
-  a copy that drifts, or a section that is gone, is a warning, which fails the strict build.
+  a copy that drifts, or a section that is gone, is a warning, which fails the strict build. The number checked
+  is logged, and docs-site/build.py, the CI tier, holds it to a floor.
 
 Modelled on ModelForge's tools/docs/hooks.py, which does the same for its site.
 """
@@ -40,14 +41,16 @@ _ANNOTATION = re.compile(r'\s*//\s*\(\d+\)!?\s*$')
 _state = {}
 
 
-def _repo_root(config):
-    return os.path.dirname(os.path.dirname(os.path.abspath(config["config_file_path"])))
-
-
 def on_config(config):
-    root = _repo_root(config)
+    # The repository the pages sit in: the config's parent, unless VELLUM_DOCS_ROOT names it. build.py sets it to
+    # build an injected copy of docs-site/ from a temporary directory, against the real sources and diagrams.
+    home = os.path.dirname(os.path.dirname(os.path.abspath(config["config_file_path"])))
+    root = os.path.abspath(os.environ.get("VELLUM_DOCS_ROOT") or home)
     _state["root"] = root
-    _state["pages"] = os.path.relpath(os.path.abspath(config["docs_dir"]), root).replace(os.sep, "/")
+    # Where the pages sit relative to that repository, measured from the config's own parent, so a copy built
+    # elsewhere still resolves its links as docs-site/pages would.
+    _state["pages"] = os.path.relpath(os.path.abspath(config["docs_dir"]), home).replace(os.sep, "/")
+    _state["checked"] = 0
     _state["branch"] = config["extra"]["repo_branch"]
     _state["repo_url"] = config["repo_url"].rstrip("/")
     _state["mounted"] = set()
@@ -113,6 +116,7 @@ def _check_sources(markdown, page):
         shown = "\n".join(_ANNOTATION.sub("", line[len(indent):] if line.startswith(indent) else line)
                           for line in body.split("\n"))
         shown = textwrap.dedent(shown).rstrip("\n")
+        _state["checked"] += 1
         if shown != expected:
             log.warning("%s: the code block from %s#%s no longer matches the source; copy it again",
                         page.file.src_uri, repo_path, name)
@@ -132,3 +136,8 @@ def on_page_markdown(markdown, page, config, files):
                 + m.group(4) + m.group(5), line)
         out.append(line)
     return "\n".join(out)
+
+
+def on_post_build(config):
+    # build.py holds this to a floor: a marker pattern that stops matching checks nothing and passes.
+    log.info("checked %d code block(s) against their sources", _state["checked"])

@@ -6,14 +6,22 @@ The user-facing docs, built with [MkDocs](https://www.mkdocs.org/) and
 ADRs, design notes, the ledger) stays where it is; the site links to it on GitHub.
 
 ```sh
+python3 docs-site/build.py                          # what CI runs: strict build, then the injections below
 python3 -m venv .venv && .venv/bin/pip install -r docs-site/requirements.txt
-.venv/bin/mkdocs serve -f docs-site/mkdocs.yml     # live preview at http://127.0.0.1:8000
-.venv/bin/mkdocs build -f docs-site/mkdocs.yml     # into docs-site/site/, strict
+.venv/bin/mkdocs serve -f docs-site/mkdocs.yml      # live preview at http://127.0.0.1:8000
 ```
 
-Don't build with `-q`: it hides warnings, and in strict mode a hidden warning does not fail the build.
+`build.py` is the 57th gate check, in `supply-chain`'s `docs-site` job. It provisions its pinned MkDocs in a
+virtualenv under `~/.cache/vellum`, outside the tree, so the first run needs PyPI. It builds into a temporary
+directory. Don't build by hand with `-q`: it hides warnings, and in strict mode a hidden warning does not fail the
+build.
 
 ## What the build checks
+
+`build.py` runs the strict build, and requires the hook to report at least five code blocks checked, since a marker
+pattern that stops matching checks nothing and passes. Then it builds a temporary copy four more times, with one
+fault injected each time: a drifted code block, a block naming a missing section, a link to a missing page, a
+missing image. Each must fail the build, naming the fault.
 
 [`hooks.py`](hooks.py) makes the pages a site without changing them, so each still reads on GitHub:
 
@@ -34,6 +42,10 @@ Don't build with `-q`: it hides warnings, and in strict mode a hidden warning do
 | Build from source | the README's build sections, and `CLAUDE.md`'s CI runner |
 | Share a model and sync it | the Golden Paths tour, scenes 1–5, quoted |
 | How sync works | §7 of the specification, and its rendered diagrams |
+
+## Not yet
+
+Nothing publishes the site, and the source links name `main`.
 
 Material for MkDocs reaches end of life on 2027-05-05, as its own build banner says. Its successor, Zensical,
 reads `mkdocs.yml`; the hook here is plain MkDocs API and would need checking against it.

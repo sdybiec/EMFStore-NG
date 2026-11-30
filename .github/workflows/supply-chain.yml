@@ -256,6 +256,28 @@ jobs:
   # --self-test second, for the reason the replay tool has one: this is a check made entirely of absences, and a
   # parse that stops matching finds nothing and passes. It corrupts each surface in memory and asserts the rule
   # notices — which caught a false rule on its first run, before that rule had ever been believed.
+  # The docs site (docs-site/), built strict, and its guards proved.
+  #
+  # One script, two halves: `mkdocs build --strict`, which fails on a broken link, a missing image or a code block
+  # that has drifted from the tested source it quotes; then the same build of a temporary copy with each of those
+  # faults injected, every one of which must fail it. The second half is the reason this is a script and not a
+  # `mkdocs build` step: the first run of those injections "passed" all three, because the builds ran with `-q`,
+  # which hides warnings, and a hidden warning does not fail a strict build. It is also the reason the local
+  # runner sees it at all: run-ci-tiers.mjs recognises `python3 <script>.py`, and a bare `mkdocs` step would run
+  # here and never there. build.py provisions its pinned MkDocs itself, outside the tree; see its docstring.
+  docs-site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10   # ~40s in practice, most of it the first pip install
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 'Docs site: builds strict, and its guards refuse every injected fault'
+        run: python3 docs-site/build.py
+
   release-gate:
     runs-on: ubuntu-latest
     timeout-minutes: 10   # ~9s in practice; two python scripts over the tree
