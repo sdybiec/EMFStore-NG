@@ -43629,3 +43629,45 @@ It also requires at least six locked notes. **Falsified in the tree, committed f
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 83 ledger entries ago.
+
+## 2026-11-30 — Jetty 12.0.41
+
+Asked: is Jetty the most recent? Then: "Bump Jetty to 12.0.41".
+
+**Sync first.** The remote held only `main`, at `3b6901db`, this checkout's head. The working branch, and every other
+branch, had been deleted there. The push below recreated the working branch.
+
+**Where 12.0.36 stood.** Maven Central's newest were **12.0.41** on the same line and **12.1.15** overall.
+- OSV.dev listed **no advisory against 12.0.36** for any Jetty artifact Vellum declares.
+- The query was checked first against a version with known advisories: 12.0.16's `jetty-http2-common` returned the
+  HTTP/2 advisory the pom names.
+- Three 2026 Jetty advisories carry no version ranges in OSV. They concern `EthereumAuthenticator`,
+  `SessionAuthentication`, `TryPathsHandler` and `TryFilesFilter`, which no Vellum source names.
+- What 12.0.37 to 12.0.41 changed was not established: the Jetty repository is not attached to this session, and the
+  release notes were not found.
+
+**The bump** (`6daa2232`).
+- `jetty.version` moved 12.0.36 → 12.0.41. The pin's comment records why, and that 12.1 is a separate decision:
+  12.0's community support is expected to end in 2026, a date no primary source confirmed.
+- **All 25 Jetty artifacts** the six Jetty-using modules resolve are 12.0.41; none is left at 12.0.36.
+- A `jetty-server` 9.4.43 in `~/.m2` belongs to nothing in those modules' closures.
+- `docs/deployment.md` stated the version, which made it a second surface nothing kept in step, now on the public
+  site. It names the property instead.
+- The parser fixtures in `freshness.test.ts` that spell `-12.0.36.jar` are example inputs, not version claims, and
+  were left.
+
+**Run on `6daa2232`.** The distribution and engine bundle were rebuilt first, and `staleArtifacts([])` printed `[]`.
+Postgres was started again (stale pid file).
+- **The sweep: all 57 pass** (`/tmp/vellum-tiers-ffTHuw`). The integration module ran 1602 tests, 60 skipped.
+- **The torture tiers, run because `HttpTortureTest` drives the HTTP stack Jetty is:** BUILD SUCCESS in 14:45, 1602
+  tests, 0 failures, 42 skipped. The delta is 18, the gate-annotation count (18 in 7 files), and the seven gated
+  classes ran their 44 tests. `HttpTortureTest` took 173.9 s and `TortureContentionTest` 206.8 s.
+- `main` was fast-forwarded to `6daa2232` by the gated command, and `docs-pages` was dispatched.
+
+**What this cannot say.**
+- **No Trivy scan.** Trivy is not installed here, and the gate that runs it fires on pull requests and tags only. OSV
+  stood in for it.
+- The 12.1 question is open.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 84 ledger entries ago.
