@@ -43246,3 +43246,62 @@ intact and `HEAD` matched the remote at `6ee535f6`. The reactor was installed fi
 **What it did not cover.** Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 75 ledger entries ago.
+
+## 2026-11-30 — ModelForge from Maven Central, and the vendored copy retired
+
+Asked for: synchronize with the remote, and use ModelForge now that it is published on Maven Central, with 1.0.5
+"being published now". The remote was at `42a43aaa`, this branch's own head, so nothing was merged. `4de83ccc` makes
+the move.
+
+**What Central held, checked rather than assumed.**
+- On arrival, Central had 1.0.4: plugin, core and parent. Several probes answered 429, so presence was settled by
+  fetching, not by status codes. `mvn dependency:get` of the 1.0.4 plugin, with no repository entry, brought all
+  three through this machine's proxy.
+- 1.0.5 was not there. A watch polled for its five files and found them at 01:06 UTC.
+
+**1.0.5 against the 1.0.3 jars vendored before:**
+- the same entries;
+- `javap -p` gives the same members for every class;
+- `javap -c` gives the same bytecode for the two classes whose bytes differ, `IsolatedGeneration` and
+  `GenerateMojo`, so the difference is line numbers;
+- the plugin descriptor has the same parameters, and the same dependency list apart from `modelforge-core`'s version.
+
+What changed is Javadoc and parameter descriptions, as ModelForge's changelog says.
+
+**Retired.**
+- `third-party/m2`, which held 1.0.3.
+- The `.mvn/maven.config` tail that wired it in. That was the file's only setting; `.mvn/jvm.config` keeps the
+  directory.
+- `VendoredPluginTest`, which pinned the five hashes and asserted the tail. A Central release cannot be replaced,
+  so the version pin now says what the hash pin did. That is a check removed, and it is recorded as one.
+- The plugin halves of `tools/setup.sh` (and its `--no-plugin` flag) and of the session-start hook, which installed
+  the plugin when the vendored copy was missing.
+- The `third-party/m2/** -text` rule in `.gitattributes`.
+
+`WorkingTreeLineEndingsTest` and `ReleaseGate` keep pruning `third-party`, now absent, so anything vendored there
+again is not read as a source. `line-endings-floor` in the falsification manifest anchors on that `PRUNED` line,
+which is why it was not edited. README, the guide, the design note, the root pom and two workflows say Central.
+
+**Checked.**
+- An online `install -DskipTests` ran `modelforge:1.0.5:generate`.
+- `-Pemf-regen` generated 4, 22 and 32 files, and the generated trees were unchanged.
+- The codegen module ran 22 tests, none failing.
+
+**Run.** On `4de83ccc`, after `staleArtifacts([])` printed `[]` and Postgres was started again (stale pid file):
+**the sweep, all 56 pass** (`/tmp/vellum-tiers-DYbtYi`), 0 skipped. The integration module ran **1602** tests, 60
+skipped. That is the previous 1604 less `VendoredPluginTest`'s two, so the count reconciles.
+
+**Also: a `main` branch.** Asked for: "Vellum needs a main branch as its default branch."
+- `main` was created on the remote at `42a43aaa`, this branch's head when it was asked for.
+- Making it the default is a repository setting that no tool here can change, so the default is still this branch
+  until it is switched in GitHub.
+- Nothing in the tree keys on the default branch. The gate workflows fire on every branch, as
+  `GateWorkflowTriggersTest` holds, and its list of names a filter must match already includes `main`.
+
+**What this cannot say.**
+- **No offline build from a cold `~/.m2`.** CI resolves online, and so did the install here. The flake-hunt soak
+  primes online before it goes offline, so it should hold, but it was not run.
+- **Central's checksums are what Maven checks**, and only at its default policy. Nothing here pins the bytes any more.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 76 ledger entries ago.
