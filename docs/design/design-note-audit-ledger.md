@@ -43505,3 +43505,22 @@ remote's `HEAD` names it.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 80 ledger entries ago.
+
+## 2026-11-30 — The docs site's first deploy
+
+The sweep on `9f8db0b6` passed **57 of 57** (`/tmp/vellum-tiers-5oaxxA`), and the gated command fast-forwarded `main`
+to it. Then `docs-pages` was dispatched on `main`: run 1, `46350607204`, succeeded in about 40 s.
+- Its build step ran `build.py --site-dir _site` in 12 s. That script exits non-zero if the strict build or any
+  injection is not refused, so the step's success is that claim on a GitHub runner, for the first time. Its own
+  output lines were not among the log lines fetched, because the artifact's file listing filled them.
+- `deploy-pages` then published.
+- **Live:** `https://sdybiec.github.io/EMFStore-NG/` and three more pages and assets answered 200. The guide's title
+  read *"Share a model and sync it - Vellum"*.
+
+**Found in the artifact listing:** the `docs/diagrams/*.svg` mount publishes all of that directory, about fifty
+diagrams, not only the three the pages show. Nothing in them is a secret. But the repository is private by decision,
+and narrowing the mount to what the pages link is the owner's call. Reported, not changed.
+
+**The About field** still needs the site's URL by hand.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 81 ledger entries ago.
