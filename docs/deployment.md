@@ -44,7 +44,7 @@ VELLUM_HTTP_PROVIDER=jetty   # or jdk, or auto (the default)
 **Extra dependencies.** Like EMF / Hessian / the servlet API, Jetty is `provided` — the JDK-only core never
 pulls it in, which is why the `auto` default degrades to the JDK host when they are absent rather than failing to
 boot. A deployment on Jetty (explicitly, or by letting `auto` pick it) puts these on the runtime classpath /
-image (all Jetty `12.0.36`, from the root POM's single `jetty.version` property):
+image (all at the one Jetty version the root POM's `jetty.version` property sets):
 
 - `org.eclipse.jetty.ee10:jetty-ee10-servlet` — the Servlet 6 container;
 - `org.eclipse.jetty.http2:jetty-http2-server` — the HTTP/2 transport;
