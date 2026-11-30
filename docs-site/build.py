@@ -135,7 +135,7 @@ def main():
     code, output = build(python, os.path.join(SITE, "mkdocs.yml"))
     if code != 0:
         print(output, file=sys.stderr)
-        fail("the site does not build strict")
+        fail("the site does not build strict, or serves a file from docs/ that no page links (see above)")
     checked = re.search(r"checked (\d+) code block\(s\) against their sources", output)
     if not checked or int(checked.group(1)) < MIN_SOURCE_BLOCKS:
         print(output, file=sys.stderr)
