@@ -1,0 +1,129 @@
+/* Vellum on Material for MkDocs. Colours from docs/branding/README.md: Ink #2E2A24 / #EDE6D6, Gold #A6762F /
+   #D8A85A, Rule #C9A96A, Parchment #FBF6EA / #453E31. Links use #8A5F1F, a darker gold that keeps 4.5:1 on the
+   parchment page; in dark mode the brand's own #D8A85A does. */
+@import url("https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap");
+
+:root {
+  --vl-ink: #2E2A24;
+  --vl-ink-dark: #1E1B17;
+  --vl-gold: #A6762F;
+  --vl-gold-text: #8A5F1F;
+  --vl-gold-light: #D8A85A;
+  --vl-rule: #C9A96A;
+  --vl-parchment: #FBF6EA;
+  --vl-parchment-dark: #453E31;
+}
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: var(--vl-ink);
+  --md-primary-fg-color--light: #4A443A;
+  --md-primary-fg-color--dark: var(--vl-ink-dark);
+  --md-primary-bg-color: #F6EFDF;
+  --md-accent-fg-color: var(--vl-gold);
+  --md-typeset-a-color: var(--vl-gold-text);
+  --md-default-bg-color: #FFFDF8;
+  --md-code-bg-color: #F7F1E3;
+  --md-mermaid-node-bg-color: var(--vl-parchment);
+  --md-mermaid-node-fg-color: var(--vl-ink);
+  --md-mermaid-edge-color: #6B6253;
+  --md-mermaid-label-bg-color: #FFFDF8;
+  --md-mermaid-label-fg-color: var(--vl-ink);
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: var(--vl-ink-dark);
+  --md-primary-fg-color--light: var(--vl-ink);
+  --md-primary-fg-color--dark: #141210;
+  --md-primary-bg-color: #EDE6D6;
+  --md-accent-fg-color: var(--vl-gold-light);
+  --md-typeset-a-color: var(--vl-gold-light);
+  --md-default-bg-color: #1C1A16;
+  --md-code-bg-color: #26231D;
+  --md-mermaid-node-bg-color: var(--vl-parchment-dark);
+  --md-mermaid-node-fg-color: #EDE6D6;
+  --md-mermaid-edge-color: var(--vl-rule);
+  --md-mermaid-label-bg-color: #1C1A16;
+  --md-mermaid-label-fg-color: #EDE6D6;
+}
+
+/* The manuscript voice: headings in a serif, the body in Source Sans. */
+.md-typeset h1, .md-typeset h2, .md-typeset h3 {
+  font-family: "Source Serif 4", Georgia, "Times New Roman", serif;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+.md-typeset h1 { color: var(--md-default-fg-color); }
+.md-header__title { font-family: "Source Serif 4", Georgia, serif; font-weight: 600; }
+
+/* A ruled line under each section heading, like the leaves in the mark. */
+.md-typeset h2 { border-bottom: 1px solid color-mix(in srgb, var(--vl-rule) 55%, transparent); padding-bottom: .2em; }
+
+/* The pre-rendered diagrams carry their own white ground; frame them so they sit on either theme. */
+.md-typeset img.diagram {
+  display: block;
+  margin: 1em auto;
+  max-width: 100%;
+  background: #FFFFFF;
+  border: 1px solid color-mix(in srgb, var(--vl-rule) 60%, transparent);
+  border-radius: 6px;
+  padding: 12px;
+}
+
+/* The home page's wordmark. */
+.md-typeset .wordmark img { width: 440px; max-width: 100%; }
+
+/* Cards on the home page. */
+.md-typeset .grid.cards > ul > li { border-color: color-mix(in srgb, var(--vl-rule) 50%, transparent); }
+.md-typeset .grid.cards > ul > li:hover { border-color: var(--md-accent-fg-color); }
+
+/* The home page's heading is the wordmark; the H1 is kept for the page title, search and screen readers. */
+.md-typeset .vl-sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* Four cards read as a 2 × 2 block rather than three and an orphan. */
+@media screen and (min-width: 45em) {
+  .md-typeset .grid.cards.vl-two > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* The footer in the brand's ink rather than Material's blue-grey. */
+[data-md-color-scheme="default"], [data-md-color-scheme="slate"] {
+  --md-footer-bg-color: var(--vl-ink);
+  --md-footer-bg-color--dark: var(--vl-ink-dark);
+  --md-footer-fg-color: #EDE6D6;
+}
+
+/* Sequence diagrams in the palette: parchment actors, gold numbers, ruled lifelines. */
+[data-md-color-scheme="default"] {
+  --md-mermaid-sequence-actor-bg-color: var(--vl-parchment);
+  --md-mermaid-sequence-actor-fg-color: var(--vl-ink);
+  --md-mermaid-sequence-actor-border-color: #B79A63;
+  --md-mermaid-sequence-actor-line-color: #B79A63;
+  --md-mermaid-sequence-actorman-bg-color: var(--vl-parchment);
+  --md-mermaid-sequence-actorman-line-color: #B79A63;
+  --md-mermaid-sequence-note-bg-color: #F4EAD2;
+  --md-mermaid-sequence-note-fg-color: var(--vl-ink);
+  --md-mermaid-sequence-note-border-color: #B79A63;
+  --md-mermaid-sequence-number-bg-color: var(--vl-gold);
+  --md-mermaid-sequence-number-fg-color: #FFFFFF;
+}
+[data-md-color-scheme="slate"] {
+  --md-mermaid-sequence-actor-bg-color: var(--vl-parchment-dark);
+  --md-mermaid-sequence-actor-fg-color: #EDE6D6;
+  --md-mermaid-sequence-actor-border-color: var(--vl-rule);
+  --md-mermaid-sequence-actor-line-color: #8C7A55;
+  --md-mermaid-sequence-actorman-bg-color: var(--vl-parchment-dark);
+  --md-mermaid-sequence-actorman-line-color: #8C7A55;
+  --md-mermaid-sequence-note-bg-color: #2E2A22;
+  --md-mermaid-sequence-note-fg-color: #EDE6D6;
+  --md-mermaid-sequence-note-border-color: #8C7A55;
+  --md-mermaid-sequence-number-bg-color: var(--vl-gold-light);
+  --md-mermaid-sequence-number-fg-color: var(--vl-ink-dark);
+}
+
+/* Tips in the brand's gold rather than Material's teal; the other admonitions keep their semantic colours. */
+.md-typeset .admonition.tip, .md-typeset details.tip { border-color: var(--vl-gold); }
+.md-typeset .tip > .admonition-title, .md-typeset .tip > summary { background-color: color-mix(in srgb, var(--vl-gold) 12%, transparent); }
+.md-typeset .tip > .admonition-title::before, .md-typeset .tip > summary::before { background-color: var(--vl-gold); }

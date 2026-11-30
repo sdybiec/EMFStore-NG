@@ -1,0 +1,134 @@
+"""MkDocs hooks for the Vellum docs site.
+
+The pages in docs-site/pages/ are written to read on GitHub too: they link each other relatively, and link out to
+the repository's sources, design notes and diagrams by relative path. This hook makes the same files a site without
+changing them:
+
+* on_files mounts the files `extra.mount` names (the wordmark, the pre-rendered diagrams) at their repository paths,
+  so there is one copy of each, not a site copy that drifts.
+* on_page_markdown rewrites each relative link by the repository path it points at: to another page, or to a mounted
+  file, it becomes a site-relative link, which MkDocs then validates; anywhere else in the repository it becomes a
+  GitHub link. A link to a path that does not exist is left as it is, so the strict build reports it.
+* A code block marked <!-- source: <repository path>#<section> --> must match that section of the file, between its
+  "docs:start <section>" and "docs:end <section>" lines, after both are dedented. The sources are compiled and tested
+  by the build, so the code a page shows is code that runs. A page keeps its own copy, so it still reads on GitHub;
+  a copy that drifts, or a section that is gone, is a warning, which fails the strict build.
+
+Modelled on ModelForge's tools/docs/hooks.py, which does the same for its site.
+"""
+
+import glob
+import logging
+import os
+import posixpath
+import re
+import textwrap
+
+from mkdocs.structure.files import File
+
+log = logging.getLogger("mkdocs.hooks.vellum")
+
+_MD_LINK = re.compile(r'(\]\()(<?)([^)\s>]+)(>?)((?:\s+"[^"]*")?\))')
+_FENCE = re.compile(r'^\s*(```|~~~)')
+_SOURCE_BLOCK = re.compile(
+    r'^([ \t]*)<!-- source: ([^#\s]+)#([\w-]+) -->[ \t]*\n'
+    r'\1(```|~~~)[^\n]*\n(.*?)\n\1\4[ \t]*$', re.MULTILINE | re.DOTALL)
+_SECTION_LINE = re.compile(r'docs:(start|end) ([\w-]+)')
+# Code-annotation markers a page may add to its copy: // (1)!
+_ANNOTATION = re.compile(r'\s*//\s*\(\d+\)!?\s*$')
+
+_state = {}
+
+
+def _repo_root(config):
+    return os.path.dirname(os.path.dirname(os.path.abspath(config["config_file_path"])))
+
+
+def on_config(config):
+    root = _repo_root(config)
+    _state["root"] = root
+    _state["pages"] = os.path.relpath(os.path.abspath(config["docs_dir"]), root).replace(os.sep, "/")
+    _state["branch"] = config["extra"]["repo_branch"]
+    _state["repo_url"] = config["repo_url"].rstrip("/")
+    _state["mounted"] = set()
+    return config
+
+
+def on_files(files, config):
+    root = _state["root"]
+    for pattern in config["extra"].get("mount", []):
+        matches = sorted(glob.glob(os.path.join(root, pattern)))
+        if not matches:
+            log.warning("extra.mount: %s matches nothing", pattern)
+        for path in matches:
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            files.append(File(rel, root, config["site_dir"], config["use_directory_urls"]))
+            _state["mounted"].add(rel)
+    return files
+
+
+def _rewrite(target, page_repo_dir, page_site_dir):
+    if re.match(r'^[a-z][a-z0-9+.-]*:', target) or target.startswith(("#", "/")):
+        return target
+    path, hash_, fragment = target.partition("#")
+    repo_path = posixpath.normpath(posixpath.join(page_repo_dir, path))
+    pages = _state["pages"] + "/"
+    if repo_path.startswith(pages):
+        site_path = repo_path[len(pages):]
+    elif repo_path in _state["mounted"]:
+        site_path = repo_path
+    elif os.path.exists(os.path.join(_state["root"], repo_path)):
+        kind = "tree" if os.path.isdir(os.path.join(_state["root"], repo_path)) else "blob"
+        return "%s/%s/%s/%s%s%s" % (_state["repo_url"], kind, _state["branch"], repo_path, hash_, fragment)
+    else:
+        return target  # the strict build reports it
+    return posixpath.relpath(site_path, page_site_dir or ".") + hash_ + fragment
+
+
+def _section(repo_path, name):
+    full = os.path.join(_state["root"], repo_path)
+    if not os.path.exists(full):
+        return None
+    lines, inside = [], False
+    with open(full, encoding="utf-8") as source:
+        for line in source:
+            marker = _SECTION_LINE.search(line)
+            if marker and marker.group(2) == name:
+                if marker.group(1) == "start":
+                    inside = True
+                    continue
+                return textwrap.dedent("".join(lines)).rstrip("\n") if inside else None
+            if inside:
+                lines.append(line)
+    return None
+
+
+def _check_sources(markdown, page):
+    for block in _SOURCE_BLOCK.finditer(markdown):
+        indent, repo_path, name, body = block.group(1), block.group(2), block.group(3), block.group(5)
+        expected = _section(repo_path, name)
+        if expected is None:
+            log.warning("%s: no section '%s' in %s (docs:start/docs:end)", page.file.src_uri, name, repo_path)
+            continue
+        shown = "\n".join(_ANNOTATION.sub("", line[len(indent):] if line.startswith(indent) else line)
+                          for line in body.split("\n"))
+        shown = textwrap.dedent(shown).rstrip("\n")
+        if shown != expected:
+            log.warning("%s: the code block from %s#%s no longer matches the source; copy it again",
+                        page.file.src_uri, repo_path, name)
+
+
+def on_page_markdown(markdown, page, config, files):
+    _check_sources(markdown, page)
+    page_repo_dir = posixpath.dirname(_state["pages"] + "/" + page.file.src_uri)
+    page_site_dir = posixpath.dirname(page.file.src_uri)
+    out, fenced = [], False
+    for line in markdown.split("\n"):
+        if _FENCE.match(line):
+            fenced = not fenced
+        if not fenced:
+            line = _MD_LINK.sub(
+                lambda m: m.group(1) + m.group(2) + _rewrite(m.group(3), page_repo_dir, page_site_dir)
+                + m.group(4) + m.group(5), line)
+        out.append(line)
+    return "\n".join(out)

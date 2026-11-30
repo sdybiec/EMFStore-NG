@@ -53,3 +53,6 @@ repository-rcp/com.vellum.workbench.tests/screenshots/
 # Python bytecode from the docs/design tooling (replay-falsifications.py and friends).
 __pycache__/
 *.pyc
+
+# The docs site's build output (docs-site/README.md)
+docs-site/site/

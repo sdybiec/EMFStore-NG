@@ -1,0 +1,39 @@
+# `docs-site/` — the Vellum documentation site (prototype)
+
+The user-facing docs, built with [MkDocs](https://www.mkdocs.org/) and
+[Material for MkDocs](https://squidfunk.github.io/mkdocs-material/), the same setup as
+[ModelForge's site](https://sdybiec.github.io/ModelForge/). Everything else under `docs/` (the specification,
+ADRs, design notes, the ledger) stays where it is; the site links to it on GitHub.
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -r docs-site/requirements.txt
+.venv/bin/mkdocs serve -f docs-site/mkdocs.yml     # live preview at http://127.0.0.1:8000
+.venv/bin/mkdocs build -f docs-site/mkdocs.yml     # into docs-site/site/, strict
+```
+
+Don't build with `-q`: it hides warnings, and in strict mode a hidden warning does not fail the build.
+
+## What the build checks
+
+[`hooks.py`](hooks.py) makes the pages a site without changing them, so each still reads on GitHub:
+
+- **Code from tested source.** A code block marked `<!-- source: <path>#<section> -->` must equal that section of
+  the file, between its `docs:start <section>` and `docs:end <section>` comments. The guide's blocks come from
+  `ExtendedLibraryGoldenPathsTour`, which `ExtendedLibraryGoldenPathsTourTest` runs on every build. A block that
+  drifts, or a section that is gone, fails the build.
+- **Links.** A relative link to another page or to a mounted file is checked by MkDocs. One to anywhere else in
+  the repository becomes a GitHub link, on the branch `extra.repo_branch` names. A link to nothing fails the build.
+- **One copy of each asset.** The wordmark and the pre-rendered diagrams are mounted from `docs/branding/` and
+  `docs/diagrams/` at their repository paths (`extra.mount`), not copied.
+
+## Pages
+
+| Page | Source of its claims |
+|---|---|
+| Home | the README's opening |
+| Build from source | the README's build sections, and `CLAUDE.md`'s CI runner |
+| Share a model and sync it | the Golden Paths tour, scenes 1–5, quoted |
+| How sync works | §7 of the specification, and its rendered diagrams |
+
+Material for MkDocs reaches end of life on 2027-05-05, as its own build banner says. Its successor, Zensical,
+reads `mkdocs.yml`; the hook here is plain MkDocs API and would need checking against it.

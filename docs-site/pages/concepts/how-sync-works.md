@@ -1,0 +1,41 @@
+# How sync works
+
+Vellum versions a model by the **operations** that change it, not by its serialized files. A workspace records
+each change as it happens: set this attribute, add that element, move one across a containment. Commit, update,
+conflict detection and merge all work on those operations, on the model level, so a merge can never produce an
+invalid serialization or a dangling reference.
+
+## Commit: optimistic, no lock
+
+A commit sends the workspace's pending operations, with the version they were made against. It succeeds only if
+that base is still the branch head. If someone else committed first, the server rejects it, and the workspace has
+to update first. No lock is held.
+
+![The commit protocol: accepted when the base is the head, rejected when another commit moved it](../../../docs/diagrams/commit-protocol.svg){ .diagram }
+
+## Update: pull, detect, merge
+
+An update fetches the operations committed since the workspace's base. With no local edits pending, they are
+applied as they are. With edits pending, Vellum compares the incoming operations with the local ones. Edits that
+do not interfere are both kept. Hard conflicts go to the merger, where a policy or the user chooses per element,
+and the merged result is recorded again on the workspace.
+
+![The update protocol: apply directly, or detect conflicts and merge first](../../../docs/diagrams/update-protocol.svg){ .diagram }
+
+The SDK's `push` does both halves: when the base is stale it updates, merging under the policy it was given, and
+commits on top. That is the rebase in the [guide's fifth step](../guides/share-and-sync.md#5-push-and-update).
+
+## Sync: when a retry loop is not acceptable
+
+`sync` runs update and commit under a project lock, so no other commit can interleave. It suits workflows that
+need a guaranteed round trip rather than optimistic retries.
+
+![The sync protocol: lock, update, merge, commit, release](../../../docs/diagrams/sync-protocol.svg){ .diagram }
+
+## Offline
+
+A workspace needs the server only to commit and update. Everything else, including editing, undo and the record of
+pending operations, is local, so work continues while offline and converges at the next sync.
+
+The full protocol, with the cases these diagrams leave out, is §7 of the
+[specification](../../../docs/EMFStore-NG-Specification.md).

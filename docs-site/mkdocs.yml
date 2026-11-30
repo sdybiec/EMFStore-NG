@@ -1,0 +1,104 @@
+# The Vellum docs site: the user-facing pages in docs-site/pages/, built with MkDocs and Material for MkDocs.
+# docs-site/hooks.py mounts the brand and diagram SVGs from docs/ so there is one copy of each, points links out of
+# the pages at the repository, and checks every code block a page takes from tested source. Build it with:
+#   pip install -r docs-site/requirements.txt
+#   mkdocs serve -f docs-site/mkdocs.yml     # live preview at http://127.0.0.1:8000
+#   mkdocs build -f docs-site/mkdocs.yml     # into docs-site/site/ (strict: any broken link, anchor or code copy fails)
+site_name: Vellum
+site_description: Operation-based, offline-capable version control for EMF models.
+repo_url: https://github.com/sdybiec/EMFStore-NG
+repo_name: sdybiec/EMFStore-NG
+edit_uri: edit/main/docs-site/pages/
+copyright: Vellum · Eclipse Public License 2.0 · Eclipse and EMF are trademarks of the Eclipse Foundation.
+
+docs_dir: pages
+strict: true
+hooks:
+  - hooks.py
+
+extra:
+  # The branch links out of the pages point at: the repository's default branch.
+  repo_branch: main
+  # Files outside pages/ served at their repository paths, so a page links them the way it would on GitHub.
+  mount:
+    - docs/branding/*.svg
+    - docs/diagrams/*.svg
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+theme:
+  name: material
+  logo: assets/vellum-mark.svg
+  favicon: assets/vellum-mark.svg
+  font:
+    text: Source Sans 3
+    code: JetBrains Mono
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+
+extra_css:
+  - assets/vellum.css
+
+markdown_extensions:
+  - tables
+  - admonition
+  - attr_list
+  - md_in_html
+  - def_list
+  - toc:
+      permalink: true
+      slugify: !!python/object/apply:pymdownx.slugs.slugify {kwds: {case: lower}}
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Home: index.md
+  - Get started:
+      - Build from source: getting-started/build.md
+  - Guides:
+      - Share a model and sync it: guides/share-and-sync.md
+  - Concepts:
+      - How sync works: concepts/how-sync-works.md

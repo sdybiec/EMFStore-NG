@@ -224,17 +224,22 @@ public final class ExtendedLibraryGoldenPathsTour {
 
     private void provisionShareAndConverge(ServerConnection conn) {
         // 1 — Provision & share a seeded Extended Library, type-safe, through the EMF Golden Path handle.
+        // docs:start share
         EmfWorkspaceProject ada = emf(conn, "ada")
                 .share(PROJECT, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed the library");
+        // docs:end share
         say("1. Provision & share — Ada shared '" + PROJECT + "' (a Library with one Writer and one Book)");
 
         // 2 — Bob checks out the head into his own write-through EMF workspace.
+        // docs:start checkout
         EmfWorkspaceProject bob = emf(conn, "bob")
                 .checkout(PROJECT, EXTLibraryPackage.eINSTANCE);
+        // docs:end checkout
         require("Foundation".equals(book(bob, "b0").getTitle()), "Bob checked out the seeded book");
         say("2. Checkout — Bob opened a write-through EmfProject at head");
 
         // 3 — Offline divergence, edited as ordinary type-safe EMF (recorded automatically by the handle).
+        // docs:start edit-offline
         ada.edit(res -> book(res, "b0").setTitle("Foundation and Empire"));          // scalar retitle
         bob.edit(res -> {                                                            // create + containment + eOpposite
             Library lib = (Library) res.getContents().get(0);
@@ -244,15 +249,18 @@ public final class ExtendedLibraryGoldenPathsTour {
             lib.getStock().add(second);
             second.setAuthor((Writer) res.getEObject("w0"));                          // Book.author ↔ Writer.books
         });
+        // docs:end edit-offline
         require(ada.dirty() && bob.dirty(), "both workspaces have pending edits");
         say("3. Offline divergence — Ada retitles b0; Bob adds a Book authored by w0 (disjoint)");
 
         // 4 — Commit with rebase and converge. Ada pushes first; Bob's push rebases under PreferLocal, then both
         //     replicas reach the one server head.
+        // docs:start converge
         ada.push("retitle Foundation");
         bob.push("add Second Foundation", new PreferLocalPolicy());
         ada.update(); // recorder auto-suspended around the apply — Bob's new book lands without echoing
         require(ada.baseVersion().equals(bob.baseVersion()), "both replicas converged to one head");
+        // docs:end converge
         require(libraryOf(ada).getBooks().size() == 2 && libraryOf(bob).getBooks().size() == 2,
                 "both replicas carry both books");
         require("Foundation and Empire".equals(book(ada, "b0").getTitle()),
@@ -278,12 +286,16 @@ public final class ExtendedLibraryGoldenPathsTour {
         ada.push("ada retitles");
 
         // Detect: a plain update under the safe default reports CONFLICT and changes nothing.
+        // docs:start detect
         UpdateResult attempt = bob.update();
         require(attempt.status() == UpdateResult.Status.CONFLICT, "the collision is detected, not silently merged");
+        // docs:end detect
 
         // Resolve: pick a policy (keep Bob's edit, rebased onto head), then push cleanly.
+        // docs:start resolve
         bob.resolve(new PreferLocalPolicy());
         bob.push("bob retitles (resolved)");
+        // docs:end resolve
         require("Bob's Foundation".equals(book(bob, "b0").getTitle()), "PreferLocal kept Bob's title through resolve");
         say("5. Conflict resolution — collision detected, resolved keep-local, re-committed");
 
@@ -1741,6 +1753,7 @@ public final class ExtendedLibraryGoldenPathsTour {
 
     /** A one-Library seed with a Writer (w0) and a Book (b0) authored by that writer — authored type-safely. */
     private Project buildSeed() {
+        // docs:start seed
         ResourceSet rs = mapper.newResourceSet(EXTLibraryPackage.eINSTANCE);
         XMIResource res = (XMIResource) rs.createResource(URI.createURI("extlibrary-seed.xmi"));
         EXTLibraryFactory f = EXTLibraryFactory.eINSTANCE;
@@ -1761,6 +1774,7 @@ public final class ExtendedLibraryGoldenPathsTour {
         res.setID(writer, "w0");
         res.setID(book, "b0");
         return mapper.toProject(res);
+        // docs:end seed
     }
 
     private static Book book(EmfWorkspaceProject p, String id) {
