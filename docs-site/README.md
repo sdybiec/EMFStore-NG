@@ -32,6 +32,12 @@ that publishes every allowed file, linked or not. Each must fail the build, nami
   drifts, or a section that is gone, fails the build.
 - **Links.** A relative link to another page or to a mounted file is checked by MkDocs. One to anywhere else in
   the repository becomes a GitHub link, on the branch `extra.repo_branch` names. A link to nothing fails the build.
+- **Documents served where they live.** `extra.pages_from` maps a site page to a document in the repository, so
+  the operator docs are pages without a second copy. Their links resolve from their own directory: to another served
+  document they become site links, checked like any other.
+- **Repository links are marked.** Any link that still leads into the repository, to the specification, a design
+  note, an ADR or code, is drawn with a **source** badge and titled as leaving the site. The repository is private,
+  so it needs access.
 - **One copy of each asset, and only the ones shown.** The wordmark and the pre-rendered diagrams are served from
   `docs/branding/` and `docs/diagrams/` at their repository paths, not copied. `extra.mount` says where a page may
   take a file from, and a file is served only if a page links it. The site is public while the repository is
@@ -46,6 +52,7 @@ that publishes every allowed file, linked or not. Each must fail the build, nami
 | Build from source | the README's build sections, and `CLAUDE.md`'s CI runner |
 | Share a model and sync it | the Golden Paths tour, scenes 1–5, quoted |
 | How sync works | §7 of the specification, and its rendered diagrams |
+| Operate | its landing page follows `docs/README.md`'s operator and diagnosis reading paths; the 22 pages under it **are** the operator docs in `docs/`, served from there by `extra.pages_from`, not copies |
 
 ## Publishing
 

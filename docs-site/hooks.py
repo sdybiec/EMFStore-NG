@@ -8,9 +8,15 @@ changing them:
   pre-rendered diagrams), so there is one copy of each, not a site copy that drifts. Only linked files: the site is
   public while the repository is private, so a diagram no page shows is not published. The patterns say where a
   page may take a file from; the links say which files go. build.py fails a build that serves one no page links.
-* on_page_markdown rewrites each relative link by the repository path it points at: to another page, or to a mounted
-  file, it becomes a site-relative link, which MkDocs then validates; anywhere else in the repository it becomes a
-  GitHub link. A link to a path that does not exist is left as it is, so the strict build reports it.
+* on_files also serves the documents `extra.pages_from` names (the operator docs in docs/) as site pages, read
+  from where they live, so the site and the repository show one text. Each keeps its links: on_page_markdown
+  resolves them from the document's own directory in the repository.
+* on_page_markdown rewrites each relative link by the repository path it points at: to another page, a served
+  document or a mounted file, it becomes a site-relative link, which MkDocs then validates; anywhere else in the
+  repository it becomes a GitHub link. A link to a path that does not exist is left as it is, so the strict build
+  reports it.
+* on_page_content marks every link into the repository (class `vl-repo`, styled as "source") and titles it, so a
+  reader knows before clicking that it leaves the site for the source repository, which needs access.
 * A code block marked <!-- source: <repository path>#<section> --> must match that section of the file, between its
   "docs:start <section>" and "docs:end <section>" lines, after both are dedented. The sources are compiled and tested
   by the build, so the code a page shows is code that runs. A page keeps its own copy, so it still reads on GitHub;
@@ -56,37 +62,56 @@ def on_config(config):
     _state["branch"] = config["extra"]["repo_branch"]
     _state["repo_url"] = config["repo_url"].rstrip("/")
     _state["mounted"] = set()
+    # Served documents: site path -> repository path, and back.
+    _state["source_of"] = dict(config["extra"].get("pages_from", {}) or {})
+    _state["site_for"] = {repo: site for site, repo in _state["source_of"].items()}
     return config
+
+
+def _page_repo_dir(src_uri):
+    """The repository directory a page's relative links are written from."""
+    served = _state["source_of"].get(src_uri)
+    return posixpath.dirname(served if served else _state["pages"] + "/" + src_uri)
 
 
 def _linked(config):
     """Every repository path a page links, outside code fences, resolved as on_page_markdown resolves it."""
     linked = set()
     docs_dir = os.path.abspath(config["docs_dir"])
+    sources = []
     for folder, _, names in os.walk(docs_dir):
         for name in names:
-            if not name.endswith(".md"):
-                continue
-            src_uri = os.path.relpath(os.path.join(folder, name), docs_dir).replace(os.sep, "/")
-            page_repo_dir = posixpath.dirname(_state["pages"] + "/" + src_uri)
-            fenced = False
-            with open(os.path.join(folder, name), encoding="utf-8") as page:
-                for line in page:
-                    if _FENCE.match(line):
-                        fenced = not fenced
-                    if fenced:
+            if name.endswith(".md"):
+                src_uri = os.path.relpath(os.path.join(folder, name), docs_dir).replace(os.sep, "/")
+                sources.append((src_uri, os.path.join(folder, name)))
+    for site, repo in _state["source_of"].items():
+        sources.append((site, os.path.join(_state["root"], repo)))
+    for src_uri, path in sources:
+        page_repo_dir = _page_repo_dir(src_uri)
+        fenced = False
+        with open(path, encoding="utf-8") as page:
+            for line in page:
+                if _FENCE.match(line):
+                    fenced = not fenced
+                if fenced:
+                    continue
+                for match in _MD_LINK.finditer(line):
+                    target = match.group(3)
+                    if re.match(r'^[a-z][a-z0-9+.-]*:', target) or target.startswith(("#", "/")):
                         continue
-                    for match in _MD_LINK.finditer(line):
-                        target = match.group(3)
-                        if re.match(r'^[a-z][a-z0-9+.-]*:', target) or target.startswith(("#", "/")):
-                            continue
-                        path = target.partition("#")[0]
-                        linked.add(posixpath.normpath(posixpath.join(page_repo_dir, path)))
+                    linked_path = target.partition("#")[0]
+                    linked.add(posixpath.normpath(posixpath.join(page_repo_dir, linked_path)))
     return linked
 
 
 def on_files(files, config):
     root = _state["root"]
+    for site, repo in _state["source_of"].items():
+        source = os.path.join(root, repo)
+        if not os.path.exists(source):
+            log.warning("extra.pages_from: %s does not exist", repo)
+            continue
+        files.append(File.generated(config, site, abs_src_path=source))
     linked = _linked(config)
     for pattern in config["extra"].get("mount", []):
         matches = sorted(glob.glob(os.path.join(root, pattern)))
@@ -108,7 +133,9 @@ def _rewrite(target, page_repo_dir, page_site_dir):
     path, hash_, fragment = target.partition("#")
     repo_path = posixpath.normpath(posixpath.join(page_repo_dir, path))
     pages = _state["pages"] + "/"
-    if repo_path.startswith(pages):
+    if repo_path in _state["site_for"]:
+        site_path = _state["site_for"][repo_path]
+    elif repo_path.startswith(pages):
         site_path = repo_path[len(pages):]
     elif repo_path in _state["mounted"]:
         site_path = repo_path
@@ -156,7 +183,7 @@ def _check_sources(markdown, page):
 
 def on_page_markdown(markdown, page, config, files):
     _check_sources(markdown, page)
-    page_repo_dir = posixpath.dirname(_state["pages"] + "/" + page.file.src_uri)
+    page_repo_dir = _page_repo_dir(page.file.src_uri)
     page_site_dir = posixpath.dirname(page.file.src_uri)
     out, fenced = [], False
     for line in markdown.split("\n"):
@@ -168,6 +195,16 @@ def on_page_markdown(markdown, page, config, files):
                 + m.group(4) + m.group(5), line)
         out.append(line)
     return "\n".join(out)
+
+
+_REPO_TITLE = "Opens the source repository on GitHub, which needs access"
+
+
+def on_page_content(html, page, config, files):
+    """Marks each link into the repository, so it does not read as part of the site."""
+    prefix = re.escape(_state["repo_url"] + "/")
+    return re.sub(r'<a href="(%s(?:blob|tree)/[^"]*)"' % prefix,
+                  lambda m: '<a class="vl-repo" title="%s" href="%s"' % (_REPO_TITLE, m.group(1)), html)
 
 
 def on_post_build(config):

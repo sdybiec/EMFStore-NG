@@ -20,6 +20,30 @@ hooks:
 extra:
   # The branch links out of the pages point at: the repository's default branch.
   repo_branch: main
+  # Documents served as pages from where they live in the repository, one copy: site path -> repository path.
+  pages_from:
+    operate/deployment.md: docs/deployment.md
+    operate/config-reference.md: docs/config-reference.md
+    operate/authentication-and-access-control.md: docs/authentication-and-access-control.md
+    operate/supply-chain.md: docs/supply-chain.md
+    operate/health-and-drain.md: docs/health-and-drain.md
+    operate/slos-and-alerting.md: docs/slos-and-alerting.md
+    operate/capacity.md: docs/capacity.md
+    operate/logging.md: docs/logging.md
+    operate/tracing.md: docs/tracing.md
+    operate/resilience.md: docs/resilience.md
+    operate/backup-restore-dr.md: docs/backup-restore-dr.md
+    operate/retention.md: docs/retention.md
+    operate/schema-migrations.md: docs/schema-migrations.md
+    operate/chaos-and-replicas.md: docs/chaos-and-replicas.md
+    operate/diagnosing-performance.md: docs/diagnosing-performance.md
+    operate/snapshot-cache.md: docs/snapshot-cache.md
+    operate/server-internals.md: docs/server-internals.md
+    operate/admin-control.md: docs/admin-control.md
+    operate/user-lifecycle.md: docs/user-lifecycle.md
+    operate/tenant-lifecycle.md: docs/tenant-lifecycle.md
+    operate/campaigns.md: docs/campaigns.md
+    operate/governance.md: docs/governance.md
   # Where a page may take a file from outside pages/. A matching file is served at its repository path, so a page
   # links it the way it would on GitHub, and only if a page links it: the site is public, the repository is not.
   mount:
@@ -104,3 +128,32 @@ nav:
       - Share a model and sync it: guides/share-and-sync.md
   - Concepts:
       - How sync works: concepts/how-sync-works.md
+  - Operate:
+      - operate/index.md
+      - Deploy and configure:
+          - Deploy: operate/deployment.md
+          - Configuration reference: operate/config-reference.md
+          - Authentication and access control: operate/authentication-and-access-control.md
+          - Verify what you deploy: operate/supply-chain.md
+      - Run to a service level:
+          - Health, readiness and drain: operate/health-and-drain.md
+          - SLOs and alerting: operate/slos-and-alerting.md
+          - Capacity and load-shedding: operate/capacity.md
+          - Logging: operate/logging.md
+          - Tracing: operate/tracing.md
+      - Keep it safe:
+          - Resilience: operate/resilience.md
+          - Backup, restore and disaster recovery: operate/backup-restore-dr.md
+          - Retention and GC: operate/retention.md
+          - Schema migrations: operate/schema-migrations.md
+          - Chaos and read replicas: operate/chaos-and-replicas.md
+      - Diagnose:
+          - Diagnosing performance: operate/diagnosing-performance.md
+          - Snapshot cache: operate/snapshot-cache.md
+          - Server internals: operate/server-internals.md
+      - Administer:
+          - Admin API, CLI and UI: operate/admin-control.md
+          - User lifecycle: operate/user-lifecycle.md
+          - Tenant lifecycle: operate/tenant-lifecycle.md
+          - Campaigns: operate/campaigns.md
+          - Governance: operate/governance.md

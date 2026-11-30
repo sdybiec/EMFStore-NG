@@ -127,3 +127,19 @@
 .md-typeset .admonition.tip, .md-typeset details.tip { border-color: var(--vl-gold); }
 .md-typeset .tip > .admonition-title, .md-typeset .tip > summary { background-color: color-mix(in srgb, var(--vl-gold) 12%, transparent); }
 .md-typeset .tip > .admonition-title::before, .md-typeset .tip > summary::before { background-color: var(--vl-gold); }
+
+/* A link into the source repository, which leaves the site and needs access: marked so it never reads as a page. */
+.md-typeset a.vl-repo::after {
+  content: "source";
+  display: inline-block;
+  margin-left: .3em;
+  padding: 0 .35em;
+  border: 1px solid currentColor;
+  border-radius: .25em;
+  font-size: .62em;
+  line-height: 1.5;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  vertical-align: .15em;
+  opacity: .75;
+}

@@ -44,15 +44,18 @@ server that keeps the full, fine-grained history.
 
     [The concepts](concepts/how-sync-works.md)
 
--   :material-book-open-variant: **Design notes**
+-   :material-server: **Operate**
 
     ---
 
-    The specification, the ADRs and the design notes, where every decision is argued out.
+    Deploy and configure a server, run it to a service level, protect its data, diagnose and administer it.
 
-    [Browse them](../../docs/README.md)
+    [The operator guides](operate/index.md)
 
 </div>
+
+Contributing to Vellum? The specification, the ADRs and the design notes, where each decision is argued out, are
+in the [source repository](../../docs/README.md).
 
 Vellum works with **Cambium**, for model evolution across metamodel versions, and **Tessera**, for partitioning
 large models.
