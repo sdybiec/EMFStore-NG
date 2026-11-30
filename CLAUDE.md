@@ -307,6 +307,22 @@ carries the tag without naming one. So add the tag when the guard asks for it an
 
 It covers documents and nothing else. A commit that touches source still owes the module.
 
+## The `main` branch
+
+**`main` moves only by fast-forward, and only to a commit a full sweep passed on.** Work happens on the
+development branch. After `--all` reports every check passing with the count read (see above), fast-forward `main`
+to **the commit the sweep ran on**, not to whatever the branch holds by then:
+
+```
+git fetch origin main && git merge-base --is-ancestor origin/main <swept-commit> \
+  && git push origin <swept-commit>:refs/heads/main
+```
+
+A ledger or document commit made after the sweep waits for the next one. That is the rule working: `main` holds
+only what a sweep has seen. If the ancestry check fails, `main` has moved some other way. Stop and ask; never force
+it. `main` was created at `42a43aaa`, and is meant to be the default branch, which is a GitHub setting no tool here
+changes.
+
 ## Releasing
 
 The gate refuses a tag unless every stated version already says what the tag says, so the **bump commit comes
