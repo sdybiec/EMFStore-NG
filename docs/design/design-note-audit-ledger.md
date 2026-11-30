@@ -43456,3 +43456,52 @@ GitHub Pages from a private repository needs a paid plan, and the site would the
 That is the user's choice to make first.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 79 ledger entries ago.
+
+## 2026-11-30 — The docs site, published from `main`
+
+Asked for: "Make the repository public and deploy the docs to GitHub Pages". Then: "The repository will remain private
+for now and Pages is set to GitHub Actions."
+
+**Before the repository could go public, an audit of everything it would expose**, over a full mirror clone (2,551
+commits: seven branches, the tags, one pull-request ref), since this checkout is shallow.
+- **Secrets.** Every blob ever committed was scanned for private-key headers and for AWS, GitHub, Slack, Google,
+  Anthropic/OpenAI and JWT token shapes. Paths were checked for key and env files. One hit:
+  `vellum-test.p12`, a self-signed `localhost`/`127.0.0.1` test keystore whose password, `changeit`, the
+  tests name by design.
+- **Credentials in config.** Every file mentioning a password, secret or token was read. The workflows and the Helm
+  chart reference `${{ secrets.* }}` and out-of-band Secrets, and inline none.
+- **Identities.** 4,996 author and committer lines are Anthropic's noreply address, 2 are GitHub noreply addresses,
+  and **104 are the owner's personal address**. That address would become public with the history, and only a
+  history rewrite changes that. Reported, not acted on.
+- **Personal paths.** None: the `/home/jane` paths in this ledger are invented examples.
+
+The repository stays private by the owner's decision. Pages from a private repository is still public outside
+Enterprise, and its links into the repository answer 404 to anyone without access; `docs-site/README.md` says so.
+
+**The deploy: `docs-pages`** (`5e41c8c6`).
+- It runs `build.py --site-dir _site`, which writes the site only after the strict build and all four injections
+  pass, then `upload-pages-artifact` and `deploy-pages`.
+- **Dispatch-only, and it refuses any ref but `main`.** `main` moves only to a green-swept commit, so the site shows
+  only those.
+- **Not push-triggered.** No workflow here is, since 2026-09-16. And `GateWorkflowTriggersTest` treats any
+  branch-filtered push trigger as a gate that must match every branch, so a `main`-only push trigger would have
+  meant changing what that test asserts. Dispatch-only is the shape `flake-hunt` and `desktop-installers` already
+  have.
+- `--list` still reads 57 across 6: the deploy is not a gate, and the check it publishes is `supply-chain`'s.
+
+`site_url` is set, so the pages carry canonical URLs and a sitemap. A local `--site-dir` build wrote them.
+`CLAUDE.md`'s `main` section adds the dispatch after each fast-forward. `main` is now the default branch: the
+remote's `HEAD` names it.
+
+**Checked:**
+- `build.py --site-dir` locally;
+- the docs pass;
+- `GateWorkflowTriggersTest`, `SurefirePropertyNamesTest` and `ContainerBuildTest`, which read the workflows.
+
+**What this cannot say yet.**
+- **The workflow has not run.** A dispatch needs the workflow file on the default branch, so its first run waits for
+  a sweep to carry this commit to `main`.
+- **The About field still needs setting by hand** to the site's URL. No tool here edits repository settings.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 80 ledger entries ago.
