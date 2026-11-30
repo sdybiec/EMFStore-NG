@@ -38,15 +38,14 @@ partitioning (via **Tessera**).
 Maven, **Java 17+**. On a fresh checkout, once:
 
 ```bash
-tools/setup.sh                               # git hooks + the one out-of-reactor plugin (idempotent)
+tools/setup.sh                               # git hooks (idempotent)
 ```
 
 It is safe to re-run and it reports what is already in place, so it is also the thing to try when a build
 behaves as though a prerequisite went missing. It points `core.hooksPath` at [`.githooks`](.githooks) — whose
 pre-commit hook refuses a commit that breaks a
 [falsification-manifest](docs/design/falsification-manifest.tsv) anchor, a check the build already performs but
-minutes later and from a module you were not working in — and installs the
-[out-of-reactor plugin](#one-out-of-reactor-dependency) below if `~/.m2` does not have it. It leaves a
+minutes later and from a module you were not working in. It leaves a
 `core.hooksPath` you set yourself alone, and it does not touch the browser tier; both are reported rather than
 assumed. `tools/setup.sh --hooks-only` stays entirely inside the checkout.
 
@@ -60,8 +59,8 @@ mvn -pl repository-dist -am package          # + the runnable server distributio
 
 The root `pom.xml` is a Maven **aggregator**, not a jar: each module below produces its own artifact.
 The RCP workbench joins the reactor under the `tycho` profile — `mvn -Ptycho clean verify` at the root builds
-and tests the whole product in one command — and the browser tier is npm, outside the reactor. One build-time plugin comes from a sibling project and needs
-[a one-time install](#one-out-of-reactor-dependency) on a machine that has never built it.
+and tests the whole product in one command — and the browser tier is npm, outside the reactor. Everything the reactor
+needs, [the codegen plugin](#the-codegen-plugin) included, comes from Maven Central.
 
 | | |
 |---|---|
@@ -76,39 +75,21 @@ and tests the whole product in one command — and the browser tier is npm, outs
 > `…emf.emodel`) and **Tessera** (model partitioning, `…emf.partitioning`), both of which
 > Vellum integrates. Brand on top, library underneath.
 
-### One out-of-reactor dependency
+### The codegen plugin
 
-Everything the reactor needs resolves from Maven Central except one build-time plugin,
+The three EMF sample tiers — `vellum-sdk-emf-sample-model`, `-edit`, `-editor` — regenerate the Extended Library
+sources from `extlibrary.genmodel` ([`emf-goldenpaths-sample.md`](docs/design/emf-goldenpaths-sample.md)), and
+`repository-rcp/emf-codegen` regenerates the Vellum-aware editor, with
 [ModelForge](https://github.com/sdybiec/ModelForge), the EMF code generator that used to ship inside Cambium:
 
 ```
-com.humanfactor.modelforge:modelforge-maven-plugin:1.0.3
+com.humanfactor.modelforge:modelforge-maven-plugin:1.0.5
 ```
 
-ModelForge publishes to GitHub Packages, which needs a token even to read, so it is **vendored**, in
-[`third-party/m2`](third-party/m2/README.md), a local-repository tail that `.mvn/maven.config` wires in. A clean
-machine builds offline with nothing to install and no token. The jars are the ones attached to ModelForge's `v1.0.3`
-release. Its generator is the Cambium build this repository vendored before (`4.2.3-SNAPSHOT`, Cambium `ca54028`)
-under new coordinates, with its engine split into a `modelforge-core` jar and its Eclipse platform pinned in full,
-with `generatorAdapterFactories`, a `uriMappings` that can hold a URI, the headless compiling of a genmodel's dynamic
-templates, a failure on any empty generated file, and a `forceOverwrite` that takes effect.
-`repository-rcp/emf-codegen` regenerates the Vellum-aware editor through it. `VendoredPluginTest` pins its hashes.
-
-The three EMF sample tiers — `vellum-sdk-emf-sample-model`, `-edit`, `-editor` — run it to regenerate the
-Extended Library sources from `extlibrary.genmodel` ([`emf-goldenpaths-sample.md`](docs/design/emf-goldenpaths-sample.md)).
-`tools/setup.sh` and the web session's start hook both leave it alone when the vendored copy is present, because
-`~/.m2` is searched before the tail, and an install there would shadow the pinned copy with a rebuild, which is a
-different jar.
-
-To move to a newer ModelForge release, follow [`third-party/m2/README.md`](third-party/m2/README.md): fetch the
-release's jars, build the tag for its poms, re-pin, and bump the `<version>` in the three sample-tier poms and `repository-rcp/emf-codegen`.
-
-Only working on the server, client or tests? Their dependency closure excludes the sample tiers, so this is not
-needed at all:
-
-```bash
-mvn -pl repository-integration-tests -am test    # the full server + client + integration suite
-```
+It is on Maven Central, like everything else the reactor needs, so there is nothing to install and no token to set.
+It was vendored in `third-party/m2` until ModelForge 1.0.4 reached Central. To move to a newer release, bump the
+`<version>` in the three sample-tier poms and in `repository-rcp/emf-codegen`, twice there: the plugin and
+`modelforge-core`, the engine its tests run.
 
 ### Browser tier (TypeScript)
 

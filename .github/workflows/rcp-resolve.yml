@@ -63,8 +63,7 @@ jobs:
   #     (RegeneratingTheSampleChangesNothingTest), so a template change cannot drift from the editor it generates;
   #   - a switched-on genmodel without a content type is refused on every route
   #     (AGenmodelWithoutAContentTypeIsRefusedTest), so a Vellum editor is always found by namespace.
-  # A job of its own: it needs JDK 21 and Maven Central, plus the Cambium plugin from third-party/m2, which the root
-  # .mvn/maven.config adds as a local-repository tail and Maven finds by searching up from the module's pom.
+  # A job of its own: it needs JDK 21 and Maven Central, which serves ModelForge, the codegen plugin, like the rest.
   # It needs no install, no Tycho and no display, so it runs beside the Tycho job, and its failure is a red job of its
   # own rather than one more step behind a resolve.
   codegen:

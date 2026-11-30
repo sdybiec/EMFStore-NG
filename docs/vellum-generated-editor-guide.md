@@ -89,15 +89,14 @@ dynamicTemplates="true" templateDirectory="/my.project/templates"
 include files read nothing but `genModel`, so they need nothing else on the template classpath.
 
 **In Maven**, [ModelForge](https://github.com/sdybiec/ModelForge) compiles them the same way, the directory first and
-EMF's own templates after. ModelForge publishes to GitHub Packages, which needs a token even to read; its README
-says how to add the registry. This repository vendors it instead, in [`third-party/m2`](../third-party/m2/README.md).
-Map the template directory's project, since outside Eclipse there is no workspace:
+EMF's own templates after. It is on Maven Central from 1.0.4, so a build needs no repository entry and no token. Map
+the template directory's project, since outside Eclipse there is no workspace:
 
 ```xml
 <plugin>
   <groupId>com.humanfactor.modelforge</groupId>
   <artifactId>modelforge-maven-plugin</artifactId>
-  <version>1.0.3</version>
+  <version>1.0.5</version>
   <executions>
     <execution>
       <goals><goal>generate</goal></goals>
@@ -122,7 +121,7 @@ Map the template directory's project, since outside Eclipse there is no workspac
   name, Cambium's `com.humanfactor.emf:emf-codegen-maven-plugin`, it did so from Cambium `1a72d21` on.
   Before that, from `665646e5`, it refused such a genmodel, and before that it generated every template as an empty
   string with a successful build. In place, JMerge then emptied your editor of every `@generated` member. This
-  repository vendors ModelForge `1.0.3` ([`third-party/m2`](../third-party/m2/README.md)).
+  repository uses ModelForge `1.0.5`.
 - **Both URIs in the mapping end in `/`**, or EMF does not treat it as covering the directory. An unmapped template
   directory is refused before anything is written.
 - **A template that does not compile fails the run**, naming the template and the compiler's message, before anything
@@ -157,7 +156,7 @@ Then, in the build that generates your editor, add it as a dependency of the plu
 <plugin>
   <groupId>com.humanfactor.modelforge</groupId>
   <artifactId>modelforge-maven-plugin</artifactId>
-  <version>1.0.3</version>
+  <version>1.0.5</version>
   <dependencies>
     <dependency>
       <groupId>com.vellum.tools</groupId>

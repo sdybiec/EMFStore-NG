@@ -53,10 +53,10 @@ class WorkingTreeLineEndingsTest {
     /**
      * Directories holding build output, dependencies or vendored code rather than sources.
      *
-     * <p>{@code third-party} is pruned for a reason worth stating: its contents are artifacts vendored byte for
-     * byte from elsewhere and pinned by SHA-256 ({@code VendoredPluginTest}), so "must end in LF" is not a rule
-     * that can apply to them — normalising one would break the pin. Byte-exactness is the stronger guarantee and
-     * it is already enforced; this guard would only contradict it.
+     * <p>{@code third-party} is pruned for a reason worth stating: it is where artifacts vendored byte for byte
+     * from elsewhere live, pinned by SHA-256, so "must end in LF" is not a rule that can apply to them —
+     * normalising one would break the pin. It is empty now, since the codegen plugin it held is on Maven Central,
+     * and stays pruned so that anything vendored there again is not read as a source.
      */
     private static final Set<String> PRUNED =
             Set.of("target", "node_modules", "dist", "installers", ".git", "build", ".idea", "third-party");

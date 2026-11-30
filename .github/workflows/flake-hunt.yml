@@ -33,13 +33,12 @@
 #   Could not find artifact com.humanfactor.emf:emf-codegen-maven-plugin:jar:4.2.0-SNAPSHOT
 #
 # because `vellum-sdk-emf-sample-editor` runs that plugin on every build and it was built from a sibling project
-# published to no remote. (It is ModelForge now, com.humanfactor.modelforge:modelforge-maven-plugin, published to a
-# registry that needs a token even to read, so it is still vendored.) The soak was narrowed to `-pl repository-transport-hessian -am` to get any sample at
+# published to no remote. The soak was narrowed to `-pl repository-transport-hessian -am` to get any sample at
 # all, and 24 runs of that closure reproduced nothing — evidence, but against the wrong population, since a
 # trigger that depends on contention with the rest of the build could not appear in it.
 #
-# The plugin is now vendored into third-party/m2 (see its README), so a clean runner builds the full reactor and
-# the soak samples what the failure was actually seen in. `module` still narrows it on demand — useful for
+# The plugin was then vendored, and is now ModelForge on Maven Central, so a clean runner builds the full reactor
+# and the soak samples what the failure was actually seen in. `module` still narrows it on demand — useful for
 # bisecting once something does reproduce.
 #
 # WHAT IT HAS CAUGHT SO FAR, which is not what it was built for. Not the Hessian framing failure above: that has
@@ -144,7 +143,7 @@ jobs:
       #
       # It primes with `clean install` AND WITH TESTS, which is not belt-and-braces. The soak runs `mvn -o`, and
       # offline means every plugin and every provider jar the run touches must already be in the local repository
-      # (the vendored tail covers the codegen plugin; everything else has to be fetched here). A first attempt
+      # (the codegen plugin included, which is on Central like everything else). A first attempt
       # primed with `-DskipTests install` and every one of the 24 repetitions died in 0.3 seconds:
       #
       #   Cannot access central in offline mode and the artifact

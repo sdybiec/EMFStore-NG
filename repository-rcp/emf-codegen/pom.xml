@@ -101,12 +101,11 @@
       <version>2.43.0</version>
     </dependency>
     <!-- The plugin's own engine, which RegeneratingTheSampleChangesNothingTest runs as -Pemf-regen does. From 1.0.1 it
-         is its own jar, modelforge-core, which the plugin depends on. Resolved, like the plugin, from the vendored
-         copy in third-party/m2. -->
+         is its own jar, modelforge-core, which the plugin depends on. From Maven Central, like the plugin. -->
     <dependency>
       <groupId>com.humanfactor.modelforge</groupId>
       <artifactId>modelforge-core</artifactId>
-      <version>1.0.3</version>
+      <version>1.0.5</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -180,7 +179,7 @@
           <plugin>
             <groupId>com.humanfactor.modelforge</groupId>
             <artifactId>modelforge-maven-plugin</artifactId>
-            <version>1.0.3</version>
+            <version>1.0.5</version>
             <!-- Pin the code generator to codegen.ecore 2.43 (the EMF 2.43 release train the reactor's Maven pins
                  now name, and the EMF era of the Eclipse 2025-09 target the workbench runs against), overriding the
                  plugin's default 2.35 so the emitted code stays idiomatic to the EMF the workbench actually compiles

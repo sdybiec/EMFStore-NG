@@ -196,30 +196,12 @@
     script in the module that needs it. A dead entry that misdirects the exact person who trips over it is worse
     than no entry at all.
 
-    THE VENDORED BUILD PLUGIN lives in third-party/m2 and is wired in by .mvn/maven.config, not here.
-
-    WHY IT EXISTS. `vellum-sdk-emf-sample-editor` runs the ModelForge plugin
-    (com.humanfactor.modelforge:modelforge-maven-plugin) in generate-sources on every ordinary build — that module's
-    whole purpose is to prove the EMF generator emits the Editor tier from a plain JDK build — and the plugin is
-    published only to GitHub Packages, which needs a token even to read. Before ModelForge it was Cambium's
-    com.humanfactor.emf:emf-codegen-maven-plugin, published to no remote at all, so a clean machine could not build
-    the full reactor at all: it got as far as that module and stopped with "Could not find artifact com.humanfactor.emf:emf-codegen-maven-plugin:jar:4.2.0-SNAPSHOT".
-    Measured rather than assumed — hide the plugin from ~/.m2 and `mvn -o install` reproduces it exactly. "Works
-    on the machine that has it installed" was the only place the full build was known to work, which is the thing
-    a reproducible build exists to rule out.
-
-    WHY NOT GITHUB PACKAGES, where ModelForge publishes. Every build would need a token to read it, CI included,
-    and no build here needs one today. The vendored jars are the ones attached to ModelForge's v1.0.3 release.
-
-    WHY NOT A <pluginRepository> HERE, which was tried first. A file:// repository is still a *remote* repository
-    to Maven, so `mvn -o` refuses it — "Cannot access vellum-vendored (file:///…) in offline mode" — and the CI
-    soak this unblocks runs offline on purpose, so the repetitions measure tests rather than downloads. A
-    local-repository tail (maven.repo.local.tail, Maven 3.9+) is read-only, needs no network semantics, and works
-    identically online and off. It is set in .mvn/maven.config so it applies to every invocation in this tree,
-    including the Tycho ones, without each having to remember a flag.
-
-    See third-party/m2/README.md for what is vendored, where it came from, and how to refresh it; VendoredPluginTest
-    pins the bytes.
+    THE CODEGEN PLUGIN, ModelForge (com.humanfactor.modelforge:modelforge-maven-plugin), resolves from Maven
+    Central like everything else, from 1.0.4 on. It used to be vendored in third-party/m2 and wired in by a
+    local-repository tail in .mvn/maven.config, because it was published nowhere this build could read without a
+    token: before that, `vellum-sdk-emf-sample-editor` stopped a clean machine with "Could not find artifact
+    com.humanfactor.emf:emf-codegen-maven-plugin:jar:4.2.0-SNAPSHOT". Central releases cannot be replaced, so the
+    version pin now says what the hash pin used to.
   -->
 
   <!--
