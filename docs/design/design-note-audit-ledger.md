@@ -43561,3 +43561,71 @@ a count, since the list will grow.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 82 ledger entries ago.
+
+## 2026-11-30 — Deeper reading on the docs site, without sending readers into the repository
+
+Asked: what options are there for detail a new user can dive into, since links like the one into the Golden Paths
+design note are jarring. Then: "Do the recommended combination, starting with the operator docs". Four commits, in
+the recommended order.
+
+**1. The operator docs as an Operate section** (`0b69ea7b`).
+- Twenty-two operator documents in `docs/` are site pages, served from where they live by a new `extra.pages_from`,
+  so there is one text.
+- A hand-written landing page follows `docs/README.md`'s operator and diagnosis reading paths. It links each
+  document by its repository path, so it reads on GitHub too.
+- **The strict build found no broken link or anchor in any of them.** `DocLinksTest` already guards these files, and
+  this is consistent with that rather than proof of it.
+- Their 91 links into the specification, design notes, ADRs and code stay GitHub links, now drawn with a **source**
+  badge and titled as leaving the site.
+- They show two more diagrams, so seven files are mounted.
+
+**2. Seven standalone explainers** (`3136b3db`).
+- A mounted HTML file is a page MkDocs never reads, so the hook reads its links. Mounting follows them through the
+  allowed patterns.
+- Anything else an explainer links fails the build, and so does a link to a `claude.ai` artifact, which is private
+  to its owner. A first run with every explainer allowed listed 153 such failures. That is why only seven are on
+  the site: the rest link design notes or artifacts.
+- The Golden Paths explainer replaces the design-note link the question named, and brings the Extended Library tour
+  it links.
+- `build.py`'s check that nothing served from `docs/` is unlinked first missed relative links between explainers.
+  It now resolves every built page's links.
+- **Nothing locks the `docs/published/` pages**, which are hand-authored. The rendered ones are locked to their notes
+  by `RenderedTwinsTest`.
+
+**3. Design notes only inside a contributors box** (`1708811f`). A page written for the site may link `docs/design/`
+or `docs/adr/` only inside `!!! contributors`. The rendered explainers and the served operator docs are exempt.
+The guide offers the Golden Paths note that way.
+
+**4. Two locked deep dives** (`b194a33c`).
+- *Conflicts and merging* and *Working offline* are written for users from eight notes in all, and each names its
+  notes in front matter as `drawn_from: {path: first 16 hex of SHA-256}`. A changed note fails the build until the
+  page is read against it and re-locked: `RenderedTwinsTest`'s lock, for the site.
+- **Where the sources disagree, the newer, more specific one won.** Spec §7.4 has a reconnecting client update then
+  commit; `sync-and-rebase.md` explains why the loop commits first, so a lost acknowledgement recovers exactly once.
+  *Working offline* follows the note, and so does the guide's behaviour.
+- **Class names were checked against the code, and one was wrong:** `PreferIncoming` is `PreferIncomingPolicy`, and
+  "last-writer-wins" is `TimeBasedLwwPolicy`. Two sentences were narrowed to what their sources say: a refactoring
+  reaching more elements, and a damaged base being repairable.
+- The generated-editor guide, already written for metamodel owners, is served under Guides.
+
+**The CI tier now refuses eight injected faults**, adding three to the five above:
+- an explainer that links `claude.ai` artifacts;
+- a design note linked outside the box;
+- a changed lock hash.
+
+It also requires at least six locked notes. **Falsified in the tree, committed first, restored from `HEAD`:**
+- the hook mounting every allowed file, refused with the full list that would have gone public;
+- the front-matter key renamed, refused: *"checked 0 drawn-from note(s), fewer than 6"*.
+
+**Seen once each:** an operator page (the source badges) and a deep dive (tables, note box, cross-links).
+
+**What this cannot say.**
+- **The deep dives are an account, not a quotation.** Their lock says when a source changed, not that the first
+  reading was right. They were checked against the notes and the code names while being written, and by nobody
+  since.
+- **The served operator docs were written for repository readers.** They carry PROD-NN references and design
+  vocabulary.
+- **Explainer pages have no site navigation;** the badge says so.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 83 ledger entries ago.
