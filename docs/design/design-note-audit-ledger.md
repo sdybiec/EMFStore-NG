@@ -43419,3 +43419,40 @@ on the clean tree.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 78 ledger entries ago.
+
+## 2026-11-30 — `main` moved over a failed sweep, and the command that let it
+
+**The rule from the previous entry was broken within the hour.** The sweep on `544b2c03` (`/tmp/vellum-tiers-ub2qHb`)
+reported **one failure**, and `main` was fast-forwarded to `544b2c03` anyway. The push was chained after the sweep
+*finished*, and nothing in that chain read its result.
+
+**What failed.**
+- `run-spa-server-ui.mjs`, one assertion of its 36: *"React: Forget on the project open in the editor, with an edit
+  pending, closed the editor and removed its catalog row"*.
+- The editor closed. The row was still attached when the 15 s wait expired (`forgetRowGone: false`).
+- The next assertion passed: re-opening the project checked out fresh, its pending edit gone. So did the same
+  assertion for Svelte and Vue.
+- **The diff could not reach it.** `666d792e..544b2c03` touches `docs-site/`, one workflow, `CLAUDE.md`, the ledger
+  and the verification map, and no line of any SPA.
+- **Three reruns passed it, 36 of 36 each.** Only that tier's lines were kept from the reruns, so they say nothing
+  about the browser workflow's other tiers.
+- Read as a flake of that one wait, not yet seen before in this ledger's runs. That is unconfirmed beyond three
+  samples.
+
+**What was done about `main`.**
+- Not forced back. The rule says stop and ask before any non-fast-forward, and putting it back would be one.
+- It stays at `544b2c03`, and a full sweep of the commit that follows is the next fast-forward's condition, as
+  before.
+
+**What was done about the command.** `CLAUDE.md`'s fast-forward command now starts with
+`grep -q '^all [0-9]* check(s) pass' <sweep-log>`, the runner's own summary, so the same chain refuses. The
+paragraph under it records this incident.
+
+**Also asked: set the repository's About website to the docs site.** Not done, for two reasons.
+- There is no address yet: nothing publishes the site.
+- No tool here edits repository settings; the About field is under the gear beside "About" on the repository page.
+
+GitHub Pages from a private repository needs a paid plan, and the site would then be public outside Enterprise.
+That is the user's choice to make first.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 79 ledger entries ago.

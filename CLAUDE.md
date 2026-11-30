@@ -316,9 +316,16 @@ development branch. After `--all` reports every check passing with the count rea
 to **the commit the sweep ran on**, not to whatever the branch holds by then:
 
 ```
-git fetch origin main && git merge-base --is-ancestor origin/main <swept-commit> \
+grep -q '^all [0-9]* check(s) pass' <sweep-log> \
+  && git fetch origin main && git merge-base --is-ancestor origin/main <swept-commit> \
   && git push origin <swept-commit>:refs/heads/main
 ```
+
+**The first line is the rule, not a nicety.** Without it this command moved `main` to `544b2c03` over a sweep that
+reported one failure: the push ran after the sweep *finished*, and a finished sweep is not a passed one. That failure
+was a single wait in `run-spa-server-ui.mjs`, which three reruns passed, so the commit was sound. The rule had still
+been broken, and it is recorded in the ledger as broken. The summary line is the runner's own verdict: gate the push on it,
+every time.
 
 A ledger or document commit made after the sweep waits for the next one. That is the rule working: `main` holds
 only what a sweep has seen. If the ancestry check fails, `main` has moved some other way. Stop and ask; never force
