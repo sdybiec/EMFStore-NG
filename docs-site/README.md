@@ -19,9 +19,10 @@ build.
 ## What the build checks
 
 `build.py` runs the strict build, and requires the hook to report at least five code blocks checked, since a marker
-pattern that stops matching checks nothing and passes. Then it builds a temporary copy four more times, with one
-fault injected each time: a drifted code block, a block naming a missing section, a link to a missing page, a
-missing image. Each must fail the build, naming the fault.
+pattern that stops matching checks nothing and passes. Every file the site serves from the repository's `docs/`
+tree must be linked from a page. Then it builds a temporary copy once per fault in its `INJECTIONS`, one fault each
+time: a drifted code block, a block naming a missing section, a link to a missing page, a missing image, and a hook
+that publishes every allowed file, linked or not. Each must fail the build, naming the fault.
 
 [`hooks.py`](hooks.py) makes the pages a site without changing them, so each still reads on GitHub:
 
@@ -31,8 +32,11 @@ missing image. Each must fail the build, naming the fault.
   drifts, or a section that is gone, fails the build.
 - **Links.** A relative link to another page or to a mounted file is checked by MkDocs. One to anywhere else in
   the repository becomes a GitHub link, on the branch `extra.repo_branch` names. A link to nothing fails the build.
-- **One copy of each asset.** The wordmark and the pre-rendered diagrams are mounted from `docs/branding/` and
-  `docs/diagrams/` at their repository paths (`extra.mount`), not copied.
+- **One copy of each asset, and only the ones shown.** The wordmark and the pre-rendered diagrams are served from
+  `docs/branding/` and `docs/diagrams/` at their repository paths, not copied. `extra.mount` says where a page may
+  take a file from, and a file is served only if a page links it. The site is public while the repository is
+  private, so the rest of those directories stays unpublished. Today that is the two wordmarks and three of the
+  diagrams.
 
 ## Pages
 

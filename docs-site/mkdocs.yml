@@ -20,7 +20,8 @@ hooks:
 extra:
   # The branch links out of the pages point at: the repository's default branch.
   repo_branch: main
-  # Files outside pages/ served at their repository paths, so a page links them the way it would on GitHub.
+  # Where a page may take a file from outside pages/. A matching file is served at its repository path, so a page
+  # links it the way it would on GitHub, and only if a page links it: the site is public, the repository is not.
   mount:
     - docs/branding/*.svg
     - docs/diagrams/*.svg

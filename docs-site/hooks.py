@@ -4,8 +4,10 @@ The pages in docs-site/pages/ are written to read on GitHub too: they link each 
 the repository's sources, design notes and diagrams by relative path. This hook makes the same files a site without
 changing them:
 
-* on_files mounts the files `extra.mount` names (the wordmark, the pre-rendered diagrams) at their repository paths,
-  so there is one copy of each, not a site copy that drifts.
+* on_files mounts, at their repository paths, the files a page links that `extra.mount` allows (the wordmark, the
+  pre-rendered diagrams), so there is one copy of each, not a site copy that drifts. Only linked files: the site is
+  public while the repository is private, so a diagram no page shows is not published. The patterns say where a
+  page may take a file from; the links say which files go. build.py fails a build that serves one no page links.
 * on_page_markdown rewrites each relative link by the repository path it points at: to another page, or to a mounted
   file, it becomes a site-relative link, which MkDocs then validates; anywhere else in the repository it becomes a
   GitHub link. A link to a path that does not exist is left as it is, so the strict build reports it.
@@ -57,16 +59,46 @@ def on_config(config):
     return config
 
 
+def _linked(config):
+    """Every repository path a page links, outside code fences, resolved as on_page_markdown resolves it."""
+    linked = set()
+    docs_dir = os.path.abspath(config["docs_dir"])
+    for folder, _, names in os.walk(docs_dir):
+        for name in names:
+            if not name.endswith(".md"):
+                continue
+            src_uri = os.path.relpath(os.path.join(folder, name), docs_dir).replace(os.sep, "/")
+            page_repo_dir = posixpath.dirname(_state["pages"] + "/" + src_uri)
+            fenced = False
+            with open(os.path.join(folder, name), encoding="utf-8") as page:
+                for line in page:
+                    if _FENCE.match(line):
+                        fenced = not fenced
+                    if fenced:
+                        continue
+                    for match in _MD_LINK.finditer(line):
+                        target = match.group(3)
+                        if re.match(r'^[a-z][a-z0-9+.-]*:', target) or target.startswith(("#", "/")):
+                            continue
+                        path = target.partition("#")[0]
+                        linked.add(posixpath.normpath(posixpath.join(page_repo_dir, path)))
+    return linked
+
+
 def on_files(files, config):
     root = _state["root"]
+    linked = _linked(config)
     for pattern in config["extra"].get("mount", []):
         matches = sorted(glob.glob(os.path.join(root, pattern)))
         if not matches:
             log.warning("extra.mount: %s matches nothing", pattern)
         for path in matches:
             rel = os.path.relpath(path, root).replace(os.sep, "/")
+            if rel not in linked:
+                continue  # allowed, but no page shows it, so it is not published
             files.append(File(rel, root, config["site_dir"], config["use_directory_urls"]))
             _state["mounted"].add(rel)
+    log.info("mounted %d linked file(s) from the repository", len(_state["mounted"]))
     return files
 
 

@@ -10,6 +10,9 @@ Two halves, and the second is why this is a script rather than a bare `mkdocs bu
    the tree. It must also report checking at least MIN_SOURCE_BLOCKS code blocks against their sources: the hook's
    marker pattern is a parse, and a parse that stops matching checks nothing and passes. The floor is a bound, not
    a count, so adding a block never breaks it.
+   And every file the site serves from the repository's docs/ tree must be linked from some page: the site is
+   public while the repository is private, and the hook mounts only what a page links, so a file served and
+   linked nowhere means that narrowing has stopped working.
 2. **The injections.** A temporary copy of docs-site/ gets one fault at a time: a code block that drifts from its
    source, a block naming a section that does not exist, a link to a page that does not exist, an image that does
    not exist. Each build must fail, naming the fault. A guard made of absences passes when it stops looking, so
@@ -60,6 +63,9 @@ INJECTIONS = [
     ("an image that does not exist", CONCEPTS,
      "docs/diagrams/sync-protocol.svg", "docs/diagrams/no-such-diagram.svg",
      "no-such-diagram.svg"),
+    ("the hook publishes every allowed file, linked or not", "hooks.py",
+     "if rel not in linked:", "if False:",
+     "linked from no page"),
 ]
 
 
@@ -93,10 +99,31 @@ def build(python, config, keep=None):
         # Never -q: it hides warnings, and a hidden warning does not fail a strict build.
         run = subprocess.run([python, "-m", "mkdocs", "build", "--strict", "-f", config, "-d", out],
                              env=env, capture_output=True, text=True)
-        return run.returncode, run.stdout + run.stderr
+        output = run.stdout + run.stderr
+        if run.returncode == 0:
+            unlinked = unlinked_repository_files(out)
+            if unlinked:
+                return 1, output + "\npublished from the repository but linked from no page: " + ", ".join(unlinked)
+        return run.returncode, output
     finally:
         if keep is None:
             shutil.rmtree(out, ignore_errors=True)
+
+
+def unlinked_repository_files(site):
+    """Files the site serves from the repository's docs/ tree that no built page references."""
+    served = []
+    for folder, _, names in os.walk(os.path.join(site, "docs")):
+        served += [os.path.relpath(os.path.join(folder, n), site).replace(os.sep, "/") for n in names]
+    pages = []
+    for folder, _, names in os.walk(site):
+        for name in names:
+            if name.endswith(".html"):
+                with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as page:
+                    pages.append(page.read())
+    everything = "\n".join(pages)
+    # A page in a subdirectory references a served file as ../../docs/..., which contains its site path.
+    return sorted(path for path in served if path not in everything)
 
 
 def main():
