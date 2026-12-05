@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 107 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 104 design notes that leaves, **all 104 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
+what is still owed · **Coverage:** `docs/design/` holds 108 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 105 design notes that leaves, **all 105 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
 OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
@@ -43671,3 +43671,45 @@ Postgres was started again (stale pid file).
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 84 ledger entries ago.
+
+## 2026-12-05 — A design note for the reserved settings model
+
+Asked: could Vellum keep its internal metadata in an EMF model? The answer picked one candidate, a project's conflict
+settings. Then: "Write the design note for the reserved settings model".
+
+**The note** is [reserved-settings-model.md](reserved-settings-model.md), status **not built** in the index. It
+proposes keeping a project's conflict settings as ordinary elements in the project's own graph, under a well-known
+`settings:root` beside the structure model, described to EMF tools by a `settings.ecore`. The settings are the blanket
+policy, the feature joins, and per-feature order and key rules.
+
+**Its problem section was checked in the code, not assumed, and the check corrected two earlier documents.**
+- The blanket policy lives in Eclipse instance-scoped preferences (`com.vellum.workbench.ui/conflict`), so it belongs
+  to one Workbench installation, not to the project.
+- The joins live under `com.vellum.workbench.ui/conflict.joins`, keyed by feature name alone, so they are not even per
+  project.
+- **The server net is built but not installed.** `ServerLauncher.softConflictChecker` installs four integrity
+  constraints and not `KeyedUniquenessConstraint`, because that needs a `FeatureConflictPolicy` and the EMF-free server
+  has none. [customizing-conflict-detection.md](customizing-conflict-detection.md) described the net as a working
+  second venue. It now carries a dated correction, and so do its rendered twin, the index line, and the docs site's
+  *Conflicts and merging* page, which had said the server checks keys across commits.
+- The structure model's "hard-checked at commit" invariants were never built either. So the new note does not lean on
+  them: it says its own invariants need a new commit-time check beside `CommitValidator`.
+- While writing it I named two policy classes wrongly. They are `PreferIncomingPolicy` and `TimeBasedLwwPolicy`; the
+  site page already used those names.
+
+**Decisions the note makes**, each with its reason in the note.
+- Conflicts on the settings themselves are always `ASK`.
+- A merge uses the settings at the incoming head, never the half-merged ones.
+- Writes are `ADMIN`-only, through a narrow server check: ADR 0002's Phase A, specialised to one root.
+- Migration is opt-in: the Workbench offers to copy its preferences into the project.
+
+**Run.** The docs pass was green after the guards were satisfied. `LedgerCoverageTest` refused the first attempt four
+ways: the file count, the audited sum, the unmentioned note, and an index status word (`proposed`) outside its
+vocabulary. The docs site built strict, and its injections were all refused.
+
+**What this cannot say.**
+- Nothing is built, so no test exercises any of it. The verification plan in the note is a plan.
+- The three open questions (branches, the audit log, the reservation engine) are open.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 85 ledger entries ago.

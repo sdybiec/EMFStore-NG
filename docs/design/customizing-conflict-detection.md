@@ -74,6 +74,14 @@ twice is not a duplicate); unset keys are skipped (an unset key is a "missing ke
 and dangling targets are left to the referential constraint. **One `FeatureConflictPolicy` drives both venues** —
 declared once, checked concurrently at merge time and globally in the integrity pass.
 
+> **Correction (2026-12-05): the server net is built but not installed.** `ServerLauncher.softConflictChecker`
+> installs sibling uniqueness, referential integrity, single container and acyclic containment, and not
+> `KeyedUniquenessConstraint`. It needs a policy, and the EMF-free server has no metamodel to derive one from;
+> `ContainmentInvariantsTest` records why. So in a standard deployment the second venue does not run, and a
+> duplicate key committed across two separate commits is caught nowhere. The table above describes the design and
+> the tested class, not a running server. [reserved-settings-model.md](reserved-settings-model.md) proposes the
+> policy source the server lacks.
+
 ## Where the policy comes from
 
 - **Hand-built** — `FeatureConflictPolicy.builder().unordered("tags").keyedBy("books", "isbn").build()`.

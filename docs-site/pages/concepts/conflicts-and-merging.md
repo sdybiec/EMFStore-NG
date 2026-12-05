@@ -3,7 +3,7 @@ drawn_from:
   docs/EMFStore-NG-Specification.md: c325a7d2fd8e5e22
   docs/design/the-conflict-inbox.md: 74721e800a2fdeee
   docs/design/sync-and-rebase.md: e85b3918a3700de1
-  docs/design/customizing-conflict-detection.md: 8a36623fe885e41c
+  docs/design/customizing-conflict-detection.md: 3d8a8849dbc59b44
 ---
 
 # Conflicts and merging
@@ -94,8 +94,9 @@ Or derive it from the metamodel: `EmfModelMapper.conflictPolicy(ePackage)` reads
 `isOrdered() == false` and keys from containment targets with an ID attribute. An `EAnnotation` with source
 `http://humanfactor.com/emf/conflict` overrides either.
 
-A duplicate key can also arrive across two *separate* commits, which no merge ever compares. So the same policy is
-checked a second time, by the server, over the whole model.
+A duplicate key can also arrive across two *separate* commits, which no merge ever compares. The server has a check
+for that case, but a standard server does not run it yet: the check needs the policy, and the server has no metamodel
+to take it from.
 
 !!! contributors "For contributors"
 
@@ -104,4 +105,5 @@ checked a second time, by the server, over the whole model.
     [sync and the rebase loop](../../../docs/design/sync-and-rebase.md) and
     [customizing conflict detection](../../../docs/design/customizing-conflict-detection.md). They are in the source
     repository, which needs access, and the site's build fails when one of them changes until this page has been
-    checked against it again.
+    checked against it again. A [proposal](../../../docs/design/reserved-settings-model.md) would keep a project's
+    conflict settings in the project itself, which would give the server the policy it lacks.
