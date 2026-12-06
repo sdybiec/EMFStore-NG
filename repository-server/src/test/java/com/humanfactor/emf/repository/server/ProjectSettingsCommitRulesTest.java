@@ -133,12 +133,16 @@ class ProjectSettingsCommitRulesTest {
     void theCheckRunsOnTheStateTheCommitWouldProduceNotOnTheCommitAlone() {
         // Two admins add a rule for one feature concurrently. Each change is sound on its own base; the second,
         // rebased onto the first, would produce two rules for 'books' and is refused by invariant 1.
+        // The root exists first: otherwise each change would create it, and the second would be refused as a
+        // create of an element that exists -- by the structural validator, for a reason that is not this test's.
+        landAsAlice(SettingsEdits.setConflictPolicy(head(), "ASK"));
         Project base = head();
         AbstractOperation first = SettingsEdits.addRule(base, "books", null, "isbn", null);
         AbstractOperation second = SettingsEdits.addRule(base, "books", "IGNORE", null, null);
         landAsAlice(first);
-        assertThrows(ValidationException.class, () -> secured.commit(alice, P, "trunk", headId(),
-                new ChangePackage(List.of(second), log), log));
+        ValidationException refused = assertThrows(ValidationException.class, () -> secured.commit(alice, P,
+                "trunk", headId(), new ChangePackage(List.of(second), log), log));
+        assertTrue(refused.getMessage().contains("two rules for feature 'books'"), refused.getMessage());
     }
 
     @Test
