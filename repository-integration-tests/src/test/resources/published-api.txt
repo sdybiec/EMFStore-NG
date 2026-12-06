@@ -744,6 +744,7 @@ public final class com.humanfactor.emf.repository.conflict.ConflictDetector {
   public static com.humanfactor.emf.repository.conflict.ConflictDetector reservationBacked(com.humanfactor.emf.repository.conflict.FeatureConflictPolicy);
   public static com.humanfactor.emf.repository.conflict.ConflictDetector reservationBacked(com.humanfactor.emf.repository.conflict.FeatureConflictPolicy, java.util.Set<java.lang.String>);
   public com.humanfactor.emf.repository.conflict.ConflictDetectionConfig config();
+  public com.humanfactor.emf.repository.conflict.ConflictDetector withFeaturePolicy(java.util.function.UnaryOperator<com.humanfactor.emf.repository.conflict.FeatureConflictPolicy>);
   public com.humanfactor.emf.repository.conflict.Severity conflicts(com.humanfactor.emf.repository.operation.AbstractOperation, com.humanfactor.emf.repository.operation.AbstractOperation);
   public boolean requires(com.humanfactor.emf.repository.operation.AbstractOperation, com.humanfactor.emf.repository.operation.AbstractOperation);
   public com.humanfactor.emf.repository.conflict.ConflictResult detect(java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
@@ -774,6 +775,8 @@ public final class com.humanfactor.emf.repository.conflict.FineGrainedConflictSt
   public com.humanfactor.emf.repository.conflict.FineGrainedConflictStrategy();
   public com.humanfactor.emf.repository.conflict.FineGrainedConflictStrategy(com.humanfactor.emf.repository.conflict.FeatureConflictPolicy);
   public com.humanfactor.emf.repository.conflict.FineGrainedConflictStrategy(com.humanfactor.emf.repository.conflict.FeatureConflictPolicy, java.util.Set<java.lang.String>);
+  public com.humanfactor.emf.repository.conflict.FeatureConflictPolicy policy();
+  public com.humanfactor.emf.repository.conflict.FineGrainedConflictStrategy withPolicy(com.humanfactor.emf.repository.conflict.FeatureConflictPolicy);
   public com.humanfactor.emf.repository.conflict.Severity conflicts(com.humanfactor.emf.repository.operation.AbstractOperation, com.humanfactor.emf.repository.operation.AbstractOperation);
   public boolean requires(com.humanfactor.emf.repository.operation.AbstractOperation, com.humanfactor.emf.repository.operation.AbstractOperation);
 }
@@ -1341,6 +1344,7 @@ public final class com.humanfactor.emf.repository.integrity.IntegrityViolation e
 }
 public final class com.humanfactor.emf.repository.integrity.KeyedUniquenessConstraint implements com.humanfactor.emf.repository.integrity.IntegrityConstraint {
   public com.humanfactor.emf.repository.integrity.KeyedUniquenessConstraint(com.humanfactor.emf.repository.conflict.FeatureConflictPolicy);
+  public static com.humanfactor.emf.repository.integrity.IntegrityConstraint declaredBySettings();
   public java.lang.String name();
   public java.util.List<com.humanfactor.emf.repository.integrity.IntegrityViolation> check(com.humanfactor.emf.repository.model.Project);
 }
@@ -1413,6 +1417,7 @@ public final class com.humanfactor.emf.repository.merge.FeatureJoins$Builder {
 public interface com.humanfactor.emf.repository.merge.HeadlessMergePolicy {
   public abstract com.humanfactor.emf.repository.merge.MergeChoice decide(com.humanfactor.emf.repository.merge.Decision);
   public default com.humanfactor.emf.repository.merge.MergeResolution resolve(com.humanfactor.emf.repository.merge.Decision);
+  public default boolean asksAPerson();
 }
 public final class com.humanfactor.emf.repository.merge.InMemoryMergeAuditLog implements com.humanfactor.emf.repository.merge.MergeAuditLog {
   public com.humanfactor.emf.repository.merge.InMemoryMergeAuditLog();
@@ -1425,12 +1430,15 @@ public final class com.humanfactor.emf.repository.merge.InMemoryMergeAuditLog im
   public java.util.List<com.humanfactor.emf.repository.merge.MergeAuditEvent> aborted();
 }
 public final class com.humanfactor.emf.repository.merge.InteractiveMergePolicy implements com.humanfactor.emf.repository.merge.HeadlessMergePolicy {
+  public static com.humanfactor.emf.repository.merge.InteractiveMergePolicy$MergeChoicePrompt askingAPerson(com.humanfactor.emf.repository.merge.InteractiveMergePolicy$MergeChoicePrompt);
   public com.humanfactor.emf.repository.merge.InteractiveMergePolicy(com.humanfactor.emf.repository.merge.InteractiveMergePolicy$MergeChoicePrompt);
   public com.humanfactor.emf.repository.merge.MergeChoice decide(com.humanfactor.emf.repository.merge.Decision);
+  public boolean asksAPerson();
   public java.util.List<com.humanfactor.emf.repository.merge.Decision> presented();
 }
 public interface com.humanfactor.emf.repository.merge.InteractiveMergePolicy$MergeChoicePrompt {
   public abstract com.humanfactor.emf.repository.merge.MergeChoice choose(com.humanfactor.emf.repository.merge.Decision);
+  public default boolean asksAPerson();
 }
 public final class com.humanfactor.emf.repository.merge.JoinMergePolicy implements com.humanfactor.emf.repository.merge.HeadlessMergePolicy {
   public com.humanfactor.emf.repository.merge.JoinMergePolicy(com.humanfactor.emf.repository.merge.FeatureJoins, com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
@@ -1733,6 +1741,68 @@ public interface com.humanfactor.emf.repository.model.Project {
   public abstract long structuralVersion();
   public default com.humanfactor.emf.repository.model.ModelElement elementForReading(com.humanfactor.emf.repository.model.ModelElementId);
   public abstract com.humanfactor.emf.repository.model.Project copy();
+}
+public final class com.humanfactor.emf.repository.model.settings.ProjectSettings extends java.lang.Record {
+  public com.humanfactor.emf.repository.model.settings.ProjectSettings(java.lang.String, java.lang.String, java.util.List<com.humanfactor.emf.repository.model.settings.ProjectSettings$FeatureRule>);
+  public static java.util.Optional<com.humanfactor.emf.repository.model.settings.ProjectSettings> read(com.humanfactor.emf.repository.model.Project);
+  public static java.util.Optional<com.humanfactor.emf.repository.model.settings.ProjectSettings> atIncomingHead(com.humanfactor.emf.repository.model.Project, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
+  public java.util.Optional<java.lang.String> policy();
+  public java.util.Optional<com.humanfactor.emf.repository.model.settings.ProjectSettings$FeatureRule> ruleFor(java.lang.String);
+  public boolean declaresDetectionRules();
+  public boolean declaresKeys();
+  public com.humanfactor.emf.repository.conflict.FeatureConflictPolicy overlay(com.humanfactor.emf.repository.conflict.FeatureConflictPolicy);
+  public java.util.Map<java.lang.String, java.lang.String> joinKinds();
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.String schemaVersion();
+  public java.lang.String conflictPolicy();
+  public java.util.List<com.humanfactor.emf.repository.model.settings.ProjectSettings$FeatureRule> rules();
+}
+public final class com.humanfactor.emf.repository.model.settings.ProjectSettings$FeatureRule extends java.lang.Record {
+  public com.humanfactor.emf.repository.model.settings.ProjectSettings$FeatureRule(com.humanfactor.emf.repository.model.ModelElementId, java.lang.String, java.lang.String, java.lang.String, java.lang.String);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public com.humanfactor.emf.repository.model.ModelElementId id();
+  public java.lang.String feature();
+  public java.lang.String order();
+  public java.lang.String key();
+  public java.lang.String join();
+}
+public final class com.humanfactor.emf.repository.model.settings.Settings {
+  public static final com.humanfactor.emf.repository.model.ModelElementId SETTINGS_ROOT;
+  public static final java.lang.String ID_PREFIX;
+  public static final java.lang.String RULE_ID_PREFIX;
+  public static final java.lang.String NS_URI;
+  public static final java.lang.String CURRENT_SCHEMA_VERSION;
+  public static final java.lang.String PROJECT_SETTINGS;
+  public static final java.lang.String FEATURE_RULE;
+  public static final java.lang.String SCHEMA_VERSION;
+  public static final java.lang.String CONFLICT_POLICY;
+  public static final java.lang.String RULES;
+  public static final java.lang.String FEATURE;
+  public static final java.lang.String ORDER;
+  public static final java.lang.String KEY;
+  public static final java.lang.String JOIN;
+  public static final java.util.List<java.lang.String> CONFLICT_POLICIES;
+  public static final java.util.List<java.lang.String> ORDER_RULES;
+  public static final java.util.List<java.lang.String> JOIN_KINDS;
+  public static final java.util.List<java.lang.String> RULE_ASPECTS;
+  public static boolean isSettingsId(com.humanfactor.emf.repository.model.ModelElementId);
+  public static com.humanfactor.emf.repository.model.ModelElementId newRuleId();
+  public static boolean touches(com.humanfactor.emf.repository.operation.AbstractOperation);
+  public static boolean touchesAny(java.util.Collection<? extends com.humanfactor.emf.repository.operation.AbstractOperation>);
+}
+public final class com.humanfactor.emf.repository.model.settings.SettingsEdits {
+  public static com.humanfactor.emf.repository.operation.AbstractOperation setConflictPolicy(com.humanfactor.emf.repository.model.Project, java.lang.String);
+  public static com.humanfactor.emf.repository.operation.AbstractOperation addRule(com.humanfactor.emf.repository.model.Project, java.lang.String, java.lang.String, java.lang.String, java.lang.String);
+  public static com.humanfactor.emf.repository.operation.AbstractOperation setRuleAspect(com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.model.ModelElementId, java.lang.String, java.lang.String);
+  public static com.humanfactor.emf.repository.operation.AbstractOperation removeRule(com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.model.ModelElementId);
+}
+public final class com.humanfactor.emf.repository.model.settings.SettingsInvariants {
+  public static java.util.List<java.lang.String> check(com.humanfactor.emf.repository.model.Project);
+  public static boolean isFeatureName(java.lang.String);
 }
 public abstract class com.humanfactor.emf.repository.operation.AbstractOperation implements java.io.Serializable {
   public com.humanfactor.emf.repository.operation.AbstractOperation();
@@ -2882,6 +2952,7 @@ public final class com.humanfactor.emf.repository.client.SynchronizationControll
   public com.humanfactor.emf.repository.client.UpdatePreview previewUpdate();
   public com.humanfactor.emf.repository.client.SyncResults$UpdateResult update(com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
   public com.humanfactor.emf.repository.merge.MergeResult resolve(com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
+  public java.util.Optional<com.humanfactor.emf.repository.model.settings.ProjectSettings> committedSettings();
   public com.humanfactor.emf.repository.client.SyncResults$SyncResult sync(com.humanfactor.emf.repository.change.LogMessage);
   public com.humanfactor.emf.repository.client.SyncResults$SyncResult sync(com.humanfactor.emf.repository.change.LogMessage, com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
   public com.humanfactor.emf.repository.client.ProjectSpace projectSpace();
@@ -3375,6 +3446,7 @@ public final class com.humanfactor.emf.repository.client.workspace.WorkspaceProj
   public com.humanfactor.emf.repository.client.workspace.ConflictInbox conflicts();
   public com.humanfactor.emf.repository.client.workspace.MergePreview previewUpdate(com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
   public com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade dir();
+  public com.humanfactor.emf.repository.client.workspace.settings.SettingsFacade settings();
   public java.lang.String toString();
 }
 public final class com.humanfactor.emf.repository.client.workspace.WorkspaceSdk implements java.lang.AutoCloseable {
@@ -3653,6 +3725,15 @@ public final class com.humanfactor.emf.repository.client.workspace.realtime.Pres
   public java.lang.String username();
   public com.humanfactor.emf.repository.model.ModelElementId structureNode();
   public java.time.Instant since();
+}
+public final class com.humanfactor.emf.repository.client.workspace.settings.SettingsFacade {
+  public com.humanfactor.emf.repository.client.workspace.settings.SettingsFacade(com.humanfactor.emf.repository.client.ProjectSpace);
+  public java.util.Optional<com.humanfactor.emf.repository.model.settings.ProjectSettings> current();
+  public java.util.Optional<com.humanfactor.emf.repository.model.settings.ProjectSettings> committed();
+  public void setConflictPolicy(java.lang.String);
+  public com.humanfactor.emf.repository.model.ModelElementId addRule(java.lang.String, java.lang.String, java.lang.String, java.lang.String);
+  public void setRuleAspect(com.humanfactor.emf.repository.model.ModelElementId, java.lang.String, java.lang.String);
+  public void removeRule(com.humanfactor.emf.repository.model.ModelElementId);
 }
 public final class com.humanfactor.emf.repository.transport.http.client.AdminHttpClient {
   public com.humanfactor.emf.repository.transport.http.client.AdminHttpClient(java.net.URI, java.net.http.HttpClient);
@@ -4397,6 +4478,7 @@ public final class com.humanfactor.emf.repository.clientkit.merge.ConflictPolicy
   public void setDefaultPolicy(com.humanfactor.emf.repository.clientkit.merge.ConflictPolicy);
   public java.lang.AutoCloseable addListener(java.util.function.BiConsumer<java.lang.String, com.humanfactor.emf.repository.clientkit.merge.ConflictPolicy>);
   public com.humanfactor.emf.repository.clientkit.merge.PolicyMerge$Result resolve(com.humanfactor.emf.repository.clientkit.sync.SyncGateway, java.lang.String, java.lang.String);
+  public com.humanfactor.emf.repository.clientkit.merge.ConflictPolicy effectivePolicy(java.lang.String, java.util.Optional<com.humanfactor.emf.repository.model.settings.ProjectSettings>);
   public java.util.List<com.humanfactor.emf.repository.clientkit.merge.JoinMisfireLog$Entry> joinMisfires();
   public void clearJoinMisfires();
   public java.lang.AutoCloseable addMisfireListener(java.lang.Runnable);
@@ -4522,6 +4604,19 @@ public final class com.humanfactor.emf.repository.clientkit.merge.RegisterJoin e
   public com.humanfactor.emf.repository.merge.JoinSemilattice<java.lang.Object> semilattice();
   public static com.humanfactor.emf.repository.merge.FeatureJoins toFeatureJoins(java.util.Map<java.lang.String, com.humanfactor.emf.repository.clientkit.merge.RegisterJoin>);
   public static com.humanfactor.emf.repository.clientkit.merge.RegisterJoin parse(java.lang.String);
+}
+public final class com.humanfactor.emf.repository.clientkit.merge.SharedConflictSettings {
+  public static java.util.Optional<com.humanfactor.emf.repository.clientkit.merge.SharedConflictSettings$Offer> offer(com.humanfactor.emf.repository.security.Role, java.util.Optional<com.humanfactor.emf.repository.model.settings.ProjectSettings>, com.humanfactor.emf.repository.clientkit.merge.ConflictPolicy, java.util.Map<java.lang.String, com.humanfactor.emf.repository.clientkit.merge.RegisterJoin>);
+  public static void share(com.humanfactor.emf.repository.client.ProjectSpace, com.humanfactor.emf.repository.clientkit.merge.SharedConflictSettings$Offer);
+}
+public final class com.humanfactor.emf.repository.clientkit.merge.SharedConflictSettings$Offer extends java.lang.Record {
+  public com.humanfactor.emf.repository.clientkit.merge.SharedConflictSettings$Offer(java.util.Optional<com.humanfactor.emf.repository.clientkit.merge.ConflictPolicy>, java.util.Map<java.lang.String, com.humanfactor.emf.repository.clientkit.merge.RegisterJoin>);
+  public java.lang.String describe();
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.util.Optional<com.humanfactor.emf.repository.clientkit.merge.ConflictPolicy> policy();
+  public java.util.Map<java.lang.String, com.humanfactor.emf.repository.clientkit.merge.RegisterJoin> joins();
 }
 public final class com.humanfactor.emf.repository.clientkit.net.ConnectionStatus extends java.lang.Enum<com.humanfactor.emf.repository.clientkit.net.ConnectionStatus> {
   public static final com.humanfactor.emf.repository.clientkit.net.ConnectionStatus NOT_CONNECTED;
@@ -5431,6 +5526,7 @@ public final class com.humanfactor.emf.repository.clientkit.sync.ControllerSyncG
   public com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway withOpposites(java.util.Set<java.lang.String>);
   public com.humanfactor.emf.repository.client.workspace.ConflictInbox conflicts();
   public com.humanfactor.emf.repository.client.SyncResults$UpdateResult resolveWith(com.humanfactor.emf.repository.merge.InteractiveMergePolicy$MergeChoicePrompt);
+  public java.util.Optional<com.humanfactor.emf.repository.model.settings.ProjectSettings> projectSettings();
 }
 public interface com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway$HistorySource {
   public abstract java.util.List<com.humanfactor.emf.repository.transport.VersionSummary> history(java.lang.String, java.lang.String);
@@ -5538,6 +5634,7 @@ public interface com.humanfactor.emf.repository.clientkit.sync.SyncGateway {
   public default void recordRetriesExhausted(java.lang.String, int);
   public abstract com.humanfactor.emf.repository.client.SyncResults$SyncResult sync(com.humanfactor.emf.repository.change.LogMessage);
   public default com.humanfactor.emf.repository.client.SyncResults$SyncResult sync(com.humanfactor.emf.repository.change.LogMessage, com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
+  public default java.util.Optional<com.humanfactor.emf.repository.model.settings.ProjectSettings> projectSettings();
   public abstract com.humanfactor.emf.repository.client.workspace.ConflictInbox conflicts();
   public abstract com.humanfactor.emf.repository.client.SyncResults$UpdateResult resolveWith(com.humanfactor.emf.repository.merge.InteractiveMergePolicy$MergeChoicePrompt);
 }
@@ -5813,6 +5910,12 @@ public final class com.humanfactor.emf.repository.clientkit.emf.EmfProject imple
   public long structuralVersion();
   public com.humanfactor.emf.repository.model.Project copy();
 }
+public final class com.humanfactor.emf.repository.clientkit.emf.EmfSettings {
+  public static final java.lang.String RESOURCE;
+  public static final java.lang.String SETTINGS_RESOURCE;
+  public static org.eclipse.emf.ecore.EPackage ePackage();
+  public static org.eclipse.emf.ecore.EPackage register(org.eclipse.emf.ecore.resource.ResourceSet);
+}
 public final class com.humanfactor.emf.repository.clientkit.emf.EmfValidationConstraint implements com.humanfactor.emf.repository.integrity.IntegrityConstraint {
   public com.humanfactor.emf.repository.clientkit.emf.EmfValidationConstraint(com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper, org.eclipse.emf.ecore.EPackage);
   public com.humanfactor.emf.repository.clientkit.emf.EmfValidationConstraint(com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper, org.eclipse.emf.ecore.EPackage, org.eclipse.emf.ecore.util.Diagnostician, int);
@@ -5969,6 +6072,7 @@ public final class com.humanfactor.emf.repository.clientkit.emf.ResourcePerModel
   public java.util.Map<org.eclipse.emf.common.util.URI, java.lang.String> serialize(org.eclipse.emf.ecore.resource.ResourceSet, com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout);
 }
 public final class com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout extends java.lang.Record {
+  public com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout(org.eclipse.emf.common.util.URI, java.util.Map<com.humanfactor.emf.repository.model.ModelElementId, org.eclipse.emf.common.util.URI>, org.eclipse.emf.common.util.URI);
   public com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout(org.eclipse.emf.common.util.URI, java.util.Map<com.humanfactor.emf.repository.model.ModelElementId, org.eclipse.emf.common.util.URI>);
   public java.util.List<org.eclipse.emf.common.util.URI> instanceUris();
   public final java.lang.String toString();
@@ -5976,6 +6080,7 @@ public final class com.humanfactor.emf.repository.clientkit.emf.ResourcePerModel
   public final boolean equals(java.lang.Object);
   public org.eclipse.emf.common.util.URI structureUri();
   public java.util.Map<com.humanfactor.emf.repository.model.ModelElementId, org.eclipse.emf.common.util.URI> modelUris();
+  public org.eclipse.emf.common.util.URI settingsUri();
 }
 public final class com.humanfactor.emf.repository.clientkit.emf.ShowMore extends java.lang.Record {
   public com.humanfactor.emf.repository.clientkit.emf.ShowMore(java.lang.Object, int);

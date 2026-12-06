@@ -43782,3 +43782,25 @@ lines that still stand together and replayed red. That is the case the manifest'
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 86 ledger entries ago.
+
+## 2026-12-06 — The settings model's first sweep failed on two guards it should have met before
+
+The sweep of `0983aa4c` ran 57 checks and failed one: supply-chain's reactor `verify`, with three failures in
+`repository-integration-tests`. Neither was flaky, and both were mine.
+- **`ThePublishedApiMovesOnlyWhenSaidSoTest`.** The settings model adds public API to the four client tiers: 0
+  removals and 24 additions. The baseline was re-recorded after reading every line of the diff. One shape change
+  is worth an adopter's attention: `ResourcePerModelMapper.ProjectLayout`'s canonical constructor gained a
+  `settingsUri` component. The two-argument constructor is kept, so every caller still compiles; a record pattern
+  over two components would not.
+- **`SeamContractCoverageTest`.** `SyncGateway` gained `projectSettings()`, and its conformance contract never
+  called it, so every binding was "conformant" without implementing it. `SyncGatewayContract` now asserts that a
+  project without settings reports none, before and after an update, and that asking changes nothing. All three
+  bindings pass it, and the seam's member count moved from 11 to 12.
+
+**Why they reached a sweep.** Each slice ran its own module's suite, and the integration module only for the tests
+the slice added. These two guards live in that module and read the whole published surface, so no slice-sized run
+could have met them. One full run of `repository-integration-tests` before the sweep would have: 1615 tests, 60
+skipped, 0 failures once both were fixed. That is the run to make after a change that adds public API, before
+asking 57 checks.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 87 ledger entries ago.

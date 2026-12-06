@@ -66,6 +66,26 @@ public abstract class SyncGatewayContract {
         return new LogMessage("tck", Instant.ofEpochSecond(1_700), "conformance");
     }
 
+    // ---- the project's settings ----------------------------------------------------------------------------------
+
+    /**
+     * {@link SyncGateway#projectSettings()}: none of this contract's scenarios carries a reserved settings model
+     * (docs/design/reserved-settings-model.md), so every binding reports none, before an update and after one, and
+     * asking changes nothing. A binding that reported settings a project does not have would make a host override
+     * its user's own conflict policy with a policy nobody set.
+     */
+    @Test
+    void aProjectWithoutSettingsReportsNoneAndAskingChangesNothing() {
+        for (Scenario scenario : Scenario.values()) {
+            SyncGateway gateway = gateway(scenario);
+            List<AbstractOperation> before = gateway.pendingCanonized();
+            assertEquals(java.util.Optional.empty(), gateway.projectSettings(), scenario + ", before an update");
+            assertEquals(before, gateway.pendingCanonized(), scenario + ": asking changed the pending payload");
+            gateway.update();
+            assertEquals(java.util.Optional.empty(), gateway.projectSettings(), scenario + ", after an update");
+        }
+    }
+
     // ---- the pending payload -------------------------------------------------------------------------------------
 
     @Test
