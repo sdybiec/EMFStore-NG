@@ -1,12 +1,16 @@
 package com.vellum.workbench.ui.handlers;
 
+import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectDetails;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.vellum.rcp.ui.BackgroundWork;
 import com.vellum.workbench.ui.actions.Checkouts;
 import com.vellum.workbench.ui.dialogs.ProjectPropertiesDialog;
 import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.MessageDialog;
@@ -47,7 +51,26 @@ public final class ProjectPropertiesHandler extends AbstractHandler {
             return null;
         }
         String user = session.connection().session().map(UserSession::username).orElse(null);
-        new ProjectPropertiesDialog(shell, details, user).open();
+        new ProjectPropertiesDialog(shell, details, user, openWorkingCopy(projectId)).open();
         return null;
+    }
+
+    /**
+     * This project's working copy, when one is checked out and already open — the only place its committed conflict
+     * settings can be read from and a change to them recorded (docs/design/reserved-settings-model.md). Null
+     * otherwise. Never opened here: opening reads a snapshot and replays a pending log, which is not work for the
+     * display thread, and a project nobody has open has nothing a properties dialog needs to show urgently.
+     */
+    private static ProjectSpace openWorkingCopy(String projectId) {
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
+        if (workspace == null) {
+            return null;
+        }
+        return workspace.projects().stream()
+                .filter(node -> node.projectId().equals(projectId))
+                .map(ProjectSpaceView::openedSpace)
+                .flatMap(java.util.Optional::stream)
+                .findFirst()
+                .orElse(null);
     }
 }

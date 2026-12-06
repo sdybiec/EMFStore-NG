@@ -1,20 +1,28 @@
 package com.vellum.workbench.ui.dialogs;
 
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.workspace.settings.SettingsFacade;
 import com.humanfactor.emf.repository.clientkit.merge.ConflictPolicy;
+import com.humanfactor.emf.repository.clientkit.merge.SharedConflictSettings;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectDetails;
+import com.humanfactor.emf.repository.model.settings.ProjectSettings;
 import com.humanfactor.emf.repository.security.Role;
 import com.vellum.workbench.ui.actions.Hashes;
 import com.vellum.workbench.ui.services.ConflictPolicyService;
 import org.eclipse.jface.dialogs.Dialog;
 import org.eclipse.jface.dialogs.IDialogConstants;
+import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
+import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Shell;
+
+import java.util.Optional;
 
 /**
  * The properties dialog for a remote project (drill-down {@code vellum-rcp-model-repositories.md}): a label grid over
@@ -24,6 +32,11 @@ import org.eclipse.swt.widgets.Shell;
  *
  * <p>The conflict-handling combo offers <em>Use default</em> (inherit the workspace default) plus the four policies;
  * pressing OK persists the choice through {@link ConflictPolicyService}. Cancel leaves it unchanged.
+ *
+ * <p>When the project is open here, the dialog also shows what the project <em>itself</em> sets — its reserved
+ * settings model (docs/design/reserved-settings-model.md), which beats this installation's choice for everyone — and
+ * disables the combo when the project names a policy. An ADMIN is offered to share this installation's choice with
+ * the project, recorded as one pending change and shared at the next push. Nothing is ever shared automatically.
  */
 final public class ProjectPropertiesDialog extends Dialog {
 
@@ -33,12 +46,29 @@ final public class ProjectPropertiesDialog extends Dialog {
 
     private final RemoteProjectDetails details;
     private final String currentUser;
+    /** The project's open working copy, or null when it is not checked out and open here. */
+    private final ProjectSpace workingCopy;
+    /** The project's committed settings, read once when the dialog opens; empty with no working copy. */
+    private final Optional<ProjectSettings> committed;
     private Combo policyCombo;
 
     public ProjectPropertiesDialog(Shell parent, RemoteProjectDetails details, String currentUser) {
+        this(parent, details, currentUser, null);
+    }
+
+    /**
+     * @param workingCopy the project's open working copy, so the dialog can show the conflict settings the project
+     *                    itself carries (docs/design/reserved-settings-model.md) and offer an ADMIN to share theirs;
+     *                    null when there is none, which shows only this installation's choice, as before
+     */
+    public ProjectPropertiesDialog(Shell parent, RemoteProjectDetails details, String currentUser,
+                                   ProjectSpace workingCopy) {
         super(parent);
         this.details = details;
         this.currentUser = currentUser;
+        this.workingCopy = workingCopy;
+        this.committed = workingCopy == null ? Optional.empty()
+                : workingCopy.onModelThread(() -> new SettingsFacade(workingCopy).committed());
     }
 
     @Override
@@ -66,7 +96,58 @@ final public class ProjectPropertiesDialog extends Dialog {
         row(grid, "Branches:", branchesText());
         row(grid, "Your role:", roleText());
         createPolicyRow(grid);
+        createProjectSettingsRows(grid);
         return area;
+    }
+
+    /**
+     * What the project itself says about conflicts, which beats this installation's choice for everyone who syncs it
+     * (docs/design/reserved-settings-model.md), and, for an ADMIN, the offer to share this installation's choice with
+     * the project. Read-only for everyone else: a push carrying a settings change needs ADMIN, and offering an edit
+     * that cannot land would only end in a refused push.
+     */
+    private void createProjectSettingsRows(Composite grid) {
+        if (workingCopy == null) {
+            row(grid, "Set by the project:", "— (open the project to see the conflict settings it carries)");
+            return;
+        }
+        row(grid, "Set by the project:", projectSettingsText());
+        ConflictPolicyService service = ConflictPolicyService.get();
+        Optional<SharedConflictSettings.Offer> offer = SharedConflictSettings.offer(role(), committed,
+                service.policyFor(details.projectId()), service.featureJoinDeclarations());
+        if (offer.isEmpty()) {
+            return;
+        }
+        new Label(grid, SWT.NONE);
+        Button share = new Button(grid, SWT.PUSH);
+        share.setText("Share my conflict settings with the project…");
+        share.setLayoutData(new GridData(SWT.LEFT, SWT.CENTER, false, false));
+        share.addListener(SWT.Selection, e -> {
+            if (MessageDialog.openConfirm(getShell(), "Share Conflict Settings",
+                    "Record these as a change to " + details.projectId() + "? Everyone who syncs the project will "
+                            + "resolve conflicts this way once you push it.\n\n" + offer.get().describe())) {
+                SharedConflictSettings.share(workingCopy, offer.get());
+                share.setEnabled(false);
+                share.setText("Recorded — push to share it");
+                share.getParent().layout(true, true);
+            }
+        });
+    }
+
+    private String projectSettingsText() {
+        if (committed.isEmpty()) {
+            return "Nothing — each user's own choice applies";
+        }
+        ProjectSettings settings = committed.get();
+        String policy = settings.policy()
+                .map(name -> ConflictPolicy.valueOf(name).label())
+                .orElse("No policy — each user's own choice applies");
+        int rules = settings.rules().size();
+        return rules == 0 ? policy : policy + "; " + rules + (rules == 1 ? " feature rule" : " feature rules");
+    }
+
+    private Role role() {
+        return currentUser == null ? null : details.roleOf(currentUser);
     }
 
     /** The one editable row: how this project resolves a merge conflict (Ask, or an automatic side-preference). */
@@ -94,11 +175,18 @@ final public class ProjectPropertiesDialog extends Dialog {
             }
         }
         policyCombo.select(selection);
+        if (committed.flatMap(ProjectSettings::policy).isPresent()) {
+            // The project names a policy, which is what every automatic resolution of it uses; a choice made here
+            // would apply to nothing, so it is not offered as if it did.
+            policyCombo.setEnabled(false);
+            policyCombo.setToolTipText("This project sets its own conflict handling; your choice applies only to "
+                    + "projects that do not.");
+        }
     }
 
     @Override
     protected void okPressed() {
-        if (policyCombo != null && !policyCombo.isDisposed()) {
+        if (policyCombo != null && !policyCombo.isDisposed() && policyCombo.isEnabled()) {
             int index = policyCombo.getSelectionIndex();
             ConflictPolicyService service = ConflictPolicyService.get();
             if (index <= 0) {
@@ -118,10 +206,7 @@ final public class ProjectPropertiesDialog extends Dialog {
     }
 
     private String roleText() {
-        if (currentUser == null) {
-            return "unknown";
-        }
-        Role role = details.roleOf(currentUser);
+        Role role = role();
         return role == null ? "unknown" : role.name();
     }
 
