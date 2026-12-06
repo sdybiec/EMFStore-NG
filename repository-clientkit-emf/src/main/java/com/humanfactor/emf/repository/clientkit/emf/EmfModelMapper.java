@@ -14,6 +14,7 @@ import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.model.settings.Settings;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAnnotation;
@@ -351,20 +352,27 @@ public final class EmfModelMapper {
 
     /**
      * The domain-only view of {@code project}: the same elements with the reserved project structure (spec §6 —
-     * the {@code ProjectStructure} root and the {@code Folder}/{@code Model} nodes under it) removed, so
+     * the {@code ProjectStructure} root and the {@code Folder}/{@code Model} nodes under it) and the reserved
+     * settings model (every element in the {@code settings:} namespace) removed, so
      * {@link #toResource} can map it under a single domain metamodel that does not define those reserved types.
      * A no-op (returns {@code project} unchanged) when the project carries no reserved structure — so callers that
      * map plain domain projects pay nothing. The reserved nodes are found by their {@code container} chain to the
      * well-known structure root, not by type name, so a domain type happening to be called {@code Model} is safe.
      */
     public static Project domainOnly(Project project) {
-        if (!project.contains(Structure.STRUCTURE_ROOT)) {
+        boolean structured = project.contains(Structure.STRUCTURE_ROOT);
+        boolean settled = project.contains(Settings.SETTINGS_ROOT);
+        if (!structured && !settled) {
             return project;
         }
-        Set<ModelElementId> reserved = reservedStructure(project);
+        // The reserved settings model goes too (docs/design/reserved-settings-model.md): its ProjectSettings and
+        // FeatureRule types are in no domain metamodel, so leaving them in would fail toResource for every project
+        // that adopts settings -- the editor, the export, the history view. Found by namespace, not by type name,
+        // for the reason the structure walk gives: a domain class may be called FeatureRule.
+        Set<ModelElementId> reserved = structured ? reservedStructure(project) : Set.of();
         InMemoryProject domain = new InMemoryProject();
         for (ModelElementId id : project.elementIds()) {
-            if (!reserved.contains(id)) {
+            if (!reserved.contains(id) && !Settings.isSettingsId(id)) {
                 // For reading, as in toResource: this is a whole-project walk, and element() would promote every
                 // element of a lazy project into its overlay on the way past. The copy the domain view keeps is the
                 // domain view's, and it is released with it; an overlay entry is the source project's and is not.

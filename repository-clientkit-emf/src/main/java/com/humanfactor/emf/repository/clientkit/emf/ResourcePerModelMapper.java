@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.model.settings.Settings;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAttribute;
@@ -38,7 +39,10 @@ import java.util.Map;
  *   <li>one <b>structure resource</b> ({@code project.structure}) holding the folder/model tree;</li>
  *   <li>one <b>domain resource per {@link Model}</b>, at a URI whose path is the model's folder chain and
  *       whose file name is the model name — its contents are the domain subtree reachable from
- *       {@code Model.root}.</li>
+ *       {@code Model.root};</li>
+ *   <li>and, when the project carries the reserved settings model, one <b>settings resource</b>
+ *       ({@code project.settings}) holding {@code settings:root} and its rules. Its package is registered by this
+ *       class, from the copy {@link EmfSettings} ships, rather than assumed.</li>
  * </ul>
  *
  * <p>Because every object lives in the same {@code ResourceSet}, EMF serializes the links that cross a
@@ -63,17 +67,28 @@ public final class ResourcePerModelMapper {
     private static final String FEATURE_CONTAINER = "container";
     private static final String FEATURE_ROOT = "root";
 
-    /** The physical layout produced by {@link #write}: the instance resources and which model each is. */
-    public record ProjectLayout(URI structureUri, Map<ModelElementId, URI> modelUris) {
+    /**
+     * The physical layout produced by {@link #write}: the instance resources and which model each is, and the
+     * settings resource when the project carries the reserved settings model ({@code null} when it does not).
+     */
+    public record ProjectLayout(URI structureUri, Map<ModelElementId, URI> modelUris, URI settingsUri) {
         public ProjectLayout {
             modelUris = Map.copyOf(modelUris);
         }
 
-        /** Every instance-resource URI (structure first, then the models), for serialization/reload. */
+        /** A layout with no settings resource — every layout written before the settings model existed. */
+        public ProjectLayout(URI structureUri, Map<ModelElementId, URI> modelUris) {
+            this(structureUri, modelUris, null);
+        }
+
+        /** Every instance-resource URI (structure first, then the models, then any settings), for serialization/reload. */
         public List<URI> instanceUris() {
             List<URI> uris = new ArrayList<>();
             uris.add(structureUri);
             uris.addAll(modelUris.values());
+            if (settingsUri != null) {
+                uris.add(settingsUri);
+            }
             return uris;
         }
     }
@@ -93,9 +108,16 @@ public final class ResourcePerModelMapper {
         // a whole-project walk, element() promotes into a lazy project's overlay, and a walk through it would make
         // the whole project resident in server form while the EMF form is being built beside it. Every read here is
         // a read -- fresh EObjects, values copied out, no ModelElement retained or mutated.
+        // The settings package is registered here, not assumed: a project's settings are the project's, so a caller
+        // that never heard of them must still be able to write the project (docs/design/reserved-settings-model.md).
+        EPackage settingsPkg = project.contains(Settings.SETTINGS_ROOT) ? EmfSettings.register(resourceSet) : null;
         for (ModelElementId id : project.elementIds()) {
             ModelElement element = project.elementForReading(id);
-            EClass eClass = EmfTypes.resolve(resourceSet, structurePkg, element.type());
+            // A settings element's class is the settings package's, found by its namespace and never by its simple
+            // name -- which a domain metamodel might also declare, and EmfTypes would then refuse as ambiguous.
+            EClass eClass = Settings.isSettingsId(id) && settingsPkg != null
+                    ? (EClass) settingsPkg.getEClassifier(element.type())
+                    : EmfTypes.resolve(resourceSet, structurePkg, element.type());
             if (eClass == null) {
                 throw new IllegalArgumentException("no EClass '" + element.type() + "' reachable while writing "
                         + id);
@@ -153,6 +175,14 @@ public final class ResourcePerModelMapper {
             modelUris.put(id, uri);
         }
 
+        // The settings root anchors its own resource, beside the structure; its rules are contained under it.
+        URI settingsUri = null;
+        if (settingsPkg != null) {
+            settingsUri = baseUri.appendSegment(EmfSettings.SETTINGS_RESOURCE);
+            XMIResource settingsResource = (XMIResource) resourceSet.createResource(settingsUri);
+            settingsResource.getContents().add(objects.get(Settings.SETTINGS_ROOT));
+        }
+
         // Now everything is contained under a placed root: stamp each EObject's XMI id in its owning resource.
         for (Map.Entry<ModelElementId, EObject> entry : objects.entrySet()) {
             Resource owner = entry.getValue().eResource();
@@ -163,7 +193,7 @@ public final class ResourcePerModelMapper {
             xmi.setID(entry.getValue(), entry.getKey().value());
         }
 
-        return new ProjectLayout(structureUri, modelUris);
+        return new ProjectLayout(structureUri, modelUris, settingsUri);
     }
 
     // ---- many resources -> Project --------------------------------------------
@@ -200,6 +230,14 @@ public final class ResourcePerModelMapper {
                 }
             }
         });
+        // The settings resource, when the project has one, sits beside the structure under a fixed name; nothing
+        // in the structure points at it, so it is found by that name rather than by a reference.
+        URI settingsUri = structureUri.trimSegments(1).appendSegment(EmfSettings.SETTINGS_RESOURCE);
+        if (resourceSet.getResource(settingsUri, false) != null
+                || resourceSet.getURIConverter().exists(settingsUri, null)) {
+            EmfSettings.register(resourceSet);
+            resources.add(resourceSet.getResource(settingsUri, true));
+        }
         return readResources(resourceSet, new ArrayList<>(resources));
     }
 

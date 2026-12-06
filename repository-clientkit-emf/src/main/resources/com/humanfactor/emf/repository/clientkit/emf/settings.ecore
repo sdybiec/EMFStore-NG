@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="settings"
+    nsURI="http://www.humanfactor.com/ProjectSettings/1.0.0" nsPrefix="settings">
+
+  <!-- The reserved settings model (docs/design/reserved-settings-model.md): a project's conflict settings,
+       kept as ordinary elements in the project's own graph under the well-known id settings:root.
+       The EMF-free core reads these by feature name (com.humanfactor.emf.repository.model.settings.Settings);
+       this file describes the same shape to EMF tools, and SettingsEcoreTest holds the two in step. -->
+
+  <!-- The one settings root. Every enum-typed attribute is unsettable, so an explicit first literal (ASK,
+       SIGNIFICANT, MAX) survives a round trip through EMF instead of reading back as "not set". -->
+  <eClassifiers xsi:type="ecore:EClass" name="ProjectSettings">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="schemaVersion"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="conflictPolicy" unsettable="true"
+        eType="#//ConflictPolicyKind"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="rules" upperBound="-1"
+        eType="#//FeatureRule" containment="true"/>
+  </eClassifiers>
+
+  <!-- One rule per feature NAME, the identifier an operation carries. Each attribute is its own conflict unit,
+       so two admins changing different aspects of one rule never conflict. -->
+  <eClassifiers xsi:type="ecore:EClass" name="FeatureRule">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="feature"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="order" unsettable="true"
+        eType="#//OrderRule"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="key"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="join" unsettable="true"
+        eType="#//JoinKind"/>
+  </eClassifiers>
+
+  <!-- = the client kit's ConflictPolicy, one for one. -->
+  <eClassifiers xsi:type="ecore:EEnum" name="ConflictPolicyKind">
+    <eLiterals name="ASK"/>
+    <eLiterals name="KEEP_MINE" value="1"/>
+    <eLiterals name="KEEP_THEIRS" value="2"/>
+    <eLiterals name="LAST_WRITE_WINS" value="3"/>
+  </eClassifiers>
+
+  <!-- = the conflict EAnnotation's order=; IGNORE relaxes soft index conflicts to none. -->
+  <eClassifiers xsi:type="ecore:EEnum" name="OrderRule">
+    <eLiterals name="SIGNIFICANT"/>
+    <eLiterals name="IGNORE" value="1"/>
+  </eClassifiers>
+
+  <!-- = the client kit's RegisterJoin, one for one. -->
+  <eClassifiers xsi:type="ecore:EEnum" name="JoinKind">
+    <eLiterals name="MAX"/>
+    <eLiterals name="MIN" value="1"/>
+    <eLiterals name="OR" value="2"/>
+    <eLiterals name="AND" value="3"/>
+  </eClassifiers>
+
+</ecore:EPackage>

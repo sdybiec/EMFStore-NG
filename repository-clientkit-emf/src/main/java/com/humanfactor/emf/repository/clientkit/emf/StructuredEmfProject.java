@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.model.settings.Settings;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.resource.Resource;
@@ -311,7 +312,10 @@ public final class StructuredEmfProject implements Project {
     // --- routing ------------------------------------------------------------------------------------------------
 
     private Project partFor(ModelElement element) {
-        if (RESERVED_TYPES.contains(element.type()) || element.id().equals(Structure.STRUCTURE_ROOT)) {
+        if (RESERVED_TYPES.contains(element.type()) || element.id().equals(Structure.STRUCTURE_ROOT)
+                || Settings.isSettingsId(element.id())) {
+            // The settings model by namespace, not type: a domain metamodel declaring a FeatureRule would otherwise
+            // claim the project's rules (docs/design/reserved-settings-model.md).
             return structure;
         }
         EPackage metamodel = metamodelOf(element.type());
