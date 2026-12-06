@@ -1,6 +1,8 @@
 # Design note — The reserved settings model: a project's conflict settings, versioned with the project
 
-**Status:** **proposed**, not built. · **Scope:** where a project's conflict-resolution settings live,
+**Status:** **partly built** — the core, the server, the client merge and the EMF edge are built; the Workbench
+shows a project's settings and offers to share its own, and has no editor for individual rules (see
+[As built](#as-built-2026-12-06)). · **Scope:** where a project's conflict-resolution settings live,
 who may change them, how they merge, and who reads them: the project's blanket conflict policy, its feature joins,
 and the per-feature order and key rules that today exist only where an EMF metamodel supplies them. · **Related:**
 [reserved-structure-metamodel.md](reserved-structure-metamodel.md) (the precedent this follows),
@@ -21,6 +23,84 @@ ConflictPolicyManager,RegisterJoin}.java`, `conflict/FeatureConflictPolicy.java`
 > merging it.** Today they live in one Workbench installation's preferences, or nowhere. This note puts them in
 > the project's own element graph, beside the structure model: shared by every client, versioned with the content
 > they govern, editable offline, and readable by an EMF-free server.
+
+## As built (2026-12-06)
+
+The sections after this one are the design as written before anything was built, and the problem section describes
+the code as it stood then. This section says what now exists, where it departs from the design and why, and what
+each verification step showed. Every departure below was made because building the design as written would have
+cost more or checked less; none changes what the design asks for.
+
+**What exists.**
+
+| Piece | Where | Note |
+|---|---|---|
+| Vocabulary, reader, invariants, edits | `repository-core`, package `model.settings` (`Settings`, `ProjectSettings`, `SettingsInvariants`, `SettingsEdits`) | In `model`, so the transpiled browser engine carries it with the `Merger` |
+| The merge rules | `Merger`, `ConflictDetector.withFeaturePolicy`, `HeadlessMergePolicy.asksAPerson` | Every client gets them, the browser included |
+| Commit-time invariants | `RepositoryService` commit path | Only for a commit that touches the settings |
+| `ADMIN` for the settings | `SecuredRepositoryService.commit` | The whole commit is refused |
+| The server's key check | `KeyedUniquenessConstraint.declaredBySettings`, installed by `ServerLauncher.softConflictChecker` | Gap 3 closed |
+| Client reading and editing | `SettingsFacade`, `WorkspaceProject.settings()`, `SynchronizationController.committedSettings()`, `SyncGateway.projectSettings()` | |
+| The blanket policy | `ConflictPolicyManager.effectivePolicy`, `PolicyMerge` | The committed policy beats the installation's |
+| The EMF edge | `settings.ecore` and `EmfSettings` in the EMF client kit's main jar; `ResourcePerModelMapper`, `EmfModelMapper.domainOnly`, `StructuredEmfProject` | `project.settings` beside `project.structure` |
+| The migration offer | `SharedConflictSettings`; the project properties dialog | Offered to an `ADMIN` only |
+
+**Where it departs from the design.**
+
+- **The vocabulary is in the core, not in `client/workspace/settings`.** The server needs it for its two checks and
+  the browser's engine for the merge rules, and neither depends on the client. `client/workspace/settings` holds the
+  client's facade instead.
+- **The subtree is a namespace, not a parent hop.** Every settings element's id starts `settings:` (a rule's,
+  `settings:rule:<uuid>`), so whether an operation touches the settings is answered from the operation alone. The
+  server asks before it resolves any state, so a commit that does not touch the settings pays nothing for the check.
+  The invariant check refuses a `FeatureRule` outside the namespace, so the two cannot drift apart.
+- **The merge rules live in the `Merger`, not in each client.** The `Merger` already holds the workspace, the local
+  edits and the exact incoming span, which is everything the incoming-head rule needs, so it computes the settings
+  at the incoming head on each merge. It lays their order and key rules over its detector for that merge, and
+  applies their joins ahead of the caller's policy. A decision touching the settings is settled by neither: a person
+  answers it, or the merge aborts with the workspace untouched. "A person answers" is a mark a prompt carries
+  (`InteractiveMergePolicy.askingAPerson`); the merge UI's prompt carries it and an automatic policy's does not.
+- **`ConflictPolicyStore` is not replaced.** The installation's store stays as it is, and
+  `ConflictPolicyManager.effectivePolicy` puts the project's committed policy in front of it, in the order "Who reads
+  them" gives. That needed one new seam, `SyncGateway.projectSettings()`, and changed nothing for a project without
+  settings.
+- **The Workbench's place for it is the project properties dialog, not the Conflicts preference page.** The
+  preference page is workspace-wide and has no project in hand. The dialog shows what the project sets, disables the
+  installation's own choice when the project names a policy, and offers an `ADMIN` the migration. There is no
+  editor for individual rules yet; `SettingsFacade` supports one, and no dialog uses it.
+- **The root is created with its schema version in one create,** rather than a create and a set. The note's table
+  shows two operations; one is the same change.
+
+**Two consequences worth knowing.**
+
+- A project's joins do not report a misfire to the Join Diagnostics view. The `Merger` applies them with no
+  listener, because the view belongs to an installation and the joins now belong to the project.
+- Rules are keyed by feature name, so a rule naming one of the settings model's own features (`rules`, say)
+  governs detection on that feature too. A join cannot reach a settings decision; the only detection rules that
+  could are an order relaxation, on a list whose order means nothing, and a key, which only raises.
+
+**The verification plan, step by step.**
+
+| Step | Result | Test |
+|---|---|---|
+| 1. The metamodel loads; every edit applies and reverses | Holds. The shipped `.ecore` matches the core vocabulary literal for literal, and settings survive EMF after each edit | `ProjectSettingsTest`, `ReservedSettingsSpikeTest` |
+| 2. The commit-time check refuses each broken invariant | Holds, including a duplicate that only exists once a concurrent commit lands first | `ProjectSettingsCommitRulesTest` |
+| 3. Rules for different features merge cleanly | Holds | `MergerHonoursProjectSettingsTest` |
+| 4. A settings conflict is answered by a person even under `KEEP_MINE`; headless, the sync aborts | Holds, at the `Merger` and at the Workbench's resolution seam | `MergerHonoursProjectSettingsTest`, `ProjectSettingsAcrossClientsTest` |
+| 5. A local, unpushed change does not decide its own sync | Holds, for detection rules and for the blanket policy | both of the above |
+| 6. A `WRITE`-only commit touching the settings is refused whole | Holds, including an edit of a rule's id from outside the settings' own features | `ProjectSettingsCommitRulesTest` |
+| 7. The server flags a duplicate key across two commits, and only with the rule | Holds, both halves, through the launcher's own checker | `TheServerChecksModelIntegrityTest` |
+| 8. A project with no settings behaves exactly as today | The existing suites ran unchanged | the module suites |
+| 9. What an older EMF client does with a project that has settings | **Its editor, export and history view refuse to map the project, naming `ProjectSettings`; it does not drop or corrupt the settings.** Its sync is unaffected, because the operation layer is metamodel-agnostic | `ReservedSettingsSpikeTest` |
+
+So the compatibility story is: an older client can still sync a project that has adopted settings, and cannot open
+its models in an EMF editor until it is updated. An older *server* accepts a settings change from any writer and
+does not check the invariants. Adopting settings is therefore a decision to update the server first and the clients
+before anyone opens the project in an editor.
+
+**What is still open.** The three questions at the end of this note. On the third, the overlay reaches a
+reservation-backed detector and raises the same key conflict there; that is not the bit-identity the question asks
+about, and it is not asserted.
 
 ## The problem, as the code stands
 

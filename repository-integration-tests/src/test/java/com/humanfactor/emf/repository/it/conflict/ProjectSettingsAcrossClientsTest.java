@@ -151,6 +151,22 @@ class ProjectSettingsAcrossClientsTest {
         assertEquals("Mansfield Park", a.space.project().element(BOOK).getAttribute("title"), "KEEP_MINE, as before");
     }
 
+    /** The docs site's example (Conflicts and merging, "Settings that belong to the project"), run for real. */
+    @Test
+    void theDocsSiteExampleRecordsAndPushesTheProjectsSettings() {
+        Client a = checkout();
+        SettingsFacade settings = a.settings();
+        // docs:start project-settings
+        settings.setConflictPolicy("KEEP_THEIRS");
+        settings.addRule("books", null, "isbn", null); // no two books may share an isbn
+        // docs:end project-settings
+        assertTrue(a.gateway.commit(LOG).isCommitted());
+
+        ProjectSettings shared = ProjectSettings.read(head()).orElseThrow();
+        assertEquals(Optional.of("KEEP_THEIRS"), shared.policy());
+        assertEquals("isbn", shared.ruleFor("books").orElseThrow().key());
+    }
+
     // ---- helpers ---------------------------------------------------------------
 
     /** One client: a working copy at the server's head, its gateway, and its settings facade. */

@@ -261,8 +261,9 @@ same six-point structural contract (identity, type, features, containment, order
 - **[customizing-conflict-detection.md](customizing-conflict-detection.md)** — (**built**) adapting conflict detection to
   domain rules via a `FeatureConflictPolicy`: a *relaxed* order-insensitivity rule and a *stricter*
   keyed-uniqueness rule, the latter designed for two venues (the client merge-time pair rule and the server-side
-  `KeyedUniquenessConstraint` over materialized state; the server constraint is built but a standard server does
-  not install it, for want of a policy), the metamodel-derived policy, and the unified sync wiring.
+  `KeyedUniquenessConstraint` over materialized state, which a standard server runs with the keys a project
+  declares in its [reserved settings model](reserved-settings-model.md)), the metamodel-derived policy, and the
+  unified sync wiring.
   · [rendered one-page version](rendered/customizing-conflict-detection.html) · [live ↗](https://claude.ai/code/artifact/b314a262-278e-4284-b9bc-0db7d4b98b9f)
 - **[reservation-conflict-detection.md](reservation-conflict-detection.md)** — (**built**) an alternative detection *engine*
   (EMFStore's reservation-map idea): find conflicts by intersecting operation footprints instead of pairwise
@@ -286,15 +287,16 @@ same six-point structural contract (identity, type, features, containment, order
   lock would hold it across human thinking time; and which tiers can offer which — the browser surfaces the inbox
   but can only answer it with one rule for the whole merge, and **an inbox of one decision cannot demonstrate a
   per-element choice**.
-- **[reserved-settings-model.md](reserved-settings-model.md)** — *The reserved settings model.* (**not built**) A
+- **[reserved-settings-model.md](reserved-settings-model.md)** — *The reserved settings model.* (**partly built**) A
   project's conflict settings (the blanket policy, the feature joins, and per-feature order and key rules) kept as
-  ordinary elements in the project's own graph under a well-known `settings:root`, beside the structure model.
-  Today the policy lives in one Workbench installation's preferences, the joins are workspace-wide, and the order and
-  key rules exist only where an EMF metamodel supplies them, so the EMF-free server cannot install
-  `KeyedUniquenessConstraint` at all. The note covers the metamodel, its invariants and the commit-time check they
-  need, the merge rule that settings never resolve their own conflicts (always `ASK`, taken from the committed
-  head), `ADMIN`-only writes ahead of ADR 0002, who reads them and how cheaply, an opt-in migration, and a spike
-  plan.
+  ordinary elements in the project's own graph under a well-known `settings:root`, beside the structure model, so
+  every client uses the same ones and they version with the content. Built: the EMF-free core, the merge rules in
+  the `Merger` (the settings at the incoming head, never local pending edits; a conflict on the settings goes to a
+  person or the merge aborts), the server's commit-time invariants and `ADMIN`-only writes, the server's keyed
+  uniqueness check with keys from each project's own settings, the client's facade and policy seam, the EMF edge
+  (`settings.ecore` shipped, `project.settings`), and a Workbench offer to share an installation's settings. Not
+  built: a Workbench editor for individual rules. Its "As built" section records where the build departs from the
+  design and what each verification step showed, including what an older EMF client does with such a project.
 - **[join-merge-policy-seam.md](join-merge-policy-seam.md)** — *The `JoinMergePolicy` seam
   (CvRDT-on-selected-features).* (**partly built**) An opt-in, per-feature convergent-merge policy that resolves selected features by a
   join (CvRDT semilattice) instead of flagging a conflict — the auto-resolution complement to the detection engines

@@ -81,6 +81,14 @@ declared once, checked concurrently at merge time and globally in the integrity 
 > duplicate key committed across two separate commits is caught nowhere. The table above describes the design and
 > the tested class, not a running server. [reserved-settings-model.md](reserved-settings-model.md) proposes the
 > policy source the server lacks.
+>
+> **Update (2026-12-06): the server net runs, where a project declares a key.** The reserved settings model is built
+> ([reserved-settings-model.md](reserved-settings-model.md), "As built"), and `softConflictChecker` now installs
+> `KeyedUniquenessConstraint.declaredBySettings()`, which reads the keys from each project's own settings at the
+> head being checked. So the second venue runs in a standard deployment for every key a project declares there,
+> and `TheServerChecksModelIntegrityTest` asserts both halves through the launcher's own checker. A key that only a
+> metamodel's `EAnnotation` declares is still known to EMF clients alone; the server checks it once an `ADMIN` puts
+> it in the project's settings.
 
 ## Where the policy comes from
 

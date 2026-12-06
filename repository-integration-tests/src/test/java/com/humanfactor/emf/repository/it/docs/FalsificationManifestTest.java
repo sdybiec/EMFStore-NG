@@ -637,7 +637,26 @@ class FalsificationManifestTest {
                             + "tests fail, which is how the first of the two was found. A row earns its seconds "
                             + "when the failure is silent, and these are not. "
                             + "THREE ROWS OF SLACK, as the entry above argued for: 93 minutes admits 371 at "
-                            + "15.01 s, and the manifest is 368."));
+                            + "15.01 s, and the manifest is 368."),
+            new Budget(94, "2026-12-06",
+                    "reached at 374 rows, three over, by the reserved settings model "
+                            + "(docs/design/reserved-settings-model.md). WHAT THE MINUTE BUYS is three rows whose "
+                            + "failures are silent, each on a seam that several callers reach by different "
+                            + "routes, which is the case this file says a row is for. "
+                            + "settings-conflict-needs-a-person: the Merger is reached by every Java client, the "
+                            + "transpiled browser engine and the workbench; delete the rule and an automatic "
+                            + "KEEP_MINE quietly overwrites a colleague's committed policy, with a merge that "
+                            + "reports success. settings-commit-needs-admin: every transport commits through it; "
+                            + "delete it and a WRITE holder changes how every merge of the project resolves, and "
+                            + "nothing anywhere says so. settings-keys-checked-by-the-server: delete it and a "
+                            + "duplicate key across two commits is reported nowhere, which is what absence of a "
+                            + "check looks like from every side. "
+                            + "WHAT WAS NOT BOUGHT. Seventeen more injections were replayed red and left in the "
+                            + "ledger: the incoming-head rule, the detector overlay, project joins, the invariants, "
+                            + "the client's unapplied span, the EMF edge and the share offer. Each is either "
+                            + "loud when it breaks or asserted directly by a test over a subject nothing else "
+                            + "moves. ONE ROW OF SLACK: 94 minutes admits 375 at 15.01 s, and the manifest is "
+                            + "374."));
 
     /**
      * A full replay stays inside the budget.

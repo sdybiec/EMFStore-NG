@@ -3,7 +3,8 @@ drawn_from:
   docs/EMFStore-NG-Specification.md: c325a7d2fd8e5e22
   docs/design/the-conflict-inbox.md: 74721e800a2fdeee
   docs/design/sync-and-rebase.md: e85b3918a3700de1
-  docs/design/customizing-conflict-detection.md: 3d8a8849dbc59b44
+  docs/design/customizing-conflict-detection.md: 391e44fe5f8af8fe
+  docs/design/reserved-settings-model.md: 664d7339f1c778cd
 ---
 
 # Conflicts and merging
@@ -94,9 +95,31 @@ Or derive it from the metamodel: `EmfModelMapper.conflictPolicy(ePackage)` reads
 `isOrdered() == false` and keys from containment targets with an ID attribute. An `EAnnotation` with source
 `http://humanfactor.com/emf/conflict` overrides either.
 
-A duplicate key can also arrive across two *separate* commits, which no merge ever compares. The server has a check
-for that case, but a standard server does not run it yet: the check needs the policy, and the server has no metamodel
-to take it from.
+A duplicate key can also arrive across two *separate* commits, which no merge ever compares. The server checks for
+that too, for every key the project declares in its own settings, below. A key that only your metamodel declares is
+known to EMF clients alone, because the server holds no metamodel to read it from.
+
+## Settings that belong to the project
+
+Everything above can also be kept in the project itself: which side wins when nobody is asked, and rules for
+particular features, such as an order that does not matter, a key that must be unique, or a join. Then everyone who
+syncs the project resolves conflicts the same way, and a change to the settings is versioned like any other edit.
+
+<!-- source: repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/conflict/ProjectSettingsAcrossClientsTest.java#project-settings -->
+```java
+settings.setConflictPolicy("KEEP_THEIRS");
+settings.addRule("books", null, "isbn", null); // no two books may share an isbn
+```
+
+`settings` is a project's `settings()`. The edits are recorded and pushed like any others, and four rules govern them:
+
+- **Only a project admin can change them.** The server refuses the whole push from anyone else.
+- **They take effect once they are pushed.** Until then they are a local edit, and your own syncs still use the
+  settings everyone else has, so an unpushed change cannot decide how its own sync resolves.
+- **A conflict on the settings themselves is always put to a person.** No automatic policy settles one, so a
+  headless client's sync stops and leaves the workspace as it was.
+- **The project's settings beat your own.** Where they name a policy, it is the one every automatic resolution
+  uses. Your own choice still applies to projects that name none.
 
 !!! contributors "For contributors"
 
@@ -105,5 +128,6 @@ to take it from.
     [sync and the rebase loop](../../../docs/design/sync-and-rebase.md) and
     [customizing conflict detection](../../../docs/design/customizing-conflict-detection.md). They are in the source
     repository, which needs access, and the site's build fails when one of them changes until this page has been
-    checked against it again. A [proposal](../../../docs/design/reserved-settings-model.md) would keep a project's
-    conflict settings in the project itself, which would give the server the policy it lacks.
+    checked against it again. The project's own settings are described in
+    [the reserved settings model](../../../docs/design/reserved-settings-model.md), whose "As built" section says what
+    exists and where it departs from the design.

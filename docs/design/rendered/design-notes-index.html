@@ -311,7 +311,7 @@
         </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../customizing-conflict-detection.md">Customizing conflict detection</a></span><span class="src">customizing-conflict-detection.md</span></div>
-          <p>Adapting conflict detection to domain rules via a <code>FeatureConflictPolicy</code>: a relaxed order-insensitivity rule and a stricter keyed-uniqueness rule (enforced client-side; the server-side constraint is built but not installed), the metamodel-derived policy, and the unified sync wiring.</p>
+          <p>Adapting conflict detection to domain rules via a <code>FeatureConflictPolicy</code>: a relaxed order-insensitivity rule and a stricter keyed-uniqueness rule (enforced client-side, and server-side for the keys a project declares in its settings), the metamodel-derived policy, and the unified sync wiring.</p>
           <div class="links"><a href="customizing-conflict-detection.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/b314a262-278e-4284-b9bc-0db7d4b98b9f">live ↗</a></div>
         </div>
         <div class="note">
@@ -324,8 +324,8 @@
           <p>An opt-in, per-feature convergent-merge policy (CvRDT-on-selected-features) that resolves selected features by a semilattice join instead of flagging a conflict — the auto-resolution complement to the detection engines above.</p>
         </div>
         <div class="note">
-          <div class="top"><span class="name"><a href="../reserved-settings-model.md">The reserved settings model</a></span><span class="src">reserved-settings-model.md</span></div>
-          <p><strong>Not built.</strong> A project's conflict settings — its blanket policy, feature joins, and per-feature order and key rules — kept as ordinary elements in the project's own graph beside the structure model, so they are shared by every client, versioned with the content, editable only by an admin, never resolved by themselves, and readable by the EMF-free server, which today cannot enforce keyed uniqueness for want of a policy.</p>
+          <div class="top"><span class="name"><a href="../reserved-settings-model.md">The reserved settings model</a></span><span class="src">reserved-settings-model.md</span> <span class="v prop">partly built</span></div>
+          <p><strong>Partly built.</strong> A project's conflict settings — its blanket policy, feature joins, and per-feature order and key rules — kept as ordinary elements in the project's own graph beside the structure model, so every client uses the same ones and they version with the content. Built: the merge rules (the settings at the incoming head; a settings conflict goes to a person), admin-only writes and invariants checked at commit, the server's key check with keys from each project's settings, the EMF edge, and a Workbench offer to share an installation's settings. Not built: a Workbench editor for individual rules.</p>
         </div>
       </div>
     </section>

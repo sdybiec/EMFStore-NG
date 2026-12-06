@@ -43713,3 +43713,72 @@ vocabulary. The docs site built strict, and its injections were all refused.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 85 ledger entries ago.
+
+## 2026-12-06 — The reserved settings model, built
+
+Asked: "Build the reserved settings model". The note is
+[reserved-settings-model.md](reserved-settings-model.md), now **partly built**; its new "As built" section is the
+reference for what exists, where the build departs from the design, and what each of its nine verification steps
+showed. This entry is the record of how it got there.
+
+**Built in five slices, each committed with its tests before it was falsified.**
+- `e1003160`: the EMF-free core in `model.settings`, and the `Merger`'s rules. It computes the settings at the
+  incoming head on each merge, lays their order and key rules over its detector, and applies their joins. A
+  decision touching the settings is answered by a person or the merge aborts.
+- `8c6a65ad`: the server. `ADMIN` is needed for a commit touching the settings, the invariants are checked at
+  commit, keyed uniqueness reads keys from each project's settings, and conformance skips the `settings:` namespace.
+- `05870da0`: the client. `SettingsFacade` edits the settings, `committedSettings()` reads them at the newest head
+  seen, the committed policy beats the installation's, and `PolicyMerge` defers a settings conflict to a person.
+- `c456e50f`: the EMF edge. `settings.ecore` ships in a main jar, settings are written to `project.settings`,
+  `domainOnly` strips them, and the structured project routes them by namespace.
+- `ac7ed3d3`: the Workbench. The properties dialog shows what the project sets and offers an `ADMIN` to share.
+
+**Two tests were wrong, and falsification is what showed it.**
+- `theCheckRunsOnTheStateTheCommitWouldProduceNotOnTheCommitAlone` passed with the invariant check switched off.
+  Both concurrent rules had been built on a base with no settings root, so each tried to create it, and the
+  structural validator refused the second as a create of an existing element. The test was right about the outcome
+  and wrong about the reason. Fixed in `803b34a0`, which creates the root first and asserts the refusal's message.
+- The client round's first pass reported a `MergeSession` injection as caught by two tests that never touch
+  `MergeSession`. Each round had reinstalled only the module it injected, so the previous round's injected jar was
+  still in `~/.m2` for the other module. Three of that pass's five verdicts were contaminated. The re-run restores
+  both jars between rounds, and it showed that nothing tested the mark at all; `f7bbb80f` adds that test. The rule
+  for a falsification that installs is the one CLAUDE.md gives for `cp` reverts, one layer down: put back
+  everything the injection touched, the installed artefact included.
+
+**Falsified: 20 injections, all refused, each by a test written for it.**
+- Core (6): the person rule, the incoming-head computation, the detector overlay, the project's joins,
+  `askingAPerson`, and the join-with-key invariant.
+- Server (3): the `ADMIN` check, the commit-time invariants, and the installed key check.
+- Client (5): `PolicyMerge`'s deferral, the committed policy, the unapplied span, committed-versus-working-copy,
+  and `MergeSession`'s mark.
+- EMF edge (3) and share offer (3).
+
+Three are manifest rows, because each guards a failure that would be silent on a seam many callers reach:
+`settings-conflict-needs-a-person`, `settings-commit-needs-admin` and `settings-keys-checked-by-the-server`. All three
+replayed red, naming the injected defect. The ceiling moved from 93 to 94 minutes, with the argument in
+`FalsificationManifestTest`. The other seventeen are recorded here.
+
+**A row this work broke.** The `ADMIN` check went in between `guard(…, WRITE)` and `refuseWhileDraining()`, which
+were the anchor of `drain-gates-commit`. `8c6a65ad` was committed with the server suite green and without the docs
+pass, so the broken anchor surfaced only when the docs pass ran for this entry. The row is re-anchored on the two
+lines that still stand together and replayed red. That is the case the manifest's header describes, and its
+`--anchors` check, run before committing a change to a module, would have caught it in the same commit.
+
+**Documents.**
+- The note's status, the index entry and its card now read partly built.
+- [customizing-conflict-detection.md](customizing-conflict-detection.md) carries an update after the 2026-12-05
+  correction: the server net now runs for every key a project declares in its settings. Its rendered twin and index
+  line agree.
+- The docs site's *Conflicts and merging* page has a section on settings that belong to the project. Its example is
+  a `docs:start` section of `ProjectSettingsAcrossClientsTest`, so the site's build checks it against code that runs.
+
+**What this cannot say.**
+- Nothing here ran the browser client's TypeScript. The merge rules reach it through the transpiled `Merger`, and the
+  bundle transpiled, but no browser tier exercises a project that has settings.
+- The Workbench dialog was compiled and scanned and was not driven. No SWTBot test opens it, and no Workbench
+  editor exists for individual rules.
+- An older server accepts a settings change from any writer, and an older EMF client cannot open such a project in
+  an editor. The note says so; nothing enforces an upgrade order.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 86 ledger entries ago.
