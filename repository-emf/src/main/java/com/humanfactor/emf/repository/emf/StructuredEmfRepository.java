@@ -294,12 +294,22 @@ public final class StructuredEmfRepository {
                                       Clock clock) {
         VersionId from = controller.projectSpace().baseVersion();
         List<MergeAuditEvent.ConflictRecord> conflicts = new ArrayList<>();
-        InteractiveMergePolicy.MergeChoicePrompt recording = decision -> {
-            MergeChoice choice = resolver.choose(decision);
-            conflicts.add(new MergeAuditEvent.ConflictRecord(
-                    elementIds(decision.localOperations()), elementIds(decision.incomingOperations()),
-                    choice == null ? "ABORT" : choice.name()));
-            return choice;
+        // A class, not a lambda, so the wrapper says what the wrapped prompt says about who answers: a lambda would
+        // report that no person does, and the Merger would then refuse a person's answer to a settings conflict.
+        InteractiveMergePolicy.MergeChoicePrompt recording = new InteractiveMergePolicy.MergeChoicePrompt() {
+            @Override
+            public MergeChoice choose(Decision decision) {
+                MergeChoice choice = resolver.choose(decision);
+                conflicts.add(new MergeAuditEvent.ConflictRecord(
+                        elementIds(decision.localOperations()), elementIds(decision.incomingOperations()),
+                        choice == null ? "ABORT" : choice.name()));
+                return choice;
+            }
+
+            @Override
+            public boolean asksAPerson() {
+                return resolver.asksAPerson();
+            }
         };
         ConflictResolution resolution = resolve(controller, workspace, structurePkg, baseUri, current, recording);
 

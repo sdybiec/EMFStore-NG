@@ -221,6 +221,11 @@ public final class ControllerSyncGateway implements SyncGateway {
         return controller.update(new InteractiveMergePolicy(prompt));
     }
 
+    @Override
+    public java.util.Optional<com.humanfactor.emf.repository.model.settings.ProjectSettings> projectSettings() {
+        return controller.committedSettings();
+    }
+
     /** Versions crossed on the default branch between {@code base} and {@code head} (linear, oldest-first). */
     private int countVersionsBetween(VersionId base, VersionId head) {
         List<VersionSummary> history = this.history.history(projectId, Branch.DEFAULT);

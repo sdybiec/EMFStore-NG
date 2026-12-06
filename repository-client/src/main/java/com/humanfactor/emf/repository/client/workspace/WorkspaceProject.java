@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
+import com.humanfactor.emf.repository.client.workspace.settings.SettingsFacade;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeResult;
@@ -252,6 +253,14 @@ public final class WorkspaceProject {
     /** The directory (file-tree) facade over this space (spec §12). */
     public DirectoryFacade dir() {
         return sdk.dir(name);
+    }
+
+    /**
+     * The project's conflict settings — its blanket policy and per-feature rules, kept in the project itself
+     * (docs/design/reserved-settings-model.md). Edits are recorded like any other and need {@code ADMIN} to push.
+     */
+    public SettingsFacade settings() {
+        return new SettingsFacade(space());
     }
 
     @Override

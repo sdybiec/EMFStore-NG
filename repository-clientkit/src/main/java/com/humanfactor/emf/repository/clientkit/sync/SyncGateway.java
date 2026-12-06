@@ -102,6 +102,16 @@ public interface SyncGateway {
     }
 
     /**
+     * The project's conflict settings as committed at the newest head this gateway has seen, never including local
+     * pending edits (docs/design/reserved-settings-model.md): what decides which policy an automatic resolution uses.
+     * Empty when the project has none, and by default — a gateway with no controller behind it has no working copy to
+     * read them from, and reporting none makes a host fall back to its local policy exactly as before.
+     */
+    default java.util.Optional<com.humanfactor.emf.repository.model.settings.ProjectSettings> projectSettings() {
+        return java.util.Optional.empty();
+    }
+
+    /**
      * The current local-vs-incoming conflicts as a {@code ConflictInbox} a {@code MergeSession} resolves (M6). Built
      * from the project, the local pending operations, and the incoming span — call this after {@link #update()}
      * returns {@code CONFLICT}.

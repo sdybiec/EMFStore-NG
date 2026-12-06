@@ -80,15 +80,20 @@ public final class MergeSession {
      * The prompt the SDK {@code Merger} calls per decision (via {@link InteractiveMergePolicy}). Returns the
      * user's recorded choice for a decision, or {@code null} to abort — so applying an incomplete session leaves
      * the workspace untouched.
+     *
+     * <p>Marked {@linkplain InteractiveMergePolicy#askingAPerson as asking a person}, because every choice in a
+     * session is one a person made — a bulk shortcut included, since a person pressed it with the decisions in
+     * front of them. That mark is what lets the {@code Merger} accept this prompt's answer to a conflict on the
+     * project's own settings, which no rule may settle (docs/design/reserved-settings-model.md).
      */
     public InteractiveMergePolicy.MergeChoicePrompt prompt() {
-        return decision -> {
+        return InteractiveMergePolicy.askingAPerson(decision -> {
             for (MergeRow row : rows) {
                 if (row.decision().equals(decision)) {
                     return row.choice().orElse(null);
                 }
             }
             return null; // unknown decision → abort rather than guess
-        };
+        });
     }
 }

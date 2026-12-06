@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.clientkit.merge;
 
+import com.humanfactor.emf.repository.model.settings.Settings;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
@@ -113,6 +114,13 @@ public final class PolicyMerge {
 
         ConflictInbox inbox = gateway.conflicts();
         List<Decision> decisions = inbox.decisions();
+        if (decisions.stream().anyMatch(PolicyMerge::touchesSettings)) {
+            // A conflict on the project's own settings is never settled by a rule, this one included: it goes to a
+            // person, exactly as ASK does (docs/design/reserved-settings-model.md). The Merger refuses it too, for
+            // any automatic prompt; deferring here is what turns that refusal into the Merge Wizard rather than an
+            // aborted sync with nothing to show for it. Nothing is recorded, as for ASK.
+            return new Result(Outcome.DEFERRED, null, null);
+        }
 
         // Compose the join layer in front of the policy's fixed choice (ADR 0009 Tier A): a joinable register feature
         // converges by its semilattice join, and every other decision falls through to the policy's side. Both layers
@@ -131,6 +139,10 @@ public final class PolicyMerge {
 
         Outcome outcome = result.isConflict() ? Outcome.ABORTED : Outcome.RESOLVED;
         return new Result(outcome, result, event);
+    }
+
+    private static boolean touchesSettings(Decision decision) {
+        return Settings.touchesAny(decision.localOperations()) || Settings.touchesAny(decision.incomingOperations());
     }
 
     private static ConflictRecord record(Decision decision, MergeChoice choice) {

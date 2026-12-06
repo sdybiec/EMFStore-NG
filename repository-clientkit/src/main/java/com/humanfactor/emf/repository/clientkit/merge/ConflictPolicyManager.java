@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.clientkit.merge;
 
+import com.humanfactor.emf.repository.model.settings.ProjectSettings;
 import com.humanfactor.emf.repository.clientkit.host.KeyValueStore;
 import com.humanfactor.emf.repository.clientkit.host.Logger;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
@@ -176,8 +177,29 @@ public final class ConflictPolicyManager {
      * then opens the interactive merge UI. {@code fromVersion} is the base the sync started from, for the audit range.
      */
     public PolicyMerge.Result resolve(SyncGateway gateway, String projectId, String fromVersion) {
-        return new PolicyMerge(auditLog, featureJoins, joinMisfireListener)
-                .resolve(gateway, policyFor(projectId), fromVersion);
+        java.util.Optional<ProjectSettings> settings = gateway.projectSettings();
+        // A project with settings uses its own joins, which the Merger applies from the settings at the head being
+        // merged; this installation's workspace-wide joins are the fallback for a project without them, and laying
+        // both on one merge would let a local declaration decide a feature the project has said nothing about.
+        FeatureJoins joins = settings.isPresent() ? FeatureJoins.none() : featureJoins;
+        return new PolicyMerge(auditLog, joins, joinMisfireListener)
+                .resolve(gateway, effectivePolicy(projectId, settings), fromVersion);
+    }
+
+    /**
+     * The policy an automatic resolution of {@code projectId} uses (docs/design/reserved-settings-model.md, "Who
+     * reads them"), in order: the policy committed in the project's own settings; this installation's choice for
+     * the project or its default, kept for projects whose settings name no policy and for projects with none; and
+     * {@link ConflictPolicy#ASK}, which that default already is unless someone changed it.
+     *
+     * <p>So two people resolving the same project's conflicts resolve them the same way once its settings name a
+     * policy — the divergence the settings model exists to end — and a user who never shares settings sees no
+     * change. A committed policy this client does not know (a newer client's) is passed over rather than guessed at.
+     */
+    public ConflictPolicy effectivePolicy(String projectId, java.util.Optional<ProjectSettings> settings) {
+        return settings.flatMap(ProjectSettings::policy)
+                .map(name -> parse(name, null))
+                .orElseGet(() -> policyFor(projectId));
     }
 
     /** The mis-declared joins recorded so far (ADR 0009), for the Join Diagnostics view; aggregated per feature. */

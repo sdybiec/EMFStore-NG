@@ -11,6 +11,7 @@ import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.model.settings.ProjectSettings;
 import com.humanfactor.emf.repository.drift.ProjectDigest;
 import com.humanfactor.emf.repository.drift.DriftReport;
 import com.humanfactor.emf.repository.drift.HistoryChain;
@@ -44,6 +45,7 @@ import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -931,7 +933,7 @@ public final class SynchronizationController {
         List<AbstractOperation> raw = span.operations();
         List<AbstractOperation> pending = canonizedPending();
         if (!pending.isEmpty() && conflictDetection.hasConflict(Canonization.canonize(raw), pending)) {
-            return conflict(head); // hard conflicts → interactive merge (Phase 5)
+            return unapplied(base, raw, head); // hard conflicts → interactive merge (Phase 5)
         }
         if (!pending.isEmpty()) {
             return integrateUnderPending(raw, pending, base, span);
@@ -978,7 +980,7 @@ public final class SynchronizationController {
                     new AbortOnHardConflictPolicy(), null, null);
         });
         if (result.isAborted()) {
-            return conflict(head); // the merger graded a conflict the gate did not: nothing was touched
+            return unapplied(base, raw, head); // the merger graded a conflict the gate did not: nothing was touched
         }
         report(h -> h.updateApplied(raw.size()));
         rebaseOnto(head, result);
@@ -1113,7 +1115,7 @@ public final class SynchronizationController {
             return merger.merge(projectSpace.project(), pending, Canonization.canonize(raw), raw, policy, null, null);
         });
         if (result.isAborted()) {
-            return conflict(head); // workspace left untouched
+            return unapplied(base, raw, head); // workspace left untouched
         }
         // replacePending() here, not clearCommitted(): this is a rebase, replacing the pending log with its merged
         // re-expression rather than confirming a batch. The window that makes the difference on the commit path —
@@ -1160,6 +1162,9 @@ public final class SynchronizationController {
             applyListener.accept(raw); // as above: applied inside the merger, not through applyRaw
             return merger.merge(projectSpace.project(), pending, incoming, raw, policy, null, null);
         });
+        if (result.isAborted() && !upToDate) {
+            unapplied(base, raw, head); // the span was fetched and not applied: see committedSettings()
+        }
         // Rebase only when there was something to reconcile; ABORTED leaves the workspace untouched.
         if (result.isMerged() && !upToDate) {
             // A rebase, not a confirmed batch — see the note on the same pattern in update(policy) above.
@@ -1214,6 +1219,42 @@ public final class SynchronizationController {
      */
     private void rebaseOnto(VersionId head, MergeResult result) {
         projectSpace.rebaseTo(head, result.mergedPending());
+    }
+
+    /**
+     * The project's conflict settings as committed at the newest head this controller has seen — never including
+     * the local pending edits (design note {@code docs/design/reserved-settings-model.md}, "The merge rule for the
+     * settings themselves").
+     *
+     * <p>"The newest head seen" is the point of this method. After an update comes back {@code CONFLICT}, the
+     * workspace is still on its old base, but the head it failed to reach is the one a policy will be asked to merge
+     * in — so a host choosing which policy to apply ({@code ConflictPolicyManager}) must read that head's settings,
+     * not the base's. The span fetched and not applied is kept for exactly this, and forgotten once the base moves.
+     * Otherwise this is the base's settings: the working copy with its pending edits reversed out.
+     *
+     * <p>Runs on the model thread, because it reads the working copy. Cheap unless either side touches the
+     * settings; see {@link ProjectSettings#atIncomingHead}.
+     */
+    public Optional<ProjectSettings> committedSettings() {
+        return projectSpace.onModelThread(() -> {
+            UnappliedSpan seen = unapplied;
+            List<AbstractOperation> incoming = seen != null && seen.base().equals(projectSpace.baseVersion())
+                    ? seen.operations() : List.of();
+            return ProjectSettings.atIncomingHead(projectSpace.project(), projectSpace.pendingOperations(), incoming);
+        });
+    }
+
+    /** An incoming span this controller fetched against {@code base} and did not apply. */
+    private record UnappliedSpan(VersionId base, List<AbstractOperation> operations) {
+    }
+
+    /** The span fetched and not applied, kept for {@link #committedSettings()}; null when there is none. */
+    private volatile UnappliedSpan unapplied;
+
+    /** Remembers a span that was fetched and not applied, and reports the conflict that stopped it. */
+    private UpdateResult unapplied(VersionId base, List<AbstractOperation> raw, VersionId head) {
+        unapplied = new UnappliedSpan(base, raw);
+        return conflict(head);
     }
 
     /** Locked update + commit in one step (spec §7.3), aborting on any hard conflict (no merge policy). */
