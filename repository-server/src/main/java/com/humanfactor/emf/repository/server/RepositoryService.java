@@ -21,6 +21,8 @@ import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.drift.ProjectDigest;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.model.settings.Settings;
+import com.humanfactor.emf.repository.model.settings.SettingsInvariants;
 import com.humanfactor.emf.repository.event.NotificationTransport;
 import com.humanfactor.emf.repository.event.VersionEvent;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
@@ -843,6 +845,27 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                             if (posture == ConformancePosture.REJECT) {
                                 enforceConformance(
                                         schema.get(), resulting, cp, projectId, branchName, baseConformant);
+                            }
+                        }
+                        // The reserved settings model's invariants (docs/design/reserved-settings-model.md): refused
+                        // at commit, because a contradictory rule would change how merges resolve before anyone read
+                        // it, so a warning after the fact is too late. Asked from the operations alone, so a commit
+                        // that does not touch the settings -- every commit, until a project adopts them -- resolves
+                        // nothing for it. One that does needs the state it would produce; a governed commit already
+                        // computed it above, and otherwise it is computed here and handed to the prepare below, so
+                        // the state is never computed twice.
+                        if (Settings.touchesAny(cp.operations())) {
+                            if (resulting == null) {
+                                Project base = engine.resolve(projectId, expectedBase);
+                                cp.apply(base);
+                                resulting = base;
+                            }
+                            List<String> broken = SettingsInvariants.check(resulting);
+                            if (!broken.isEmpty()) {
+                                LOG.warn("commit rejected project={} branch={} reason=settings-invariants {}",
+                                        projectId, branchName, broken);
+                                throw new ValidationException(
+                                        "the commit would break the project's settings: " + broken);
                             }
                         }
                     }

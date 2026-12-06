@@ -112,6 +112,7 @@ import com.humanfactor.emf.repository.integrity.IntegrityChecker;
 import com.humanfactor.emf.repository.integrity.IntegrityViolation;
 import com.humanfactor.emf.repository.integrity.ReferentialIntegrityConstraint;
 import com.humanfactor.emf.repository.integrity.SiblingUniquenessConstraint;
+import com.humanfactor.emf.repository.integrity.KeyedUniquenessConstraint;
 import com.humanfactor.emf.repository.integrity.SingleContainerConstraint;
 import com.humanfactor.emf.repository.model.ContainmentPolicy;
 import com.humanfactor.emf.repository.transport.http.server.AdminHttpServer;
@@ -1945,14 +1946,23 @@ public final class ServerLauncher {
      * metric and the operator's on-demand result would look identical either way. Inert-and-announced is
      * checkable; absent-and-silent is the failure mode this whole service exists to end.
      *
-     * <p>The other two need no policy and always run: {@code referential-integrity} (a reference to an element
-     * that is not there) and {@code sibling-uniqueness} (two children of one parent claiming the same name).
+     * <p>Two need no policy and always run: {@code referential-integrity} (a reference to an element that is not
+     * there) and {@code sibling-uniqueness} (two children of one parent claiming the same name).
+     *
+     * <h2>The fifth takes its policy from the project itself</h2>
+     * {@code keyed-uniqueness} catches a duplicate key that arrived across two <em>separate</em> commits, which no
+     * merge ever compares. It needs a {@code FeatureConflictPolicy}, which used to come only from a metamodel, so
+     * it was built and never installed here. The keys now come from each project's reserved settings model, read
+     * from the very state being checked (docs/design/reserved-settings-model.md), so the check runs exactly where a
+     * project has declared a key and costs nothing where it has not. Unlike the two above it is not inert when
+     * unconfigured in a way an operator could mistake: a project without keys has nothing for it to check.
      */
     static IntegrityChecker softConflictChecker(List<String> containmentFeatures) {
         ContainmentPolicy containment = ContainmentPolicy.of(new java.util.LinkedHashSet<>(containmentFeatures));
         return new IntegrityChecker(new SiblingUniquenessConstraint(), new ReferentialIntegrityConstraint())
                 .add(new SingleContainerConstraint(containment))
-                .add(new ContainmentAcyclicConstraint(containment));
+                .add(new ContainmentAcyclicConstraint(containment))
+                .add(KeyedUniquenessConstraint.declaredBySettings());
     }
 
     /**

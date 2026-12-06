@@ -6,7 +6,11 @@ import com.humanfactor.emf.repository.integrity.IntegrityViolation;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.model.settings.SettingsEdits;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.CompositeOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.server.SoftConflictService;
 import com.humanfactor.emf.repository.server.VersioningEngine;
@@ -141,5 +145,44 @@ class TheServerChecksModelIntegrityTest {
         engine.commit("proj", new ChangePackage(List.of(owns(X, Y)), LOG), LOG); // legal on its own
 
         assertEquals(Map.of(), wired(engine, OWNS).checkProjectHeads("proj"));
+    }
+
+    /**
+     * Verification step 7 of the reserved settings model (docs/design/reserved-settings-model.md), both halves.
+     * A duplicate key that arrives across two <em>separate</em> commits has no operation pair for any merge to
+     * compare, so only a check over the head state sees it — and that check needs to know the key, which an
+     * EMF-free server can now read from the project's own settings.
+     */
+    @Test
+    void aKeyDeclaredInTheProjectsSettingsIsCheckedAcrossSeparateCommits() {
+        VersioningEngine withRule = seeded();
+        Project head = withRule.resolve("proj", withRule.requireBranch("proj", Branch.DEFAULT).head());
+        withRule.commit("proj", new ChangePackage(List.of(
+                SettingsEdits.addRule(head, "books", null, "isbn", null)), LOG), LOG);
+        withRule.commit("proj", new ChangePackage(List.of(addBook("b1", "978-X")), LOG), LOG); // today
+        withRule.commit("proj", new ChangePackage(List.of(addBook("b2", "978-X")), LOG), LOG); // tomorrow
+
+        List<IntegrityViolation> atHead = wired(withRule, List.of()).checkBranchHead("proj", Branch.DEFAULT);
+        assertTrue(atHead.stream().anyMatch(v -> v.constraint().equals("keyed-uniqueness")),
+                "the project declared books keyed by isbn, so the second 978-X is a duplicate: " + atHead);
+    }
+
+    /** The other half: the same two commits with no rule are not a duplicate of anything the project declared. */
+    @Test
+    void withoutTheRuleTheSameTwoCommitsAreNotFlagged() {
+        VersioningEngine noRule = seeded();
+        noRule.commit("proj", new ChangePackage(List.of(addBook("b1", "978-X")), LOG), LOG);
+        noRule.commit("proj", new ChangePackage(List.of(addBook("b2", "978-X")), LOG), LOG);
+
+        assertEquals(List.of(), wired(noRule, List.of()).checkBranchHead("proj", Branch.DEFAULT));
+    }
+
+    /** A book under x's {@code books}, created and linked in one composite as a client records it. */
+    private static AbstractOperation addBook(String id, String isbn) {
+        ModelElementId book = ModelElementId.fromString(id);
+        ModelElement element = ModelElement.create(book, "Book");
+        element.setAttribute("isbn", isbn);
+        return new CompositeOperation(List.of(new CreateDeleteOperation(element, false),
+                new MultiReferenceOperation(X, "books", true, 0, List.of(book))));
     }
 }

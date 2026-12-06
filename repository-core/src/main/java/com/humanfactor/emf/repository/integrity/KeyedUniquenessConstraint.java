@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.model.settings.ProjectSettings;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -32,6 +33,35 @@ public final class KeyedUniquenessConstraint implements IntegrityConstraint {
 
     public KeyedUniquenessConstraint(FeatureConflictPolicy policy) {
         this.policy = policy;
+    }
+
+    /**
+     * The constraint for a node with no metamodel: the keys come from each project's own reserved settings model,
+     * read from the very state being checked (design note {@code docs/design/reserved-settings-model.md}).
+     *
+     * <p>This is what lets an EMF-free server run this check at all. A {@link FeatureConflictPolicy} used to come
+     * only from {@code EmfModelMapper.conflictPolicy(ePackage)} or from code, and a server has neither, so the
+     * constraint was built and never installed. Read per check rather than once, because the keys are part of the
+     * project and change with it: a sweep of a branch head uses that head's rules. A project with no settings, or
+     * with settings that declare no key, gets an empty result without the walk, so it pays for no check that checks
+     * nothing.
+     */
+    public static IntegrityConstraint declaredBySettings() {
+        return new IntegrityConstraint() {
+            @Override
+            public String name() {
+                return "keyed-uniqueness";
+            }
+
+            @Override
+            public List<IntegrityViolation> check(Project project) {
+                return ProjectSettings.read(project)
+                        .filter(ProjectSettings::declaresKeys)
+                        .map(settings -> new KeyedUniquenessConstraint(
+                                settings.overlay(FeatureConflictPolicy.defaults())).check(project))
+                        .orElse(List.of());
+            }
+        };
     }
 
     @Override

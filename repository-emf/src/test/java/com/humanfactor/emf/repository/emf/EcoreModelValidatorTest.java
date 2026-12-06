@@ -150,6 +150,24 @@ class EcoreModelValidatorTest {
         assertEquals(List.of(), validator().validate(conformant()));
     }
 
+    /**
+     * A project's reserved settings model (docs/design/reserved-settings-model.md) is no domain metamodel's to
+     * describe: its {@code ProjectSettings} and {@code FeatureRule} types are in no domain schema, so validating
+     * them against one would flag every governed project that adopted settings, and under REJECT refuse its
+     * commits. The server checks them at commit against their own invariants instead. Both validation paths are
+     * asserted, because the incremental one decides what to skip separately.
+     */
+    @Test
+    void theProjectsSettingsAreNotValidatedAgainstTheDomainSchema() {
+        InMemoryProject p = (InMemoryProject) conformant();
+        AbstractOperation rule = com.humanfactor.emf.repository.model.settings.SettingsEdits
+                .addRule(p, "books", null, "isbn", null);
+        rule.apply(p);
+
+        assertEquals(List.of(), validator().validate(p));
+        assertEquals(List.of(), validator().validate(p, new ChangePackage(List.of(rule), LOG)));
+    }
+
     // ---- what it reports ------------------------------------------------------------------------------------
 
     @Test

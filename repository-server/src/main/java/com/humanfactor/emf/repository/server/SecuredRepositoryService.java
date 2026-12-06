@@ -16,6 +16,7 @@ import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.settings.Settings;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
@@ -850,6 +851,15 @@ public final class SecuredRepositoryService {
                           ChangePackage cp, LogMessage log, CommitToken token, VersionId mergedFrom,
                           String declaredMetamodelId) {
         Session session = guard(sid, projectId, Action.WRITE);
+        if (Settings.touchesAny(cp.operations())) {
+            // The project's settings decide how every merge of it resolves, so changing them is ADMIN's alone
+            // (docs/design/reserved-settings-model.md, "Who may change them"). The whole commit is refused, as
+            // ADR 0002's Phase B specifies for a model-scoped refusal, so the atomic commit and its idempotency
+            // token keep their meaning. Asked of the operations alone -- no state is resolved -- so a commit that
+            // does not touch the settings pays one walk of its own operations for it. This is ADR 0002's Phase A
+            // resolver specialised to one subtree; when 0002 lands it becomes one instance of it.
+            authorization.authorize(session, projectId, Action.ADMINISTER);
+        }
         refuseWhileDraining();
         String user = session.username();
         int operations = cp.size();

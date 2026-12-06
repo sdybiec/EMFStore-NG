@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.model.settings.Settings;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
@@ -100,7 +101,7 @@ public final class SchemaModelValidator implements ConformanceSchemaSource {
         List<Violation> out = new ArrayList<>();
         Set<ModelElementId> reserved = reservedStructure(project);
         for (ModelElementId id : project.elementIds()) {
-            if (reserved.contains(id)) {
+            if (reserved.contains(id) || Settings.isSettingsId(id)) {
                 continue;
             }
             ModelElement element = project.elementForReading(id);
@@ -220,9 +221,15 @@ public final class SchemaModelValidator implements ConformanceSchemaSource {
         return reserved;
     }
 
-    /** Whether one id is reserved structure — the per-element form, for the incremental path's small closure. */
+    /**
+     * Whether one id is reserved — the per-element form, for the incremental path's small closure. The settings
+     * subtree is reserved by its {@code settings:} namespace rather than a container walk: it is no domain
+     * metamodel's to describe, and the server checks it at commit against its own invariants
+     * ({@code SettingsInvariants}; docs/design/reserved-settings-model.md).
+     */
     private boolean isReserved(Project project, ModelElementId id) {
-        return structureRoot != null && project.contains(structureRoot) && reachesStructureRoot(project, id);
+        return Settings.isSettingsId(id)
+                || structureRoot != null && project.contains(structureRoot) && reachesStructureRoot(project, id);
     }
 
     private boolean reachesStructureRoot(Project project, ModelElementId id) {
