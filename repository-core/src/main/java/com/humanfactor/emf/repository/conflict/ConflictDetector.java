@@ -70,6 +70,23 @@ public final class ConflictDetector {
         return config;
     }
 
+    /**
+     * This detector with {@code overlay} applied to the per-feature policy it grades under — and to its reservation
+     * index's policy, when it is {@link #reservationBacked}, so candidate finding and grading stay in step.
+     *
+     * <p>Only a {@link FineGrainedConflictStrategy} has a per-feature policy. Any other strategy is returned as it
+     * is, and that is the safe direction: the one that ships besides it, {@link AlwaysTrueConflictStrategy}, already
+     * conflicts on everything, which no rule could raise and no relaxation should lower.
+     */
+    public ConflictDetector withFeaturePolicy(java.util.function.UnaryOperator<FeatureConflictPolicy> overlay) {
+        if (!(config.strategy() instanceof FineGrainedConflictStrategy fineGrained)) {
+            return this;
+        }
+        FineGrainedConflictStrategy overlaid = fineGrained.withPolicy(overlay.apply(fineGrained.policy()));
+        return new ConflictDetector(new ConflictDetectionConfig(overlaid),
+                candidatePolicy == null ? null : overlay.apply(candidatePolicy));
+    }
+
     public Severity conflicts(AbstractOperation a, AbstractOperation b) {
         return config.strategy().conflicts(a, b);
     }

@@ -26,4 +26,16 @@ public interface HeadlessMergePolicy {
     default MergeResolution resolve(Decision decision) {
         return MergeResolution.of(decide(decision));
     }
+
+    /**
+     * Whether a person answers this policy's decisions. {@code false} for every rule-based policy, which is the
+     * default; an {@link InteractiveMergePolicy} answers for its prompt.
+     *
+     * <p>The {@link Merger} reads it for one rule only: a decision touching a project's settings is never settled
+     * by a rule, so it is put to a person or the merge aborts with the workspace untouched (design note
+     * {@code docs/design/reserved-settings-model.md}, "The merge rule for the settings themselves").
+     */
+    default boolean asksAPerson() {
+        return false;
+    }
 }

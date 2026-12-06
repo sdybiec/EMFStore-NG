@@ -10,6 +10,8 @@ import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.model.settings.ProjectSettings;
+import com.humanfactor.emf.repository.model.settings.Settings;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
@@ -29,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -52,6 +55,16 @@ import java.util.Set;
  * All three keep the merged pending a <b>server-valid, dangling-free</b> change package, so the rebased commit is
  * accepted and every replica converges to the same referentially-consistent state — without them the commit
  * validator refuses the whole batch and strands every other edit in it.
+ *
+ * <p><b>A project's settings.</b> When the project carries a reserved settings model (design note
+ * {@code docs/design/reserved-settings-model.md}), each merge reads it as committed at the incoming head, never from
+ * the local pending edits. Its order and key rules are laid over this merger's detector for that merge, its joins
+ * settle the value conflicts they name ahead of the caller's policy, and a decision that touches the settings
+ * themselves is settled by none of that: a person answers it ({@link HeadlessMergePolicy#asksAPerson}) or the merge
+ * aborts. The rules are keyed by feature name, as every per-feature policy here is, so a rule naming one of the
+ * settings model's own features ({@code rules}, say) governs detection on that feature too; joins cannot reach a
+ * settings decision, and the only detection rules that could are an order relaxation on a list whose order means
+ * nothing and a key, which only raises. A project without settings merges exactly as before.
  *
  * <p>On abort the workspace is left untouched.
  */
@@ -98,6 +111,16 @@ public final class Merger {
     public MergeResult merge(Project workspace, List<AbstractOperation> local,
                              List<AbstractOperation> incoming, List<AbstractOperation> incomingApply,
                              HeadlessMergePolicy policy, Instant localCommitTime, Instant incomingCommitTime) {
+        // The project's settings, as committed at the head being merged in -- never the local pending edits, so an
+        // unpushed loosening cannot decide how its own sync resolves. A plain read when neither side touches them.
+        Optional<ProjectSettings> settings = ProjectSettings.atIncomingHead(workspace, local, incomingApply);
+        ConflictDetector detector = settings.filter(ProjectSettings::declaresDetectionRules)
+                .map(s -> this.detector.withFeaturePolicy(s::overlay))
+                .orElse(this.detector);
+        HeadlessMergePolicy domainPolicy = settings.map(ProjectSettings::joinKinds).filter(j -> !j.isEmpty())
+                .<HeadlessMergePolicy>map(j -> new JoinMergePolicy(featureJoins(j), policy))
+                .orElse(policy);
+
         ConflictResult conflicts = detector.detect(incoming, local);
         List<Decision> decisions = buildDecisions(conflicts, local, localCommitTime, incomingCommitTime);
 
@@ -106,7 +129,18 @@ public final class Merger {
         List<AbstractOperation> synthesized = new ArrayList<>();
         try {
             for (Decision decision : decisions) {
-                MergeResolution resolution = policy.resolve(decision);
+                MergeResolution resolution;
+                if (touchesSettings(decision)) {
+                    // A project's settings never decide how a merge of the settings resolves: no rule settles one of
+                    // these, the caller's included, and the project's own joins do not apply to it. A person answers,
+                    // or the merge aborts here, in phase 1, with the workspace untouched.
+                    if (!policy.asksAPerson()) {
+                        return MergeResult.aborted(decisions);
+                    }
+                    resolution = policy.resolve(decision);
+                } else {
+                    resolution = domainPolicy.resolve(decision);
+                }
                 if (resolution.choice() == MergeChoice.ACCEPT_INCOMING) {
                     rejected.addAll(decision.localOperations());
                 }
@@ -115,7 +149,7 @@ public final class Merger {
         } catch (MergeAbortedException aborted) {
             return MergeResult.aborted(decisions);
         }
-        closeRejectionUnderRequires(rejected, local);
+        closeRejectionUnderRequires(detector, rejected, local);
 
         List<AbstractOperation> kept = new ArrayList<>();
         for (AbstractOperation op : local) {
@@ -482,7 +516,8 @@ public final class Merger {
     }
 
     /** A rejected operation drags with it any local operation that requires it (spec §8.4). */
-    private void closeRejectionUnderRequires(Set<AbstractOperation> rejected, List<AbstractOperation> local) {
+    private static void closeRejectionUnderRequires(ConflictDetector detector, Set<AbstractOperation> rejected,
+                                                    List<AbstractOperation> local) {
         boolean changed = true;
         while (changed) {
             changed = false;
@@ -499,6 +534,36 @@ public final class Merger {
                 }
             }
         }
+    }
+
+    /** Whether any operation on either side of {@code decision} touches the settings subtree. */
+    private static boolean touchesSettings(Decision decision) {
+        return Settings.touchesAny(decision.localOperations()) || Settings.touchesAny(decision.incomingOperations());
+    }
+
+    /**
+     * The project's declared joins as a {@link FeatureJoins}. The four kinds are the client kit's
+     * {@code RegisterJoin} values one for one, with the same semantics: the kit is not on the core's classpath, so
+     * they are restated here from the core's own {@link JoinSemilattices}, and {@code RegisterJoinTest} and this
+     * class's tests pin both to the same behaviour.
+     */
+    private static FeatureJoins featureJoins(Map<String, String> kinds) {
+        FeatureJoins.Builder builder = FeatureJoins.builder();
+        kinds.forEach((feature, kind) -> {
+            switch (kind) {
+                case "MAX" -> builder.join(feature, (Object a, Object b) -> compare(a, b) >= 0 ? a : b);
+                case "MIN" -> builder.join(feature, (Object a, Object b) -> compare(a, b) <= 0 ? a : b);
+                case "OR" -> builder.join(feature, JoinSemilattices.booleanOr());
+                case "AND" -> builder.join(feature, JoinSemilattices.booleanAnd());
+                default -> { } // an unknown kind is refused at commit; a reader skips it
+            }
+        });
+        return builder.build();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static int compare(Object a, Object b) {
+        return ((Comparable<Object>) a).compareTo(b); // a MAX/MIN declarer asserts comparable values, as RegisterJoin
     }
 
     private static Set<AbstractOperation> identitySet() {

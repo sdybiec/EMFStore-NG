@@ -76,6 +76,20 @@ public final class FineGrainedConflictStrategy implements ConflictDetectionStrat
         this.singleValuedOpposites = singleValuedOpposites;
     }
 
+    /** The per-feature policy this strategy grades under. */
+    public FeatureConflictPolicy policy() {
+        return policy;
+    }
+
+    /**
+     * This strategy under a different per-feature policy, keeping its opposite overlay. How a project's settings
+     * rules reach detection for one merge (design note {@code docs/design/reserved-settings-model.md}): the
+     * {@code Merger} lays them over whatever policy it was built with, for that merge only.
+     */
+    public FineGrainedConflictStrategy withPolicy(FeatureConflictPolicy replacement) {
+        return new FineGrainedConflictStrategy(replacement, singleValuedOpposites);
+    }
+
     @Override
     public Severity conflicts(AbstractOperation a, AbstractOperation b) {
         // The structural verdict, then the keyed-uniqueness and opposite overlays folded in by max: an overlay
