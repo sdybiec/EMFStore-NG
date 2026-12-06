@@ -86,4 +86,17 @@ class MergeSessionTest {
         InteractiveMergePolicy policy = new InteractiveMergePolicy(session.prompt());
         assertThrows(MergeAbortedException.class, () -> policy.decide(d1));
     }
+
+    /**
+     * A session's prompt is a person's answers, and says so. The Merger accepts an answer to a conflict on the
+     * project's own settings only from a prompt that does (docs/design/reserved-settings-model.md), so a session
+     * whose prompt lost the mark would leave a Merge Wizard unable to settle the one kind of conflict that must go
+     * to a person.
+     */
+    @Test
+    void theSessionsPromptSaysAPersonAnswersIt() {
+        MergeSession session = new MergeSession(inbox(List.of()));
+        assertTrue(session.prompt().asksAPerson());
+        assertTrue(new InteractiveMergePolicy(session.prompt()).asksAPerson());
+    }
 }
