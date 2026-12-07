@@ -191,10 +191,11 @@ not `verify`.**
 ## Running the checks
 
 CI is **6 gate workflows** (`release.yml` is a seventh file and is not a gate), and the number of checks in them
-is whatever `--list` says — **57 at the commit that added the docs site's build to `supply-chain`**, from 56 at the
+is whatever `--list` says — **58 at the commit that added the project-settings browser tier to `browser-e2e`**, from 57 at the commit that added
+the docs site's build to `supply-chain`, from 56 at the
 commit that gave `repository-rcp/emf-codegen` its own job in `rcp-resolve`, from 55 at the commit that made live models the default and added their off-switch run to it, from 54 at the commit that added `DisplayThreadTransportCallsTest` to it, from 53, from 52 at
 `6a5c2490`, from 51, from 50 for most of this branch's life. Do not maintain a
-list of them by hand; it was wrong in both directions when it was hand-maintained. Treat the 57 as a dated
+list of them by hand; it was wrong in both directions when it was hand-maintained. Treat the 58 as a dated
 observation and `--list` as the authority, for the same reason the torture totals below are dated: this
 paragraph said 50 while the tree held 51, because a tier was added (`run-parity-conformance.mjs`, in `8d9fe69`)
 and the sentence warning against hand-maintained lists was itself a hand-maintained count. **It then did it
@@ -210,7 +211,9 @@ default, because a switch nothing runs stops working. The 56th is the codegen mo
 module that is in no reactor: standalone by design, so until then its guards on the Vellum templates ran only by hand.
 The 57th is `docs-site/build.py`, the docs site built strict and then built again with each fault its guards exist
 for injected, in a job of its own in `supply-chain` rather than a seventh workflow. It needs PyPI on its first run,
-for the MkDocs it provisions under `~/.cache/vellum`, and nothing after. Both halves moved. The
+for the MkDocs it provisions under `~/.cache/vellum`, and nothing after. Both halves moved. The 58th is
+`run-project-settings.mjs`, the reserved settings model in a real browser against the live server, a step in
+`browser-e2e` beside the live loop it is shaped like. Both halves moved again. The
 anchor is a commit reference rather than a hash because the count changes *in* the commit that adds a
 tier, so a hash written here would always name the state before the change it describes. The workflow count is the stable half
 — a new *workflow* is a change to what the gate is, a new check inside one is Tuesday.

@@ -43804,3 +43804,64 @@ skipped, 0 failures once both were fixed. That is the run to make after a change
 asking 57 checks.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 87 ledger entries ago.
+
+## 2026-12-07 — The settings model in a real browser, and its Workbench dialog driven
+
+Asked: "Test the conflict policy in a browser against a project that has settings" and "Build test(s) to drive the
+new dialog". Two things the previous entry said nothing had exercised.
+
+**The browser tier** (`5b2c1acd`).
+- `vellum-client-web/e2e/run-project-settings.mjs` runs the transpiled engine in a real Web Worker over OPFS and
+  IndexedDB against the live server, in six projects so no scenario disturbs another. It holds to 18 checks, and it
+  is the 58th check, a step in `browser-e2e`.
+- In force over the browser's own policy: a committed join (MAX keeps 9 against `PreferLocal`'s 5) and a committed
+  key (two books with one isbn abort the update). A browser's unpushed settings edit is not in force for its own
+  sync.
+- The server, over the browser's wire client: it refuses a writer's settings push and a writer's mixed push whole
+  (`ForbiddenError`, head unmoved), takes the writer's domain push, and refuses an admin's duplicate rule
+  (`ValidationError`).
+- A control project without settings settles the same conflicts as it always did.
+- **What it found:** a browser user can do nothing about a conflict on the settings but revert. The browser answers
+  conflicts with one named rule and never as a person, so `update`, `resolve` and `commitWithRebase` all abort, and
+  `revert` discards every pending edit, not only the settings one. The design's rule holds, and the gap it leaves is
+  recorded in the note's "As built" as the open question it is: a browser resolve a UI marks as a person's answer
+  is a decision about what that mark may claim, so it is not built here.
+
+**Falsified through the artefacts the browser runs, not the source.**
+- The person rule off, with the engine bundle and the server dist both rebuilt: the seven settings-conflict checks
+  failed and nothing else did.
+- The `ADMIN` check off, with the server dist rebuilt: the two writer checks failed.
+- **The first attempt at the bundle injection proved nothing, and an exit code would have called it a catch.**
+  Editing `Merger.java` ages the server dist as well as the bundle, so the harness's freshness guard refused the run
+  before a browser opened: exit 1, no check lines. The script had rebuilt only the bundle. It is the inject-and-revert
+  trap CLAUDE.md records for `cp`, met from the other side: the injection, not the revert, aged a second artefact. A
+  red that names no check is not a falsification. Both artefacts were rebuilt on both sides of the re-run, and
+  `staleArtifacts([])` printed `[]` afterwards.
+
+**The dialog test** (`11077bb5`).
+- `TheProjectPropertiesDialogShowsTheProjectsSettingsTest` opens the dialog in the real product without blocking and
+  drives it with SWTBot. An admin's share records exactly one pending settings change after a confirmation that names
+  it. A cancelled confirmation records nothing. A writer sees the project's policy and rule count, the installation's
+  choice disabled, and no offer. With no working copy, the dialog says where the settings are. 4 tests.
+- Falsified twice through full workbench builds. With the combo left enabled, the writer test failed. With the
+  share recording nothing, the admin test failed, saying "expected 1 but was 0".
+- **Running one workbench test class is a whole-reactor build.** `-pl com.vellum.workbench.tests -am` cannot resolve
+  the target-platform definition or the product the UI harness launches, because neither is a Maven dependency of the
+  test bundle. The whole `repository-rcp` reactor with `-Dtest=` works, and the other test bundles run nothing.
+  Before that, the jar guard in `workbench-sdk-jars` refused a stale `repository-core` jar, also left by the bundle
+  injection; `mvn install -DskipTests` was its remedy, as CLAUDE.md says.
+
+**Bookkeeping the new tier owed.**
+- The check count is 57 → 58 in CLAUDE.md, both halves.
+- The tier has a row in the verification map, and the live-browser total moved from 281 + 77 = 358 to
+  299 + 77 = 376. `BrowserTierCountsTest` refused until it did.
+- That total is the anchor of the manifest row `browser-total-is-what-ci-runs`, so it was re-anchored on the new
+  sum and replayed red.
+
+**What this cannot say.**
+- The browser tier drives the engine, not an example SPA. No SPA has a settings screen, and none was built.
+- The dialog test builds the dialog directly. `ProjectPropertiesHandler`'s lookup of an already-open working copy is
+  exercised by nothing but the sweep's existing workbench tests, which do not open the dialog.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 88 ledger entries ago.

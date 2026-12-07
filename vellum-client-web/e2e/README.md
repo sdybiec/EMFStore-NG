@@ -14,7 +14,8 @@ All the runners share the {@link ./harness.mjs} scaffolding (build assets → la
 Chromium), in three families:
 
 - **Engine-direct** — drive the transpiled `WorkspaceHost`/facade straight: `run-live-loop.mjs` (the single-actor
-  exercise, below), `run-wb.mjs` (**Tier WB** — multi-actor over OPFS/IndexedDB/workers, see
+  exercise, below), `run-project-settings.mjs` (a project's reserved settings model, docs/design/reserved-settings-model.md:
+  a settings conflict left to nobody but a revert, committed rules in force, the server's two settings rules), `run-wb.mjs` (**Tier WB** — multi-actor over OPFS/IndexedDB/workers, see
   [Tier WB](#tier-wb--multi-actor-real-browser-torture)), and `run-wc.mjs` (**Tier WC** — separate Chromium processes).
 - **Example SPA (through its UI)** — `run-spa-live.mjs` (proxy) and `run-spa-server-ui.mjs` (server-serves-UI), plus the
   multi-client `run-spa-two-client.mjs` (live auto-update), `run-spa-conflict.mjs` (same-attribute conflict), and
@@ -77,6 +78,7 @@ npm run test:wb:soak        # + the N-user soak (WB_SOAK_USERS=4, WB_SOAK_ROUNDS
 npm run test:wc             # Tier WC (2 separate Chromium processes) → "Tier-WC multi-browser torture: 22/22 checks pass ✓"
 npm run test:wc:soak        # + WC_USERS browser processes (default 3) → 22/22
 npm run test:tags           # tag write path against a live server → "7/7 checks pass ✓"
+npm run test:project-settings  # a project's reserved settings model, live → "18/18 checks pass ✓"
 npm run test:endpoint-contract  # the sync-endpoint TCK against live RepositoryEndpoint → "33/33 ✓"
 npm run test:gateway-contract   # the gateway TCK (catalog / ACL / history) against a live server → "27/27 ✓"
 npm run test:blob-contract      # the blob-transport TCK (attachments) against a live server → "9/9 ✓"

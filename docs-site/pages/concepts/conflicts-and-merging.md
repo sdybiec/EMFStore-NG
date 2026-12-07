@@ -4,7 +4,7 @@ drawn_from:
   docs/design/the-conflict-inbox.md: 74721e800a2fdeee
   docs/design/sync-and-rebase.md: e85b3918a3700de1
   docs/design/customizing-conflict-detection.md: 391e44fe5f8af8fe
-  docs/design/reserved-settings-model.md: 664d7339f1c778cd
+  docs/design/reserved-settings-model.md: b189fa743f48bfce
 ---
 
 # Conflicts and merging
@@ -117,7 +117,9 @@ settings.addRule("books", null, "isbn", null); // no two books may share an isbn
 - **They take effect once they are pushed.** Until then they are a local edit, and your own syncs still use the
   settings everyone else has, so an unpushed change cannot decide how its own sync resolves.
 - **A conflict on the settings themselves is always put to a person.** No automatic policy settles one, so a
-  headless client's sync stops and leaves the workspace as it was.
+  headless client's sync stops and leaves the workspace as it was. The browser client answers conflicts with one
+  rule for the whole merge and never as a person, so there the way out is to revert, which discards every pending
+  edit, and update again.
 - **The project's settings beat your own.** Where they name a policy, it is the one every automatic resolution
   uses. Your own choice still applies to projects that name none.
 

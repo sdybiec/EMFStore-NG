@@ -86,7 +86,7 @@ cost more or checked less; none changes what the design asks for.
 | 1. The metamodel loads; every edit applies and reverses | Holds. The shipped `.ecore` matches the core vocabulary literal for literal, and settings survive EMF after each edit | `ProjectSettingsTest`, `ReservedSettingsSpikeTest` |
 | 2. The commit-time check refuses each broken invariant | Holds, including a duplicate that only exists once a concurrent commit lands first | `ProjectSettingsCommitRulesTest` |
 | 3. Rules for different features merge cleanly | Holds | `MergerHonoursProjectSettingsTest` |
-| 4. A settings conflict is answered by a person even under `KEEP_MINE`; headless, the sync aborts | Holds, at the `Merger` and at the Workbench's resolution seam | `MergerHonoursProjectSettingsTest`, `ProjectSettingsAcrossClientsTest` |
+| 4. A settings conflict is answered by a person even under `KEEP_MINE`; headless, the sync aborts | Holds, at the `Merger`, at the Workbench's resolution seam, and in a real browser, where revert is the only way out | `MergerHonoursProjectSettingsTest`, `ProjectSettingsAcrossClientsTest`, `run-project-settings.mjs` |
 | 5. A local, unpushed change does not decide its own sync | Holds, for detection rules and for the blanket policy | both of the above |
 | 6. A `WRITE`-only commit touching the settings is refused whole | Holds, including an edit of a rule's id from outside the settings' own features | `ProjectSettingsCommitRulesTest` |
 | 7. The server flags a duplicate key across two commits, and only with the rule | Holds, both halves, through the launcher's own checker | `TheServerChecksModelIntegrityTest` |
@@ -98,7 +98,24 @@ its models in an EMF editor until it is updated. An older *server* accepts a set
 does not check the invariants. Adopting settings is therefore a decision to update the server first and the clients
 before anyone opens the project in an editor.
 
-**What is still open.** The three questions at the end of this note. On the third, the overlay reaches a
+**In a browser (2026-12-07).** `vellum-client-web/e2e/run-project-settings.mjs` runs the transpiled engine in
+Chromium against the live server, on projects that carry settings, and holds to 18 checks. The committed join, key
+and policy are in force over the browser's own policy and over its unpushed settings edits, and the server refuses a
+writer's settings push whole and an admin's contradictory rule. It also established what a browser user can do about
+a conflict on the settings: **nothing but revert.** A browser answers conflicts with one named rule for the whole
+merge (`PreferLocal`, `PreferIncoming`, `AbortOnHardConflict`), never as a person, so `update`, `resolve` and
+`commitWithRebase` all abort on one, the inbox shows it, and the workspace is left exactly as it was. `revert` is the
+way out, and it discards every pending edit, not only the settings one. That is the design's rule holding, and it
+is also a usability gap: a browser has no way to say "a person chose this", which a desktop merge UI's prompt can.
+The fix would be a browser resolve that a UI marks as answered by a person, the counterpart of
+`InteractiveMergePolicy.askingAPerson`; it is not built, because what such a mark may claim is a decision for the
+project, not a test.
+
+**The Workbench dialog is driven.** `TheProjectPropertiesDialogShowsTheProjectsSettingsTest` opens it in the real
+product and drives it with SWTBot: the share, its confirmation and what it records, a cancelled confirmation, a
+writer's read-only view, and no working copy.
+
+**What is still open.** The browser's person-answered resolve, above. The three questions at the end of this note. On the third, the overlay reaches a
 reservation-backed detector and raises the same key conflict there; that is not the bit-identity the question asks
 about, and it is not asserted.
 
