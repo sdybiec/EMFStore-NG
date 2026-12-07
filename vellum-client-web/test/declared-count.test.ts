@@ -39,7 +39,13 @@ describe("declared-count", () => {
   it("does not adopt the parity row's trailing check count", () => {
     // `32 merge-parity fixtures ×4 + 18 checks` contains "18 checks", and a parser that scanned the cell rather
     // than anchoring at its start would publish 18 for a tier ParityCorpusCountTest already owns.
-    expect([...counts.values()].some((v) => v.count === 18)).toBe(false);
+    //
+    // This used to assert that NO row counts 18, which was a proxy for the claim and stopped being true of the tree
+    // the day a real tier did: run-project-settings.mjs runs 18 checks. Stated as what it means instead — no parity
+    // row is adopted at all, and the one 18 there is belongs to the tier whose row says so. An unanchored parser
+    // still fails it, by adding a parity entry.
+    expect([...counts.keys()].filter((k) => k.includes("parity"))).toEqual([]);
+    expect([...counts.entries()].filter(([, v]) => v.count === 18).map(([k]) => k)).toEqual(["run-project-settings.mjs"]);
   });
 
   it("rejects a table that answers the same question twice", () => {

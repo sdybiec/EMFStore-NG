@@ -43865,3 +43865,21 @@ new dialog". Two things the previous entry said nothing had exercised.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 88 ledger entries ago.
+
+## 2026-12-07 — The 58-check sweep failed on a test whose proxy the new tier made false
+
+The sweep of `a2ca23f2` ran 58 checks and failed one: `vellum-client-web: test`. The new tier passed, 18 of 18, and
+that number was the cause. `declared-count.test.ts` checks that the parser does not adopt the parity row's trailing
+"18 checks". It said so by asserting that no row anywhere counts 18, a proxy that held until a real tier ran
+exactly 18 checks.
+
+**The claim is unchanged; its statement is now the claim itself.** No parity row is adopted at all, and the only
+row counting 18 is `run-project-settings.mjs`. An unanchored parser injected into `declared-count.mjs` is still
+refused, by the first half, which finds a parity entry. The client suite: 567 tests pass.
+
+**What it says about the earlier pre-flight.** The integration module was run in full before this sweep, as the
+last entry resolved to. This failure was in a different suite, the client's vitest, which reads the same
+verification map. A change to a shared document has readers in more than one runner, and only the sweep runs them
+all.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 89 ledger entries ago.
