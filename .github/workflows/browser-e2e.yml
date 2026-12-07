@@ -190,6 +190,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm --prefix vellum-client-web/e2e run test:tags
 
+      - name: 'Live: project settings in a real browser'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:project-settings
+
       - name: 'Adapters: Svelte + Vue bindings, offline edit → commit'
         if: ${{ !cancelled() }}
         run: npm --prefix vellum-client-web/e2e run test:adapters

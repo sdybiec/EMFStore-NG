@@ -331,6 +331,7 @@ than of somebody's memory of one.
 | Realtime contract | `e2e/run-realtime-contract.mjs` | 11 checks | **5 s** |
 | Live-server engine loop | `e2e/run-live-loop.mjs` | 19 checks | — |
 | Tag write path | `e2e/run-tags.mjs` | 7 checks | — |
+| Project settings in a real browser | `e2e/run-project-settings.mjs` | 18 checks | — |
 | CORS exposure in a real browser | `e2e/run-cors-exposure.mjs` | 15 checks | — |
 | Svelte/Vue/React bindings offline | `e2e/run-adapters-live.mjs` | 27 checks | — |
 | Svelte/Vue bindings online | `e2e/run-adapters-online.mjs` | 6 checks | — |
