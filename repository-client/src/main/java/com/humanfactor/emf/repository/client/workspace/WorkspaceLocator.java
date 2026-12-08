@@ -69,7 +69,7 @@ public final class WorkspaceLocator {
 
     /** Refresh the base-state snapshot (spec §5.2); the header/pending.log are maintained by ProjectSpace. */
     public void snapshot(ProjectSpaceHandle handle, ProjectSpace projectSpace) {
-        store.writeSnapshot(handle.stateKey(), baseStateOf(projectSpace));
+        store.writeSnapshot(handle.stateKey(), baseStateOf(projectSpace), projectSpace.baseVersion());
     }
 
     /**

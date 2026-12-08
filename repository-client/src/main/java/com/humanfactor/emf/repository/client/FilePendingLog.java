@@ -147,7 +147,14 @@ final class FilePendingLog implements PendingLog {
      * <p>The header sidecar is written afterwards and is deliberately <b>not</b> part of the atomic step. A power
      * loss between the rename and that write leaves a log carrying the merged batch stamped with the new base and
      * a sidecar still naming the old one — and {@link #readHeader} prefers the stamp precisely so that state
-     * recovers correctly. The sidecar catches up on the next header write, which retires the stamp.
+     * recovers correctly.
+     *
+     * <p><b>Once the sidecar has caught up, the stamp is retired here</b> — one four-byte write — rather than at the
+     * next header write, as it was until 2026-12-08. Left live, a stamp outlived its window by however long the user
+     * went without a header write, and "live" stopped meaning "a rebase was cut short": a stamp damaged a week later
+     * looked exactly like one damaged in the window. Retired here, a live stamp means the crash came between the
+     * rename and this line, which is the one fact recovery needs in order to repair a damaged one from the staged
+     * base snapshot ({@code FilesystemWorkspaceStore.open}).
      */
     @Override public void rebase(List<AbstractOperation> operations, String projectId, VersionId baseVersion,
                                  String commitToken) {
@@ -167,6 +174,7 @@ final class FilePendingLog implements PendingLog {
             }
             swapIn(replacement, "rebase");
             Header.write(dir.resolve(HEADER), projectId, baseVersion, commitToken);
+            log.clearStamp(); // the sidecar says the same now; see above
         } catch (IOException e) {
             throw new UncheckedIOException("cannot rebase pending log at " + dir, e);
         }

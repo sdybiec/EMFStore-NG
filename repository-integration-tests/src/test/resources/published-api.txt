@@ -2734,6 +2734,10 @@ public final class com.humanfactor.emf.repository.client.ApiChangeRecorder imple
   public long droppedWhileSuspended();
   public void onDropped(java.util.function.Consumer<com.humanfactor.emf.repository.operation.AbstractOperation>);
 }
+public interface com.humanfactor.emf.repository.client.BaseSnapshotStaging {
+  public abstract void stage(com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.model.Project, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.lang.String);
+  public abstract void promote(com.humanfactor.emf.repository.version.VersionId);
+}
 public interface com.humanfactor.emf.repository.client.ChangeRecorder {
   public abstract void install(java.util.function.Supplier<com.humanfactor.emf.repository.client.ProjectSpace>);
   public default void install(com.humanfactor.emf.repository.client.ProjectSpace);
@@ -2767,6 +2771,7 @@ public interface com.humanfactor.emf.repository.client.PendingLog {
   public default void rebase(java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.lang.String, com.humanfactor.emf.repository.version.VersionId, java.lang.String);
   public abstract void writeHeader(java.lang.String, com.humanfactor.emf.repository.version.VersionId, java.lang.String);
   public abstract com.humanfactor.emf.repository.client.PendingLogHeader readHeader();
+  public static com.humanfactor.emf.repository.client.PendingLog inDirectory(java.nio.file.Path);
   public abstract void close();
 }
 public final class com.humanfactor.emf.repository.client.PendingLogHeader extends java.lang.Record {
@@ -2808,6 +2813,7 @@ public final class com.humanfactor.emf.repository.client.ProjectSpace implements
   public java.lang.String chainAt(com.humanfactor.emf.repository.version.VersionId);
   public java.util.List<com.humanfactor.emf.repository.version.VersionId> recordedChainVersions();
   public void setBaseVersion(com.humanfactor.emf.repository.version.VersionId);
+  public void stageBaseSnapshotsThrough(com.humanfactor.emf.repository.client.BaseSnapshotStaging);
   public void record(com.humanfactor.emf.repository.operation.AbstractOperation);
   public void onChange(java.lang.Runnable);
   public void addChangeListener(java.lang.Runnable);
@@ -3194,6 +3200,7 @@ public final class com.humanfactor.emf.repository.client.workspace.FilesystemWor
   public com.humanfactor.emf.repository.client.workspace.Workspace load();
   public void persist(com.humanfactor.emf.repository.client.workspace.Workspace);
   public void writeSnapshot(java.lang.String, com.humanfactor.emf.repository.model.Project);
+  public void writeSnapshot(java.lang.String, com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.version.VersionId);
   public java.util.Optional<com.humanfactor.emf.repository.model.Project> readSnapshot(java.lang.String);
   public java.lang.String projectSlot(java.lang.String, java.lang.String);
   public void deleteProject(java.lang.String);
@@ -3491,6 +3498,7 @@ public interface com.humanfactor.emf.repository.client.workspace.WorkspaceStore 
   public abstract com.humanfactor.emf.repository.client.workspace.Workspace load();
   public abstract void persist(com.humanfactor.emf.repository.client.workspace.Workspace);
   public abstract void writeSnapshot(java.lang.String, com.humanfactor.emf.repository.model.Project);
+  public default void writeSnapshot(java.lang.String, com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.version.VersionId);
   public abstract java.util.Optional<com.humanfactor.emf.repository.model.Project> readSnapshot(java.lang.String);
   public abstract com.humanfactor.emf.repository.client.ProjectSpace open(com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle);
   public default com.humanfactor.emf.repository.client.ProjectSpace open(com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle, com.humanfactor.emf.repository.client.workspace.ProjectProjection);

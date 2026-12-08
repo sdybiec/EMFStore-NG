@@ -50,7 +50,7 @@ class ADamagedStampRefusesRecoveryTest {
             log.writeHeader("p", VersionId.of("v1"), null);
             byte[] oldSidecar = Files.readAllBytes(dir.resolve("header"));
             log.rebase(batch("a", "b"), "p", VersionId.of("v2"), null);
-            Files.write(dir.resolve("header"), oldSidecar); // the cut: the sidecar write never happened
+            RebaseWindow.cutAfterTheRename(dir, oldSidecar); // the cut: neither the sidecar write nor the retire
         } finally {
             log.close();
         }

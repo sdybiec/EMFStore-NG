@@ -16,11 +16,17 @@ import java.nio.file.Path;
  * <p>So the workspace refuses to open, and the pending operations stay on disk untouched. Nothing has been lost yet,
  * and nothing wrong has reached the server.
  *
- * <h2>What to do about it</h2>
+ * <h2>When it is repaired instead</h2>
+ * A live stamp means the crash came inside a rebase — between its rename and the retirement of the stamp at its end
+ * — and the filesystem workspace store stages the new base snapshot, with the same version and commit token, just
+ * before that rename. So {@code FilesystemWorkspaceStore.open} repairs a damaged stamp from the stage whenever the
+ * stage was written for the batch now in the log, and this exception reaches a caller only when no such stage exists:
+ * a log opened outside that store, or a stage that belongs to some other batch.
+ *
+ * <h2>What to do about it then</h2>
  * The batch is intact — each record carries its own checksum — and what is missing is which version it was rebased
- * onto. The server's head at the time of the interrupted update is that version. Discarding the local workspace and
- * checking out again is always safe and loses the pending edits; recovering them means re-recording them against a
- * fresh checkout.
+ * onto. Discarding the local workspace and checking out again is always safe and loses the pending edits; recovering
+ * them means re-recording them against a fresh checkout.
  *
  * <p>Host-only, like the store that throws it: it names a {@link Path}, and the browser's store has no stamp.
  */
@@ -37,8 +43,9 @@ public final class UnreadablePendingLogStampException extends IllegalStateExcept
                 + "The stamp says which version a rebase moved the pending operations onto, and the header file "
                 + "may still name the version from before that rebase. Opening with it would pair the operations "
                 + "with the wrong base and duplicate changes on the next sync, so the workspace is not opened.\n"
-                + "The pending operations are untouched on disk. Checking the project out again is safe and "
-                + "discards them; to keep them, re-record them against a fresh checkout.");
+                + "No staged base snapshot written for this batch was found to repair it from. The pending operations "
+                + "are untouched on disk. Checking the project out again is safe and discards them; to keep them, "
+                + "re-record them against a fresh checkout.");
         this.log = log;
     }
 

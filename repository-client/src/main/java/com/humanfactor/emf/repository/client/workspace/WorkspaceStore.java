@@ -31,6 +31,14 @@ public interface WorkspaceStore {
     /** Write the materialized base-state snapshot for a project's slot {@code stateKey}, atomically (spec §5.2). */
     void writeSnapshot(String stateKey, Project baseState);
 
+    /**
+     * Writes the snapshot labelled with the {@code version} it is the base of, so a reopen can check it against the
+     * version the pending log names. A store that keeps no label writes it unlabelled, which is what this default does.
+     */
+    default void writeSnapshot(String stateKey, Project baseState, com.humanfactor.emf.repository.version.VersionId version) {
+        writeSnapshot(stateKey, baseState);
+    }
+
     /** Read a materialized base-state snapshot for the slot {@code stateKey}, if present (spec §5.2). */
     Optional<Project> readSnapshot(String stateKey);
 

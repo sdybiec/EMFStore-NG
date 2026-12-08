@@ -101,6 +101,16 @@ public interface PendingLog {
     /** Reads the persisted header (identity, base version, commit token) for a recovering space. */
     PendingLogHeader readHeader();
 
+    /**
+     * The desktop log kept in {@code dir} — {@code pending.log} and its {@code header} sidecar, fsynced per record.
+     * The filesystem workspace store opens one through this to reconcile it with the base snapshot before recovery.
+     * Host-only, like the store it opens.
+     */
+    @com.humanfactor.emf.repository.GwtIncompatible
+    static PendingLog inDirectory(java.nio.file.Path dir) {
+        return new FilePendingLog(dir, true);
+    }
+
     /** Releases the log's resources (e.g. closes the file handle). Best-effort; idempotent for callers. */
     void close();
 }

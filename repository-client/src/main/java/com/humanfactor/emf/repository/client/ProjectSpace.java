@@ -63,6 +63,7 @@ public final class ProjectSpace implements EditSessionSpace {
     /** How many (version, chain) pairs to keep. ~71 bytes each, so this is a small, bounded cost. */
     public static final int CHAIN_RECORD_LIMIT = 256;
     private PendingLog log; // null unless durability enabled (a filesystem or, in the browser, an IndexedDB impl)
+    private BaseSnapshotStaging staging; // null unless the workspace store pairs its snapshot with the log
     private boolean closed; // set by close(); a closed space refuses changes rather than making them nowhere
     private CommitToken commitToken; // idempotency token for the current pending batch; null = none in flight
     // Change notification (a Tier B "model changed" view hint, fired after each recorded top-level operation). Two
@@ -239,8 +240,49 @@ public final class ProjectSpace implements EditSessionSpace {
         requireOpen("set the base version");
         this.baseVersion = baseVersion;
         if (log != null) {
+            stageBase(baseVersion, List.copyOf(pending), commitToken == null ? null : commitToken.value());
             writeHeader();
+            promoteBase(baseVersion);
         }
+    }
+
+    // ---- the base snapshot, paired with the log (see BaseSnapshotStaging) ------
+
+    /**
+     * Installs where this space stages its base snapshot before each move of its log to a new base version, or
+     * {@code null} for none. The filesystem workspace store installs one on every space it makes durable or opens.
+     * Without one the space behaves exactly as before: whoever owns the snapshot writes it, and the pairing of
+     * snapshot and log is that owner's problem.
+     */
+    public void stageBaseSnapshotsThrough(BaseSnapshotStaging staging) {
+        this.staging = staging;
+    }
+
+    /** Stages the base at {@code version} — before the log's commit point, so a reboot can always find it. */
+    private void stageBase(VersionId version, List<AbstractOperation> batch, String token) {
+        if (staging != null) {
+            staging.stage(version, baseState(), batch, token);
+        }
+    }
+
+    /** The log names {@code version} now; its staged base becomes the snapshot. */
+    private void promoteBase(VersionId version) {
+        if (staging != null) {
+            staging.promote(version);
+        }
+    }
+
+    /**
+     * The committed base state: the working project with the pending batch unwound, newest first. The project is
+     * always base plus pending, so this is exact whether pending is empty or was just rebased by a merge — the same
+     * reconstruction the SDK's snapshot has always used.
+     */
+    private Project baseState() {
+        Project base = project.copy();
+        for (int i = pending.size() - 1; i >= 0; i--) {
+            pending.get(i).reverse().apply(base);
+        }
+        return base;
     }
 
     // ---- recording -------------------------------------------------------------
@@ -475,7 +517,10 @@ public final class ProjectSpace implements EditSessionSpace {
         pending.addAll(operations);
         this.baseVersion = head;
         if (log != null) {
-            log.rebase(pending, projectId, head, commitToken == null ? null : commitToken.value());
+            String token = commitToken == null ? null : commitToken.value();
+            stageBase(head, List.copyOf(pending), token);
+            log.rebase(pending, projectId, head, token);
+            promoteBase(head);
         }
         fireChanged();
     }
@@ -605,7 +650,10 @@ public final class ProjectSpace implements EditSessionSpace {
             // ONE durable write for all three facts. rebase stamps the base inside the file its rename swaps, so
             // the batch and the base change at a single instant; passing a null token clears it in the same
             // header. Doing them separately is what opened the window below.
-            log.rebase(List.copyOf(pending), projectId, committedVersion, null);
+            List<AbstractOperation> remaining = List.copyOf(pending);
+            stageBase(committedVersion, remaining, null);
+            log.rebase(remaining, projectId, committedVersion, null);
+            promoteBase(committedVersion);
         }
     }
 

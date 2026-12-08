@@ -1,0 +1,45 @@
+package com.humanfactor.emf.repository.client;
+
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.version.VersionId;
+
+import java.util.List;
+
+/**
+ * Where a {@link ProjectSpace} writes its new <b>base snapshot</b> before it moves its pending log to a new base
+ * version, so the snapshot, the log and the version they share change together.
+ *
+ * <h2>Why the snapshot has to be written before the log, not after</h2>
+ * A space's durable state is three things in two places: the base snapshot (the store's) and the pending batch with
+ * its base version (the log's). Until 2026-12-08 the snapshot was written <em>after</em> the log, by the SDK once a
+ * sync had returned, so a power loss in between left the log naming the new version and the snapshot holding the old
+ * one. The space reopened labelled with the new version and holding the old content; every later update started
+ * from the new label, so the changes in between never arrived, and the local replica diverged from the server with
+ * nothing to say so. Measured, not argued: {@code ASyncCutBeforeTheSnapshotDoesNotDivergeTheReplicaTest}.
+ *
+ * <p>So the store {@link #stage stages} the new snapshot beside the current one, durably, <em>before</em> the log's
+ * commit point; the space moves the log; and then the store {@link #promote promotes} the staged snapshot. A reboot
+ * promotes a staged snapshot only when the log names its version, and drops it otherwise. That is the browser's
+ * {@code WorkspaceHost.flush} protocol, for the same reason.
+ *
+ * <h2>Why the stage also carries the batch's digest and the commit token</h2>
+ * A staged snapshot is the one durable copy of what the log's base-version stamp says, written before the stamp is.
+ * When the stamp is damaged, the stage is what repairs it — but only if the stage belongs to the log on disk, which
+ * the batch digest establishes, and only if it can restore the token too, which a commit needs to deduplicate. See
+ * {@code FilesystemWorkspaceStore.open}.
+ *
+ * <p>Browser-safe on purpose: this file is in the transpile closure with {@link ProjectSpace}, so the digest lives
+ * with the filesystem store that records and checks it, not here.
+ */
+public interface BaseSnapshotStaging {
+
+    /**
+     * Durably writes {@code base} as the base of {@code version}, beside the current snapshot, before the log moves.
+     * {@code batch} is the pending batch the log will hold at {@code version}; {@code commitToken} may be null.
+     */
+    void stage(VersionId version, Project base, List<AbstractOperation> batch, String commitToken);
+
+    /** The log now names {@code version}: make its staged snapshot the current one. */
+    void promote(VersionId version);
+}

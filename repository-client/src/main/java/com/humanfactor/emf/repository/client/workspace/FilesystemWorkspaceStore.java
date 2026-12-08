@@ -1,11 +1,19 @@
 package com.humanfactor.emf.repository.client.workspace;
 
+import com.humanfactor.emf.repository.client.BaseSnapshotStaging;
+import com.humanfactor.emf.repository.client.PendingLog;
+import com.humanfactor.emf.repository.client.PendingLogHeader;
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.UnreadablePendingLogStampException;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.io.BufferedInputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
@@ -31,6 +39,14 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
 
     private static final String REGISTRY = "workspace.registry";
     private static final String SNAP = "state.snap";
+    /** A base snapshot written ahead of the log's commit point; see {@link BaseSnapshotStaging}. */
+    private static final String STAGED = SNAP + ".staged";
+    /**
+     * Opens a snapshot file that says which version it is the base of: {@code "VBS1"}, then the version, the stage's
+     * commit token and batch digest, then the {@code WireCodec} project stream. A file without it is a snapshot from
+     * before 2026-12-08, read as before and paired with nothing.
+     */
+    private static final int VERSIONED = 0x56425331;
     private static final String TAB = "\t";
 
     private final Path root;
@@ -95,6 +111,15 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
     // ---------------- materialized snapshots ----------------
 
     @Override public void writeSnapshot(String stateKey, Project baseState) {
+        writeSnapshot(stateKey, baseState, null);
+    }
+
+    /**
+     * Writes the snapshot labelled with the version it is the base of — unless the snapshot on disk already is that
+     * version's, which after a staged sync it always is: the space promoted it before the SDK got here, and writing
+     * a large model a second time to say the same thing is the cost staging would otherwise have added.
+     */
+    @Override public void writeSnapshot(String stateKey, Project baseState, VersionId version) {
         // Stream the project element-by-element (WireCodec), not Java serialization. The old ObjectOutputStream form
         // kept a handle table referencing the whole graph and recursed by graph depth, so a large model's snapshot
         // took a ~2x-plus memory peak and risked a StackOverflowError — a materialize that could crash the workbench.
@@ -102,15 +127,94 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
         // copy (WorkspaceLocator.baseStateOf), so no defensive copy is needed and none is made.
         Path stateDir = Path.of(stateKey); // the opaque slot key is an absolute directory path in this store
         try {
-            Files.createDirectories(stateDir);
-            Path tmp = stateDir.resolve(SNAP + ".tmp");
-            try (OutputStream out = Files.newOutputStream(tmp)) {
-                WireCodec.writeProjectStream(baseState, out);
+            if (version != null) {
+                SnapHead current = readHead(stateDir.resolve(SNAP));
+                if (current != null && version.equals(current.version())) {
+                    return;
+                }
             }
-            Files.move(tmp, stateDir.resolve(SNAP), ATOMIC_MOVE, REPLACE_EXISTING);
+            Files.createDirectories(stateDir);
+            writeSnapFile(stateDir, SNAP, baseState, version, null, 0);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot write state snapshot at " + stateDir, e);
         }
+    }
+
+    /** A snapshot file's head: its version (null if unlabelled), and for a stage the token and batch digest. */
+    private record SnapHead(VersionId version, String token, int digest) { }
+
+    /**
+     * Writes {@code name} through a temporary file that is forced to disk before the rename, so the file is whole
+     * the moment the name exists. The old write did not force: a rename can reach the disk before the data it names.
+     */
+    private static void writeSnapFile(Path dir, String name, Project base, VersionId version, String token,
+                                      int digest) throws IOException {
+        Path tmp = dir.resolve(name + ".tmp");
+        try (FileOutputStream file = new FileOutputStream(tmp.toFile())) {
+            DataOutputStream head = new DataOutputStream(file); // unbuffered: these bytes are in the file, in order
+            head.writeInt(VERSIONED);
+            head.writeUTF(version == null ? "" : version.value());
+            head.writeBoolean(token != null);
+            head.writeUTF(token == null ? "" : token);
+            head.writeInt(digest);
+            head.flush();
+            WireCodec.writeProjectStream(base, file);
+            file.getChannel().force(true);
+        }
+        Files.move(tmp, dir.resolve(name), ATOMIC_MOVE, REPLACE_EXISTING);
+    }
+
+    /** The head of a snapshot file, or null when there is no such file. An unlabelled snapshot has a null version. */
+    private static SnapHead readHead(Path file) throws IOException {
+        if (!Files.exists(file)) {
+            return null;
+        }
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
+            if (Files.size(file) < Integer.BYTES || in.readInt() != VERSIONED) {
+                return new SnapHead(null, null, 0);
+            }
+            String version = in.readUTF();
+            boolean hasToken = in.readBoolean();
+            String token = in.readUTF();
+            int digest = in.readInt();
+            return new SnapHead(version.isEmpty() ? null : VersionId.of(version), hasToken ? token : null, digest);
+        }
+    }
+
+    /** CRC-32 of a batch's wire form: what a stage records, and what recovery recomputes from the log to match it. */
+    private static int digest(List<AbstractOperation> batch) {
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(java.nio.ByteBuffer.allocate(Integer.BYTES).putInt(batch.size()).array());
+        for (AbstractOperation operation : batch) {
+            byte[] bytes = WireCodec.encodeOpBinary(operation);
+            crc.update(java.nio.ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
+            crc.update(bytes);
+        }
+        return (int) crc.getValue();
+    }
+
+    /** Where a space opened or made durable by this store stages its base snapshot ahead of each log move. */
+    private static BaseSnapshotStaging stagingIn(Path dir) {
+        return new BaseSnapshotStaging() {
+            @Override public void stage(VersionId version, Project base, List<AbstractOperation> batch, String token) {
+                try {
+                    writeSnapFile(dir, STAGED, base, version, token, digest(batch));
+                } catch (IOException e) {
+                    throw new UncheckedIOException("cannot stage base snapshot at " + dir, e);
+                }
+            }
+
+            @Override public void promote(VersionId version) {
+                try {
+                    SnapHead staged = readHead(dir.resolve(STAGED));
+                    if (staged != null && version.equals(staged.version())) {
+                        Files.move(dir.resolve(STAGED), dir.resolve(SNAP), ATOMIC_MOVE, REPLACE_EXISTING);
+                    }
+                } catch (IOException e) {
+                    throw new UncheckedIOException("cannot promote staged base snapshot at " + dir, e);
+                }
+            }
+        };
     }
 
     @Override public Optional<Project> readSnapshot(String stateKey) {
@@ -118,6 +222,16 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
         Path file = stateDir.resolve(SNAP);
         if (!Files.exists(file)) return Optional.empty();
         try (BufferedInputStream in = new BufferedInputStream(Files.newInputStream(file))) {
+            in.mark(16);
+            if (new DataInputStream(in).readInt() == VERSIONED) {
+                DataInputStream head = new DataInputStream(in);
+                head.readUTF();     // version — read by readHead, not needed for the content
+                head.readBoolean(); // a stage's token flag
+                head.readUTF();     // and token
+                head.readInt();     // and batch digest
+                return Optional.of(WireCodec.readProjectStream(in));
+            }
+            in.reset();
             // A snapshot written before the streaming format was Java-serialized (stream magic 0xACED). That format
             // is no longer read: deserializing an arbitrary object graph with ObjectInputStream had unbounded memory
             // and stack cost and is a standing security risk, and it can fail in ways that leave no clean trace. A
@@ -212,17 +326,83 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
 
     @Override public void enableDurability(ProjectSpace space, ProjectSpaceHandle handle) {
         space.enableDurability(Path.of(handle.stateKey())); // the slot key is this store's on-disk directory
+        space.stageBaseSnapshotsThrough(stagingIn(Path.of(handle.stateKey())));
     }
 
     @Override public ProjectSpace open(ProjectSpaceHandle handle) {
         return open(handle, ProjectProjection.NEUTRAL);
     }
 
+    /**
+     * Reopens a replica: settles any base snapshot a crash left staged, repairs a damaged log stamp from it, checks
+     * that the snapshot and the log name the same version, and replays the log onto the snapshot.
+     *
+     * <h2>Settling a stage</h2>
+     * A stage is written before the log moves and promoted after. One left on disk means the crash came in between,
+     * and the log says which side of its commit point: if the log names the stage's version the move happened and the
+     * stage is promoted, otherwise it never did and the stage is dropped. Either way the snapshot and the log agree
+     * afterwards, which is the property a sync cut short used to break.
+     *
+     * <h2>Repairing a damaged stamp</h2>
+     * A live stamp means a rebase's rename landed and its sidecar write or stamp retirement did not, so the log's
+     * base version is in the stamp alone — and the stage is the one other durable copy of it, written just before
+     * the rename. The stage is trusted for this only when its batch digest matches the log on disk, which is what
+     * shows the stage was written for <em>this</em> log rather than for one whose rename never happened. Then the
+     * header is rewritten from the stage — version and commit token — and recovery proceeds. Without a matching
+     * stage the {@link UnreadablePendingLogStampException} stands, because nothing else on disk knows the answer.
+     */
     @Override public ProjectSpace open(ProjectSpaceHandle handle, ProjectProjection projection) {
-        Project base = readSnapshot(handle.stateKey()).orElseThrow(() -> new IllegalStateException(
-                "no state.snap for " + handle.localName() + "; an offline open requires a materialized "
-                        + "snapshot (check the project out online first)"));
-        // Projected before the replay, so the pending log replays onto the form the space keeps (ProjectProjection).
-        return ProjectSpace.recover(Path.of(handle.stateKey()), projection.project(base));
+        Path dir = Path.of(handle.stateKey());
+        if (!Files.exists(dir.resolve(SNAP)) && !Files.exists(dir.resolve(STAGED))) {
+            throw new IllegalStateException("no state.snap for " + handle.localName() + "; an offline open requires a "
+                    + "materialized snapshot (check the project out online first)");
+        }
+        PendingLog log = PendingLog.inDirectory(dir);
+        try {
+            SnapHead staged = readHead(dir.resolve(STAGED));
+            PendingLogHeader header;
+            try {
+                header = log.readHeader();
+            } catch (UnreadablePendingLogStampException damaged) {
+                if (staged == null || staged.version() == null || staged.digest() != digest(log.readAll())) {
+                    throw damaged;
+                }
+                log.writeHeader(handle.projectId(), staged.version(), staged.token()); // retires the damaged stamp
+                header = log.readHeader();
+            }
+            if (staged != null) {
+                if (staged.version() != null && staged.version().equals(header.baseVersion())) {
+                    // Finish the interrupted rebase before promoting: write the sidecar it did not get to and retire
+                    // its stamp. Left live, the stamp would outlast the stage that can repair it, and a stamp
+                    // damaged later would be refused with nothing left to say what it named.
+                    log.writeHeader(handle.projectId(), header.baseVersion(), header.commitToken());
+                    Files.move(dir.resolve(STAGED), dir.resolve(SNAP), ATOMIC_MOVE, REPLACE_EXISTING);
+                } else {
+                    Files.deleteIfExists(dir.resolve(STAGED)); // its commit point never came
+                }
+            }
+            SnapHead snap = readHead(dir.resolve(SNAP));
+            if (snap != null && snap.version() != null && header.baseVersion() != null
+                    && !snap.version().equals(header.baseVersion())) {
+                throw new IllegalStateException("cannot open " + handle.localName() + ": its base snapshot is "
+                        + snap.version() + " and its pending log is based on " + header.baseVersion() + ". "
+                        + "Replaying one onto the other would label old content with a newer version, and the "
+                        + "replica would never receive the changes in between. Check the project out again. ["
+                        + dir + "]");
+            }
+            Project base = readSnapshot(handle.stateKey()).orElseThrow(() -> new IllegalStateException(
+                    "no state.snap for " + handle.localName() + "; an offline open requires a materialized "
+                            + "snapshot (check the project out online first)"));
+            // Projected before the replay, so the pending log replays onto the form the space keeps (ProjectProjection).
+            ProjectSpace space = ProjectSpace.recover(log, projection.project(base));
+            space.stageBaseSnapshotsThrough(stagingIn(dir));
+            return space;
+        } catch (IOException e) {
+            log.close();
+            throw new UncheckedIOException("cannot open project state at " + dir, e);
+        } catch (RuntimeException e) {
+            log.close();
+            throw e;
+        }
     }
 }

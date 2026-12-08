@@ -66,7 +66,7 @@ class PowerLossBetweenRenameAndSidecarTest {
     }
 
     private static void restoreSidecar(Path dir, byte[] bytes) throws Exception {
-        Files.write(dir.resolve("header"), bytes);
+        RebaseWindow.cutAfterTheRename(dir, bytes); // the old sidecar, and the stamp the rebase had not yet retired
     }
 
     /**

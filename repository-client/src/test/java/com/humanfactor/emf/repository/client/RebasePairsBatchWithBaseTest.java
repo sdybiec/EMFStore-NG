@@ -61,7 +61,7 @@ class RebasePairsBatchWithBaseTest {
         log.close();
 
         // The power loss: the rename landed, the header write that follows it did not.
-        Files.write(dir.resolve("header"), sidecarBeforeTheRebase);
+        RebaseWindow.cutAfterTheRename(dir, sidecarBeforeTheRebase);
 
         FilePendingLog recovered = new FilePendingLog(dir, true);
         try {
@@ -83,11 +83,23 @@ class RebasePairsBatchWithBaseTest {
     /**
      * Anti-vacuity: the stamp must not simply answer for every read, or it would freeze the base at the last
      * rebase and every ordinary commit afterwards would recover behind.
+     *
+     * <p>Built through a cut in the rebase window. A rebase now retires its own stamp once its sidecar is written
+     * (2026-12-08), so after a rebase that <em>completed</em> no stamp is left for a header write to retire, and this
+     * test would pass whether or not {@code writeHeader} retires one. A stamp is still live after a cut inside the
+     * window, and a log opened outside the workspace store — which finishes the rebase on open — reads on with it.
      */
     @Test
-    void anOrdinaryHeaderWriteAfterARebaseIsTheOneThatAnswers(@TempDir Path dir) {
+    void anOrdinaryHeaderWriteAfterARebaseIsTheOneThatAnswers(@TempDir Path dir) throws IOException {
         FilePendingLog log = new FilePendingLog(dir, true);
+        log.writeHeader(P, BEFORE, null);
+        byte[] sidecarBeforeTheRebase = Files.readAllBytes(dir.resolve("header"));
         log.rebase(List.of(new AttributeOperation(BOOK, "title", "theirs", "mine")), P, HEAD, null);
+        log.close();
+        RebaseWindow.cutAfterTheRename(dir, sidecarBeforeTheRebase);
+
+        log = new FilePendingLog(dir, true);
+        assertEquals(HEAD, log.readHeader().baseVersion(), "the live stamp answers, as it should in the window");
         log.writeHeader(P, VersionId.of("v2"), null); // a confirmed commit moves the base on
         log.close();
 
