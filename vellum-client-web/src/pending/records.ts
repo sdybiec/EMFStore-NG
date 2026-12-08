@@ -42,9 +42,9 @@ export function decodeAll(buffer: Uint8Array): Uint8Array[] {
 }
 
 /**
- * The length of the longest prefix of `buffer` made of whole records — where {@link decodeAll} stops. A store cuts its
- * file back to this on recovery, so a torn last record is removed rather than left for the next append to land behind:
- * left in place, its length prefix would claim the bytes of the record appended after it.
+ * The length of the longest prefix of `buffer` made of whole records — where {@link decodeAll} stops. A store appends
+ * from here on recovery, over a torn last record rather than behind it: left in front of the next append, the torn
+ * record's length prefix would claim that record's bytes.
  */
 export function intactLength(buffer: Uint8Array): number {
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);

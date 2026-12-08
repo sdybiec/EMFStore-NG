@@ -80,13 +80,9 @@ export class OpfsPendingLogStore implements PendingLogStore {
     if (best >= 0) {
       const slot = found[best]!;
       const handle = best === 0 ? slot0 : slot1;
-      // A crash mid-append leaves a torn record at the end. Cut it off now, or the next append lands after it and the
-      // torn record's length prefix swallows the new one on the following read.
+      // A crash mid-append leaves a torn record at the end. The next append goes where the intact records end, over
+      // it, not after it: landing after it, the torn record's length prefix would swallow the new one on the next read.
       const end = slot.recordsStart + intactLength(readRange(handle, slot.recordsStart, handle.getSize()));
-      if (end < handle.getSize()) {
-        handle.truncate(end);
-        handle.flush();
-      }
       store = new OpfsPendingLogStore([slot0, slot1], best, slot.generation, slot.header, slot.recordsStart, end, syncEach);
     } else {
       // No valid slot: a fresh workspace, or one written before slots existed. Either way the legacy files say what

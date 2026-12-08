@@ -24,6 +24,8 @@ import { FakeBundle } from "./fake-engine.js";
  * <ul>
  *   <li>{@code issued}: everything issued before the crash reached the disk, fsynced or not — and the write the power
  *       failed during reached it <em>torn</em>, its first half only;</li>
+ *   <li>{@code zeroed}: the same, except that the torn write reached it at full length with its second half zeros —
+ *       what a filesystem that commits the length before the data leaves;</li>
  *   <li>{@code fsynced}: only what was fsynced reached it.</li>
  * </ul>
  * A real disk lands anywhere between the two, so a layout that is safe at both ends of every crash point is the
@@ -41,12 +43,15 @@ class PowerLoss extends Error {
   }
 }
 
-type Survival = "issued" | "fsynced";
+type Survival = "issued" | "zeroed" | "fsynced";
+const SURVIVALS: Survival[] = ["issued", "zeroed", "fsynced"];
 
 /** Every file the workspace writes, as issued and as fsynced, and the countdown to the crash. */
 class Disk {
   readonly issued = new Map<string, Uint8Array>();
   readonly fsynced = new Map<string, Uint8Array>();
+  /** The torn write's file as a filesystem that extended it but never wrote its second half leaves it: zeros. */
+  readonly zeroed = new Map<string, Uint8Array>();
   readonly snapshots = new MemoryWorkspaceStore();
   private remaining = Infinity;
   /** Mutating calls made since the last {@link armAt} — the operation's length when nothing crashed. */
@@ -70,7 +75,8 @@ class Disk {
   /** The disk a reboot sees. */
   survivor(survival: Survival): Disk {
     const next = new Disk();
-    const from = survival === "issued" ? this.issued : this.fsynced;
+    const from = survival === "fsynced" ? this.fsynced
+      : survival === "zeroed" ? new Map([...this.issued, ...this.zeroed]) : this.issued;
     for (const [name, bytes] of from) {
       next.issued.set(name, bytes.slice());
       next.fsynced.set(name, bytes.slice());
@@ -147,10 +153,18 @@ class DiskFile {
     try {
       this.disk.tick();
     } catch (powerLoss) {
-      // The write the power failed during is TORN: the first half of it reached the disk. That is what the slot
-      // checksum exists for, and without this the model would land every write whole and the checksum could be
-      // deleted with every test here still green.
+      // The write the power failed during is TORN: the first half of it reached the disk. Without this the model
+      // would land every write whole, and a slot's length bounds and checksum could both be deleted with every test
+      // here still green. A prefix exercises the bounds; the zero-filled copy below exercises the checksum.
       this.place(data.subarray(0, Math.floor(data.length / 2)), at);
+      // ...or, on a filesystem that updates the length before the data, all of it — with the second half zeros. The
+      // file is then the right size and only its contents are wrong, which a length check cannot see.
+      const zeroFilled = new Uint8Array(data.length);
+      zeroFilled.set(data.subarray(0, Math.floor(data.length / 2)));
+      const grown = new Uint8Array(Math.max(this.bytes.length, at + data.length));
+      grown.set(this.bytes);
+      grown.set(zeroFilled, at);
+      this.disk.zeroed.set(this.path, grown);
       throw powerLoss;
     }
     this.place(data, at);
@@ -259,7 +273,7 @@ async function everyCrashPoint(operation: (host: WorkspaceHost) => Promise<unkno
   expect(length).toBeGreaterThan(0);
 
   const landed = { before: 0, after: 0 };
-  for (const survival of ["issued", "fsynced"] as const) {
+  for (const survival of SURVIVALS) {
     for (let k = 0; k <= length; k++) {
       const disk = new Disk();
       const host = await workspaceWithOfflineEdits(disk);
@@ -311,7 +325,7 @@ describe("OpfsPendingLogStore.replace", () => {
 
   it("installs the records and the header together, or neither, at every crash point", async () => {
     const outcomes = new Set<string>();
-    for (const survival of ["issued", "fsynced"] as const) {
+    for (const survival of SURVIVALS) {
       for (let k = 0; ; k++) {
         const disk = new Disk();
         disk.installOpfs();
@@ -342,7 +356,7 @@ describe("OpfsPendingLogStore.replace", () => {
     expect(outcomes).toEqual(new Set(["old", "new"]));
   });
 
-  it("cuts off a torn last record, so the next append is read back", async () => {
+  it("appends over a torn last record, not behind it, so the next append is read back", async () => {
     const disk = new Disk();
     disk.installOpfs();
     const store = await OpfsPendingLogStore.open("p");
@@ -370,7 +384,7 @@ describe("OpfsPendingLogStore.replace", () => {
       return disk;
     };
     const expected = JSON.stringify([["a", "b"], header("v7", "tok")]);
-    for (const survival of ["issued", "fsynced"] as const) {
+    for (const survival of SURVIVALS) {
       for (let k = 0; ; k++) {
         const disk = legacy();
         disk.installOpfs();
