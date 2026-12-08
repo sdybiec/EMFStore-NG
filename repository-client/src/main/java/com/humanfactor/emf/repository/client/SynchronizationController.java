@@ -1212,9 +1212,10 @@ public final class SynchronizationController {
      * <h2>Where it is still open: a log that inherits the default</h2>
      * This method is only as atomic as the space's log. {@link PendingLog#rebase}'s default is the two writes in the
      * less bad order, kept honest rather than made to look safe, and a store with no indivisible replace inherits it.
-     * The browser's OPFS-backed log ({@code BridgedPendingLog}) does today, and says so; with it, the pairing window
-     * above is still open. (The browser does not reach this method — it rebases through its own session — but the
-     * exposure is the same one, at the same seam.)
+     * Every store this project ships now overrides it. The browser's was the last: its OPFS store gained an atomic
+     * {@code replace} on 2026-12-08, and both its Java bridge and the TypeScript {@code WorkspaceHost} — which is what
+     * the browser actually runs, since it rebases through its own session rather than this method — now make that one
+     * call. An adopter's own {@link PendingLog} still inherits the window unless it overrides this.
      *
      * <p>This javadoc said "a known open defect" for some time after the desktop fix landed, which an adopter reading
      * the source would have taken at its word. The defect is closed where the store can make it one write, and open

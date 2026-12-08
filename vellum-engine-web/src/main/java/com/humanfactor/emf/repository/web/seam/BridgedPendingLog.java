@@ -22,10 +22,10 @@ import java.util.List;
  * <p>This is the concrete template for a seam bridge. The asynchronous seams (workspace store, sync endpoint) are not
  * adapted this way — see the package note.
  *
- * <h2>Two inherited defaults are a real exposure, not a formality</h2>
- * {@link PendingLog} gives {@code rewrite} and {@code rebase} default bodies that are <b>honest rather than safe</b>,
- * and this class takes both. Each has been measured to lose or corrupt data on the desktop before its store was given
- * a real implementation:
+ * <h2>Both reshapes are overridden, onto the store's atomic swap</h2>
+ * {@link PendingLog} gives {@code rewrite} and {@code rebase} default bodies that are <b>honest rather than safe</b>.
+ * This class took both until 2026-12-08, and each had been measured to lose or corrupt data on the desktop before its
+ * store was given a real implementation:
  *
  * <ul>
  *   <li><b>{@code rewrite}</b> defaults to clear-then-append, so the log passes through <em>empty</em> while the batch
@@ -37,10 +37,13 @@ import java.util.List;
  * </ul>
  *
  * <p>The desktop store closed both with one primitive: a file it can replace indivisibly, carrying the base version
- * inside the thing it swaps. Closing them here needs the same primitive from the OPFS store — a way to install a
- * complete replacement log, and its base version, in one step that a browser tab dying cannot interrupt halfway.
- * {@link JsPendingLogStore} has no such method today, which is why these two are inherited and why saying so here is
- * worth more than an override that only looks atomic.
+ * inside the thing it swaps. The OPFS store now has the same primitive, {@link JsPendingLogStore#replace}: two slot
+ * files with a checksummed generation, the header inside the slot, so a replacement is invisible until it is complete.
+ * Both overrides below are that one call.
+ *
+ * <p>This module does not build (see its README); the shipped browser engine is {@code vellum-engine-mergecore}
+ * driven by the TypeScript {@code WorkspaceHost}, whose flush makes the same call. The overrides are here so the record
+ * this module keeps does not describe an exposure the store no longer has.
  */
 public final class BridgedPendingLog implements PendingLog {
 
@@ -73,6 +76,25 @@ public final class BridgedPendingLog implements PendingLog {
   @Override
   public void clear() {
     store.clear();
+  }
+
+  @Override
+  public void rewrite(List<AbstractOperation> operations) {
+    store.replace(toRecords(operations), store.readHeader());
+  }
+
+  @Override
+  public void rebase(List<AbstractOperation> operations, String projectId, VersionId baseVersion, String commitToken) {
+    store.replace(toRecords(operations),
+        JsPendingLogHeader.of(projectId, baseVersion == null ? null : baseVersion.value(), commitToken));
+  }
+
+  private static Uint8Array[] toRecords(List<AbstractOperation> operations) {
+    Uint8Array[] records = new Uint8Array[operations.size()];
+    for (int i = 0; i < records.length; i++) {
+      records[i] = toUint8Array(WireCodec.encodeOpBinary(operations.get(i)));
+    }
+    return records;
   }
 
   @Override

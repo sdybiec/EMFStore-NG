@@ -53,8 +53,8 @@ public interface PendingLog {
      * <h2>The default is honest, not safe</h2>
      * It does the old thing — clear, append each, flush — because a store that cannot swap has nothing better
      * available, and pretending otherwise would be worse than saying so. It carries the window described above.
-     * {@link FilePendingLog} overrides it; the browser's OPFS-backed log ({@code BridgedPendingLog}) does not yet,
-     * so a browser client still has this exposure and closing it needs a swap primitive on the JS store.
+     * {@link FilePendingLog} overrides it, and so does the browser's OPFS-backed log ({@code BridgedPendingLog}),
+     * onto the JS store's {@code replace} — two slot files and a checksummed generation, added 2026-12-08.
      */
     default void rewrite(List<AbstractOperation> operations) {
         clear();
@@ -87,7 +87,7 @@ public interface PendingLog {
      * It does the two writes in the order that fails less badly, because a store with only one atomic unit has
      * nothing better available and pretending otherwise would be worse than saying so. {@link FilePendingLog}
      * overrides it, by writing the base version inside the file its rename swaps; the browser's OPFS-backed log
-     * ({@code BridgedPendingLog}) does not yet, so a browser client still has this exposure.
+     * ({@code BridgedPendingLog}) overrides it the same way, with the header inside the slot the JS store swaps.
      */
     default void rebase(List<AbstractOperation> operations, String projectId, VersionId baseVersion,
                         String commitToken) {

@@ -177,29 +177,37 @@ describe("OpfsPendingLogStore", () => {
   });
 
   it("per-record sync flushes on every append; group-commit defers to flush()", async () => {
+    // A header write installs the first slot (log.0, with its own fsync), so the counts below are appends alone.
     const files = installFakeOpfs();
+    const header = { projectId: "p", baseVersion: "v0", commitToken: null };
     const syncEach = await OpfsPendingLogStore.open("a", { syncEach: true });
+    syncEach.writeHeader(header);
+    const eachSlot = files.get("a/log.0")!;
+    const installed = eachSlot.flushed;
     syncEach.append(bytes(1));
     syncEach.append(bytes(2));
-    expect(files.get("a/pending.log")!.flushed).toBe(2); // one fsync per append
+    expect(eachSlot.flushed - installed).toBe(2); // one fsync per append
 
     const grouped = await OpfsPendingLogStore.open("b", { syncEach: false });
+    grouped.writeHeader(header);
+    const log = files.get("b/log.0")!;
+    const before = log.flushed;
     grouped.append(bytes(1));
     grouped.append(bytes(2));
-    const log = files.get("b/pending.log")!;
-    expect(log.flushed).toBe(0); // deferred
+    expect(log.flushed - before).toBe(0); // deferred
     grouped.flush();
-    expect(log.flushed).toBe(1); // one batched fsync
+    expect(log.flushed - before).toBe(1); // one batched fsync
     grouped.flush();
-    expect(log.flushed).toBe(1); // nothing unsynced → no-op
+    expect(log.flushed - before).toBe(1); // nothing unsynced → no-op
   });
 
-  it("closes both the log and header handles", async () => {
+  it("closes every handle it opened — both slots, and the pre-slot files it read on open", async () => {
     const files = installFakeOpfs();
     const store = await OpfsPendingLogStore.open("proj");
     store.writeHeader({ projectId: "proj", baseVersion: null, commitToken: null });
     store.close();
-    expect(files.get("proj/pending.log")!.closed).toBe(true);
-    expect(files.get("proj/header")!.closed).toBe(true);
+    for (const name of ["log.0", "log.1", "pending.log", "header"]) {
+      expect(files.get(`proj/${name}`)!.closed, name).toBe(true);
+    }
   });
 });

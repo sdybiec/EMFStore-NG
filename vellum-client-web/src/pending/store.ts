@@ -32,10 +32,22 @@ export interface PendingLogStore {
   flush(): void;
   /** Reads back every intact operation record in order; a torn trailing record is discarded. */
   readAll(): Uint8Array[];
-  /** Empties the log — after a confirmed commit, or when rewriting a canonized batch. */
+  /** Empties the log, keeping the header — the same all-or-nothing step as {@link replace} with no records. */
   clear(): void;
-  /** Persists the header (identity, base version, commit token). */
+  /** Persists the header (identity, base version, commit token), all or nothing. */
   writeHeader(header: PendingLogHeader): void;
+  /**
+   * Installs `records` and `header` as the whole log, **all or nothing**: after a crash at any instant, {@link readAll}
+   * and {@link readHeader} return either what they returned before or exactly these — never a prefix, never an empty
+   * log in between, and never these records under the previous header.
+   *
+   * <p>This is the operation every reshape of the pending batch is made of — a merge rebasing it onto a new head, a
+   * revert emptying it, a commit trimming it — and the reason it is one call rather than {@link clear}, a run of
+   * {@link append}s and {@link writeHeader}: done as separate writes, the log is durably empty while the batch exists
+   * only in memory, and the batch and its base version can be paired wrongly. For an offline user that batch is the
+   * only copy. The desktop `PendingLog.rebase` states the same contract.
+   */
+  replace(records: Uint8Array[], header: PendingLogHeader | null): void;
   /** Reads the persisted header, or null if none has been written. */
   readHeader(): PendingLogHeader | null;
   /** Releases the store's resources. Idempotent for callers. */
@@ -68,6 +80,12 @@ export class MemoryPendingLogStore implements PendingLogStore {
   clear(): void {
     this.requireOpen();
     this.buffer = new Uint8Array(0);
+  }
+
+  replace(records: Uint8Array[], header: PendingLogHeader | null): void {
+    this.requireOpen();
+    this.buffer = concatBytes(records.map(encodeRecord)); // one assignment each: nothing observes the step between
+    this.header = header ? { ...header } : null;
   }
 
   writeHeader(header: PendingLogHeader): void {

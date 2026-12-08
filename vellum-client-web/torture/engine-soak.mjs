@@ -307,6 +307,9 @@ function memWorkspaceStore() {
     async writeSnapshot(slot, bytes) {
       snapshots.set(slot, bytes.slice());
     },
+    async deleteProject(slot) {
+      snapshots.delete(slot);
+    },
   };
 }
 function memPendingLog() {
@@ -318,6 +321,10 @@ function memPendingLog() {
     clear: () => (records = []),
     writeHeader: (h) => (header = { ...h }),
     readHeader: () => (header ? { ...header } : null),
+    replace: (rs, h) => {
+      records = rs.map((r) => r.slice());
+      header = h ? { ...h } : null;
+    },
   };
 }
 
@@ -344,15 +351,27 @@ function workspaceHost({ bundle, store, pendingLog, endpoint, projectId, author,
     }
     return commitToken;
   };
+  // The real host's flush: stage the snapshot under its version, replace the log (the commit point), promote.
+  const staged = `${slot}#staged`;
   async function flush(baseVersion) {
-    await store.writeSnapshot(slot, enc.encode(session.baseProject()));
-    pendingLog.clear();
-    for (const op of JSON.parse(session.pending())) pendingLog.append(enc.encode(JSON.stringify(op)));
-    pendingLog.writeHeader(header(baseVersion));
+    const baseProject = session.baseProject();
+    await store.writeSnapshot(staged, enc.encode(JSON.stringify({ version: baseVersion, project: baseProject })));
+    pendingLog.replace(JSON.parse(session.pending()).map((op) => enc.encode(JSON.stringify(op))), header(baseVersion));
+    await store.writeSnapshot(slot, enc.encode(baseProject));
+    await store.deleteProject(staged);
+  }
+  async function recoveredSnapshot() {
+    const stagedBytes = await store.readSnapshot(staged);
+    if (stagedBytes) {
+      const { version, project } = JSON.parse(dec.decode(stagedBytes));
+      if (pendingLog.readHeader()?.baseVersion === version) await store.writeSnapshot(slot, enc.encode(project));
+      await store.deleteProject(staged);
+    }
+    return store.readSnapshot(slot);
   }
   return {
     async open(initialBase, initialVersion = "v0") {
-      const snapshot = await store.readSnapshot(slot);
+      const snapshot = await recoveredSnapshot();
       if (snapshot) {
         const h = pendingLog.readHeader();
         session = bundle.openSession(dec.decode(snapshot), projectId, h?.baseVersion ?? initialVersion);

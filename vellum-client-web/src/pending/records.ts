@@ -41,6 +41,22 @@ export function decodeAll(buffer: Uint8Array): Uint8Array[] {
   return out;
 }
 
+/**
+ * The length of the longest prefix of `buffer` made of whole records — where {@link decodeAll} stops. A store cuts its
+ * file back to this on recovery, so a torn last record is removed rather than left for the next append to land behind:
+ * left in place, its length prefix would claim the bytes of the record appended after it.
+ */
+export function intactLength(buffer: Uint8Array): number {
+  const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  let pos = 0;
+  while (pos + LENGTH_BYTES <= buffer.length) {
+    const len = view.getInt32(pos, false);
+    if (len < 0 || pos + LENGTH_BYTES + len > buffer.length) break;
+    pos += LENGTH_BYTES + len;
+  }
+  return pos;
+}
+
 /** Concatenates byte chunks into one buffer (append is buffer + newly-framed record). */
 export function concatBytes(chunks: Uint8Array[]): Uint8Array {
   let total = 0;

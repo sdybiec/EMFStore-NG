@@ -255,6 +255,13 @@ export interface WorkspaceHostDeps {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+/** A base snapshot written ahead of a flush's commit point, labelled with the version it is the base of. */
+interface StagedSnapshot {
+  version: string;
+  /** The base project as `WorkspaceSession.baseProject` returns it — the bytes the slot will hold once promoted. */
+  project: string;
+}
+
 export class WorkspaceHost {
   private readonly branch: string;
   private readonly author: string;
@@ -294,7 +301,7 @@ export class WorkspaceHost {
    */
   async open(initialBase?: unknown, initialVersion = "v0"): Promise<void> {
     if (this.session) return;
-    const snapshot = await this.deps.store.readSnapshot(this.slot);
+    const snapshot = await this.recoveredSnapshot();
     if (snapshot) {
       const header = this.deps.pendingLog.readHeader();
       const baseVersion = header?.baseVersion ?? initialVersion;
@@ -373,6 +380,7 @@ export class WorkspaceHost {
    */
   async forget(): Promise<void> {
     this.deps.pendingLog.clear();
+    await this.deps.store.deleteProject(this.stagedSlot());
     await this.deps.store.deleteProject(this.slot);
     this.session = null;
     this.commitToken = null;
@@ -916,15 +924,63 @@ export class WorkspaceHost {
     return true;
   }
 
-  /** Flushes the base-state snapshot and rewrites the pending log to the session's current pending edits. */
+  /**
+   * Persists the session as the workspace's new durable state: its base snapshot, its pending edits and the base
+   * version they are expressed against — **as one step**, though they live in two stores.
+   *
+   * <h2>Why this is ordered the way it is</h2>
+   * The snapshot is in IndexedDB and the log in OPFS, so no single write covers both. What makes the three agree is
+   * that exactly one write decides which state the workspace is in: {@link PendingLogStore.replace}, which installs
+   * the new batch and its base version together, all or nothing. Everything else is arranged around it.
+   * <ol>
+   *   <li>The new base snapshot is <b>staged</b> beside the current one, labelled with its version. Until step 2, a
+   *       reboot ignores it: the log still names the old version, and {@link recoveredSnapshot} only takes a staged
+   *       snapshot whose version the log names.</li>
+   *   <li>The log is replaced. This is the commit point.</li>
+   *   <li>The staged snapshot is promoted over the current one and the staged copy dropped. A crash between the two
+   *       is repaired on the next open, because the log already names the staged version.</li>
+   * </ol>
+   *
+   * <p>It was four writes — the snapshot, a clear, the appends, the header — and each gap was a different loss,
+   * measured in {@code test/pending-power-loss.test.ts}: after the snapshot alone, the pre-merge edits replayed onto
+   * the merged base under the old version; after the clear, an offline user's edits were gone with nothing anywhere
+   * holding them; after the appends, a rebased batch sat under the base it had been rebased away from.
+   */
   private async flush(baseVersion: string): Promise<void> {
     const session = this.require();
-    await this.deps.store.writeSnapshot(this.slot, encoder.encode(session.baseProject()));
-    this.deps.pendingLog.clear();
-    for (const op of JSON.parse(session.pending()) as unknown[]) {
-      this.deps.pendingLog.append(encoder.encode(JSON.stringify(op)));
+    const baseProject = session.baseProject();
+    const staged: StagedSnapshot = { version: baseVersion, project: baseProject };
+    await this.deps.store.writeSnapshot(this.stagedSlot(), encoder.encode(JSON.stringify(staged)));
+    const records = (JSON.parse(session.pending()) as unknown[]).map((op) => encoder.encode(JSON.stringify(op)));
+    this.deps.pendingLog.replace(records, this.header(baseVersion)); // the commit point
+    await this.deps.store.writeSnapshot(this.slot, encoder.encode(baseProject));
+    await this.deps.store.deleteProject(this.stagedSlot());
+  }
+
+  /**
+   * The base snapshot the durable log belongs to, finishing a {@link flush} a crash interrupted. A staged snapshot
+   * whose version the log's header names was staged by a flush that reached its commit point, so it is promoted; any
+   * other staged snapshot belongs to a flush that never committed, and is dropped. Both repairs are idempotent, so a
+   * crash during this one is repaired the same way on the next open.
+   *
+   * <p>"The version the log names" is enough to tell them apart because a version identifies one base state: a
+   * flush that does not move the version — a revert — stages the snapshot the workspace already has.
+   */
+  private async recoveredSnapshot(): Promise<Uint8Array | null> {
+    const staged = await this.deps.store.readSnapshot(this.stagedSlot());
+    if (staged) {
+      const { version, project } = JSON.parse(decoder.decode(staged)) as StagedSnapshot;
+      if (this.deps.pendingLog.readHeader()?.baseVersion === version) {
+        await this.deps.store.writeSnapshot(this.slot, encoder.encode(project));
+      }
+      await this.deps.store.deleteProject(this.stagedSlot());
     }
-    this.deps.pendingLog.writeHeader(this.header(baseVersion));
+    return this.deps.store.readSnapshot(this.slot);
+  }
+
+  /** Where {@link flush} stages a base snapshot before its commit point — beside the slot, never instead of it. */
+  private stagedSlot(): string {
+    return `${this.slot}#staged`;
   }
 
   private header(baseVersion: string): PendingLogHeader {

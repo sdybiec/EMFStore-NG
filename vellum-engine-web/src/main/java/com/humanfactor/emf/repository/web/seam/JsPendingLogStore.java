@@ -25,6 +25,9 @@ public interface JsPendingLogStore {
 
   void writeHeader(JsPendingLogHeader header);
 
+  /** Installs {@code records} and {@code header} as the whole log, all or nothing — the store's atomic swap. */
+  void replace(Uint8Array[] records, JsPendingLogHeader header);
+
   JsPendingLogHeader readHeader();
 
   void close();
