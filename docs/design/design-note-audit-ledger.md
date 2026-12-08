@@ -44242,3 +44242,97 @@ retired markers come in pairs for that reason.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 94 ledger entries ago.
+
+## 2026-12-08 — A repair path for an unreadable stamp, which first needed the desktop snapshot paired with the log
+
+Asked for a repair path for the refusal the previous entry added. Delivered in `cd733fe5`, by way of a larger defect
+found while working out what a repair could rely on.
+
+**What a repair needs, and why the obvious sources did not have it.** An unreadable stamp loses one fact: which
+version the rebased batch belongs to. Reading the write order for something else on disk that holds it found two
+problems.
+- **The stamp stayed live long after its window.** Only a later `writeHeader` retired it, so "live" did not mean "a
+  rebase was cut short". A stamp damaged a week later looked exactly like one damaged in the window, and the refusal
+  could not tell the cases apart.
+- **The desktop snapshot was not paired with anything.** `state.snap` carried no version, and `WorkspaceSdk.advance`
+  wrote it after the controller had moved the log. That is the desktop's form of the browser's third window, found
+  earlier today, and it does not depend on stamps.
+
+**Measured before anything changed**, with an in-process server and a cut between the update and `advance`:
+- Bob's replica reopened labelled `v1` holding `v0`'s content;
+- a further update answered `UP_TO_DATE`;
+- his next commit landed;
+- his title read `orig` while the server's read `alice`, permanently.
+
+A commit cut at the same point lost the user's own committed edit locally. Nothing reported either. Both were put to
+the user, who chose to fix the pairing first, so that the repair would rest on a witness rather than a guess.
+
+**The fix: the browser's protocol, on the desktop.**
+- **Staging.** `ProjectSpace` stages the new base through a new `BaseSnapshotStaging` before each move of its log to
+  a new version — `rebaseTo`, `confirmCommitted` and `setBaseVersion` — and promotes it after.
+  - The filesystem store installs the staging on every space it makes durable or opens. Spaces without one behave as
+    before.
+  - `state.snap` is labelled with its version. An unlabelled snapshot from before 1.0.0 is still read.
+  - The stage also records the batch's digest and the commit token: everything the stamp says, plus the base.
+- **`FilePendingLog.rebase` retires its own stamp** once its sidecar is written. A live stamp now means the crash came
+  inside the window, where a stage always exists.
+- **`FilesystemWorkspaceStore.open` settles what a cut left:**
+  - A stage the log names is promoted, after the interrupted rebase is finished (sidecar written, stamp retired); any
+    other stage is dropped.
+  - A damaged stamp is **repaired** from a stage whose digest matches the log, restoring the version and the token.
+  - A labelled snapshot whose version is not the log's is refused.
+  - `UnreadablePendingLogStampException` now reaches a caller only when no matching stage exists: a log opened
+    outside the store, or a stage written for another batch.
+- **Not doing the work twice.** The store skips a snapshot write when the snapshot already has that version, so
+  `advance` does not write a large model a second time after a staged sync.
+
+**Tests.**
+- `ASyncCutBeforeTheSnapshotDoesNotDivergeTheReplicaTest` (integration, in-process server) runs a merge and a commit
+  through the controller and never runs `advance`. That is the crash point itself, not a reconstruction of it.
+- `TheBaseSnapshotMovesWithThePendingLogTest` builds a cut after each step of the protocol — stage, rename, sidecar,
+  retire, promote — and covers the repair, both refusals, a recovery followed by later damage, the fast-forward path
+  and a pre-1.0.0 snapshot.
+- `RebaseWindow` is the shared construction for a cut after the rename. Three existing tests used to build it by
+  restoring the old sidecar only, which now builds a state no crash can produce: a retired stamp beside a stale
+  sidecar.
+- `anOrdinaryHeaderWriteAfterARebaseIsTheOneThatAnswers` now goes through the window. Once a completed rebase retired
+  its own stamp, `writeHeader`'s retire was unreachable from that test.
+  - The manifest row on it, `rebase-stamp-is-retired-by-a-later-header`, had an anchor that now matched twice. It was
+    re-anchored and replayed red.
+  - So was `confirmed-commit-is-one-durable-write`, whose line `confirmCommitted` rewrote.
+
+**Falsified**, each reverted from `HEAD`:
+
+| # | injection | red |
+| --- | --- | --- |
+| F1 | no staging installed | both end-to-end cases — refused by the version check |
+| F1b | no staging and no version check | both end-to-end cases, with the measured symptoms: `orig` where `alice` and `bob` belong |
+| F2 | a stage is never promoted | the five cuts after the rename, each refused by the version check |
+| F3 | any stage repairs a damaged stamp | the stage written for another batch |
+| F4 | open does not finish the interrupted rebase | a stamp damaged after recovery: refused, with its stage already gone |
+| F5 | no version check | the mismatched snapshot and log |
+| F6 | `rebase` leaves its stamp live | every cut that expects a retired stamp |
+
+F1 and F1b are two layers, each proven on its own. Without staging, the version check turns a silent divergence into
+a refusal. Without both, the divergence is back.
+
+**The browser engine.** `ProjectSpace` and the new interface are in the transpile closure. The bundle transpiled and
+all eight transpiled-engine checks passed.
+
+**For the release notes.**
+- A desktop workspace whose snapshot and log disagree now refuses to open, with a message that says so. Before, it
+  opened diverged and nothing said so.
+- A damaged stamp left by a cut sync is repaired on open.
+- Downgrading past 1.0.0 with pending edits remains unsupported.
+
+**What this does not say.**
+- No directory is fsynced after a rename, here or anywhere in this store, so a rename's durability is the
+  filesystem's. The stage's contents are forced before it is renamed. The older snapshot write did not force at all,
+  and now does.
+- Workspaces upgraded with an unlabelled snapshot get no version check until their first labelled write.
+- The CLI and the server's `EditSession` move base versions on spaces that have no staging. They are unchanged, and
+  so is their exposure, if they have one.
+- No manifest row was added; the ceiling is unchanged.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 95 ledger entries ago.
