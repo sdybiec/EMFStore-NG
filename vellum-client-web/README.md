@@ -171,9 +171,12 @@ reserved for the coarser, async workspace snapshot/registry store, not this log.
 
 - `OpfsPendingLogStore` — the real store; `open(name)` is async (opening the handle), every operation after is sync.
 - `MemoryPendingLogStore` — no persistence; used in tests and as a fallback where OPFS is unavailable.
-- Records use the same length-prefixed framing as the desktop `DurablePendingLog`, so recovery drops a torn trailing
-  record rather than half-applying it. Record bytes are opaque here — the transpiled engine serializes each operation
-  (via `WireCodec`) and hands the bytes across the seam.
+- Records use the same framing as the desktop `DurablePendingLog`, byte for byte: `[-3][len][crc32][body]`, the
+  checksum over the length and the body. Recovery reads the longest valid prefix — the first record that is torn
+  (short) or corrupt (the right length, the wrong contents, as a filesystem that commits a size before its data
+  leaves it) ends the log, and nothing after it is replayed, since a later operation can depend on an earlier one.
+  Records written before 1.0.0, a bare `[len][body]`, are still read. Record bytes are opaque here — the transpiled
+  engine serializes each operation (via `WireCodec`) and hands the bytes across the seam.
 - **`replace(records, header)` is the one way to reshape the log**, and it is all or nothing: after a power loss at any
   instant the store reads back either what it held before or exactly the new records under the new header. A merge,
   a revert and a commit each go through it, because done as `clear` + `append` + `writeHeader` the log is durably

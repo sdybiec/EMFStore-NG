@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { concatBytes, decodeAll, encodeRecord } from "../src/pending/records.js";
+import { concatBytes, decodeAll, encodeRecord, intactLength } from "../src/pending/records.js";
 import {
   MemoryPendingLogStore,
   decodeHeader,
@@ -11,9 +11,37 @@ import { OpfsPendingLogStore } from "../src/pending/opfs.js";
 const bytes = (...values: number[]) => Uint8Array.from(values);
 
 describe("record framing", () => {
-  it("frames a record as a 4-byte big-endian length + body", () => {
-    const framed = encodeRecord(bytes(0xaa, 0xbb));
-    expect(Array.from(framed)).toEqual([0, 0, 0, 2, 0xaa, 0xbb]);
+  // The same constant as the Java `ARecordIsFramedTheSameOnBothPlatformsTest.HELLO`. The two logs are meant to be
+  // byte-compatible; each side used to test its reader against its own writer, which a change to one side passes.
+  // Two tests asserting one string make the shared format a checked claim.
+  it("frames a record exactly as the desktop does: [-3][len][crc32(len, body)][body]", () => {
+    const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+    expect(hex(encodeRecord(new TextEncoder().encode("hello")))).toBe("fffffffd" + "00000005" + "46f6d486" + "68656c6c6f");
+  });
+
+  it("drops a last record whose body came back as zeros — the right length, the wrong contents", () => {
+    const whole = concatBytes([encodeRecord(bytes(1, 1)), encodeRecord(bytes(2, 2, 2, 2))]);
+    whole.fill(0, whole.length - 4); // the file's size landed; its data did not
+    expect(decodeAll(whole).map((r) => Array.from(r))).toEqual([[1, 1]]);
+  });
+
+  it("ends the log at a corrupt record in the middle, though the ones after it are intact", () => {
+    const whole = concatBytes([encodeRecord(bytes(1)), encodeRecord(bytes(2)), encodeRecord(bytes(3))]);
+    const middleBody = encodeRecord(bytes(1)).length + 12;
+    whole[middleBody] = whole[middleBody]! ^ 0x01; // one flipped bit
+    expect(decodeAll(whole).map((r) => Array.from(r))).toEqual([[1]]); // 3 depends on what came before it
+    expect(intactLength(whole)).toBe(encodeRecord(bytes(1)).length);
+  });
+
+  it("reads records written before checksums, and records appended after them", () => {
+    const legacy = (body: Uint8Array) => {
+      const out = new Uint8Array(4 + body.length);
+      new DataView(out.buffer).setInt32(0, body.length, false);
+      out.set(body, 4);
+      return out;
+    };
+    const mixed = concatBytes([legacy(bytes(7, 7)), legacy(bytes(8)), encodeRecord(bytes(9))]);
+    expect(decodeAll(mixed).map((r) => Array.from(r))).toEqual([[7, 7], [8], [9]]);
   });
 
   it("round-trips multiple records in order", () => {

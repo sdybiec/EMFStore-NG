@@ -16,10 +16,26 @@ import java.util.List;
 /**
  * Append-only, crash-consistent log of pending operations (spec §14.2).
  *
- * <p>Each operation is written as a length-prefixed record (4-byte length + serialized
- * bytes). On recovery, {@link #readAll()} reads records until it reaches the end or a
- * <b>torn final record</b> (a length prefix or body that runs past end-of-file) — which
- * is discarded, never half-applied.
+ * <p>Each operation is written as a <b>checksummed record</b>: a marker, the body's length, a CRC-32 over the length
+ * and the body, then the body — {@code [-3][len][crc][body]}, integers big-endian. On recovery, {@link #readAll()}
+ * reads the <b>longest valid prefix</b>: it stops at the first record that runs past end-of-file (torn) or whose
+ * checksum does not match (corrupt), and nothing from there on is returned, never half-applied.
+ *
+ * <h2>Why a checksum, when a length already caught a torn record</h2>
+ * A length catches a record that is <em>short</em>. It cannot catch one that is the right length with the wrong
+ * contents — which is what a filesystem leaves when it commits a file's new size before the data blocks, so the
+ * unwritten part reads back as zeros. Before records carried a checksum, such a record decoded as an operation:
+ * at best a decode failure that refused to open the workspace, at worst a different operation than the user made.
+ *
+ * <h2>Why everything after a bad record goes too</h2>
+ * A later operation can depend on an earlier one — an edit of an element a create made — so replaying past a gap
+ * could apply something to state that never existed. Under sync-each a bad record can only be the last one; under
+ * group-commit the records after it were not yet fsynced either, which is the window that policy already states.
+ *
+ * <p>The marker is negative, like the base-version stamp's, so it cannot be mistaken for the length of an older
+ * record. Records written before checksums existed — a bare {@code [len][body]} — are still read, unchecked, so a
+ * log from an earlier version survives the upgrade. They are never written. The browser's {@code records.ts}
+ * writes the same bytes; {@code ARecordIsFramedTheSameOnBothPlatformsTest} and its TypeScript twin pin them.
  *
  * <p>Two fsync policies (see {@code syncEachRecord}):
  * <ul>
@@ -76,6 +92,17 @@ final class DurablePendingLog implements Closeable {
     private static final int STAMP = -1;
     private static final int STAMP_CLEARED = -2;
 
+    /** Marks a checksummed record: {@code [RECORD][len][crc32(len, body)][body]}. See the class javadoc. */
+    static final int RECORD = -3;
+
+    /**
+     * Where the next record goes: the end of the valid prefix, or {@code -1} when not yet known. Never the file's
+     * size — a torn or corrupt tail sits between the two, and a record appended behind it would be unreachable,
+     * because recovery stops at the tail. This was the case until checksums were added: the append went to
+     * {@code channel.size()}, after any torn bytes, and the torn record's length prefix then claimed it.
+     */
+    private long end = -1;
+
     /**
      * Writes the base-version stamp at the head of an <b>empty</b> log — the staged file a rebase is building.
      *
@@ -106,6 +133,7 @@ final class DurablePendingLog implements Closeable {
                 channel.write(buf);
             }
             unsynced = true;
+            end = -1; // the stamp moved the start of the records
         } catch (IOException e) {
             throw new UncheckedIOException("cannot stamp pending log", e);
         }
@@ -165,13 +193,15 @@ final class DurablePendingLog implements Closeable {
     /** Appends one operation; fsyncs it immediately under sync-each, else defers to {@link #flush}. */
     void append(AbstractOperation operation) {
         try {
-            byte[] bytes = serialize(operation);
-            ByteBuffer buf = ByteBuffer.allocate(Integer.BYTES + bytes.length);
-            buf.putInt(bytes.length).put(bytes).flip();
-            channel.position(channel.size());
-            while (buf.hasRemaining()) {
-                channel.write(buf);
+            ByteBuffer buf = frame(serialize(operation));
+            if (end < 0 || end > channel.size()) {
+                end = scan(null); // unknown, or the file is shorter than this handle last saw: find the end again
             }
+            long at = end;
+            while (buf.hasRemaining()) {
+                at += channel.write(buf, at);
+            }
+            end = at;
             if (syncEachRecord) {
                 channel.force(false); // fsync the record before returning
             } else {
@@ -211,43 +241,97 @@ final class DurablePendingLog implements Closeable {
         }
     }
 
-    /** Reads all intact records; a torn trailing record is discarded (§14.2). */
+    /** Reads the longest valid prefix of records; a torn or corrupt record ends it (§14.2). */
     List<AbstractOperation> readAll() {
         List<AbstractOperation> out = new ArrayList<>();
         try {
-            long size = channel.size();
-            long pos = 0;
-            while (pos + Integer.BYTES <= size) {
-                ByteBuffer lenBuf = ByteBuffer.allocate(Integer.BYTES);
-                readFully(lenBuf, pos);
-                int len = lenBuf.getInt(0);
-                long bodyStart = pos + Integer.BYTES;
-                if (pos == 0 && (len == STAMP || len == STAMP_CLEARED)) {
-                    // The base-version stamp, live or retired: skipped here, read by stamp().
-                    if (bodyStart + Integer.BYTES > size) {
-                        break;
-                    }
-                    ByteBuffer stampLen = ByteBuffer.allocate(Integer.BYTES);
-                    readFully(stampLen, bodyStart);
-                    int payload = stampLen.getInt(0);
-                    if (payload < 0 || bodyStart + Integer.BYTES + payload > size) {
-                        break;
-                    }
-                    pos = bodyStart + Integer.BYTES + payload;
-                    continue;
-                }
-                if (len < 0 || bodyStart + len > size) {
-                    break; // torn final record → discard
-                }
-                ByteBuffer body = ByteBuffer.allocate(len);
-                readFully(body, bodyStart);
-                out.add(deserialize(body.array()));
-                pos = bodyStart + len;
-            }
+            scan(out);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read pending log", e);
         }
         return out;
+    }
+
+    /**
+     * Walks the log from the start and returns where its valid prefix ends, adding each record's operation to
+     * {@code into} when it is not null. The one reader of the format, so {@link #readAll} and the position
+     * {@link #append} writes at cannot disagree about where the log stops.
+     */
+    private long scan(List<AbstractOperation> into) throws IOException {
+        long size = channel.size();
+        long pos = 0;
+        while (pos + Integer.BYTES <= size) {
+            int first = readInt(pos);
+            long next;
+            if (pos == 0 && (first == STAMP || first == STAMP_CLEARED)) {
+                // The base-version stamp, live or retired: skipped here, read by stamp().
+                if (pos + 2L * Integer.BYTES > size) {
+                    break;
+                }
+                int payload = readInt(pos + Integer.BYTES);
+                if (payload < 0 || pos + 2L * Integer.BYTES + payload > size) {
+                    break;
+                }
+                pos += 2L * Integer.BYTES + payload;
+                continue;
+            } else if (first == RECORD) {
+                if (pos + 3L * Integer.BYTES > size) {
+                    break; // torn inside the record's head
+                }
+                int len = readInt(pos + Integer.BYTES);
+                int crc = readInt(pos + 2L * Integer.BYTES);
+                long bodyStart = pos + 3L * Integer.BYTES;
+                if (len < 0 || bodyStart + len > size) {
+                    break; // torn: the body runs past the end
+                }
+                ByteBuffer body = ByteBuffer.allocate(len);
+                readFully(body, bodyStart);
+                if (crc32(len, body.array()) != crc) {
+                    break; // the right length, the wrong contents
+                }
+                if (into != null) {
+                    into.add(deserialize(body.array()));
+                }
+                next = bodyStart + len;
+            } else if (first >= 0) {
+                // A record written before checksums: read, unchecked, so an older log survives the upgrade.
+                long bodyStart = pos + Integer.BYTES;
+                if (bodyStart + first > size) {
+                    break;
+                }
+                if (into != null) {
+                    ByteBuffer body = ByteBuffer.allocate(first);
+                    readFully(body, bodyStart);
+                    into.add(deserialize(body.array()));
+                }
+                next = bodyStart + first;
+            } else {
+                break; // no record starts like this: what follows is not the log
+            }
+            pos = next;
+        }
+        return pos;
+    }
+
+    /** One operation's bytes as a checksummed record, ready to write. */
+    static ByteBuffer frame(byte[] bytes) {
+        ByteBuffer buf = ByteBuffer.allocate(3 * Integer.BYTES + bytes.length);
+        buf.putInt(RECORD).putInt(bytes.length).putInt(crc32(bytes.length, bytes)).put(bytes).flip();
+        return buf;
+    }
+
+    /** CRC-32 (IEEE, as {@code java.util.zip.CRC32}) over the big-endian length and then the body. */
+    static int crc32(int length, byte[] body) {
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(ByteBuffer.allocate(Integer.BYTES).putInt(length).array());
+        crc.update(body);
+        return (int) crc.getValue();
+    }
+
+    private int readInt(long position) throws IOException {
+        ByteBuffer buf = ByteBuffer.allocate(Integer.BYTES);
+        readFully(buf, position);
+        return buf.getInt(0);
     }
 
     /** Empties the log (called after a confirmed commit or on canonize-rewrite). */
@@ -256,6 +340,7 @@ final class DurablePendingLog implements Closeable {
             channel.truncate(0);
             channel.force(true);
             unsynced = false;
+            end = 0;
         } catch (IOException e) {
             throw new UncheckedIOException("cannot clear pending log", e);
         }

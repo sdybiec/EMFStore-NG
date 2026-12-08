@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OpfsPendingLogStore } from "../src/pending/opfs.js";
 import { encodeHeader, type PendingLogHeader } from "../src/pending/store.js";
-import { encodeRecord } from "../src/pending/records.js";
 import { MemoryWorkspaceStore } from "../src/workspace/store.js";
 import { WorkspaceHost, type SyncEndpoint, type ChangePackageBody, type WireLog } from "../src/runtime/workspace-host.js";
 import type { CommitReceipt } from "../src/endpoint.js";
@@ -312,6 +311,12 @@ describe("a power loss during a reshape of the browser's pending log", () => {
     await everyCrashPoint((host) => host.revert());
   });
 
+  it("leaves an edit either recorded or not — a torn append", async () => {
+    // The append is the one write here that is not a whole-slot replacement, so the slot checksum does not cover
+    // it. Under `zeroed` its body comes back as zeros at full length; only the record's own checksum can refuse it.
+    await everyCrashPoint((host) => host.record([{ op: "edit", n: 4 }]));
+  });
+
   it("leaves a commit either not started or finished", async () => {
     await everyCrashPoint((host) => host.commitWithRebase("m"));
   });
@@ -378,7 +383,14 @@ describe("OpfsPendingLogStore.replace", () => {
   it("migrates a log written before slots existed, and loses nothing if the migration is cut short", async () => {
     const legacy = () => {
       const disk = new Disk();
-      disk.issued.set("p/pending.log", new Uint8Array([...encodeRecord(bytes("a")), ...encodeRecord(bytes("b"))]));
+      // The framing before records carried checksums — [len][body] — which is what a pre-1.0.0 log holds.
+      const legacyRecord = (body: Uint8Array) => {
+        const out = new Uint8Array(4 + body.length);
+        new DataView(out.buffer).setInt32(0, body.length, false);
+        out.set(body, 4);
+        return out;
+      };
+      disk.issued.set("p/pending.log", new Uint8Array([...legacyRecord(bytes("a")), ...legacyRecord(bytes("b"))]));
       disk.issued.set("p/header", encodeHeader(header("v7", "tok")));
       for (const [name, b] of disk.issued) disk.fsynced.set(name, b.slice());
       return disk;
