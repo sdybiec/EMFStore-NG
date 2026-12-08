@@ -44018,3 +44018,92 @@ still quoting 374 rows, which this commit corrects.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 91 ledger entries ago.
+
+## 2026-12-08 — The browser workspace's durable state, made crash-safe: one commit point per reshape
+
+Asked to close the browser pending log's two windows, the rebase and the clear-then-append rewrite. Both were real,
+and so was a third that the request did not name. Fixed in `042bb771` and `2409a172`.
+
+**Where the exposure actually was.** The windows were documented on `BridgedPendingLog`, the Java bridge in
+`vellum-engine-web`, but that module does not build. What the browser runs is the TypeScript `WorkspaceHost` over
+`vellum-engine-mergecore`. Its `flush` persisted every reshape — a merge, a revert, a commit — as four writes: the
+base snapshot to IndexedDB, a `clear` of the OPFS log, an `append` per operation, and the header. A power loss in each
+gap is a different loss, and the new test reproduced two of them on the old code before anything changed:
+- **after the snapshot** (the one not named): a merged base snapshot under the old base version, with the pre-merge
+  edits replayed onto it. `crash at write 1 of 8` in the merge case;
+- **after the clear**: the log durably empty. On a commit that reopens at the old base with no pending edits, which
+  is `crash at write 5 of 9` in the commit case. On a merge or revert it is the offline user's only copy;
+- **after the appends**: a rebased batch under the base it was rebased away from, harness finding #5 on the desktop.
+
+A revert passed on the old code, because it does not move the base, so every intermediate state equals the end state.
+
+**The fix, in two layers.**
+- **The OPFS store gets an atomic swap**, `PendingLogStore.replace(records, header)`, required on the contract:
+  - The log and its header live in two slot files, `log.0` and `log.1`. Each opens with a preamble: magic,
+    generation, header, batch length, and a CRC-32 over all of it plus the batch. Appends follow and are outside it.
+  - A replacement truncates, writes and fsyncs the slot that is not current, then switches to it. Recovery takes the
+    valid slot with the higher generation.
+  - `writeHeader` and `clear` are replacements. The host writes the header after every record, almost always
+    unchanged, so an unchanged header is skipped.
+  - A pre-slot workspace (`pending.log` + `header`) migrates on open.
+- **The host makes that swap its commit point.** It stages the new snapshot under `<slot>#staged` with its version,
+  calls `replace`, then promotes the snapshot and drops the stage. Open promotes a staged snapshot only when the
+  log's header names its version, and otherwise drops it. A version identifies one base state, so a revert, which
+  stages the snapshot the workspace already has, is safe either way.
+
+**Found in passing, fixed.**
+- A torn last record used to stay in front of the next append, because the store appended at the file's end. The
+  torn length prefix then claimed the new record's bytes. The store now appends where the intact records end.
+- The old `header` file was rewritten by truncate-then-write, so a torn write made it unparseable JSON and the
+  workspace refused to open. The header now lives inside the slot.
+
+**The test.** `test/pending-power-loss.test.ts` models a disk with what was issued and what was fsynced. It crashes
+at every mutating call of the operation: a write, truncate or flush on any OPFS file, or a snapshot write or delete. It
+then reboots under three survivals:
+- `issued`: everything landed, and the crashing write landed torn, as a prefix of half its bytes;
+- `zeroed`: the same, but the torn write landed at full length with its second half zeros;
+- `fsynced`: only what was fsynced landed.
+
+The reopened workspace must be exactly the state before or exactly the state after, and both must occur. It covers a
+merge, a revert and a commit through `WorkspaceHost`, plus `replace`, the torn tail and the migration directly.
+
+**Falsified**, each reverted from `HEAD` (except c and d, which were restored from a copy and checked with `cmp`):
+
+| # | injection | result |
+| --- | --- | --- |
+| a | a staged snapshot is promoted whatever version the log names | merge case red |
+| b | `replace` rewrites the current slot | merge, commit and replace cases red |
+| c | the slot checksum is not checked | first run **green**; red on all three host cases once the model had `zeroed` |
+| d | appends start after the torn tail | first run **green**, against a truncate; red once the truncate went |
+
+**Two rows came back green, and each was the test's fault.**
+- c: a prefix tear is always short, so the length bounds rejected it before the checksum was consulted. The checksum
+  is there for a write whose length landed and whose contents did not, which the first model could not produce.
+- d: the injection removed a truncate that was redundant. What protects the next append is where it starts, and the
+  truncate was unguarded tidying, so it was deleted rather than kept with nothing able to fail it.
+
+No manifest rows. The manifest takes Maven modules only, so these are recorded here, as earlier vitest
+falsifications were.
+
+**Also changed.**
+- `BridgedPendingLog` overrides `rewrite` and `rebase` onto `JsPendingLogStore.replace`. Its module still does not
+  build; the change was compiled with `javac` against a stub `Uint8Array`, and no more is claimed for it.
+- The `PendingLog` and `SynchronizationController.rebaseOnto` javadocs no longer say the browser lacks the primitive.
+- The two hand-written host mirrors, in `engine-soak.mjs` and `run-parity-store.mjs`, follow the new flush, and both
+  pass.
+- The client README documents `replace` and the snapshot staging.
+
+**What this does not say.**
+- **A torn append can still be read as a wrong record**, if its length landed and its body came back as zeros. Records
+  carry no checksum, on the desktop or here. The slot checksum covers the batch a replacement writes, not later
+  appends. That is a pre-existing limit of the record format on both platforms, and it is still open.
+- **Nothing cut power to a real browser.** The disk is a model, chosen to be at least as adversarial as a real one at
+  both ends. Real OPFS ordering and IndexedDB transaction durability are assumed, not measured. The browser tiers run
+  the new store in real Chromium only on the paths that do not crash.
+- The release's known-limitations list loses "the browser log's non-atomic rewrite/rebase", but gains the first point
+  above: a narrower, older and cross-platform limit.
+- A custom `PendingLogStore` now has a required `replace`. Since 1.0.0 has not been tagged, that belongs in its
+  release notes rather than in a deprecation cycle.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 92 ledger entries ago.

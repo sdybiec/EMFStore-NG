@@ -160,6 +160,7 @@ const log = await OpfsPendingLogStore.open("my-project");
 log.append(serializedOperationBytes); // durable before it returns (per-record fsync)
 const records = log.readAll();         // replay on reload; a torn trailing record is dropped
 log.writeHeader({ projectId: "my-project", baseVersion: "v3", commitToken: null });
+log.replace(rebasedRecords, { projectId: "my-project", baseVersion: "v4", commitToken: null }); // all or nothing
 ```
 
 The store is deliberately **synchronous** — `append` makes a record durable before returning — because that is the
@@ -173,6 +174,17 @@ reserved for the coarser, async workspace snapshot/registry store, not this log.
 - Records use the same length-prefixed framing as the desktop `DurablePendingLog`, so recovery drops a torn trailing
   record rather than half-applying it. Record bytes are opaque here — the transpiled engine serializes each operation
   (via `WireCodec`) and hands the bytes across the seam.
+- **`replace(records, header)` is the one way to reshape the log**, and it is all or nothing: after a power loss at any
+  instant the store reads back either what it held before or exactly the new records under the new header. A merge,
+  a revert and a commit each go through it, because done as `clear` + `append` + `writeHeader` the log is durably
+  empty for a moment — and an offline user's edits exist nowhere else — and a rebased batch can be left under the base
+  it was rebased away from. `OpfsPendingLogStore` does it with two slot files, `log.0` and `log.1`. Each slot opens
+  with a checksummed preamble holding a generation number, the header and the batch's length, and a replacement
+  writes and fsyncs the slot that is not current. A workspace written before 1.0.0 (`pending.log` + `header`) is
+  migrated on its first open. A custom `PendingLogStore` has to provide the same guarantee: it is a required method.
+- `WorkspaceHost` adds the base snapshot, which lives in IndexedDB, by staging it under its version before the
+  `replace` and promoting it after. A reboot promotes a staged snapshot only when the log names its version. So the
+  snapshot, the log and the base version move together, though no single write covers both stores.
 
 ## Merge parity gate (`runMergeParity`)
 
