@@ -1187,35 +1187,38 @@ public final class SynchronizationController {
     }
 
     /**
-     * Lands a merge on the workspace: install the merged batch, then advance the base to {@code head}.
+     * Lands a merge on the workspace: install the merged batch and advance the base to {@code head}, as one step.
      *
-     * <h2>The one thing here that is settled</h2>
-     * The batch swap is a single durable operation. It used to be {@code clearPending()} followed by a
-     * {@code record} per merged operation, and a power loss in that gap recovered a client with <b>none</b> of its
-     * offline work — measured in {@code PowerLossDuringRebaseTest}, and unrecoverable, because a pending batch is
-     * uncommitted by definition, so no server has a copy. See {@link ProjectSpace#replacePending}.
+     * <h2>Why one step</h2>
+     * A rebase re-expresses the pending batch against head, so the batch and the base version stop being independent.
+     * Two windows used to open here, and both were measured before they were closed:
+     * <ul>
+     *   <li><b>The batch swap.</b> It was {@code clearPending()} followed by a {@code record} per merged operation,
+     *       and a power loss in that gap recovered a client with <b>none</b> of its offline work —
+     *       {@code PowerLossDuringRebaseTest}, and unrecoverable, because a pending batch is uncommitted by definition
+     *       and no server has a copy.</li>
+     *   <li><b>The pairing of batch and base.</b> With the swap made atomic, the batch and the header were still two
+     *       durable writes, and the torture harness's power-cut axis landed between them: the log held the batch
+     *       re-recorded against head while the header named the base from before the merge, the client merged a
+     *       second time, and the accepted history no longer inverted to base (harness finding&nbsp;#5 in
+     *       {@code docs/design/offline-torture-test-harness.md}). Reversing the two writes was measured to be worse.</li>
+     * </ul>
      *
-     * <h2>The one thing here that is not settled, and is a known open defect</h2>
-     * The swap and the header are still two durable writes with no atomicity between them, and a power loss
-     * between them is <b>reachable and harmful</b> — which is a correction of what this javadoc said when the swap
-     * was made atomic. It then claimed the intermediate state was self-repairing and that reversing the two was a
-     * matter of taste no test could decide. The torture harness's power-cut axis decided it: a cut lands exactly
-     * here (the rebase's batch swap is the write it hits), and the run fails.
+     * <p>Both are closed by {@link ProjectSpace#rebaseTo}, which hands the batch and the base to
+     * {@link PendingLog#rebase} together, and by {@link FilePendingLog}, the desktop store, which implements that as
+     * one atomic move of a file carrying the base version inside it. The adversarial power-cut soak went from seven
+     * failures in thirty seeds to none, and {@code RebasePairsBatchWithBaseTest} pins the store's half.
      *
-     * <p>What that intermediate state actually is: the log holds the batch the merger re-recorded <em>against
-     * head</em>, while the header still names the base the client was on <em>before</em> the merge. Recovery pairs
-     * them, so the client resumes believing a rebased batch belongs at the old base. Its next commit is refused
-     * for a stale base, it merges again, and the accepted chain then no longer inverts to base. (What the second
-     * merge does to produce that was inferred at first — a duplicated operation — and checking it directly showed
-     * the merge is idempotent and the duplicate legitimate, so the finding records the pairing and the fix rather
-     * than the middle of the chain.)
+     * <h2>Where it is still open: a log that inherits the default</h2>
+     * This method is only as atomic as the space's log. {@link PendingLog#rebase}'s default is the two writes in the
+     * less bad order, kept honest rather than made to look safe, and a store with no indivisible replace inherits it.
+     * The browser's OPFS-backed log ({@code BridgedPendingLog}) does today, and says so; with it, the pairing window
+     * above is still open. (The browser does not reach this method — it rebases through its own session — but the
+     * exposure is the same one, at the same seam.)
      *
-     * <p>Reversing the two is worse, not better, and that is also measured: better than twenty seeds in thirty
-     * fail, including {@code delete of unknown element}, because the mirror state pairs head with a batch recorded
-     * against the old base and the client commits it without ever merging. So the order stays as it is — not
-     * because it is safe, but because it is the less bad half of a window that needs closing properly. See the
-     * open finding in {@code docs/design/offline-torture-test-harness.md} for the evidence and the two fix
-     * directions (make these two writes atomic; or make a re-merge idempotent).
+     * <p>This javadoc said "a known open defect" for some time after the desktop fix landed, which an adopter reading
+     * the source would have taken at its word. The defect is closed where the store can make it one write, and open
+     * where it cannot.
      */
     private void rebaseOnto(VersionId head, MergeResult result) {
         projectSpace.rebaseTo(head, result.mergedPending());
