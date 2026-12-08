@@ -44179,3 +44179,66 @@ row mostly buys reassurance for. The rows are here instead.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 93 ledger entries ago.
+
+## 2026-12-08 — The desktop base-version stamp is checksummed, and a damaged live one stops recovery
+
+The previous entry left the stamp unchecksummed, on the argument that it is fsynced before the rename that makes it
+live. Asked to checksum it anyway. Closed in `89b4b7b4`.
+
+**The finding that came first.** What to do when the check fails was not obvious, and the existing code showed why.
+- A stamp is live only between a rebase's rename and its sidecar write, and in that window the sidecar names the base
+  from before the merge.
+- A torn stamp already fell back to the sidecar ("rather than trust half of one"). That pairs the rebased batch with
+  the pre-merge base, and the next sync merges the incoming span twice: finding #5.
+- So a checksum that detected damage and then fell back would have moved the problem, not removed it.
+- Put to the user, who chose to **refuse to open**.
+
+**The change.**
+- The stamp is written as `[-4][len][crc32(len, body)][body]` and retired by flipping -4 to -5 in place. The checksum
+  leaves out the marker, so retiring it does not break it.
+- Legacy `[-1][len][body]` stamps, and their retired -2, are still read.
+- A live stamp that is torn or fails its checksum throws `UnreadablePendingLogStampException`, which names the log
+  and says the records are untouched. They stay readable past the stamp, since each record carries its own checksum.
+- A retired stamp is never read for its contents, so it is never refused.
+- The published-API baseline gains the exception: one addition, no removals.
+
+**The behaviour change, stated plainly.** A torn live stamp used to open the workspace with the stale sidecar's base,
+and now refuses. That is deliberate: the old answer was the finding #5 pairing. The other paths are unchanged:
+- a log with no stamp, or a retired one, opens as before;
+- a legacy stamp is still trusted, unchecked.
+
+**The test.** `ADamagedStampRefusesRecoveryTest` builds the rebase window as `PowerLossBetweenRenameAndSidecarTest`
+does: rebase, then put the old sidecar back. It covers:
+- an intact stamp, which names v2;
+- a zero-filled body and a single flipped bit, the latter turning "v2" into "v3", well-formed and wrong — both refused;
+- a torn stamp — refused, where it used to answer v1;
+- a damaged retired stamp — not refused, and the records are read;
+- a legacy stamp — read.
+
+**Falsified**, each reverted from `HEAD`:
+
+| # | injection | red |
+| --- | --- | --- |
+| S1 | the stamp checksum is not checked | the zero-filled body and the flipped bit |
+| S2 | a torn stamp returns null (the old fallback) | the torn stamp |
+| S3 | a checksummed stamp is retired with the unchecked marker | the retired-stamp case: **every record lost** |
+| S4 | the legacy marker is not recognised | the legacy case, which answers v1 silently |
+
+S3 is worth knowing about the format. The retired marker tells the reader how long the stamp's head is, so retiring
+with the wrong one skips to the wrong place, and the records' checksums then end the log at once. The live and
+retired markers come in pairs for that reason.
+
+**For the release notes.**
+- A desktop workspace whose live stamp is damaged no longer opens. The message names the log and says the pending
+  operations are untouched. Checking out again is safe and discards them.
+- A pre-1.0.0 client reads the -4 marker as no stamp and falls back to the sidecar. That is one more reason, after
+  the record format, not to downgrade with pending edits.
+
+**What this does not say.**
+- The workspace has no repair path beyond the message; recovering the edits means re-recording them by hand.
+- A torn *retire* — the four-byte in-place flip — is assumed atomic, as before. It is a single aligned write inside
+  the first sector.
+- No manifest row, for the reason the previous entry gives: the 94-minute ceiling.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 94 ledger entries ago.
