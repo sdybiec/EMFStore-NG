@@ -6,7 +6,7 @@
 
   <groupId>com.humanfactor.emf</groupId>
   <artifactId>repository-parent</artifactId>
-  <version>0.2.3</version>
+  <version>1.0.0</version>
   <packaging>pom</packaging>
 
   <name>Vellum (reactor parent)</name>
@@ -98,6 +98,19 @@
   </modules>
 
   <properties>
+    <!--
+      THE PACKAGE VERSION OF EVERY EXPORT THIS PROJECT DOES NOT PROMISE. 0.0.0, so a consumer's resolver gets the
+      range [0.0,1) and reads it as what it is: no promise. Only com.vellum.ui.host is promised (ADR 0020), and it
+      states its own 1.0.0 in its own bnd block.
+
+      Decided at the 1.0.0 bump. Until then every bnd-built bundle exported at its Bundle-Version, which was 0.2.x
+      and so already said "no promise" by being below 1. At 1.0.0 that inheritance would have given every package
+      the range [1.0,2), the same one the promised package carries, and an adopter's resolver could no longer tell
+      about 4,600 unpromised public members from the seven promised ones. The Tycho bundles' manifests state no
+      export version at all, which OSGi reads as this same 0.0.0, so the two halves of the build now agree.
+      OnlyThePromisedPackageCarriesAMajorVersionTest reads the built manifests and holds it.
+    -->
+    <vellum.unpromised.package.version>0.0.0</vellum.unpromised.package.version>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <!-- Reproducible builds (PROD-18): the property maven-archiver actually reads, which normalises every jar
@@ -573,7 +586,7 @@
             <bnd><![CDATA[
 Bundle-SymbolicName:  ${project.groupId}.${project.artifactId}
 Bundle-Vendor:        Human Factor
--exportcontents:      com.humanfactor.emf.repository.*;version="${Bundle-Version}"
+-exportcontents:      com.humanfactor.emf.repository.*;version="${vellum.unpromised.package.version}"
 Import-Package:       ${bnd.optional.imports}*
 -noextraheaders:      true
 ]]></bnd>

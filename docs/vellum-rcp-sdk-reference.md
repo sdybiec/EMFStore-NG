@@ -47,8 +47,8 @@ at each of a hundred call sites.
 
 ## Layer 1 — `com.vellum.ui.host`: the seams, with no toolkit in them
 
-The only artifact here this project declares **API-stable**. Its package is exported at version `1.0.0`
-independently of the 0.2.x bundle, so a future break has to go to `2.0.0` and an adopter's bundle stops
+The only artifact here this project declares **API-stable**. Its package is exported at version `1.0.0`,
+and every other package this project exports is at `0.0.0`, which promises nothing, so a future break has to go to `2.0.0` and an adopter's bundle stops
 resolving rather than failing at the call.
 
 ```java

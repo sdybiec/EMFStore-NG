@@ -7,7 +7,7 @@
   <parent>
     <groupId>com.humanfactor.emf</groupId>
     <artifactId>repository-parent</artifactId>
-    <version>0.2.3</version>
+    <version>1.0.0</version>
   </parent>
 
   <artifactId>com.vellum.ui.host</artifactId>
@@ -33,7 +33,7 @@
 
     THIS PACKAGE IS API-STABLE, which no other surface in this reactor claims. Its signatures are written down in
     repository-integration-tests' published-api-promise.txt and a guard requires every one of them to still be
-    published; the exported package carries version 1.0.0 independently of this bundle's 0.2.x, so a future break
+    published; the exported package carries its own version 1.0.0, while every unpromised package exports at 0.0.0, so a future break
     must go to 2.0.0 and an adopter's bundle stops resolving rather than failing at the call. Additions are
     allowed. Removals, renames and narrowed parameters are not, and withdrawing the promise is three edits in one
     commit — see the bnd block below and that file's header.</description>
@@ -85,15 +85,16 @@ Bundle-Name:           Vellum SDK UI Host Seams
 Bundle-Vendor:         Human Factor
 Automatic-Module-Name: com.vellum.ui.host
 #
-# THE EXPORTED PACKAGE IS 1.0.0 AND THE BUNDLE IS 0.2.3, which is not a mistake and is the one place an
+# THE EXPORTED PACKAGE IS 1.0.0, AND IT IS THE ONLY PACKAGE IN THIS PROJECT THAT IS, which is the one place an
 # adopter's resolver can read this project's promise about this package.
 #
-# Every other bundle here exports at ${Bundle-Version}, so its packages inherit the artifact's 0.2.x and an
-# importer gets [0.2,1) — a range that says "anything in this project's current major", which is a statement
-# about the release train and not about the API. That is the right answer where no promise has been made, and
-# it is the wrong one here: this package IS promised (ADR 0020, and published-api-promise.txt holds the
-# signatures). OSGi versions packages independently of bundles for exactly this reason, so the promise is
-# stated where it belongs.
+# Every other export states vellum.unpromised.package.version, 0.0.0, so an importer gets [0.0,1): no promise.
+# Until the 1.0.0 release this sentence read "the package is 1.0.0 and the bundle is 0.2.3", and the other
+# bundles exported at their Bundle-Version, which said "no promise" only by being below 1. At 1.0.0 the bundle
+# and this package share a number, and the unpromised packages had to stop inheriting it, or an importer of any
+# of them would have got [1.0,2) and read a promise nobody made. This package IS promised (ADR 0020, and
+# published-api-promise.txt holds the signatures). OSGi versions packages independently of bundles for exactly
+# this reason, so the promise is stated where it belongs, and so is its absence.
 #
 # What it buys concretely: bnd derives a consumer's Import-Package range from the version it sees, so every
 # importer compiled against this gets [1.0,2). A future break must move this to 2.0.0, and then an adopter's

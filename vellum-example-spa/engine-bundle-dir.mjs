@@ -9,5 +9,5 @@ import { fileURLToPath } from "node:url";
  * byte-identical everywhere, which is what `vellum-create-app`'s drift guard asserts.
  */
 export const BUNDLE_DIR = fileURLToPath(
-  new URL("../vellum-engine-mergecore/target/vellum-engine-mergecore-0.2.3/", import.meta.url),
+  new URL("../vellum-engine-mergecore/target/vellum-engine-mergecore-1.0.0/", import.meta.url),
 );

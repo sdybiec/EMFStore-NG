@@ -18,7 +18,7 @@
   surfaces ships silently, because `published-api.txt` holds `javap -public` for every exported package and a
   guard recomputes it from the compiled output — and **`com.vellum.ui.host` is promised stable** on top of
   that, with its signatures in a hand-written `published-api-promise.txt`, its package exported at **1.0.0**
-  independently of the 0.2.x bundle, and a subset check that a re-baseline does not satisfy.
+  while every unpromised package exports at 0.0.0 (since the 1.0.0 release; before it, at the 0.2.x bundle version), and a subset check that a re-baseline does not satisfy.
   `com.vellum.rcp.ui`, `repository-buildscan` and the four client tiers are visible and unpromised — visibility
   and stability turned out to be two questions, which is why one dump and one hand-written file do what three
   policies would not. **The scope this record argued for was then overruled**: the client tiers are pinned too,
@@ -612,8 +612,8 @@ a breaking change… which is honest and is not a mechanism."* Both halves are a
 differently:
 
 - **One surface is promised stable and two are not.** `com.vellum.ui.host` **is** API-stable: its signatures
-  are written down in `published-api-promise.txt`, the package is exported at **version 1.0.0** independently
-  of the 0.2.x bundle it ships in, and a guard requires everything promised to still be published. It earns
+  are written down in `published-api-promise.txt`, the package is exported at **version 1.0.0**, while
+  every unpromised package exports at 0.0.0 (since the 1.0.0 release; before it, at the 0.2.x bundle version), and a guard requires everything promised to still be published. It earns
   that where the others do not — it was carved out of the client kit's package *for* an external consumer who
   could not adopt it otherwise, it is three types and seven members over nothing but `java.util.function`, and
   its shape has not moved since `UiExecutor` was written in August. `com.vellum.rcp.ui`,

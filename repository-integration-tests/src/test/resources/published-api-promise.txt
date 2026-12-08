@@ -15,7 +15,7 @@
 # grew three tiers in a month and the build-scan library's consumers are opt-in and can pin a version.
 #
 # THE EXPORTED PACKAGE SAYS SO TOO, which is the half an adopter's resolver can see:
-# com.vellum.ui.host is exported at version 1.0.0, independently of the 0.2.x bundle it ships in, which
+# com.vellum.ui.host is exported at version 1.0.0, while every unpromised package exports at 0.0.0, which
 # is what OSGi package versioning is for. A break would have to go to 2.0.0 and would therefore stop
 # resolving against an Import-Package range written today, rather than linking and failing later.
 #

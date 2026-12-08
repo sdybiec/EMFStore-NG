@@ -7,7 +7,7 @@
   <parent>
     <groupId>com.humanfactor.emf</groupId>
     <artifactId>repository-rcp</artifactId>
-    <version>0.2.3</version>
+    <version>1.0.0</version>
     <relativePath>../pom.xml</relativePath>
   </parent>
 
@@ -197,9 +197,9 @@ Bundle-Name:              Vellum SDK RCP Integration Kit
 Bundle-Vendor:            Human Factor
 Bundle-ActivationPolicy:  lazy
 Automatic-Module-Name:    com.vellum.rcp.ui
--exportcontents:          com.vellum.rcp.ui;version="${Bundle-Version}",\
-                          com.vellum.rcp.ui.changetree;version="${Bundle-Version}",\
-                          com.vellum.rcp.ui.dialogs;version="${Bundle-Version}"
+-exportcontents:          com.vellum.rcp.ui;version="${vellum.unpromised.package.version}",\
+                          com.vellum.rcp.ui.changetree;version="${vellum.unpromised.package.version}",\
+                          com.vellum.rcp.ui.dialogs;version="${vellum.unpromised.package.version}"
 #
 # org.eclipse.core.runtime BY BUNDLE, not by package, and the Tycho tier is what proved it necessary.
 #

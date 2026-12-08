@@ -7,7 +7,7 @@
   <parent>
     <groupId>com.humanfactor.emf</groupId>
     <artifactId>repository-parent</artifactId>
-    <version>0.2.3</version>
+    <version>1.0.0</version>
   </parent>
 
   <artifactId>repository-server</artifactId>
@@ -167,7 +167,7 @@
           <bnd><![CDATA[
 Bundle-SymbolicName:  ${project.groupId}.${project.artifactId}
 Bundle-Vendor:        Human Factor
--exportcontents:      com.humanfactor.emf.repository.*;version="${Bundle-Version}"
+-exportcontents:      com.humanfactor.emf.repository.*;version="${vellum.unpromised.package.version}"
 Import-Package:       com.humanfactor.emf.*,*;resolution:=optional
 -noextraheaders:      true
 ]]></bnd>

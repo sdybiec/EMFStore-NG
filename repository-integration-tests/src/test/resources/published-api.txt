@@ -7,7 +7,7 @@
 #
 # VISIBLE IS NOT THE SAME AS PROMISED, and one of the three is now both. com.vellum.ui.host IS promised
 # API-stable: published-api-promise.txt holds the signatures an adopter may rely on, the package is
-# exported at version 1.0.0 independently of the 0.2.x bundle, and a guard requires everything promised
+# exported at version 1.0.0 while every unpromised package exports at 0.0.0, and a guard requires everything promised
 # to still be published. Re-baselining THIS file does not satisfy that one -- which is the point of there
 # being two files, and is checked by watching a removal survive a re-baseline.
 #
