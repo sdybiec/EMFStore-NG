@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapMoveOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
@@ -84,8 +85,11 @@ final class MergeRerecord {
      * absent value.
      */
     private static AbstractOperation wellFormed(AbstractOperation op, Project ws) {
+        if (op instanceof CreateDeleteOperation cd && cd.isDelete()) {
+            return recapturedDelete(cd, ws);
+        }
         if (!(op instanceof com.humanfactor.emf.repository.operation.FeatureOperation feature)) {
-            return op; // CreateDeleteOperation and anything element-scoped is already well-formed
+            return op; // a create brings the element it makes, so there is no older state for it to be stale about
         }
         ModelElement element = ws.element(feature.modelElementId());
         if (element == null) {
@@ -242,6 +246,45 @@ final class MergeRerecord {
             return ix == null ? op : new FeatureMapOperation(fm.modelElementId(), f, fm.isAdd(), ix[0], fm.entry());
         }
         return op;
+    }
+
+    /**
+     * A kept delete re-recorded against what it actually removes. Each element the delete names is snapshotted from
+     * {@code ws} as it stands now, so the delete's reverse re-creates the merged element rather than the one the local
+     * side saw when it recorded the delete.
+     *
+     * <p><b>A delete's elements are its old value.</b> {@code reverse()} re-creates exactly what the operation carries,
+     * so a snapshot taken before a rebase is stale in the same way a feature operation's recorded old value is. That
+     * has two consequences, and only the second was ever visible:
+     * <ul>
+     *   <li>whatever the incoming span did to the element is lost from the reverse — reversing the package restores
+     *       the local version, not the head it was committed onto. Reversing the <em>whole</em> history then hides
+     *       it, because the incoming span's own reverse runs next and overwrites the stale state;</li>
+     *   <li>whatever the local side did to the element <em>and the merge then dropped</em> is resurrected by the
+     *       reverse. That one reaches the base. The torture harness found it as an edge from a shared element to a
+     *       child whose create had already been reversed: the snapshot held {@code parts=[child]}, and no remaining
+     *       operation removed it (design ledger, 2026-09-15, "Defect 2"; fixed 2026-12-08).</li>
+     * </ul>
+     *
+     * <p>An element the workspace no longer holds keeps its recorded snapshot. Removing it is a no-op here, and
+     * {@link Merger}'s redundant-delete drop takes it out of the package when the incoming span deleted it. When every
+     * snapshot already matches, the delete is returned as the same instance, so an uncontended merge records an
+     * identical package — this class's standing promise.
+     */
+    private static AbstractOperation recapturedDelete(CreateDeleteOperation delete, Project ws) {
+        List<ModelElement> recorded = delete.elements();
+        List<ModelElement> current = new ArrayList<>(recorded.size());
+        boolean stale = false;
+        for (ModelElement element : recorded) {
+            ModelElement now = ws.element(element.id());
+            if (now == null || now.equals(element)) {
+                current.add(element);
+            } else {
+                current.add(now.deepCopy());
+                stale = true;
+            }
+        }
+        return stale ? new CreateDeleteOperation(current, true) : delete;
     }
 
     /**

@@ -97,8 +97,8 @@ function genesis(spec) {
     // The shared movable forest, mirroring the Java harness's groves and sprigs. Every sprig starts in `grove-0`
     // so every actor's checkout agrees on where it lives: two actors moving one sprig then record the SAME
     // `oldParent` and differ only in the destination, which is the move-vs-move pair. Neither groves nor sprigs
-    // are ever deleted or edited as owners — a shared element that is also a delete target is the shape with a
-    // known open defect (see `containmentIntent`), and reaching it here would replace a new finding with an old.
+    // are ever deleted or edited as owners: the shared delete target that owns a containment write is the victim
+    // pool's job (see `containmentIntent`), and keeping the two pools apart keeps each one's failures attributable.
     for (let g = 0; g < GROVE_COUNT; g++) elements.push(newElement(`grove-${g}`));
     const firstGrove = elements[elements.length - GROVE_COUNT];
     firstGrove.references[CONTAINMENT_FEATURE] = [];
@@ -473,13 +473,12 @@ function moveWithin(length, intent) {
  * no-op, the silent narrowing this file exists to avoid) or pin every create to one parent. The id is generated
  * here, because it must be stable across a replay and unique across actors, which a fraction cannot give.
  *
- * <p>Parents are always this actor's **own** creations, never a shared `victim-*`, and that is a deliberate limit
- * rather than a default. Parenting under a shared delete target makes a deletable element the *owner* of a feature
- * operation, and the second containment defect recorded in the design ledger lives in exactly that shape: a
- * cascade delete can embed an owner's state carrying an edge whose own operation the merge dropped, so reversing
- * the accepted history stops restoring genesis — which is check (5) here, so this harness would fail on a known
- * defect rather than find a new one. The Java generator draws the same line for the same reason. Widening it is
- * the first move once that defect is closed.
+ * <p>Parents are this actor's own creations **and the shared `victim-*` elements** still present in its checkout
+ * — delete targets every other actor is also referencing and cascading. That is the deletable-owner shape, and it
+ * was held back until 2026-12-08 because the second containment defect in the design ledger lived in it: a kept
+ * cascade delete carried the element as the local side recorded it, so its reverse re-created an edge the merge had
+ * dropped and reversing the accepted history stopped restoring genesis, which is check (5) here. `MergeRerecord`
+ * now re-records a kept delete against what it removes; the Java generator widened in the same commit.
  */
 function containmentIntent(rng, spec, actor, counters) {
   if (!spec.containment) return null;
@@ -774,14 +773,16 @@ function realize(host, intent, faultMode) {
     if (project.elements.some((e) => e.id === intent.id)) return []; // already created (a replayed step)
     const created = newElement(intent.id);
     created.attributes.title = { k: "s", v: `created-${intent.actor}` };
-    const ours = ownCreated(project, intent.actor);
-    // A root create when the actor owns nothing yet, and otherwise a coin-flip, so the forest has more than one
+    // Its own creations, and the shared victims still present here — see `containmentIntent` for why the victims.
+    const victims = project.elements.filter((e) => e.id.startsWith("victim-")).map((e) => e.id);
+    const parents = [...ownCreated(project, intent.actor), ...victims];
+    // A root create when there is nowhere to put it, and otherwise a coin-flip, so the forest has more than one
     // tree rather than one ever-deepening chain.
-    if (!ours.length || intent.rootRoll < 0.5) {
+    if (!parents.length || intent.rootRoll < 0.5) {
       return [{ op: "createDelete", isDelete: false, elements: [created] }];
     }
     const parent = project.elements.find(
-      (e) => e.id === ours[Math.min(ours.length - 1, Math.floor(intent.pickParent * ours.length))]);
+      (e) => e.id === parents[Math.min(parents.length - 1, Math.floor(intent.pickParent * parents.length))]);
     const parts = parent.references?.[CONTAINMENT_FEATURE] ?? [];
     // Create INTO a parent as ONE composite: the element exists and is owned in the same breath, so a later delete
     // of the parent has a subtree to take with it. One operation because that is what a client doing `new Chapter()`
@@ -1305,6 +1306,17 @@ const SHAPE_PROBES = [
   { name: "contained-create",
     matches: (o) => o?.op === "composite"
       && (o?.subOperations ?? []).some((s) => s?.op === "multiRef" && s?.feature === CONTAINMENT_FEATURE && s?.isAdd) },
+  // The deletable-owner shape, both halves, and the argument a fourth time. `contained-create` is satisfied by a
+  // create under the actor's own element, and `containment-subtree-delete` by a cascade of its own subtree, so a
+  // run that stopped parenting under shared victims — exactly the narrowing in force until 2026-12-08 — would pass
+  // both. These two name the victim, so the second containment defect's shape stays on the workload.
+  { name: "contained-create-under-victim",
+    matches: (o) => o?.op === "composite"
+      && (o?.subOperations ?? []).some((s) => s?.op === "multiRef" && s?.feature === CONTAINMENT_FEATURE && s?.isAdd
+        && String(s?.element).startsWith("victim-")) },
+  { name: "victim-cascade",
+    matches: (o) => o?.op === "createDelete" && o?.isDelete === true && (o?.elements?.length ?? 0) > 1
+      && String(o?.elements?.[0]?.id).startsWith("victim-") },
 ];
 
 /** (7) Algebra axiom `(o⁻¹)⁻¹ = o` per committed operation — the involution the merger's rerecord phase relies on. */

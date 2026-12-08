@@ -38,8 +38,10 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
  *
  * <p>That is the general shape worth keeping: <b>an agreement oracle is only as strong as the pairs the
  * workload can put in front of it</b>. Widening the generator to move shared elements would reach this, and
- * would also drag in the known-defect shapes that generator deliberately avoids — so the property is asserted
- * directly here instead, where it costs four operations and no seed.
+ * when this was written would also have dragged in the known-defect shapes the generator then avoided — so the
+ * property is asserted directly here instead, where it costs four operations and no seed. (The generator has
+ * since gained a shared grove fixture for move-vs-move, and both known-defect shapes are fixed; the direct
+ * assertion stays because it is the cheap one.)
  */
 class ReparentGradingAgreesAcrossDetectorsTest {
 

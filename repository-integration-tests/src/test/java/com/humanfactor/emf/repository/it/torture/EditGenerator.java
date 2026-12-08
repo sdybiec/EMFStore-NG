@@ -88,7 +88,19 @@ final class EditGenerator {
          * from the torture tiers by construction — the same vacuity {@link #SHARED_REPARENT} was added to end
          * for move-vs-move.
          */
-        BIDI_CLAIM
+        BIDI_CLAIM,
+        /**
+         * A {@link #CONTAINED_CREATE} whose parent is a shared {@code victim-*} — an element other actors may delete,
+         * cascade or reference while this one fills it. Adversarial-only, and ticked <b>in addition to</b>
+         * {@code CONTAINED_CREATE}, so this histogram is not a count of operations: it is a set of shapes, and this
+         * kind and the next exist because the coarser kind cannot tell a create under one's own element from one
+         * under a shared delete target. That is the shape of the second containment defect (design ledger,
+         * 2026-09-15 and 2026-12-08), held off the workload until it was fixed; a run that quietly stopped
+         * producing it would still report {@code CONTAINED_CREATE} as covered.
+         */
+        VICTIM_CONTAINED_CREATE,
+        /** A {@link #SUBTREE_DELETE} of a shared victim — the other half of that shape, ticked in addition to it. */
+        VICTIM_CASCADE
     }
 
     /**
@@ -149,10 +161,10 @@ final class EditGenerator {
      * pairwise strategy against the reservation engine on every run and stayed green while they disagreed about
      * exactly this, because the disagreeing pair was never put in front of it.
      *
-     * <p><b>Neither groves nor sprigs are ever deleted or edited as owners.</b> That is the line between this
-     * widening and the one still held back: a shared element that is also a delete target makes a deletable
-     * element the owner of a containment write, and a second, open engine defect lives in that shape (see
-     * {@code containmentParent}). Widening into it would trade a new finding for a known one.
+     * <p><b>Neither groves nor sprigs are ever deleted or edited as owners</b>, so this fixture is about moving
+     * shared elements and nothing else. Its other half — a shared element that is also a delete target owning a
+     * containment write — was held back while an engine defect lived in that shape, and is now the victim pool's
+     * job (see {@code containmentParent}). Keeping the two pools apart keeps each one's failures attributable.
      */
     static final String GROVE_PREFIX = "grove-";
     static final int GROVE_COUNT = 3;
@@ -317,9 +329,10 @@ final class EditGenerator {
      * candidate set is empty until enough contained creates have landed, and an empty draw falls through to a
      * create so the roll is never wasted.
      *
-     * <p><b>Own creations only, both ends.</b> The same limit {@link #containmentParent} states and for the same
-     * reason: a shared {@code victim-*} as either end makes a deletable element the owner of a containment write,
-     * which is a known-defect shape rather than a new finding.
+     * <p><b>Shared victims are destinations too</b>, in an adversarial run, from the same pool as
+     * {@link #containmentParent} — and so they are sources as well, since a child created under a victim is a
+     * parented own creation like any other. The child itself is always an own creation: moving a shared element is
+     * {@link #sharedReparent}'s job, with a fixture built so two actors agree on where it starts.
      *
      * <p><b>Descendants are excluded from the destination.</b> Moving a parent into its own subtree is a cycle, and
      * {@code ContainmentAcyclicConstraint} would report it — correctly, as a defect in this generator rather than in
@@ -334,7 +347,7 @@ final class EditGenerator {
         ModelElementId child = movable.get(rnd.nextInt(movable.size()));
         ModelElementId oldParent = containerOf(child);
         List<ModelElementId> destinations = new ArrayList<>();
-        for (ModelElementId candidate : presentOwnCreated()) {
+        for (ModelElementId candidate : containmentParents()) {
             if (!candidate.equals(child) && !candidate.equals(oldParent) && !isDescendantOf(candidate, child)) {
                 destinations.add(candidate);
             }
@@ -524,6 +537,9 @@ final class EditGenerator {
                     space.project().element(parent).references(CONTAINMENT_FEATURE).size(), List.of(id));
             space.endComposite();
             tick(OpKind.CONTAINED_CREATE);
+            if (victims.contains(parent)) {
+                tick(OpKind.VICTIM_CONTAINED_CREATE);
+            }
         }
         ownCreated.add(id);
         return id;
@@ -550,25 +566,39 @@ final class EditGenerator {
     /**
      * Where a newly created element is parented, or {@code null} for a top-level create.
      *
-     * <p>Always under <b>this actor's own</b> creations, never under a shared {@code victim-*}. That is a
-     * deliberate limit, not a default: parenting under a shared delete target makes a deletable element the
-     * <em>owner</em> of a feature operation, and two unrelated engine defects live in that shape. The first —
-     * a kept local edit of an element the incoming span deleted, which the server then refuses — is fixed
-     * (see {@code Merger.dropEditsOfAbsentOwners}). The second is not: a cascade delete can embed an owner's
-     * state that includes an edge whose own operation the merge dropped, and reversing the accepted history then
-     * fails to restore the base. Both are recorded in the design ledger with reproductions.
-     *
-     * <p>So what this generates is a real containment forest built and torn down under concurrency — creates into
-     * parents, cascade deletes of subtrees, and every other actor editing around them — without the one shape
-     * whose failure would be a known defect rather than a new finding. Widening it is the natural first move once
-     * that second defect is closed.
+     * <p>Under this actor's own creations and, in an adversarial run, under a shared {@code victim-*} — a delete
+     * target every other actor can also fill, cascade or reference. That makes a deletable element the
+     * <em>owner</em> of a containment write, and two engine defects lived in exactly that shape, which is why this
+     * was restricted to own creations from 2026-09-15 until both were closed:
+     * <ul>
+     *   <li>a kept local edit of an element the incoming span deleted, which the server then refused — fixed by
+     *       {@code Merger.dropEditsOfAbsentOwners};</li>
+     *   <li>a kept cascade delete carrying the element as the local side recorded it, so its reverse re-created an
+     *       edge the merge had dropped and reversing the accepted history no longer restored the base — fixed by
+     *       {@code MergeRerecord}'s re-recording of deletes, 2026-12-08. On the generator as it stood before this
+     *       widening, seeds 32 and 36 of {@code TierATortureTest#adversarialSoak} reproduce it.</li>
+     * </ul>
      */
     private ModelElementId containmentParent(Random rnd) {
-        List<ModelElementId> ours = presentOwnCreated();
-        if (ours.isEmpty() || rnd.nextBoolean()) {
+        List<ModelElementId> parents = containmentParents();
+        if (parents.isEmpty() || rnd.nextBoolean()) {
             return null; // a root create, so the forest has more than one tree
         }
-        return ours.get(rnd.nextInt(ours.size()));
+        return parents.get(rnd.nextInt(parents.size()));
+    }
+
+    /**
+     * Every element this actor may put a child into: its own creations, and in an adversarial run the shared
+     * {@code victim-*} pool as well — elements another actor may delete, cascade, or reference while this one fills
+     * them. Shared by {@link #containmentParent} and {@link #reparent}'s destinations so the two cannot disagree
+     * about which elements are containers.
+     */
+    private List<ModelElementId> containmentParents() {
+        List<ModelElementId> parents = new ArrayList<>(presentOwnCreated());
+        if (adversarial) {
+            parents.addAll(presentVictims());
+        }
+        return parents;
     }
 
     /** Deletes {@code id}, recording it as a subtree delete when the element owns anything. */
@@ -577,6 +607,9 @@ final class EditGenerator {
         boolean ownsChildren = element != null && !element.references(CONTAINMENT_FEATURE).isEmpty();
         recorder.delete(id);
         tick(ownsChildren ? OpKind.SUBTREE_DELETE : OpKind.DELETE);
+        if (ownsChildren && victims.contains(id)) {
+            tick(OpKind.VICTIM_CASCADE);
+        }
     }
 
     /** Own creations still present locally — a cascade or a merged remote delete may have removed some. */

@@ -72,6 +72,9 @@ class HessianTortureTest {
                 ScenarioSpec.defaults().withClients(6).withRounds(25).withSyncProbability(0.4).withSeed(7L))
                 .result();
         for (OpKind kind : OpKind.values()) {
+            if (kind == OpKind.VICTIM_CONTAINED_CREATE || kind == OpKind.VICTIM_CASCADE) {
+                continue; // the same wire shapes as CONTAINED_CREATE and SUBTREE_DELETE, for the reason below
+            }
             if (kind == OpKind.SHARED_REPARENT) {
                 // Excluded on this test's OWN terms, which are about marshalling. A shared reparent and an
                 // own-creation one are the same wire shape — one ReparentOperation — differing only in which

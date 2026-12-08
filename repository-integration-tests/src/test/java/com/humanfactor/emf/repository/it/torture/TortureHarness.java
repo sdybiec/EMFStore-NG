@@ -174,9 +174,9 @@ final class TortureHarness {
             // A shared containment fixture, so two actors can move the SAME child. Every containment edge the
             // generator built until now was inside one actor's own creations, which made move-vs-move
             // unreachable by construction — the shape ReparentOperation exists for was the shape no workload
-            // could produce. Groves and sprigs are deliberately NOT deletable and are never edit owners: the
-            // one shared-element shape with a known open defect is a deletable element owning a containment
-            // write, and reaching THAT through this fixture would replace a new finding with an old one.
+            // could produce. Groves and sprigs are deliberately NOT deletable and are never edit owners, so a
+            // failure here is about moving shared elements. A deletable element owning a containment write is
+            // the victim pool's job (EditGenerator.containmentParent), not this fixture's.
             seedSharedGrove(base);
         }
         VersionId baseVersion = share.apply(base);

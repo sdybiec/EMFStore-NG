@@ -2,6 +2,9 @@ package com.humanfactor.emf.repository.it.torture;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
@@ -30,6 +33,9 @@ class TierATortureTest {
         ScenarioSpec spec = ScenarioSpec.defaults().withClients(6).withRounds(25).withSyncProbability(0.4).withSeed(7L);
         TortureHarness.Result result = TortureHarness.run(spec);
         for (EditGenerator.OpKind kind : EditGenerator.OpKind.values()) {
+            if (kind == EditGenerator.OpKind.VICTIM_CONTAINED_CREATE || kind == EditGenerator.OpKind.VICTIM_CASCADE) {
+                continue; // adversarial-only, for the reason below, and asserted in the same adversarial test
+            }
             if (kind == EditGenerator.OpKind.SHARED_REPARENT) {
                 // Adversarial-only: it moves the shared grove fixture, which is seeded only in that mode. Its
                 // non-vacuity is asserted by convergesUnderAdversarialCrossElementIntegrity, where it is
@@ -67,11 +73,13 @@ class TierATortureTest {
         // and double-delete collisions. The merge must reconcile them: every replica converges to a
         // referentially-consistent head (both asserted inside the harness's ConvergenceOracle), and the redundant
         // deletes never reach the server as "delete of unknown element".
+        Map<EditGenerator.OpKind, Integer> acrossSeeds = new EnumMap<>(EditGenerator.OpKind.class);
         for (long seed : new long[] {1L, 7L, 42L, 99L, 2_024L, 314_159L}) {
             ScenarioSpec spec = ScenarioSpec.defaults().withAdversarial(true)
                     .withClients(5).withRounds(20).withSyncProbability(0.4).withSeed(seed);
             try {
                 TortureHarness.Result result = TortureHarness.run(spec);
+                result.coverage().forEach((kind, n) -> acrossSeeds.merge(kind, n, Integer::sum));
                 assertTrue(result.coverage().getOrDefault(EditGenerator.OpKind.DELETE, 0) > 0,
                         "an adversarial run should exercise deletes — coverage was " + result.coverage());
                 assertTrue(result.coverage().getOrDefault(EditGenerator.OpKind.SHARED_REPARENT, 0) > 0,
@@ -81,6 +89,15 @@ class TierATortureTest {
             } catch (AssertionError | RuntimeException failure) {
                 throw new AssertionError("adversarial scenario failed to converge for seed=" + seed, failure);
             }
+        }
+        // Across the seeds rather than per seed: one seed may never cascade a victim it filled, and a floor that
+        // needs every seed to reach a rare shape is a floor nobody can keep. What it must not do is reach zero —
+        // that is the narrowing in force until 2026-12-08, and every other assertion here would stay green on it.
+        for (EditGenerator.OpKind kind : List.of(EditGenerator.OpKind.VICTIM_CONTAINED_CREATE,
+                EditGenerator.OpKind.VICTIM_CASCADE)) {
+            assertTrue(acrossSeeds.getOrDefault(kind, 0) > 0, "no adversarial seed produced " + kind
+                    + ", so a shared delete target never owned a containment write and the second containment "
+                    + "defect's shape is off the workload — coverage was " + acrossSeeds);
         }
     }
 
