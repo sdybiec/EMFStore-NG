@@ -43883,3 +43883,59 @@ verification map. A change to a shared document has readers in more than one run
 all.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 89 ledger entries ago.
+
+## 2026-12-08 — Toward 1.0.0: the torture tiers, a stale javadoc, and what the version number promises
+
+Asked what gaps stood between the tree and a release, and then: fix the rebase javadoc, run the torture tiers,
+and make the release 1.0.0.
+
+**The torture tiers, on `1bda9efc`.** They had last run on the Jetty commit, and the settings model changed the
+`Merger` after it. BUILD SUCCESS in 15:48, 1615 tests, 42 skipped against 60 without the flag, so the delta is
+18, the gate-annotation count. The seven gated classes ran their 44 tests. `TortureContentionTest` took 207.8 s
+and `HttpTortureTest` 174.9 s.
+
+**The rebase javadoc** (`1bda9efc`). `SynchronizationController.rebaseOnto` still called the pairing of batch and
+base "a known open defect", although harness finding #5 recorded it fixed on the desktop. Reading the fix before
+rewriting the sentence changed what the sentence had to say. The window is closed where the log can make it one
+write, as `FilePendingLog` does, and **still open** for any log inheriting `PendingLog.rebase`'s two-write
+default. The browser's `BridgedPendingLog` inherits it, and says so in its own javadoc, along with the
+clear-then-append `rewrite`. "Fixed" would have been as wrong as "open".
+
+**Found while looking: an engine defect that only this ledger tracks.** Since 2026-09-15 this ledger has recorded a
+second containment defect as "still open, still signature-only". A cascade delete can embed an owner's state
+carrying an edge whose own operation the merge dropped, so reversing the accepted history stops restoring the
+base. Both torture harnesses deliberately avoid the shape. No design note, issue or test names it. It belongs on the
+release's known-limitations list, as does the browser log's exposure above.
+
+**The bump** (`7a87f66f`).
+- `mvn -Pbump -Dnewversion=1.0.0 validate` refused offline, because `tycho-versions-plugin` had never been
+  downloaded, before rewriting anything. Online it rewrote the structural files and the nine surfaces the Ant half
+  owns.
+- `ReleaseGate --tag v1.0.0` agrees.
+- The `.target` file renumbered this project's eight artifacts and left `emodel` at 4.2.0 and `partitioning` at
+  1.0.0, which is what it already was.
+
+**What the version number promised, which no guard read.**
+- Every bnd-built bundle exported its packages at `${Bundle-Version}`. At 0.2.x that said "no promise" by being
+  below 1, and an importer got `[0.2,1)`.
+- At 1.0.0 every package would have read `[1.0,2)`. That is the range of `com.vellum.ui.host`, the one package
+  ADR 0020 promises, so about 4,600 unpromised members would have looked like its seven.
+- The release gate asks whether versions agree, and the published-API guard whether signatures moved. Neither
+  reads an export version.
+- Asked which promise 1.0.0 should make, the answer was to keep it narrow. Unpromised exports now state
+  `vellum.unpromised.package.version`, 0.0.0, the version the Tycho bundles' unversioned exports already had.
+- `OnlyThePromisedPackageCarriesAMajorVersionTest` reads the built manifest of every module whose pom runs bnd. Its
+  first run found what the shared setting could not reach: `repository-server` states its own export line, and 35
+  of its packages still read 1.0.0.
+- Falsified by restoring `${Bundle-Version}` in the shared line: refused, naming the packages.
+
+**For the release notes.** An OSGi bundle compiled against 0.2.x imports Vellum's packages at `[0.2,1)`, which
+matches neither 0.0.0 nor 1.0.0, so existing OSGi adopters re-import whichever promise had been chosen. Plain-jar
+and Maven consumers are unaffected.
+
+**What this cannot say.**
+- The GitHub-hosted gates, the release rehearsal, the Trivy scan and a Windows run have still not been run against
+  the candidate. They need a dispatch, and they spend Actions minutes.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 90 ledger entries ago.
