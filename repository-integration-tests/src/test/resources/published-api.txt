@@ -2958,6 +2958,9 @@ public final class com.humanfactor.emf.repository.client.SynchronizationControll
   public com.humanfactor.emf.repository.client.ProjectSpace projectSpace();
   public java.lang.String clientId();
 }
+public final class com.humanfactor.emf.repository.client.UnreadablePendingLogStampException extends java.lang.IllegalStateException {
+  public java.nio.file.Path log();
+}
 public final class com.humanfactor.emf.repository.client.UpdatePreview extends java.lang.Record {
   public com.humanfactor.emf.repository.client.UpdatePreview(com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.version.VersionId, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
   public boolean isUpToDate();

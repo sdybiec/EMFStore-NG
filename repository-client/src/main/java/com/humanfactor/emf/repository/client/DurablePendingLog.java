@@ -54,6 +54,7 @@ import java.util.List;
 @com.humanfactor.emf.repository.GwtIncompatible // filesystem impl — stripped from the browser transpile
 final class DurablePendingLog implements Closeable {
 
+    private final Path file;
     private final FileChannel channel;
     private final boolean syncEachRecord;
     private boolean unsynced; // group-commit: writes appended since the last flush
@@ -69,6 +70,7 @@ final class DurablePendingLog implements Closeable {
     }
 
     DurablePendingLog(Path file, boolean syncEachRecord) throws IOException {
+        this.file = file;
         this.channel = FileChannel.open(file,
                 StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE);
         this.syncEachRecord = syncEachRecord;
@@ -77,7 +79,8 @@ final class DurablePendingLog implements Closeable {
 
     /**
      * Magic length prefix marking a <b>base-version stamp</b> at the head of the file, and the same slot once it has
-     * been cleared. Real records carry a non-negative length, so neither value can be mistaken for one.
+     * been cleared. A record starts with {@link #RECORD} or, if written before checksums, a non-negative length, so
+     * no stamp marker can be mistaken for one.
      *
      * <h2>Why a stamp lives in the log at all</h2>
      * A rebase changes two things at once — the pending batch and the base version the batch is expressed against —
@@ -91,6 +94,15 @@ final class DurablePendingLog implements Closeable {
      */
     private static final int STAMP = -1;
     private static final int STAMP_CLEARED = -2;
+
+    /**
+     * The checksummed stamp, live and retired: {@code [marker][len][crc32(len, body)][body]}, the record framing's
+     * shape. Written since 2026-12-08; the unchecked {@link #STAMP} is still read, so a log stamped by an earlier
+     * version survives the upgrade. The checksum leaves out the marker on purpose: retiring a stamp flips the marker
+     * in place, and a checksum over it would make every retired stamp read as damaged.
+     */
+    private static final int STAMP_CHECKED = -4;
+    private static final int STAMP_CHECKED_CLEARED = -5;
 
     /** Marks a checksummed record: {@code [RECORD][len][crc32(len, body)][body]}. See the class javadoc. */
     static final int RECORD = -3;
@@ -126,8 +138,8 @@ final class DurablePendingLog implements Closeable {
         try {
             byte[] bytes = (baseVersion + '\n' + (commitToken == null ? "" : commitToken))
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            ByteBuffer buf = ByteBuffer.allocate(2 * Integer.BYTES + bytes.length);
-            buf.putInt(STAMP).putInt(bytes.length).put(bytes).flip();
+            ByteBuffer buf = ByteBuffer.allocate(3 * Integer.BYTES + bytes.length);
+            buf.putInt(STAMP_CHECKED).putInt(bytes.length).putInt(crc32(bytes.length, bytes)).put(bytes).flip();
             channel.position(0);
             while (buf.hasRemaining()) {
                 channel.write(buf);
@@ -139,23 +151,43 @@ final class DurablePendingLog implements Closeable {
         }
     }
 
-    /** The base version this log was swapped in with, or {@code null} when it carries no live stamp. */
+    /**
+     * The base version this log was swapped in with, or {@code null} when it carries no live stamp.
+     *
+     * <h2>A live stamp that cannot be read is refused, not skipped</h2>
+     * A stamp is live only between a rebase's rename and its sidecar write, and in that window the sidecar names the
+     * base from <em>before</em> the merge. Reading past a damaged stamp to the sidecar therefore pairs the rebased
+     * batch with the pre-merge base — the pairing finding&nbsp;#5 traced a duplicated operation in permanent history
+     * back to. That is what a torn stamp did until 2026-12-08 ("fall back to the sidecar rather than trust half of
+     * one"), and a checksum that detected damage and then did the same would only have moved the problem.
+     *
+     * <p>So a live stamp that is torn, or whose checksum does not match, throws {@link UnreadablePendingLogStampException}.
+     * The batch is left exactly where it is, and nothing is paired with a base the stamp did not name. A retired
+     * stamp is never read for its contents, so it is never refused.
+     */
     String stamp() {
         try {
-            if (channel.size() < 2 * Integer.BYTES) {
+            if (channel.size() < Integer.BYTES) {
                 return null;
             }
-            ByteBuffer head = ByteBuffer.allocate(2 * Integer.BYTES);
-            readFully(head, 0);
-            if (head.getInt(0) != STAMP) {
+            int marker = readInt(0);
+            if (marker != STAMP && marker != STAMP_CHECKED) {
                 return null;
             }
-            int len = head.getInt(Integer.BYTES);
-            if (len < 0 || 2L * Integer.BYTES + len > channel.size()) {
-                return null; // torn stamp: fall back to the sidecar rather than trust half of one
+            boolean checked = marker == STAMP_CHECKED;
+            int headBytes = (checked ? 3 : 2) * Integer.BYTES;
+            if (headBytes > channel.size()) {
+                throw new UnreadablePendingLogStampException(file, "it is torn inside its head");
+            }
+            int len = readInt(Integer.BYTES);
+            if (len < 0 || (long) headBytes + len > channel.size()) {
+                throw new UnreadablePendingLogStampException(file, "it is torn: its body runs past the end of the file");
             }
             ByteBuffer body = ByteBuffer.allocate(len);
-            readFully(body, 2L * Integer.BYTES);
+            readFully(body, headBytes);
+            if (checked && crc32(len, body.array()) != readInt(2L * Integer.BYTES)) {
+                throw new UnreadablePendingLogStampException(file, "its checksum does not match its contents");
+            }
             return new String(body.array(), java.nio.charset.StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read pending log stamp", e);
@@ -174,12 +206,12 @@ final class DurablePendingLog implements Closeable {
             if (channel.size() < Integer.BYTES) {
                 return;
             }
-            ByteBuffer head = ByteBuffer.allocate(Integer.BYTES);
-            readFully(head, 0);
-            if (head.getInt(0) != STAMP) {
+            int marker = readInt(0);
+            if (marker != STAMP && marker != STAMP_CHECKED) {
                 return;
             }
-            ByteBuffer cleared = ByteBuffer.allocate(Integer.BYTES).putInt(STAMP_CLEARED).flip();
+            int retired = marker == STAMP_CHECKED ? STAMP_CHECKED_CLEARED : STAMP_CLEARED;
+            ByteBuffer cleared = ByteBuffer.allocate(Integer.BYTES).putInt(retired).flip();
             channel.position(0);
             while (cleared.hasRemaining()) {
                 channel.write(cleared);
@@ -263,16 +295,19 @@ final class DurablePendingLog implements Closeable {
         while (pos + Integer.BYTES <= size) {
             int first = readInt(pos);
             long next;
-            if (pos == 0 && (first == STAMP || first == STAMP_CLEARED)) {
-                // The base-version stamp, live or retired: skipped here, read by stamp().
-                if (pos + 2L * Integer.BYTES > size) {
+            if (pos == 0 && (first == STAMP || first == STAMP_CLEARED
+                    || first == STAMP_CHECKED || first == STAMP_CHECKED_CLEARED)) {
+                // The base-version stamp, live or retired: skipped here by its length, and judged by stamp(). The
+                // records after it carry their own checksums, so a damaged stamp cannot make one of them read wrong.
+                long head = (first == STAMP_CHECKED || first == STAMP_CHECKED_CLEARED ? 3L : 2L) * Integer.BYTES;
+                if (pos + head > size) {
                     break;
                 }
                 int payload = readInt(pos + Integer.BYTES);
-                if (payload < 0 || pos + 2L * Integer.BYTES + payload > size) {
+                if (payload < 0 || pos + head + payload > size) {
                     break;
                 }
-                pos += 2L * Integer.BYTES + payload;
+                pos += head + payload;
                 continue;
             } else if (first == RECORD) {
                 if (pos + 3L * Integer.BYTES > size) {
