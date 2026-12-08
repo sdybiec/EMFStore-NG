@@ -258,10 +258,18 @@ public final class ProjectSpace implements EditSessionSpace {
         this.staging = staging;
     }
 
-    /** Stages the base at {@code version} — before the log's commit point, so a reboot can always find it. */
+    /**
+     * Stages the base at {@code version} — before the log's commit point, so a reboot can always find it.
+     *
+     * <p>The base is taken on the model thread ({@link #onModelThread}) and written from the caller's. A live model
+     * may be touched only on its own thread, and a sync's commit and update run on a worker: copying the project from
+     * there was refused by the workbench's live models the first time this ran under them. The copy is the model
+     * work; writing it out is not, so the disk wait stays where the caller put it.
+     */
     private void stageBase(VersionId version, List<AbstractOperation> batch, String token) {
         if (staging != null) {
-            staging.stage(version, baseState(), batch, token);
+            Project base = onModelThread(this::baseState);
+            staging.stage(version, base, batch, token);
         }
     }
 

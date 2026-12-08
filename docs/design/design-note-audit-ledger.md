@@ -44336,3 +44336,53 @@ all eight transpiled-engine checks passed.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 95 ledger entries ago.
+
+## 2026-12-08 — The sweep on `e3307232` failed: staging copied a live model off its thread
+
+The sweep after the snapshot-pairing work failed one check, the workbench suite under xvfb: 15 errors in seven
+classes. `main` did not move.
+
+**The cause.** `ProjectSpace.stageBase` copied the project to stage it, on whatever thread called it, and a sync's
+commit and update run on a worker. The workbench's live models may be touched only on the display thread, and
+`StructuredEmfProject.copy` refused:
+
+> `copy of a live model on thread 'WorkbenchTestable', not on 'main', the one thread allowed to touch it`
+
+Every other error in the run followed from that one: a commit dialog that never appeared, a merge wizard that never
+opened. The same run's standard error showed 13 more copies, from `ModalContext`, that the confinement guard only
+**logged** in that configuration. Outside strict confinement those would have been real off-thread touches of a live
+model, not failures.
+
+**Why nothing earlier caught it.** None of the new tests opens a live model. The integration and client tests use
+neutral projects, and those copy from any thread. The workbench tier is the one place a staged sync runs under
+confinement, and it is in the sweep, not in the pre-sweep runs. That is the sweep doing its job, and a pre-sweep
+habit it says to keep: a change to a `ProjectSpace` path that touches the model owes the workbench tier.
+
+**The fix.** The base is taken through `onModelThread`, where the sync code already sends its other model work, and
+written to disk from the caller's thread. The copy is model work; the write is not.
+
+**After it.**
+- `rcp-resolve` passed all six checks, including both workbench runs: live models on, and the off-switch run.
+- The only confinement breach in either workbench log is `confinement-control`, the deliberate probe. It also
+  appears in the failed run.
+- The integration module passed: 1620 tests, 0 failures.
+
+**A consequence worth stating, inferred rather than tested.** The workbench reopens a space through the filesystem
+store, and `StructuredSpaces.project` builds the live model from `state.snap`. But nothing on the workbench path
+wrote `state.snap` after a sync: `WorkspaceView` snapshots at checkout and at share-promotion, and there is no
+`advance` there. So on that path, the divergence the previous entry measured was not limited to a power cut. It
+followed **any restart after a sync**, because the snapshot stayed at the checkout version while the log moved on.
+- `ASyncCutBeforeTheSnapshotDoesNotDivergeTheReplicaTest` drives exactly that sequence: a sync through the
+  controller, then a reopen through the store, with no `advance`.
+- No workbench test restarts after a sync, which would be how this went unseen.
+- Staging now refreshes the snapshot on every sync, so the path is closed. The cost is a copy and a snapshot write of
+  the base on every workbench sync where there was none. For a large model that is real time, and it is unmeasured
+  here.
+
+**What this does not say.**
+- That a real workbench restart after a sync diverged: the claim is from reading the code and the test of its
+  sequence, not from restarting a workbench.
+- The cost of staging on a large live model.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 96 ledger entries ago.
