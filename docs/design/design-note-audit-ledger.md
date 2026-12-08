@@ -44107,3 +44107,75 @@ falsifications were.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 92 ledger entries ago.
+
+## 2026-12-08 — Every pending-log record carries a checksum, on both platforms
+
+The previous entry left one durability limit open, cross-platform and older than either fix that day: a record whose
+length reached the disk and whose body did not was read as an operation. Closed in `2f9a585c`.
+
+**The format.**
+- Both logs now write `[-3][len][crc32][body]`, integers big-endian, with the CRC over the length bytes and then the
+  body. The marker is negative, like the desktop's base-version stamp (-1, -2), so it cannot be an older record's
+  length.
+- Records written before this — a bare `[len][body]` — are still read, unchecked, so a log from 0.2.x survives the
+  upgrade. They are never written.
+- Recovery reads the **longest valid prefix**. The first torn or corrupt record ends the log. Nothing after it is
+  replayed, because a later operation can depend on an earlier one. Under sync-each a bad record can only be the last;
+  under group-commit the ones after it were unsynced too, which is that policy's stated window.
+- The browser's slot checksum (the previous entry) still covers each replacement batch. The record checksum is what
+  covers appends.
+
+**What it was before, measured by injection rather than argued.** With the check bypassed on the desktop, a
+zero-filled last record and a one-bit flip in a middle record each failed with `cannot decode operation` or
+`expected JSON object, got null`: a workspace that would not open. The browser equivalent fails the new host-level
+case, a torn `WorkspaceHost.record` under the `zeroed` survival. A body that happened to decode would have been
+replayed as an operation the user never made. No injection produces that, so it is argued, not measured.
+
+**Found in passing, fixed.** `DurablePendingLog.append` wrote at `channel.size()`, behind any torn tail. The torn
+record's length prefix then claimed the new record, and recovery stopped before reaching it. The browser had the same
+bug until `2409a172`. Both now append where the valid prefix ends. On the desktop that is one `scan` that `readAll`
+also uses, cached and recomputed after `clear`, `writeStamp`, or a file shorter than the cache.
+
+**Byte compatibility is now checked rather than stated.**
+- Both platforms' docs said the two logs were byte-compatible, but each side only tested its reader against its own
+  writer, which a change to one side passes.
+- `ARecordIsFramedTheSameOnBothPlatformsTest` and a case in `pending.test.ts` now pin the same string, the framing of
+  `"hello"`: `fffffffd 00000005 46f6d486 68656c6c6f`. The CRC was computed independently with Python's `zlib`.
+- The old browser test that pinned `[0,0,0,2,…]` was replaced, because the format it pinned is the one this change
+  retires.
+
+**Falsified**, each reverted from `HEAD`:
+
+| # | injection | red |
+| --- | --- | --- |
+| J1 | desktop CRC not checked | zero-filled last record; corrupt middle record |
+| J2 | desktop appends at the file's size | the append after a torn tail |
+| J3 | desktop skips pre-checksum records | the pre-checksum log read and appended to |
+| J4 | desktop CRC over the body only | the cross-platform pin, and nothing else |
+| T1 | browser CRC not checked | zero-fill and corrupt-middle framing cases, and the host's torn append |
+| T2 | browser skips pre-checksum records | the mixed-format case, and the pre-slot migration |
+| T3 | browser CRC over the body only | the cross-platform pin, and nothing else |
+
+J4 and T3 are the point of the pin. A format change made consistently on one side passes every other test on that
+side, and only the pin sees it.
+
+**No manifest row.** One more row would take the replay to 94.06 minutes against a 94-minute ceiling. Each subject
+names its defect directly over a class nothing else routes around, which is the case the manifest's header says a
+row mostly buys reassurance for. The rows are here instead.
+
+**For the release notes.**
+- **No downgrade with pending edits.** A pre-1.0.0 desktop client reads the -3 marker as a negative length and stops:
+  everything from the first checksummed record on is invisible to it. A pre-1.0.0 browser client already looked only
+  at the file the slot migration empties. Pending edits are safe going up and lost going down, so commit before
+  downgrading.
+- A log's records grow by eight bytes each.
+
+**What this does not say.**
+- The desktop base-version stamp has no checksum. It is written into a staged file that is fsynced before the rename
+  that makes it live, so it cannot be torn once it is current. That argument is stated here, not tested.
+- The CRC detects damage; it does not repair it. A corrupt middle record still loses the records after it, and that
+  is the chosen behaviour.
+- Nothing cut power to real hardware. The disk models are those of the previous entry.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 93 ledger entries ago.
