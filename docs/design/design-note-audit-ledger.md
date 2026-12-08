@@ -43939,3 +43939,82 @@ and Maven consumers are unaffected.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 90 ledger entries ago.
+
+## 2026-12-08 — The second containment defect: a kept delete reversed to the element the local side saw
+
+Open since 2026-09-15 as "signature-only". Fixed in `a4af4bd4`, which also widens both torture generators into the shape
+they had been kept out of.
+
+**The cause.**
+- A `CreateDeleteOperation` delete carries a snapshot of every element it removes, and `reverse()` re-creates exactly
+  that. The snapshot is the delete's old value.
+- `MergeRerecord` corrects the old value of every feature operation it re-applies, and returned deletes unchanged.
+  So a kept local delete was recorded against the local state, not the merged state it actually removes.
+- That has two consequences:
+  - What the incoming span did to the element is missing from the reverse. Reversing the package restores the
+    local version, not the head it was committed onto.
+  - What the local side did to the element, and the merge then dropped, is resurrected by the reverse.
+- Only the second reaches the base. It is the ledger's signature: `victim-N` comes back holding `parts=[gen-…]`, an
+  edge to a child whose create had already been reversed.
+
+**Why the 2026-09-15 attempt could not be falsified, and this one could.**
+- That attempt, `wellFormedDelete`, was the same idea. Its test checked reversal to **base**, and in a two-party
+  merge the incoming span's own reverse runs next and overwrites whatever the stale snapshot restored. The masking
+  was real.
+- The property the package owes is narrower: reversing it on the head it was committed onto restores that head.
+  `MergeRerecordTest` already checks every other operation that way. Checked that way, the defect shows on the first
+  merge, with no third party.
+- A probe against the installed 1.0.0 jar failed reversal to head in three of four delete-vs-edit variants, and
+  passed reversal to base in all four. A patched class ahead of the jar on the classpath passed all eight.
+
+**The fix.** `MergeRerecord.recapturedDelete` re-snapshots each element of a kept delete from the workspace just
+before it applies.
+- An element the workspace no longer holds keeps its recorded snapshot. Removing it is a no-op there, and the
+  redundant-delete drop takes it out when the incoming span deleted it.
+- When nothing is stale, it returns the same instance, so uncontended merges record identical packages.
+- The 32 parity goldens did not move.
+
+**The reproduction, finally.**
+- `EditGenerator.containmentParent` was widened to put children under present `victim-*` elements as well as own
+  creations. On the unfixed engine, seeds 32 and 36 of `TierATortureTest#adversarialSoak` failed with the exact
+  2026-09-15 signature.
+- With the fix, 200 of 200 seeds pass on that scratch widening, and 200 of 200 again after the real one (which
+  also widens `reparent`'s destinations).
+- `engine-soak.mjs`'s `containmentIntent` now does the same.
+
+**What is now on the workload, and asserted.** A widening nothing asserts can be narrowed back silently, which is
+how the `containment-subtree-delete` probe was found unable to see depth.
+- Java: two new kinds, `VICTIM_CONTAINED_CREATE` and `VICTIM_CASCADE`, ticked in addition to the coarser kinds.
+  `convergesUnderAdversarialCrossElementIntegrity` requires both, summed across its six seeds; a per-seed floor on a
+  rare shape is one nobody can keep. Both catalog loops skip them, as they already skipped `SHARED_REPARENT`.
+- JS: two shape probes, `contained-create-under-victim` and `victim-cascade`. They were reached in 6 and 4 scenarios
+  of the base run, and in 16 and 13 of the soak.
+
+**Falsified.**
+
+| injection | result |
+| --- | --- |
+| `recapturedDelete` bypassed (`return op`) | `AKeptDeleteCarriesTheStateItRemovesTest` red on 2 of 3. The uncontended case stays green, as it should. Manifest row `kept-delete-recaptures-its-elements`, replayed red. |
+| the same, installed | `TierATortureTest#adversarialSoak` red: `victim-2` holding `parts=[gen-c7-0]`. The two smaller adversarial tests stay green, so the soak is what reaches the shape. |
+| the same, in the engine bundle | `engine-soak.mjs --soak` red on 3 containment soak seeds, reverse-cancellation |
+| Java parents narrowed back to own creations | `no adversarial seed produced VICTIM_CONTAINED_CREATE` |
+| JS parents narrowed back | `never committed: contained-create-under-victim, victim-cascade` |
+
+375 rows; one new row, inside the 94-minute ceiling without raising it. It earns its seconds because the Merger is
+reached by every Java client, the transpiled browser engine and the workbench. The only other guard on this line is
+the torture tier, which the sweep does not run.
+
+**Torture.** 1616 tests, 42 skipped with the flag against 60 without, so the delta is 18. All seven gated classes
+ran, 44 tests, with no failures. The run's one red was `theReadinessChecklistQuotesTheRealRowCount`, the checklist
+still quoting 374 rows, which this commit corrects.
+
+**What this does not say.**
+- The release's known-limitations list loses this defect. The 2026-12-08 entry above put it there.
+- The Java generator still keeps groves and sprigs undeletable, so a shared element is never both moved and
+  cascaded. That is deliberate: it keeps each pool's failures attributable.
+- `TierATortureTest#aMergeFreeHistoryIsCleanlyInvertible` still says merge-rebased histories are not cleanly
+  invertible and the oracle skips them. The oracle's own javadoc says otherwise, and the failures above came from
+  that check on merged histories. The test's comment is stale and was left for a commit about it.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 91 ledger entries ago.

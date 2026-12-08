@@ -207,6 +207,7 @@ json-body-ceiling-wired	d6066790b24a54552eaefef479423ee3c3f4a872	3a88995512f2299
 json-limit-key-shared	d6066790b24a54552eaefef479423ee3c3f4a872	fac6f16f16c9cead
 jsonld-move-is-graded-once	d6066790b24a54552eaefef479423ee3c3f4a872	950af1e630fa2139
 jsonld-move-rewrites-the-back-pointer	d6066790b24a54552eaefef479423ee3c3f4a872	6583f5c2173401f3
+kept-delete-recaptures-its-elements	a4af4bd467dc9c9f9d30e1bcb4b17f1e19db6a41	bf919d4552c5c304
 keyring-refusal-is-not-a-failure	d6066790b24a54552eaefef479423ee3c3f4a872	1b280b8eab1c3af4
 lease-expiry-does-not-rename-other-refusals	d6066790b24a54552eaefef479423ee3c3f4a872	2afa64029a168f2d
 lease-heartbeat-holds-the-project	d6066790b24a54552eaefef479423ee3c3f4a872	3b61969755d04de6
