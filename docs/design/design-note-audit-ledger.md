@@ -45163,3 +45163,55 @@ The published API gains `ReorderableList`, one addition.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 106 ledger entries ago.
+
+## 2026-12-09 — Dedicated tests for the three merge-order defects
+
+The previous entry fixed five ordering defects in how a live model applies operations and said that three of them,
+the merge leaving half a pair, a set to the value already held, and a batch that nets to nothing, were caught only by
+the live journal property test at particular seeds. `MergesKeepALiveReplicasOrderTest` now reproduces each in a
+scripted two-user sequence, so the catch no longer depends on where the random path happens to go. The sweep on
+`18ceff1a` passed all 58 checks with those fixes in, the workbench tier included, and `main` moved to it.
+
+**A numbering slip in that entry.** Its numbered list calls the set to the current value defect 3 and the half pair
+defect 4; its falsification table numbers the same two injections the other way round. Both stay as written, and this
+entry names the defects by what they are.
+
+### The three cases
+
+Each has a replica, a second user whose commit lands first, and a third live user who reads head afterwards. The club
+has five people, `p2` mentoring `p1` and `p3` mentoring `p4`, and a feature map holding the notes `a`, `b`, `c`.
+
+1. **A merge keeps both halves of a pair.** The replica inserts `p1` at the head of `p3`'s mentees, taking it from
+   `p2`; the other user renames someone. The replica's commit is refused, it updates under the local policy, and
+   commits again. Head must hold `p1.mentor = p3`, `p3.mentees = [p1, p4]` and nothing in `p2`'s mentees.
+2. **A set to the value already held changes nothing.** The replica sets `p1`'s mentor to `p0`; the other user first
+   makes `p0` mentor `p4`. Same sync, and head must hold `p0.mentees = [p1, p4]`.
+3. **A batch that nets to nothing does not outlive an update.** The replica moves note `b` to the front and back
+   again; the other user inserts `x` before them. After the replica's update, with and without a policy, nothing may
+   be pending and its feature map must read `x, a, b, c`.
+
+After each: head equals the replica, head plus whatever the replica still holds pending equals the replica, and the
+third user equals head. The second of those is what a reopen replays and a commit sends, so it checks the pending batch
+without doing either.
+
+### Falsified
+
+Each injection was the previous entry's, made from `HEAD` with the clean jars reinstalled after.
+
+| injection | red |
+| --- | --- |
+| the merge records no echoes | cases 1 and 2: head never gets the replica's edit (`p3.mentees = [p4]` against the replica's `[p4, p1]`; `p1.mentor = p2` against the replica's `p0`) |
+| a set to the current value clears and re-adds | case 2 |
+| a net-nothing batch kept through an update | case 3, both overloads: the pair is still pending |
+
+Case 2 going red with the echoes taken away is expected rather than a cross-wiring: its set is re-applied by the
+same merge, and without echoes the merge drops it as a no-op the live model had already written.
+
+### What this does not say
+
+- The scripted cases use one pair, one many end and one feature map. The property test still covers the wider space,
+  and these do not replace it.
+- They run in about a third of a second, so the cost to the integration module is nothing worth measuring.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 107 ledger entries ago.
