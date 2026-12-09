@@ -57,8 +57,9 @@ import org.junit.jupiter.api.Test;
  *
  * <h2>How</h2>
  * Two live users over one library whose metamodel has every kind of edge: a reference list, a single reference, a
- * {@code String→Item} map, and a feature map with a citation member and a containment member; plus containment lists
- * to move items between. Each round one of them edits by plain EMF — retitles, adds and removes references, sets and
+ * {@code String→Item} map, a feature map with a citation member and a containment member, and a bidirectional pair —
+ * an item's {@code mentor} and the mentor's {@code mentees}, each the other's {@code eOpposite}, which EMF's adapter
+ * leaves out of its index so the live model reads them off the target; plus containment lists to move items between. Each round one of them edits by plain EMF — retitles, adds and removes references, sets and
  * clears the single reference, puts and removes map entries, cites, uncites and reorders, holds and releases items in
  * the feature map, moves items, <b>cuts</b> items (a plain remove, which leaves other references on the detached
  * object), deletes them as the workbench does, and pastes cut items back — or syncs, so incoming spans and merges are
@@ -89,6 +90,9 @@ class TheReferrerIndexStaysCurrentTest {
     private static final EReference REFS;
     private static final EReference FAVOURITE;
     private static final EReference LINKS;
+    /** A bidirectional pair: an item's one mentor, and the mentor's list of mentees. EMF writes both ends. */
+    private static final EReference MENTOR;
+    private static final EReference MENTEES;
     private static final EAttribute MIXED;
     private static final EReference CITE;
     private static final EReference HELD;
@@ -120,7 +124,11 @@ class TheReferrerIndexStaysCurrentTest {
         link.getEStructuralFeatures().add(reference(f, "value", ITEM, 1, false));
         PKG.getEClassifiers().add(link);
         LINKS = reference(f, "links", link, -1, true);
-        ITEM.getEStructuralFeatures().addAll(List.of(TITLE, CHILDREN, REFS, FAVOURITE, LINKS));
+        MENTOR = reference(f, "mentor", ITEM, 1, false);
+        MENTEES = reference(f, "mentees", ITEM, -1, false);
+        MENTOR.setEOpposite(MENTEES);
+        MENTEES.setEOpposite(MENTOR);
+        ITEM.getEStructuralFeatures().addAll(List.of(TITLE, CHILDREN, REFS, FAVOURITE, LINKS, MENTOR, MENTEES));
         ITEMS = reference(f, "items", ITEM, -1, true);
         MIXED = f.createEAttribute();
         MIXED.setName("mixed");
@@ -280,7 +288,7 @@ class TheReferrerIndexStaysCurrentTest {
             EObject item = items.get(rnd.nextInt(items.size()));
             EObject other = items.get(rnd.nextInt(items.size()));
             FeatureMap mixed = (FeatureMap) u.lib().eGet(MIXED);
-            switch (rnd.nextInt(12)) {
+            switch (rnd.nextInt(14)) {
                 case 0 -> item.eSet(TITLE, u.tag + "-" + rnd.nextInt(1000));
                 case 1 -> {
                     EList<EObject> refs = (EList<EObject>) item.eGet(REFS);
@@ -339,6 +347,15 @@ class TheReferrerIndexStaysCurrentTest {
                     }
                     u.clipboard.add(item);
                     everCut.add(ModelElementId.fromString(id));
+                }
+                case 12 -> item.eSet(MENTOR, rnd.nextBoolean() && item != other ? other : null); // the single end
+                case 13 -> { // the many end: EMF re-points the mentee's mentor, taking it from any previous one
+                    EList<EObject> mentees = (EList<EObject>) item.eGet(MENTEES);
+                    if (mentees.contains(other)) {
+                        mentees.remove(other);
+                    } else if (item != other) {
+                        mentees.add(other);
+                    }
                 }
                 case 10 -> {
                     if (!u.clipboard.isEmpty()) { // a paste of something cut in this batch
