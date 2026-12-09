@@ -537,9 +537,11 @@ public final class EmfProject implements Project {
      * 0.7–0.9 s per such commit on a 628,146-element model (design ledger, 2026-12-09).
      *
      * <p>The index is EMF's {@link ECrossReferenceAdapter}, which EMF keeps current through every change once it is
-     * installed, with two additions: feature-map members, which EMF declares derived and its adapter skips, so a
-     * citation was invisible to it; and references with an {@code eOpposite}, which it leaves to the opposite end and
-     * which are therefore read off the target. A map entry that refers is reported as the element owning the map.
+     * installed, with one addition: feature-map members, which EMF declares derived and its adapter skips, so a
+     * citation was invisible to it. References with an {@code eOpposite} are not indexed — the adapter leaves them out,
+     * because the target holds the way back — and {@code getInverseReferences} reads them off the target itself. This
+     * class once read them off the target as well; a falsification showed the second reading added nothing, and it was
+     * removed (design ledger, 2026-12-09). A map entry that refers is reported as the element owning the map.
      * Targets this model no longer holds are found through {@link #removed}; one nothing refers to any more is
      * forgotten here.
      */
@@ -561,20 +563,6 @@ public final class EmfProject implements Project {
             int found = referrers.size();
             for (EStructuralFeature.Setting setting : index.getInverseReferences(target, false)) {
                 addOwner(setting.getEObject(), referrers);
-            }
-            for (EReference reference : target.eClass().getEAllReferences()) {
-                if (reference.getEOpposite() != null && !reference.isContainment() && !reference.isContainer()) {
-                    Object value = target.eGet(reference, false);
-                    if (value instanceof EObject one) {
-                        addOwner(one, referrers);
-                    } else if (value instanceof List<?> many) {
-                        for (Object each : many) {
-                            if (each instanceof EObject eo) {
-                                addOwner(eo, referrers);
-                            }
-                        }
-                    }
-                }
             }
             if (referrers.size() == found && !byId.containsKey(id)) {
                 removed.remove(id); // nothing points at it any more, so nothing will ask
