@@ -44554,3 +44554,22 @@ transpiled-engine checks passed with the rebuilt bundle.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 98 ledger entries ago.
+
+## 2026-12-09 — The sweep on `c88291c2` failed the docs site: a drawn-from page had not been re-read
+
+One check of 58 failed: `docs-site/build.py`, strict.
+- `concepts/working-offline.md` is drawn from `vellum-offline-client.md`, and the previous commit added an as-built
+  note to that design note.
+- The site refuses to build until a page has been read against a changed source and its hash re-pinned. It is the
+  guard behaving as built, against a commit that had not run it.
+
+**Read, and changed.** The page's account of the base snapshot still holds: it is the base, now kept as a checkpoint
+and a journal, which a concepts page need not say. It did not state the guarantee the last two days added, which is
+one a user can rely on. It now says that a sync cut short reopens as before or after it, never as a mixture, and
+that a workspace that cannot tell refuses to open. The hash is re-pinned to `5e79f0495f863508`. The site builds
+strict, and all 8 injections are refused.
+
+**The habit it asks for.** A change to a design note owes `python3 docs-site/build.py` before a sweep, the way a
+change to a `ProjectSpace` path owes the workbench tier. Neither is in the docs pass, and both have now cost a sweep.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 99 ledger entries ago.

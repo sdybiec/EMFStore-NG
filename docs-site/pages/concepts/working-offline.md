@@ -2,7 +2,7 @@
 drawn_from:
   docs/EMFStore-NG-Specification.md: c325a7d2fd8e5e22
   docs/design/the-pending-log.md: a88c634406c26263
-  docs/design/vellum-offline-client.md: 18df0a2377c63f24
+  docs/design/vellum-offline-client.md: 5e79f0495f863508
   docs/design/sync-and-rebase.md: e85b3918a3700de1
 ---
 
@@ -43,6 +43,10 @@ stateDiagram-v2
 - **A half-written operation is dropped, never half-applied.** If the process dies while an operation is being
   written, that operation was never acknowledged, so discarding it loses nothing anyone was promised. Applying half
   of it could corrupt the model.
+- **A sync cut short reopens as before it or after it, never as a mixture.** The base and the pending log move
+  together: the change to the base is recorded before the log moves, and on reopening the workspace keeps whichever
+  side the log names. A workspace that cannot tell refuses to open rather than show a base that does not match its
+  version.
 - **Reopening is not a special mode.** The workspace reads the base and the log, replays the pending operations,
   and carries on exactly as before. Nothing downstream knows it recovered.
 
