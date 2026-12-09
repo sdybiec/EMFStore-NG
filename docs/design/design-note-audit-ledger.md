@@ -45215,3 +45215,48 @@ same merge, and without echoes the merge drops it as a no-op the live model had 
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 107 ledger entries ago.
+
+## 2026-12-09 — The scripted merge-order cases gain a many-to-many pair
+
+`MergesKeepALiveReplicasOrderTest`'s people now also have `likes`, whose opposite is `likedBy`, both lists. `p0`
+likes `p2` then `p3`, and `p4` likes `p2`, so `p2` is liked by `p0` then `p4`. The sweep on `e7233c08` passed all 58
+checks and `main` moved to it before this was written.
+
+### The cases, where a many-to-many form exists
+
+- **An insert at a position keeps both ends across a merge**, written from either end: `p0.likes.add(0, p1)`, and
+  `p2.likedBy.add(0, p1)`. Head must hold `p0.likes = [p1, p2, p3]` with `p1.likedBy = [p0]`, or
+  `p2.likedBy = [p1, p0, p4]` with `p1.likes = [p2]`.
+- **A merged reorder of one end leaves the other alone.** `p0.likes` goes from `p2, p3` to `p3, p2` and `p2.likedBy`
+  must stay `p0, p4`. The recorder guard covers this reorder on a plain commit; this carries it across a merge.
+- **An add and its remove do not outlive an update.** `p0` likes `p1`, then `p1`'s `likedBy` drops `p0`, while the
+  other user puts `p4` at the front of `p0`'s likes. Both update overloads, nothing pending after.
+- **A set to the value already held has no form here**, because neither end is a single reference.
+
+### Falsified against the class
+
+All five fixes from the opposite-references entry, each injected from `HEAD`, clean jars reinstalled after.
+
+| injection | red among the many-to-many cases | red among the others |
+| --- | --- | --- |
+| a present target skipped, not moved | the insert from both ends; the add and remove under both overloads | the half pair |
+| a reorder as a remove and an add | the merged reorder | none |
+| the merge records no echoes | the insert from both ends | the half pair; the set to the value held |
+| a set to the current value clears and re-adds | none, as expected | the set to the value held |
+| a net-nothing batch kept through an update | the add and remove under both overloads | the feature-map pair under both |
+
+**One red that was not predicted, and what it shows.** The present-target injection fails the add-and-remove case,
+which has no insert of the replica's own left by the time the update runs. The other user's `p0.likes.add(0, p4)`
+arrives as two operations, and EMF dispatches the inverse end's notification first, so the batch is
+`likedBy` then `likes`. On a live model the first already appends `p4` to `p0`'s likes, and without the fix the
+second finds it present and leaves it at the end. So the case also guards the order an **incoming** insert takes on a
+live replica's fast-forward, not only a merged local one. The recorder guard's reader covers that path for one
+pairing; this is a second, through an update with local work cancelled out.
+
+### What this does not say
+
+- The integration module was not re-run for this change on its own; the sweep that follows runs it.
+- One pairing of each kind, scripted. The property test still covers the space between.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 108 ledger entries ago.
