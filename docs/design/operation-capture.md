@@ -78,7 +78,7 @@ to something a user actually did:
 | Reduction | The user |
 |---|---|
 | **Inverse-adjacent annihilation** | Undid something. Also a create-then-delete of the same element, since a delete *is* the reverse of a create |
-| **Sequential-set merge** | Typed twice. `A→B` then `B→C` becomes `A→C`; a round trip `A→B` then `B→A` becomes inert and drops |
+| **Sequential-set merge** | Typed twice. `A→B` then `B→C` becomes `A→C`; a round trip `A→B` then `B→A` becomes inert and drops. The two sets need not be adjacent: sets of *other* slots between them are stepped over, since on the neutral model each set writes only its own slot. That is the shape one edit to a bidirectional single reference records, a set per end that moved, so a set and its reversal cancel (design ledger, 2026-12-09) |
 | **Inert drop** | Did nothing — a self-valued set, a move to the same index, an empty composite |
 
 Two properties make this safe to do:

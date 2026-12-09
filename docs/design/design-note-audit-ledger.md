@@ -45260,3 +45260,98 @@ pairing; this is a second, through an update with local work cancelled out.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 108 ledger entries ago.
+
+## 2026-12-09 — Single-with-single cases find half pairs at head, and both are fixed
+
+Extending `MergesKeepALiveReplicasOrderTest` to a single-with-single pair (`left`/`right`) turned up two defects in the
+merge. Neither is about live models: head held half a pair, on the neutral model too. The decision on 2026-12-09 was
+to fix both. The sweep on `c02278a4` passed all 58 checks and `main` moved to it before this work began.
+
+### What the new cases found
+
+**A set and its reversal raised a conflict.** The replica set `p0.left` to `p3` and back while the other user made
+`p4.left = p3`. The recorder writes each set as one operation per end that moved, so the batch was six operations on
+three slots, interleaved, and canonization cancelled only neighbours. All six survived. A plain update reported a
+conflict over edits that changed nothing. Under prefer-local the merge re-applied the replica's `p3.right` sets over
+the other user's and committed: head held `p4.left = p3` with `p3.right = []`.
+
+**A resolved conflict on one end left head with half a pair, whichever side won.** Probed with the replica keeping
+its edit, `p0.left = p3`, against the other user's `p4.left = p3`:
+- **Prefer-local:** head held `p3.right = p0` and `p0.left = p3`, and still `p4.left = p3`. The local set overwrote
+  the incoming one on its own slot only, and nothing released the incoming partner.
+- **Prefer-incoming:** head held `p0.left = p3` against `p3.right = p4`. The detector graded the conflict on
+  `p3.right`, the policy rejected that one local operation, and the rest of the same edit was kept.
+
+The live replica then disagreed with head in both, because its model writes both ends. Nothing on the server
+caught it: `OppositeReservations` is opt-in and off by default, and no integrity constraint compares the two ends of
+a pair. The prefer-incoming case went beyond what the question on 2026-12-09 described. It was fixed under the same
+decision, whose stated goal was that head never holds half a pair.
+
+### The fixes
+
+1. **Canonization steps over sets of other slots** (`Canonization.nextSetOfTheSameSlot`). A set merges with the next
+   set of its own slot across attribute and single-reference sets of other slots. On the neutral model each writes
+   only its own slot, so they commute. Anything else ends the step. `CanonizationTest.nonAdjacentInverseIsNotReordered`
+   asserted the old boundary and said the shape "arises only from manual recording". That is false for a
+   bidirectional single reference, so the test now asserts the new boundary, under the same decision. Its
+   replacement keeps a list edit as the case that still stops the step.
+2. **A kept local set releases the partner it overwrote** (`Merger.releaseOfAnOverwrittenPartner`). This is asked of
+   the re-recorded set, whose old value is what head holds, not of the slot. On a live model an earlier operation of
+   the same edit may already have written the slot: `p0.mentees.add(p1)` sets `p1.mentor` as it goes. The first
+   version read the slot and passed on the neutral model, and the live mentor case caught it. The release goes
+   through the shared `Echoes`, so on a live model, which cleared the end itself, it is kept with the value head
+   holds.
+3. **Rejecting one end of a local pair edit rejects its other ends** (`Merger.closeRejectionOverPairs`). Two
+   operations are ends of one edit when each names the other's element and one writes the other's opposite feature.
+   The closure runs to a fixpoint because a take from a previous partner has three ends in a chain. Composites and
+   moves are not joined.
+
+### Tests
+
+- `AResolvedConflictKeepsBothEndsOfAPairTest` in `repository-core`, on the neutral model a browser merges on:
+  `left`/`right` and `mentor`/`mentees`, each under both policies, with operations in EMF's recorded order. Every end
+  must name a partner that names it back, the right side must win, and head plus the merged pending must equal the
+  merged workspace.
+- `MergesKeepALiveReplicasOrderTest` gains the single-with-single cases (a take from either end, a set to the value
+  already held, a set and its reversal under both update overloads) and the same four conflicts on live users.
+- `CanonizationTest` gains the recorded six-operation shape and the list-edit boundary.
+
+**Before the sweep:**
+- `repository-core` 421, `repository-client` 285 and `repository-clientkit-emf` 372, all green;
+- the integration module 1665 / 62 skipped, green;
+- the eight `transpiled-engine` checks against a rebuilt bundle, all green, including 79 of 79 soak scenarios.
+
+### Falsified
+
+Each injection made from `HEAD`, with the clean core reinstalled after.
+
+| injection | red |
+| --- | --- |
+| canonization merges adjacent sets only | the two new canonization tests; the live set-and-reversal case, both overloads |
+| no partner release | core `left`/`right` and `mentor` under prefer-local; the same two on live users |
+| no pair closure on rejection | core `left`/`right` and `mentor` under prefer-incoming; the same two on live users |
+
+Each injection reddened exactly its own cases.
+
+**Not falsified:**
+- The release's guard that a single partner end no longer naming this element is left alone. That needs an incoming
+  head that already holds half a pair, which the fixes here exist to prevent. It is defensive, and unproven.
+- The release declines when no incoming operation wrote the partner's end, because nothing then says whether that end
+  is single or a list. No test reaches that either.
+
+No manifest row was added: the replay is at its 94-minute ceiling, as recorded for the checksum work.
+
+### What this does not say
+
+- The single-with-single set to the value already held cannot show its own defect, because with no list on the far
+  end a clear and a re-set land where they started. It stays as a case. Two of the earlier injections, the echoes and
+  the present-target move, are what it would catch.
+- Rejecting a whole pair edit can reject more than the user would expect when edits chain through the same people in
+  one pending batch, because the closure follows every pair relation it finds. Nothing measured how often that
+  happens.
+- A conflict whose winning side is a composite, such as an undo, is outside the pair closure.
+- `docs/design/operation-capture.md`'s reductions table now says the two sets need not be adjacent. The
+  specification's §5.3 wording still holds and is unchanged.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 109 ledger entries ago.
