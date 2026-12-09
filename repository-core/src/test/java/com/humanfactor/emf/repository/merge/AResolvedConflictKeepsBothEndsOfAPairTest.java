@@ -38,7 +38,8 @@ class AResolvedConflictKeepsBothEndsOfAPairTest {
     private static final ModelElementId P2 = id("p2");
     private static final ModelElementId P3 = id("p3");
     private static final ModelElementId P4 = id("p4");
-    private static final List<ModelElementId> PEOPLE = List.of(P0, P1, P2, P3, P4);
+    private static final ModelElementId P5 = id("p5");
+    private static final List<ModelElementId> PEOPLE = List.of(P0, P1, P2, P3, P4, P5);
 
     // ---- single with single: left / right --------------------------------------------------------------------------
 
@@ -79,6 +80,32 @@ class AResolvedConflictKeepsBothEndsOfAPairTest {
         assertPairsWhole(merged, "left", "right", false);
         assertEquals(List.of(P3), refs(merged, P4, "left"));
         assertEquals(List.of(P1), refs(merged, P0, "left"), "the whole local edit is rejected, not one end of it");
+    }
+
+    /**
+     * A rejected take leaves the base's partner in place for a later edit to overwrite. The replica gives {@code p0} to
+     * {@code p4}, taking it from {@code p5}, then gives {@code p2} to {@code p5}; the other user gives {@code p4} to
+     * {@code p1} first. Prefer-incoming rejects the first edit whole, so {@code p5.left} is still {@code p0} when the
+     * second edit's {@code null → p2}, recorded after the first, re-applies as {@code p0 → p2}. Nothing incoming wrote
+     * {@code p0.right}, and the release used to require that, so head kept {@code p0.right = p5} against
+     * {@code p5.left = p2}. Found by {@code ThePairClosureRejectsWholeEditsTest}, seed 242 (design ledger, 2026-12-09).
+     */
+    @Test
+    void leftRightARejectedTakeStillReleasesTheBasePartner() {
+        InMemoryProject base = people();
+        base.element(P5).references("left").add(P0);
+        base.element(P0).references("right").add(P5);
+        base.element(P0).references("left").add(P2);
+        base.element(P2).references("right").add(P0);
+        List<AbstractOperation> local = List.of(
+                lr(P5, "left", P0, null), lr(P0, "right", P5, P4), lr(P4, "left", null, P0),   // p4.left = p0
+                lr(P0, "left", P2, null), lr(P2, "right", P0, P5), lr(P5, "left", null, P2));  // p5.left = p2
+        List<AbstractOperation> incoming = List.of(lr(P1, "right", null, P4), lr(P4, "left", null, P1));
+        Project merged = merge(base, local, incoming, new PreferIncomingPolicy());
+        assertPairsWhole(merged, "left", "right", false);
+        assertEquals(List.of(P1), refs(merged, P4, "left"));
+        assertEquals(List.of(P2), refs(merged, P5, "left"), "the second edit is kept");
+        assertEquals(List.of(), refs(merged, P0, "right"), "and p0, whom p5 left, is released");
     }
 
     // ---- single with many: mentor / mentees ------------------------------------------------------------------------

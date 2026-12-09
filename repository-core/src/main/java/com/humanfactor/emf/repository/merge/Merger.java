@@ -180,7 +180,7 @@ public final class Merger {
             AbstractOperation rebased = rebaseOntoIncomingReparent(op, movedByIncoming);
             AbstractOperation applied = MergeRerecord.normalizeAndApply(rebased, workspace, echoes);
             rerecorded.add(applied);
-            AbstractOperation release = releaseOfAnOverwrittenPartner(rebased, applied, workspace, incomingApply);
+            AbstractOperation release = releaseOfAnOverwrittenPartner(rebased, applied, workspace, incomingApply, local);
             if (release != null) {
                 rerecorded.add(MergeRerecord.normalizeAndApply(release, workspace, echoes));
             }
@@ -504,7 +504,10 @@ public final class Merger {
      * partner is released from its end too</b>; {@code null} when there is nothing to release.
      *
      * <p>The local side wins {@code p3.right}, which the incoming side had set to {@code p4} along with
-     * {@code p4.left = p3}. Re-applying {@code p3.right = p0} on the neutral model writes that slot only, so head used
+     * {@code p4.left = p3}. The value need not be the incoming side's: when an earlier local edit that took this slot's
+     * partner away is rejected, a later edit recorded against its result finds the base's partner still there
+     * (design ledger, 2026-12-09: {@code p5.left} recorded as {@code null → p2} after a rejected take, re-applied as
+     * {@code p0 → p2}). Re-applying {@code p3.right = p0} on the neutral model writes that slot only, so head used
      * to keep {@code p4.left = p3} with {@code p3.right = p0}: half a pair, and a live replica, whose model writes both
      * ends, disagreed with it (design ledger, 2026-12-09). The local batch cannot carry that release, because the
      * partner did not exist when the user made the edit; the merge adds it.
@@ -513,13 +516,15 @@ public final class Merger {
      * there and the set does not write. Not of the slot itself, because on a live model an earlier operation of the
      * same edit may already have written it — {@code p0.mentees.add(p1)} sets {@code p1.mentor} as it goes, and the
      * overwritten mentor survives only as that operation's echo. Whether the partner's end is single or a list is read
-     * off the incoming operation that wrote it; if none did, nothing is released, because nothing says which it is.
+     * off any operation on that feature in either side's batch; if none writes it, nothing is released, because
+     * nothing says which it is.
      * The release goes through the same re-apply as everything else, so on a live model, which has already cleared the
      * end itself, it is kept as an echo with the value head still holds, and dropped if nothing explains it.
      */
     private static AbstractOperation releaseOfAnOverwrittenPartner(AbstractOperation recorded,
                                                                    AbstractOperation applied, Project ws,
-                                                                   List<AbstractOperation> incomingApply) {
+                                                                   List<AbstractOperation> incomingApply,
+                                                                   List<AbstractOperation> local) {
         if (!(recorded instanceof SingleReferenceOperation s) || !(applied instanceof SingleReferenceOperation r)
                 || !r.bidirectional() || r.oppositeFeature() == null) {
             return null;
@@ -529,7 +534,10 @@ public final class Merger {
             return null;
         }
         ModelElement partner = ws.element(held);
-        ReferenceOperation writer = lastWriterOf(incomingApply, held, r.oppositeFeature());
+        ReferenceOperation writer = writerOf(incomingApply, r.oppositeFeature());
+        if (writer == null) {
+            writer = writerOf(local, r.oppositeFeature());
+        }
         if (partner == null || writer == null) {
             return null;
         }
@@ -545,19 +553,20 @@ public final class Merger {
                 Math.max(far.indexOf(r.modelElementId()), 0), List.of(r.modelElementId()));
     }
 
-    /** The last reference operation in {@code span}, composites included, that writes {@code feature} of {@code element}. */
-    private static ReferenceOperation lastWriterOf(List<AbstractOperation> span, ModelElementId element, String feature) {
-        ReferenceOperation last = null;
+    /**
+     * A reference operation in {@code span}, composites included, that writes {@code feature} of any element — enough to
+     * say whether that feature is single or a list, which is all the release needs and the neutral model cannot say.
+     */
+    private static ReferenceOperation writerOf(List<AbstractOperation> span, String feature) {
         for (AbstractOperation op : span) {
-            ReferenceOperation found = op instanceof CompositeOperation c
-                    ? lastWriterOf(c.subOperations(), element, feature)
-                    : op instanceof ReferenceOperation r && r.modelElementId().equals(element)
-                            && r.featureName().equals(feature) && !(op instanceof MReferenceMoveOperation) ? r : null;
+            ReferenceOperation found = op instanceof CompositeOperation c ? writerOf(c.subOperations(), feature)
+                    : op instanceof ReferenceOperation r && r.featureName().equals(feature)
+                            && !(op instanceof MReferenceMoveOperation) ? r : null;
             if (found != null) {
-                last = found;
+                return found;
             }
         }
-        return last;
+        return null;
     }
 
     /** A rejected operation drags with it any local operation that requires it (spec §8.4). */
