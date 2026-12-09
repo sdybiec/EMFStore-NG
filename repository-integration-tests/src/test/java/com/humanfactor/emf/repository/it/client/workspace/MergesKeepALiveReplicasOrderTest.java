@@ -1,0 +1,312 @@
+package com.humanfactor.emf.repository.it.client.workspace;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
+import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.client.SynchronizationController;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
+import com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject;
+import com.humanfactor.emf.repository.drift.ProjectDigest;
+import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.function.Supplier;
+import org.eclipse.emf.common.util.EList;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EAnnotation;
+import org.eclipse.emf.ecore.EAttribute;
+import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.EcoreFactory;
+import org.eclipse.emf.ecore.EcorePackage;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.util.ExtendedMetaData;
+import org.eclipse.emf.ecore.util.FeatureMap;
+import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * <b>A live replica's edit, carried across the other user's commit, gives head and every replica the same model</b> —
+ * one deterministic two-user case for each of the three ordering defects that only the live property test caught.
+ *
+ * <h2>Why they need tests of their own</h2>
+ * The design ledger's entry of 2026-12-09 on opposite references fixed five defects in how a live (workbench) model
+ * applies operations. Two have scripted guards in {@link TheRecorderHandlesOppositeReferencesTest}. The other three
+ * were caught only by {@link ALiveJournaledReplicaReopensAsItWasTest} at particular seeds, so a change that moved its
+ * random path could have moved the catch away with nothing failing. Each case here is the smallest sequence that shows
+ * one of them:
+ * <ul>
+ *   <li><b>A merge keeps both halves of a pair.</b> The replica inserts {@code p1} at the head of {@code p3}'s mentees,
+ *       taking it from {@code p2}. EMF records three operations, and on a live model the first already writes the
+ *       others' ends, so the merge's re-apply used to drop them as no-ops and head got half the pair.</li>
+ *   <li><b>A set to the value already held changes nothing.</b> The replica sets {@code p1}'s mentor to {@code p0}
+ *       while the other user gives {@code p0} a mentee. Re-applied after the merge, the set finds the value already
+ *       there; it used to clear and re-add it, moving {@code p1} to the end of {@code p0}'s mentees on the live model
+ *       only.</li>
+ *   <li><b>A batch that nets to nothing does not outlive an update.</b> The replica moves a feature-map entry and back
+ *       while the other user inserts one before it. The update used to fast-forward past the pair and leave it
+ *       pending, where against the new head it moves the wrong entry.</li>
+ * </ul>
+ *
+ * <h2>What is asserted</h2>
+ * After the replica's sync: head equals the replica, a third live user who takes the update equals head, the named
+ * ends and orders are the ones the neutral model gives, and whatever the replica still holds pending, replayed onto
+ * head, gives the replica's model.
+ */
+class MergesKeepALiveReplicasOrderTest {
+
+    private static final LogMessage LOG = new LogMessage("test", Instant.EPOCH, "edit");
+    private static final String PROJECT = "merge-order";
+
+    private static final EPackage PKG;
+    private static final EClass CLUB;
+    private static final EClass PERSON;
+    private static final EAttribute NAME;
+    private static final EReference MEMBERS;
+    private static final EReference MENTOR;
+    private static final EReference MENTEES;
+    private static final EAttribute MIXED;
+    private static final EAttribute NOTE;
+
+    static {
+        EcoreFactory f = EcoreFactory.eINSTANCE;
+        PKG = f.createEPackage();
+        PKG.setName("order");
+        PKG.setNsURI("http://example.org/merge-order");
+        PKG.setNsPrefix("order");
+        PERSON = f.createEClass();
+        PERSON.setName("Person");
+        CLUB = f.createEClass();
+        CLUB.setName("Club");
+        PKG.getEClassifiers().addAll(List.of(PERSON, CLUB));
+        NAME = f.createEAttribute();
+        NAME.setName("name");
+        NAME.setEType(EcorePackage.Literals.ESTRING);
+        MENTOR = f.createEReference();
+        MENTOR.setName("mentor");
+        MENTOR.setEType(PERSON);
+        MENTEES = f.createEReference();
+        MENTEES.setName("mentees");
+        MENTEES.setEType(PERSON);
+        MENTEES.setUpperBound(-1);
+        MENTOR.setEOpposite(MENTEES);
+        MENTEES.setEOpposite(MENTOR);
+        PERSON.getEStructuralFeatures().addAll(List.of(NAME, MENTOR, MENTEES));
+        MEMBERS = f.createEReference();
+        MEMBERS.setName("members");
+        MEMBERS.setEType(PERSON);
+        MEMBERS.setUpperBound(-1);
+        MEMBERS.setContainment(true);
+        MIXED = f.createEAttribute();
+        MIXED.setName("mixed");
+        MIXED.setEType(EcorePackage.Literals.EFEATURE_MAP_ENTRY);
+        MIXED.setUpperBound(-1);
+        annotate(MIXED, "kind", "group");
+        NOTE = f.createEAttribute();
+        NOTE.setName("note");
+        NOTE.setEType(EcorePackage.Literals.ESTRING);
+        NOTE.setUpperBound(-1);
+        NOTE.setVolatile(true);
+        NOTE.setTransient(true);
+        NOTE.setDerived(true);
+        annotate(NOTE, "group", "#mixed");
+        CLUB.getEStructuralFeatures().addAll(List.of(MEMBERS, MIXED, NOTE));
+    }
+
+    private static void annotate(EStructuralFeature feature, String key, String value) {
+        EAnnotation a = EcoreFactory.eINSTANCE.createEAnnotation();
+        a.setSource(ExtendedMetaData.ANNOTATION_URI);
+        a.getDetails().put(key, value);
+        feature.getEAnnotations().add(a);
+    }
+
+    @Test
+    void aMergeKeepsBothHalvesOfAPair() {
+        RepositoryService service = shared();
+        LiveUser replica = new LiveUser(service);
+        LiveUser other = new LiveUser(service);
+        LiveUser reader = new LiveUser(service);
+
+        replica.list(3, MENTEES).add(0, replica.at(1)); // takes p1 from p2: three operations, one per end that moves
+        other.at(0).eSet(NAME, "renamed");               // unrelated, so the replica's commit has to merge
+        commit(other);
+        sync(replica);
+
+        Project head = agreeing(service, replica, reader);
+        assertEquals(List.of("p3"), references(head, "p1", "mentor"), "p1's mentor at head");
+        assertEquals(List.of("p1", "p4"), references(head, "p3", "mentees"), "p3's mentees at head");
+        assertEquals(List.of(), references(head, "p2", "mentees"), "p2's mentees at head");
+    }
+
+    @Test
+    void aSetToTheValueAlreadyHeldChangesNothing() {
+        RepositoryService service = shared();
+        LiveUser replica = new LiveUser(service);
+        LiveUser other = new LiveUser(service);
+        LiveUser reader = new LiveUser(service);
+
+        replica.at(1).eSet(MENTOR, replica.at(0));       // from p2 to p0, whose mentees are empty
+        other.at(4).eSet(MENTOR, other.at(0));           // the other user gives p0 a mentee first
+        commit(other);
+        sync(replica);
+
+        Project head = agreeing(service, replica, reader);
+        assertEquals(List.of("p1", "p4"), references(head, "p0", "mentees"), "p0's mentees at head");
+    }
+
+    @ParameterizedTest(name = "with a policy: {0}")
+    @ValueSource(booleans = {false, true})
+    void aBatchThatNetsToNothingDoesNotOutliveAnUpdate(boolean withPolicy) {
+        RepositoryService service = shared();
+        LiveUser replica = new LiveUser(service);
+        LiveUser other = new LiveUser(service);
+        LiveUser reader = new LiveUser(service);
+
+        FeatureMap mixed = replica.mixed();
+        mixed.move(0, 1);                                // b, a, c
+        mixed.move(1, 0);                                // a, b, c: where it started
+        other.mixed().add(0, NOTE, "x");                 // x, a, b, c
+        commit(other);
+        UpdateResult update = replica.suspended(() -> withPolicy
+                ? replica.controller.update(new PreferLocalPolicy())
+                : replica.controller.update());
+        assertEquals(UpdateResult.Status.UPDATED, update.status());
+
+        assertEquals(List.of(), replica.space.pendingOperations(), "pending after the update");
+        Project head = agreeing(service, replica, reader);
+        assertEquals(List.of("x", "a", "b", "c"), replica.mixed().stream().map(e -> (String) e.getValue()).toList());
+        assertEquals(CommitResult.Status.NOTHING_TO_COMMIT, replica.controller.commit(LOG).status());
+        assertSame(head, service.checkout(PROJECT).project(), "head after the replica's empty commit");
+    }
+
+    /**
+     * Head, the replica, a third user who takes the update, and head plus whatever the replica holds pending: all one
+     * model. The last is what a reopen replays and a commit sends, so a pending batch that disagrees with the replica's
+     * own model shows here without either.
+     */
+    private static Project agreeing(RepositoryService service, LiveUser replica, LiveUser reader) {
+        Project head = service.checkout(PROJECT).project();
+        assertSame(head, replica.space.project(), "the replica against head");
+        Project replayed = head.copy();
+        for (AbstractOperation op : replica.space.pendingOperations()) {
+            op.apply(replayed);
+        }
+        assertSame(replica.space.project(), replayed, "head plus the replica's pending operations");
+        assertEquals(UpdateResult.Status.UPDATED, reader.suspended(reader.controller::update).status());
+        assertSame(head, reader.space.project(), "a third live user against head");
+        return head;
+    }
+
+    private static void commit(LiveUser user) {
+        assertEquals(CommitResult.Status.COMMITTED, user.controller.commit(LOG).status());
+    }
+
+    /** The replica's commit, refused once because the other user's is in the way, then merged and retried. */
+    private static void sync(LiveUser replica) {
+        assertEquals(CommitResult.Status.REJECTED, replica.controller.commit(LOG).status(),
+                "the replica's first commit, behind the other user's");
+        replica.suspended(() -> replica.controller.update(new PreferLocalPolicy()));
+        commit(replica);
+    }
+
+    /** A reference's targets by id, single or many: a single reference reads as a list of none or one. */
+    private static List<String> references(Project project, String owner, String feature) {
+        return project.element(ModelElementId.fromString(owner)).references(feature).stream()
+                .map(ModelElementId::value).toList();
+    }
+
+    private static void assertSame(Project expected, Project actual, String what) {
+        Project copy = actual.copy();
+        assertTrue(expected.copy().equals(copy), what + " differs:\n  "
+                + String.join("\n  ", ProjectDigest.differences(expected, copy, 6)));
+    }
+
+    private static RepositoryService shared() {
+        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
+        service.share(PROJECT, seed(), LOG);
+        return service;
+    }
+
+    /** A workbench-like user: a live structured project recorded by notification. */
+    private static final class LiveUser {
+        final ProjectSpace space;
+        final XMIResource club;
+        final NotificationChangeRecorder recorder;
+        final SynchronizationController controller;
+
+        LiveUser(RepositoryService service) {
+            CheckoutResult checkout = service.checkout(PROJECT);
+            StructuredEmfProject project = StructuredEmfProject.of(checkout.project(), List.of(PKG));
+            space = new ProjectSpace(PROJECT, project, checkout.version());
+            club = project.resourceFor(PKG);
+            recorder = new NotificationChangeRecorder(club);
+            recorder.install(() -> space);
+            controller = new SynchronizationController(service, space);
+        }
+
+        EObject at(int i) {
+            return club.getEObject("p" + i);
+        }
+
+        @SuppressWarnings("unchecked")
+        EList<EObject> list(int i, EReference many) {
+            return (EList<EObject>) at(i).eGet(many);
+        }
+
+        FeatureMap mixed() {
+            return (FeatureMap) club.getEObject("club").eGet(MIXED);
+        }
+
+        <T> T suspended(Supplier<T> sync) {
+            recorder.suspend();
+            try {
+                return sync.get();
+            } finally {
+                recorder.resume();
+            }
+        }
+    }
+
+    /**
+     * A club of five: {@code p2} mentors {@code p1}, {@code p3} mentors {@code p4}, and the club's feature map holds
+     * the notes {@code a}, {@code b}, {@code c}.
+     */
+    @SuppressWarnings("unchecked")
+    private static Project seed() {
+        EmfModelMapper mapper = new EmfModelMapper();
+        XMIResource resource = (XMIResource) mapper.newResourceSet(PKG).createResource(URI.createURI("seed.xmi"));
+        EObject club = EcoreUtil.create(CLUB);
+        resource.setID(club, "club");
+        resource.getContents().add(club);
+        for (int i = 0; i < 5; i++) {
+            EObject person = EcoreUtil.create(PERSON);
+            resource.setID(person, "p" + i);
+            person.eSet(NAME, "person " + i);
+            ((EList<EObject>) club.eGet(MEMBERS)).add(person);
+        }
+        ((EObject) resource.getEObject("p1")).eSet(MENTOR, resource.getEObject("p2"));
+        ((EObject) resource.getEObject("p4")).eSet(MENTOR, resource.getEObject("p3"));
+        FeatureMap mixed = (FeatureMap) club.eGet(MIXED);
+        for (String note : List.of("a", "b", "c")) {
+            mixed.add(NOTE, note);
+        }
+        return mapper.toStructuredProject(resource, "Club", PKG.getNsURI());
+    }
+}
