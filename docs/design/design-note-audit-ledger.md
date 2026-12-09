@@ -45524,3 +45524,92 @@ That needs a targeted reproduction before any fix.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 111 ledger entries ago.
+
+## 2026-12-09 — The delete dangling-reference defect, reproduced and fixed in the merge's rewind
+
+The well-formedness spike (previous entry) found dangling references at head in five of 24 live-harness runs. Both
+causes are in `Merger`'s rewind, the step that undoes the local batch before the incoming span is applied. Both are
+fixed, and `WellFormedness` now fails by default.
+
+### Cause one: a live rewind cannot hold an edge to an element the batch deletes
+
+**Reproduced** by `ACutItemLeavesNoDanglingReferenceAtHeadTest.aCutCommittedAcrossAMergeLeavesNoReferenceToAnAbsentItem`.
+The item is named by a list entry, a single reference, a map value and a feature-map entry. The replica cuts it, the
+other user commits first, and the replica's commit is refused, merged and retried:
+1. The refused commit's scrub had already recorded the four edge removals after the delete, and applied them.
+2. The rewind reversed those removals first, while the item was still deleted. A live model cannot hold an edge to an
+   element it does not have, so they came back as nothing.
+3. The re-apply then found no edges to remove and dropped the removals as no-ops.
+4. The retry's scrub found no referrers. Head kept all four edges; the cutter's model had none.
+
+**Fix:** an edge a reversal should have written and did not is restored once the whole batch is undone and every
+deleted element is back (`Merger.rewind`). On the neutral model every edge lands the first time and nothing is
+deferred.
+
+### Cause two: restored where the reversal said, not where head has it
+
+The first version of that fix restored a list entry at the position its reversal recorded, clamped. Referrer-index
+seed 4 still failed:
+- the operations undone after the reversal had shifted the list, so the replica's feature map came back in a
+  different order from head's;
+- the merge re-recorded the batch's feature-map removals against that order;
+- head applied them at the wrong indices and kept entries naming deleted items.
+
+**Fix:** before the rewind, a neutral copy of each element the batch takes an edge to a deleted element from, its
+*shadow*, is taken, and undone alongside the workspace. A missed edge is restored to what the shadow holds: list
+entries at the shadow's positions, single references and map cells as the shadow has them. Where the shadow has not
+got the element, nothing is restored.
+
+**Scripted:** `aHeldItemCutFromAFeatureMapThatAlsoCitesItKeepsTheFeatureMapsOrder`, in two arrangements. With the
+citation after the held entry, the clamped position was wrong. With the citation first, appending would be wrong.
+
+### A failure on the way, kept for its reason
+
+The first shadow version failed `PowerCutTortureTest` seed 3, a neutral-model torture run: reversing the accepted
+history no longer restored base. The rewind had counted an edge as missed and restored it on the neutral model. Two
+things changed together:
+- edges are checked per primitive, as each applies, not after a whole composite;
+- a missed edge is restored only from the shadow, never blindly.
+
+The second alone is what the falsifications below can show. The per-primitive check is kept as the right reading of a
+composite and is **unproven**: no test fails without it.
+
+### Falsified
+
+From `HEAD`, the clean core reinstalled after:
+
+| injection | red |
+| --- | --- |
+| plain rewind, nothing restored | all four cut-across-merge cases, the feature-map order case, the live journal test and the referrer-index guard (via `WellFormedness`): head holds a reference to the deleted item |
+| a restored feature-map entry goes to the end | the citation-first order case |
+| whole-composite check, and a blind restore without a shadow | nothing |
+
+The last row is the unproven guard above.
+
+### State of the check
+
+`WellFormedness` fails by default, and `-Dvellum.wellformed=report` counts instead. The integration module ran
+1673 / 62 skipped with it on:
+- live journal: 16 seeds clean, head and replica;
+- referrer-index guard: 8 seeds clean, head and replica;
+- pair-closure trials: 900 clean;
+- torture runs: 73 clean.
+
+With the fix, no referrer-index seed's replica differs from head whenever it has nothing pending. That was checked by
+a probe and is not yet asserted by the guard.
+
+**Before the sweep:**
+- `repository-core` 422, `repository-client` 285, `repository-clientkit-emf` 372, all green;
+- the eight `transpiled-engine` checks against a rebuilt bundle, all green, 79 of 79 soak scenarios.
+
+### What this does not say
+
+- **The gated torture classes now run the check, and no gated run has.** `-Dvellum.torture=true` is the next place
+  it can fire.
+- **The rewind fix covers what a rewind loses, not every way a live model and head can differ.** The guard that would
+  see the rest — replica equals head whenever nothing is pending — is a probe here, not an assertion.
+- **The shadow is a deep copy of each affected element,** cheap for these batches. A batch that strips a deleted
+  element from many referrers copies each of them once. Not measured on the large model.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 112 ledger entries ago.
