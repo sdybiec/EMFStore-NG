@@ -45076,3 +45076,90 @@ never fewer", and the test checks the half a missed referrer would break. The re
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 105 ledger entries ago.
+
+## 2026-12-09 — Opposite references: the index guard, a recorder guard, and five ordering defects they found
+
+The previous entry recorded that no test metamodel had an `eOpposite` reference. Two guards now do, and between
+them they found five defects in how a live (workbench) model applies operations. The decision on 2026-12-09 was to
+fix them all before sweeping.
+
+### The index guard gains a bidirectional pair, and one branch turns out to be dead
+
+`TheReferrerIndexStaysCurrentTest`'s items now have a `mentor` whose opposite is the mentor's `mentees`, edited from
+both ends.
+
+**The redundant branch.** With the live index's own reading of opposites off the target disabled, the guard stayed
+green. With opposite referrers dropped from both that reading and EMF's answer, it went red at seed 1, round 29. So
+`ECrossReferenceAdapter.getInverseReferences` already navigates opposites from the target, and the extra reading
+added nothing. It is removed, and the javadoc says why. Re-falsified on the one path left: red at the same place.
+
+### The recorder guard: `TheRecorderHandlesOppositeReferencesTest`
+
+**What it does.** Single-with-single (`left`/`right`), single-with-many (`mentor`/`mentees`) and many-with-many
+(`likes`/`likedBy`) pairs are edited from both ends by scripted sequences. The edits include a target taken from one
+owner by another, an insert at a position, a reorder and a clear. After every edit:
+1. the batch the recorder wrote, replayed onto a neutral copy of the base, must equal the live model;
+2. the batch commits, and head must equal the editor's model;
+3. a second live user takes the update and must equal head.
+
+**Why commit after every edit.** Its first version committed once, at the end, and a later reorder happened to put
+back the order a wrong replay had produced. The live journal property test also gained a `mentor`/`mentees` pair, so
+opposites go through merges and reopens.
+
+### The five defects, each fixed where it lives
+
+1. **An insert into a many end at a position landed at the end of the list on a live replica.** EMF records it as
+   the single end's set and then the add. On a live model the set already appends the element, and the add, finding
+   it present, skipped it. A unique live list now moves a present element to the add's position. (`EmfModelElement`)
+2. **A reorder on one end of a many-to-many pair reordered the other end.** It was applied as a remove and an add,
+   and on a live model each writes the opposite end. `ReorderableList` lets `MReferenceMoveOperation` make it one
+   change, done with `EList.move`. (`MReferenceMoveOperation`, `EmfModelElement`)
+3. **A single-reference set to the value it already held reordered the opposite list.** It was a clear followed by
+   an add. It now does nothing. (`SingleReferenceOperation`)
+4. **A live merge left head with half a pair.** The merge's re-apply dropped the second operation of a recorded pair
+   as a no-op, because on a live model the first had already written it. Head then held `i1.mentor = i3` with no `i1`
+   in `i3`'s mentees, and the live model held an order the neutral one did not. `MergeRerecord.Echoes` snapshots what
+   each bidirectional operation's far ends hold before it applies and compares after: the opposite end, and the
+   target's previous partner, from whom it is taken. An operation whose no-op is only such an echo is kept, with the
+   old value or position the neutral model holds. The neutral model writes nothing there, so its merges are
+   unchanged, and a genuine duplicate, put there by the other user, is still dropped. (`MergeRerecord`, `Merger`)
+5. **Not about opposites: a batch that nets to nothing was left in place by an update.** Two moves of one feature-map
+   entry, 1→0 then 0→1, cancel where they were made. The update paths decide from a canonized view, saw nothing
+   pending and fast-forwarded, and left the raw pair. Against the new head it moved the entry: replayed on a reopen
+   it did, and at commit canonization dropped it, so the replica and head disagreed either way. It is now dropped
+   before the update, as a commit drops it. (`SynchronizationController.canonizedPending`) This one predates the
+   opposites. The extra edit kind changed the random path and exposed it, at seed 105.
+
+### Falsified
+
+Each injection was made from `HEAD`, with the clean jars reinstalled after.
+
+| injection | red |
+| --- | --- |
+| 1: a present target skipped, not moved | the recorder guard (edit 3) and two live property runs |
+| 2: a reorder as a remove and an add | the recorder guard (edit 3) |
+| 3: no echoes recorded | two live property runs (first: seed 201, round 51, after a merge) |
+| 4: a set to the current value clears and re-adds | one live property run (seed 203, round 52) |
+| 5: a net-nothing batch kept through an update | one live property run (seed 105, round 30) |
+
+**What that table does not say.** Defects 3, 4 and 5 are caught only by the live property test, at particular seeds.
+Its seeds are fixed, so the catch is deterministic, but a change that moves the random path could move it. No
+dedicated two-user test reproduces them yet.
+
+### Bookkeeping
+
+The published API gains `ReorderableList`, one addition.
+
+**Test runs before the sweep:**
+- `repository-core` 415, `repository-client` 285 and `repository-clientkit-emf` 372, all green;
+- the integration module, apart from the API baseline, green.
+
+### What this does not say
+
+- Every defect here changes how a live model applies operations, which the workbench tier exercises and these tests
+  do not. The sweep's `rcp-resolve` tier is the first check of that.
+- `MergeRerecord.Echoes` is in the transpiled engine. The browser's model is neutral, so it records nothing there,
+  and the engine-parity tiers are what check that.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 106 ledger entries ago.

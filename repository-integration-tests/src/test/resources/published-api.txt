@@ -1754,6 +1754,9 @@ public final class com.humanfactor.emf.repository.model.Referrers {
   public static java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> byWalking(com.humanfactor.emf.repository.model.Project, java.util.Set<com.humanfactor.emf.repository.model.ModelElementId>);
   public static boolean names(com.humanfactor.emf.repository.model.ModelElement, java.util.Set<com.humanfactor.emf.repository.model.ModelElementId>);
 }
+public interface com.humanfactor.emf.repository.model.ReorderableList {
+  public abstract void reorder(int, int);
+}
 public final class com.humanfactor.emf.repository.model.settings.ProjectSettings extends java.lang.Record {
   public com.humanfactor.emf.repository.model.settings.ProjectSettings(java.lang.String, java.lang.String, java.util.List<com.humanfactor.emf.repository.model.settings.ProjectSettings$FeatureRule>);
   public static java.util.Optional<com.humanfactor.emf.repository.model.settings.ProjectSettings> read(com.humanfactor.emf.repository.model.Project);
