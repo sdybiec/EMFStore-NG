@@ -127,14 +127,12 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
         // copy (WorkspaceLocator.baseStateOf), so no defensive copy is needed and none is made.
         Path stateDir = Path.of(stateKey); // the opaque slot key is an absolute directory path in this store
         try {
-            if (version != null) {
-                SnapHead current = readHead(stateDir.resolve(SNAP));
-                if (current != null && version.equals(current.version())) {
-                    return;
-                }
+            if (version != null && Files.exists(stateDir) && version.equals(baseVersionOnDisk(stateDir))) {
+                return; // the checkpoint and its journal already hold this version's base
             }
             Files.createDirectories(stateDir);
             writeSnapFile(stateDir, SNAP, baseState, version, null, 0);
+            SnapshotJournal.truncate(stateDir, 0); // a full checkpoint supersedes every entry before it
         } catch (IOException e) {
             throw new UncheckedIOException("cannot write state snapshot at " + stateDir, e);
         }
@@ -193,28 +191,135 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
         return (int) crc.getValue();
     }
 
-    /** Where a space opened or made durable by this store stages its base snapshot ahead of each log move. */
-    private static BaseSnapshotStaging stagingIn(Path dir) {
-        return new BaseSnapshotStaging() {
-            @Override public void stage(VersionId version, Project base, List<AbstractOperation> batch, String token) {
-                try {
-                    writeSnapFile(dir, STAGED, base, version, token, digest(batch));
-                } catch (IOException e) {
-                    throw new UncheckedIOException("cannot stage base snapshot at " + dir, e);
-                }
+    /**
+     * The base snapshot of the replica in {@code dir} as one file's bytes: the checkpoint with its journal folded in,
+     * labelled with the version it reaches. What a workspace export carries, so a bundle holds a base rather than a
+     * checkpoint and a journal it does not carry; with no journal it is the checkpoint's bytes as they are.
+     */
+    public static byte[] exportableSnapshot(Path dir) throws IOException {
+        SnapHead snap = readHead(dir.resolve(SNAP));
+        List<SnapshotJournal.Entry> chain = snap == null || snap.version() == null ? List.of()
+                : SnapshotJournal.chainFrom(snap.version(), SnapshotJournal.read(dir));
+        if (chain.isEmpty()) {
+            return Files.readAllBytes(dir.resolve(SNAP));
+        }
+        Project base = new FilesystemWorkspaceStore(dir).readSnapshot(dir.toString()).orElseThrow();
+        for (SnapshotJournal.Entry entry : chain) {
+            for (AbstractOperation op : entry.delta()) {
+                op.apply(base);
             }
+        }
+        Path folded = Files.createTempFile(dir, "export", ".snap");
+        try {
+            writeSnapFile(dir, folded.getFileName().toString(), base, chain.get(chain.size() - 1).to(), null, 0);
+            return Files.readAllBytes(folded);
+        } finally {
+            Files.deleteIfExists(folded);
+        }
+    }
 
-            @Override public void promote(VersionId version) {
-                try {
-                    SnapHead staged = readHead(dir.resolve(STAGED));
-                    if (staged != null && version.equals(staged.version())) {
-                        Files.move(dir.resolve(STAGED), dir.resolve(SNAP), ATOMIC_MOVE, REPLACE_EXISTING);
-                    }
-                } catch (IOException e) {
-                    throw new UncheckedIOException("cannot promote staged base snapshot at " + dir, e);
-                }
+    /**
+     * The version whose base the checkpoint and its journal hold: the checkpoint's own, carried along the journal's
+     * chain. Null for an unlabelled snapshot, which predates both and can be the start of no chain.
+     */
+    private static VersionId baseVersionOnDisk(Path dir) throws IOException {
+        SnapHead snap = readHead(dir.resolve(SNAP));
+        if (snap == null || snap.version() == null) {
+            return null;
+        }
+        List<SnapshotJournal.Entry> chain = SnapshotJournal.chainFrom(snap.version(), SnapshotJournal.read(dir));
+        return chain.isEmpty() ? snap.version() : chain.get(chain.size() - 1).to();
+    }
+
+    /**
+     * Where a space opened or made durable by this store stages each move of its base: as a journal entry when the
+     * space says what changed and the entry continues the chain, otherwise as a full staged checkpoint.
+     *
+     * <p>Stateful, for one reason: it remembers where the chain ends and where the journal's valid prefix ends, so an
+     * entry costs what it holds and not a read of everything before it. It re-reads both from disk whenever the
+     * journal's size is not what it last wrote — a full checkpoint written through {@link #writeSnapshot} truncates
+     * the journal underneath it — so it cannot chain onto a base that is no longer there.
+     *
+     * <p><b>A staged entry not yet promoted stops the chain.</b> If a log move failed after its entry was written, the
+     * log, not this object, knows whether the move happened; a later entry chained onto it could be chained onto a move
+     * that never was. So the next stage is a full one, taken from the live base, and its promotion resets the journal.
+     * Recovery settles the dangling entry by what the log names.
+     */
+    private static final class JournalingStaging implements BaseSnapshotStaging {
+
+        private final Path dir;
+        private VersionId chainEnd;
+        private long journalEnd = -1; // -1: not yet read from disk
+        private VersionId unpromoted;
+
+        JournalingStaging(Path dir) {
+            this.dir = dir;
+        }
+
+        JournalingStaging(Path dir, VersionId chainEnd, long journalEnd) {
+            this.dir = dir;
+            this.chainEnd = chainEnd;
+            this.journalEnd = journalEnd;
+        }
+
+        @Override public boolean stageDelta(VersionId from, VersionId to, List<AbstractOperation> baseDelta,
+                                            List<AbstractOperation> batch, String token) {
+            if (unpromoted != null) {
+                return false;
             }
-        };
+            try {
+                if (journalEnd < 0 || SnapshotJournal.size(dir) != journalEnd) {
+                    reread();
+                }
+                if (chainEnd == null || !chainEnd.equals(from)) {
+                    return false;
+                }
+                journalEnd = SnapshotJournal.append(dir, journalEnd, from, to, baseDelta, token, digest(batch));
+                chainEnd = to;
+                unpromoted = to;
+                return true;
+            } catch (IOException e) {
+                throw new UncheckedIOException("cannot journal the base's move to " + to + " at " + dir, e);
+            }
+        }
+
+        @Override public void stage(VersionId version, Project base, List<AbstractOperation> batch, String token) {
+            try {
+                writeSnapFile(dir, STAGED, base, version, token, digest(batch));
+            } catch (IOException e) {
+                throw new UncheckedIOException("cannot stage base snapshot at " + dir, e);
+            }
+        }
+
+        @Override public void promote(VersionId version) {
+            if (unpromoted != null && unpromoted.equals(version)) {
+                unpromoted = null; // the log names the entry's version: it is committed
+                return;
+            }
+            try {
+                SnapHead staged = readHead(dir.resolve(STAGED));
+                if (staged != null && version.equals(staged.version())) {
+                    Files.move(dir.resolve(STAGED), dir.resolve(SNAP), ATOMIC_MOVE, REPLACE_EXISTING);
+                    SnapshotJournal.truncate(dir, 0); // the new checkpoint supersedes every entry
+                    chainEnd = version;
+                    journalEnd = 0;
+                    unpromoted = null;
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException("cannot promote staged base snapshot at " + dir, e);
+            }
+        }
+
+        private void reread() throws IOException {
+            SnapHead snap = readHead(dir.resolve(SNAP));
+            List<SnapshotJournal.Entry> chain = snap == null || snap.version() == null ? List.of()
+                    : SnapshotJournal.chainFrom(snap.version(), SnapshotJournal.read(dir));
+            chainEnd = snap == null ? null : chain.isEmpty() ? snap.version() : chain.get(chain.size() - 1).to();
+            journalEnd = chain.isEmpty() ? 0 : chain.get(chain.size() - 1).end();
+            if (SnapshotJournal.size(dir) != journalEnd) {
+                SnapshotJournal.truncate(dir, journalEnd); // what follows the chain cannot be chained onto
+            }
+        }
     }
 
     @Override public Optional<Project> readSnapshot(String stateKey) {
@@ -326,11 +431,21 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
 
     @Override public void enableDurability(ProjectSpace space, ProjectSpaceHandle handle) {
         space.enableDurability(Path.of(handle.stateKey())); // the slot key is this store's on-disk directory
-        space.stageBaseSnapshotsThrough(stagingIn(Path.of(handle.stateKey())));
+        space.stageBaseSnapshotsThrough(new JournalingStaging(Path.of(handle.stateKey())));
     }
 
     @Override public ProjectSpace open(ProjectSpaceHandle handle) {
         return open(handle, ProjectProjection.NEUTRAL);
+    }
+
+    /**
+     * How many journal entries an open folds into a new checkpoint at, whatever their size. Read per open, so a test
+     * can make every open compact. The byte bound — a quarter of the checkpoint, so replaying the journal never costs
+     * more than reading a quarter as much again — is the one that matters in use; it can be set absolutely with
+     * {@code vellum.snapshotJournal.compactBytes}, which is how a test keeps a long chain from being folded away.
+     */
+    private static int compactAfterEntries() {
+        return Integer.getInteger("vellum.snapshotJournal.compactEntries", 256);
     }
 
     /**
@@ -360,42 +475,88 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
         PendingLog log = PendingLog.inDirectory(dir);
         try {
             SnapHead staged = readHead(dir.resolve(STAGED));
+            List<SnapshotJournal.Entry> journal = SnapshotJournal.read(dir);
             PendingLogHeader header;
             try {
                 header = log.readHeader();
             } catch (UnreadablePendingLogStampException damaged) {
-                if (staged == null || staged.version() == null || staged.digest() != digest(log.readAll())) {
+                // The most recent stage is the witness: a staged checkpoint when one is on disk (nothing is journaled
+                // between a full stage and its promotion), else the journal's last entry.
+                VersionId version;
+                String token;
+                int expected;
+                if (staged != null && staged.version() != null) {
+                    version = staged.version();
+                    token = staged.token();
+                    expected = staged.digest();
+                } else if (!journal.isEmpty()) {
+                    SnapshotJournal.Entry last = journal.get(journal.size() - 1);
+                    version = last.to();
+                    token = last.token();
+                    expected = last.digest();
+                } else {
                     throw damaged;
                 }
-                log.writeHeader(handle.projectId(), staged.version(), staged.token()); // retires the damaged stamp
+                if (expected != digest(log.readAll())) {
+                    throw damaged; // a stage for some other batch says nothing about this log's base
+                }
+                log.writeHeader(handle.projectId(), version, token); // retires the damaged stamp
                 header = log.readHeader();
             }
+            VersionId head = header.baseVersion();
             if (staged != null) {
-                if (staged.version() != null && staged.version().equals(header.baseVersion())) {
-                    // Finish the interrupted rebase before promoting: write the sidecar it did not get to and retire
-                    // its stamp. Left live, the stamp would outlast the stage that can repair it, and a stamp
-                    // damaged later would be refused with nothing left to say what it named.
-                    log.writeHeader(handle.projectId(), header.baseVersion(), header.commitToken());
+                if (staged.version() != null && staged.version().equals(head)) {
+                    // Finish the interrupted move before promoting: write the sidecar it did not get to and retire
+                    // its stamp. Left live, the stamp would outlast the stage that can repair it.
+                    log.writeHeader(handle.projectId(), head, header.commitToken());
                     Files.move(dir.resolve(STAGED), dir.resolve(SNAP), ATOMIC_MOVE, REPLACE_EXISTING);
+                    SnapshotJournal.truncate(dir, 0);
+                    journal = List.of();
                 } else {
                     Files.deleteIfExists(dir.resolve(STAGED)); // its commit point never came
                 }
             }
             SnapHead snap = readHead(dir.resolve(SNAP));
-            if (snap != null && snap.version() != null && header.baseVersion() != null
-                    && !snap.version().equals(header.baseVersion())) {
-                throw new IllegalStateException("cannot open " + handle.localName() + ": its base snapshot is "
-                        + snap.version() + " and its pending log is based on " + header.baseVersion() + ". "
-                        + "Replaying one onto the other would label old content with a newer version, and the "
-                        + "replica would never receive the changes in between. Check the project out again. ["
-                        + dir + "]");
-            }
             Project base = readSnapshot(handle.stateKey()).orElseThrow(() -> new IllegalStateException(
                     "no state.snap for " + handle.localName() + "; an offline open requires a materialized "
                             + "snapshot (check the project out online first)"));
+            VersionId reached = snap == null ? null : snap.version();
+            long journalEnd = 0;
+            if (reached != null && head != null) {
+                int applied = 0;
+                for (SnapshotJournal.Entry entry : SnapshotJournal.chainFrom(reached, journal)) {
+                    if (reached.equals(head)) {
+                        break; // what follows was staged for a move whose commit point never came
+                    }
+                    for (AbstractOperation op : entry.delta()) {
+                        op.apply(base);
+                    }
+                    reached = entry.to();
+                    journalEnd = entry.end();
+                    applied++;
+                }
+                if (!reached.equals(head)) {
+                    throw new IllegalStateException("cannot open " + handle.localName() + ": its base snapshot and "
+                            + "journal reach " + reached + " and its pending log is based on " + head + ". Replaying "
+                            + "one onto the other would label old content with a newer version, and the replica would "
+                            + "never receive the changes in between. Check the project out again. [" + dir + "]");
+                }
+                SnapshotJournal.truncate(dir, journalEnd);
+                if (applied > 0) {
+                    // An interrupted move left its stamp live; this finishes it, as for a staged checkpoint above.
+                    log.writeHeader(handle.projectId(), head, header.commitToken());
+                    long byteBound = Long.getLong("vellum.snapshotJournal.compactBytes", Files.size(dir.resolve(SNAP)) / 4);
+                    if (journalEnd > byteBound || applied > compactAfterEntries()) {
+                        // Fold the journal into a new checkpoint while the base is neutral and nothing shows it.
+                        writeSnapFile(dir, SNAP, base, head, null, 0);
+                        SnapshotJournal.truncate(dir, 0);
+                        journalEnd = 0;
+                    }
+                }
+            }
             // Projected before the replay, so the pending log replays onto the form the space keeps (ProjectProjection).
             ProjectSpace space = ProjectSpace.recover(log, projection.project(base));
-            space.stageBaseSnapshotsThrough(stagingIn(dir));
+            space.stageBaseSnapshotsThrough(new JournalingStaging(dir, reached, journalEnd));
             return space;
         } catch (IOException e) {
             log.close();

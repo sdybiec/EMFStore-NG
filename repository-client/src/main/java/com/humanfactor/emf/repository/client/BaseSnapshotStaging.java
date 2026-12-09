@@ -40,6 +40,24 @@ public interface BaseSnapshotStaging {
      */
     void stage(VersionId version, Project base, List<AbstractOperation> batch, String commitToken);
 
-    /** The log now names {@code version}: make its staged snapshot the current one. */
+    /** The log now names {@code version}: make what was staged for it current. */
     void promote(VersionId version);
+
+    /**
+     * Stages the move from {@code from} to {@code to} as {@code baseDelta}, the operations that take one base to the
+     * other, instead of as a copy of the new base — or returns {@code false}, and the space stages the copy instead.
+     *
+     * <h2>Why a delta</h2>
+     * Staging a copy costs the size of the model on every sync, and the copy is model work: on a 628,146-element live
+     * model that was about 1.1 s of a frozen window and a 124 MB write per commit or update (design ledger,
+     * 2026-12-09). The delta costs what the sync changed. It is exact rather than reconstructed: for a commit it is
+     * the batch the server applied, and for an update the span the merge or fast-forward applied.
+     *
+     * <p>The default journals nothing. A store returns {@code false} too whenever it cannot chain the delta onto what
+     * it holds — {@code from} is not the base it last recorded — since a gap in the chain is a base nobody can rebuild.
+     */
+    default boolean stageDelta(VersionId from, VersionId to, List<AbstractOperation> baseDelta,
+                               List<AbstractOperation> batch, String commitToken) {
+        return false;
+    }
 }

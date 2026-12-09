@@ -773,7 +773,7 @@ public final class SynchronizationController {
             // these two statements: the two writes go to two files with no atomicity between them, so which
             // half-done state a power loss leaves is a durability question, not a protocol one. See that method
             // for what each order costs -- one comes back behind, the other comes back wrong.
-            projectSpace.confirmCommitted(created.id(), committed);
+            projectSpace.confirmCommitted(created.id(), committed, operations); // the server applied exactly these
             report(ClientHealth::commitLanded);
             return committed(created.id());
         } catch (CommitRejectedException rejected) {
@@ -940,7 +940,7 @@ public final class SynchronizationController {
         }
         applyRaw(raw, sink);
         report(h -> h.updateApplied(raw.size()));
-        projectSpace.setBaseVersion(head);
+        projectSpace.setBaseVersion(head, raw); // the span that just took the base to head
         // Option C, opportunistically: the span carries the head's digest when option B stored one, so the common
         // case verifies with no extra call. This used to be an unconditional `verifyNoDrift()`, which asked the
         // server for a digest it mostly had to COMPUTE — resolving the whole model on any head that is not a
@@ -983,7 +983,7 @@ public final class SynchronizationController {
             return unapplied(base, raw, head); // the merger graded a conflict the gate did not: nothing was touched
         }
         report(h -> h.updateApplied(raw.size()));
-        rebaseOnto(head, result);
+        rebaseOnto(head, result, raw);
         verifyAfterUpdate(head, span.headDigest()); // declines while edits are pending, as after any rebase
         verifyHistory(span, base, true);
         // UPDATED, not MERGED: no conflict was decided, the merge is only how a non-conflicting update is integrated
@@ -1099,7 +1099,7 @@ public final class SynchronizationController {
         if (pending.isEmpty()) { // no real local change (possibly an edit-then-undo that nets to nothing)
             applyRaw(raw);
             report(h -> h.updateApplied(raw.size()));
-            projectSpace.setBaseVersion(head);
+            projectSpace.setBaseVersion(head, raw); // the span that just took the base to head
             // The clean case: nothing local to merge, so this is the plain update, and it is checked like one.
             // It was not before — a client that happened to route through the merge overload got no drift check
             // at all, on the same code path it would have been checked on had it called update(). Which overload
@@ -1126,7 +1126,7 @@ public final class SynchronizationController {
         // That is a property of the bracketing, not of this code. Narrowing the bracket to the applying phase —
         // which is a reasonable thing to want, and was tried — makes the recorder live across the merge and this
         // swap starts losing edits. Whoever does that must scope these two the way doCommit is scoped.
-        rebaseOnto(head, result);
+        rebaseOnto(head, result, raw);
         // After a rebase the working copy is head plus the merged re-expression of the local edits, so it is
         // *supposed* to differ from head — comparing it against the server's digest would report drift on a
         // successful merge, every time. Nothing special is needed to avoid that: the rebase leaves those merged
@@ -1168,7 +1168,7 @@ public final class SynchronizationController {
         // Rebase only when there was something to reconcile; ABORTED leaves the workspace untouched.
         if (result.isMerged() && !upToDate) {
             // A rebase, not a confirmed batch — see the note on the same pattern in update(policy) above.
-            rebaseOnto(head, result);
+            rebaseOnto(head, result, raw);
         }
         // Checked like the update overloads, and for the same reason: whether a replica is verified should not
         // depend on which method reconciled it. Three of this method's outcomes decline on their own and only one
@@ -1221,8 +1221,9 @@ public final class SynchronizationController {
      * the source would have taken at its word. The defect is closed where the store can make it one write, and open
      * where it cannot.
      */
-    private void rebaseOnto(VersionId head, MergeResult result) {
-        projectSpace.rebaseTo(head, result.mergedPending());
+    private void rebaseOnto(VersionId head, MergeResult result, List<AbstractOperation> incoming) {
+        // The merge applied the raw span to the rewound base, so that span is what took the base to head.
+        projectSpace.rebaseTo(head, result.mergedPending(), incoming);
     }
 
     /**

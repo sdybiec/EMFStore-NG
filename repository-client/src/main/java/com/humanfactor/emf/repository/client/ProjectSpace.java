@@ -237,10 +237,21 @@ public final class ProjectSpace implements EditSessionSpace {
     }
 
     public void setBaseVersion(VersionId baseVersion) {
+        setBaseVersion(baseVersion, null);
+    }
+
+    /**
+     * Moves the base to {@code baseVersion}, which {@code baseDelta} took the old base to — the span a fast-forward
+     * update just applied. Passing the delta lets a journaling store stage the move as what changed rather than as
+     * a copy of the whole base (see {@link BaseSnapshotStaging#stageDelta}); {@code null} stages the whole base.
+     */
+    public void setBaseVersion(VersionId baseVersion, List<AbstractOperation> baseDelta) {
         requireOpen("set the base version");
+        VersionId from = this.baseVersion;
         this.baseVersion = baseVersion;
         if (log != null) {
-            stageBase(baseVersion, List.copyOf(pending), commitToken == null ? null : commitToken.value());
+            stageBase(from, baseVersion, baseDelta, List.copyOf(pending),
+                    commitToken == null ? null : commitToken.value());
             writeHeader();
             promoteBase(baseVersion);
         }
@@ -266,11 +277,19 @@ public final class ProjectSpace implements EditSessionSpace {
      * there was refused by the workbench's live models the first time this ran under them. The copy is the model
      * work; writing it out is not, so the disk wait stays where the caller put it.
      */
-    private void stageBase(VersionId version, List<AbstractOperation> batch, String token) {
-        if (staging != null) {
-            Project base = onModelThread(this::baseState);
-            staging.stage(version, base, batch, token);
+    private void stageBase(VersionId from, VersionId version, List<AbstractOperation> baseDelta,
+                           List<AbstractOperation> batch, String token) {
+        if (staging == null) {
+            return;
         }
+        // The delta first: what the sync changed, which costs what it changed. Only a store that cannot journal it,
+        // or a caller that did not say what changed, pays for a copy of the whole base on the model thread.
+        if (baseDelta != null && from != null
+                && staging.stageDelta(from, version, List.copyOf(baseDelta), batch, token)) {
+            return;
+        }
+        Project base = onModelThread(this::baseState);
+        staging.stage(version, base, batch, token);
     }
 
     /** The log names {@code version} now; its staged base becomes the snapshot. */
@@ -520,13 +539,22 @@ public final class ProjectSpace implements EditSessionSpace {
      * {@link PendingLog#rebase} for what that cost when the two were written separately.
      */
     public void rebaseTo(VersionId head, List<AbstractOperation> operations) {
+        rebaseTo(head, operations, null);
+    }
+
+    /**
+     * {@link #rebaseTo(VersionId, List)}, saying what took the base to {@code head}: the incoming span the merge
+     * applied. A journaling store stages that rather than a copy of the whole base; {@code null} stages the copy.
+     */
+    public void rebaseTo(VersionId head, List<AbstractOperation> operations, List<AbstractOperation> baseDelta) {
         requireOpen("rebase");
         pending.clear();
         pending.addAll(operations);
+        VersionId from = this.baseVersion;
         this.baseVersion = head;
         if (log != null) {
             String token = commitToken == null ? null : commitToken.value();
-            stageBase(head, List.copyOf(pending), token);
+            stageBase(from, head, baseDelta, List.copyOf(pending), token);
             log.rebase(pending, projectId, head, token);
             promoteBase(head);
         }
@@ -649,7 +677,17 @@ public final class ProjectSpace implements EditSessionSpace {
      * server-side. That window is untouched. What changes is only which of the two half-done states is reachable.
      */
     public void confirmCommitted(VersionId committedVersion, int committed) {
+        confirmCommitted(committedVersion, committed, null);
+    }
+
+    /**
+     * {@link #confirmCommitted(VersionId, int)}, saying what took the base to {@code committedVersion}: the
+     * operations the server applied, which are the canonized batch that was sent. A journaling store stages those
+     * rather than a copy of the whole base; {@code null} stages the copy.
+     */
+    public void confirmCommitted(VersionId committedVersion, int committed, List<AbstractOperation> committedOperations) {
         requireOpen("confirm a commit");
+        VersionId from = this.baseVersion;
         int drop = Math.min(Math.max(committed, 0), pending.size());
         pending.subList(0, drop).clear();
         this.baseVersion = committedVersion;
@@ -659,7 +697,7 @@ public final class ProjectSpace implements EditSessionSpace {
             // the batch and the base change at a single instant; passing a null token clears it in the same
             // header. Doing them separately is what opened the window below.
             List<AbstractOperation> remaining = List.copyOf(pending);
-            stageBase(committedVersion, remaining, null);
+            stageBase(from, committedVersion, committedOperations, remaining, null);
             log.rebase(remaining, projectId, committedVersion, null);
             promoteBase(committedVersion);
         }

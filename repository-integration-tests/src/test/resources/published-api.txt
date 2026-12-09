@@ -2737,6 +2737,7 @@ public final class com.humanfactor.emf.repository.client.ApiChangeRecorder imple
 public interface com.humanfactor.emf.repository.client.BaseSnapshotStaging {
   public abstract void stage(com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.model.Project, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.lang.String);
   public abstract void promote(com.humanfactor.emf.repository.version.VersionId);
+  public default boolean stageDelta(com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.version.VersionId, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.lang.String);
 }
 public interface com.humanfactor.emf.repository.client.ChangeRecorder {
   public abstract void install(java.util.function.Supplier<com.humanfactor.emf.repository.client.ProjectSpace>);
@@ -2813,6 +2814,7 @@ public final class com.humanfactor.emf.repository.client.ProjectSpace implements
   public java.lang.String chainAt(com.humanfactor.emf.repository.version.VersionId);
   public java.util.List<com.humanfactor.emf.repository.version.VersionId> recordedChainVersions();
   public void setBaseVersion(com.humanfactor.emf.repository.version.VersionId);
+  public void setBaseVersion(com.humanfactor.emf.repository.version.VersionId, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
   public void stageBaseSnapshotsThrough(com.humanfactor.emf.repository.client.BaseSnapshotStaging);
   public void record(com.humanfactor.emf.repository.operation.AbstractOperation);
   public void onChange(java.lang.Runnable);
@@ -2827,9 +2829,11 @@ public final class com.humanfactor.emf.repository.client.ProjectSpace implements
   public boolean dropLastRecorded(com.humanfactor.emf.repository.operation.AbstractOperation);
   public void replacePending(java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
   public void rebaseTo(com.humanfactor.emf.repository.version.VersionId, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
+  public void rebaseTo(com.humanfactor.emf.repository.version.VersionId, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
   public void clearPending();
   public void clearCommitted(int);
   public void confirmCommitted(com.humanfactor.emf.repository.version.VersionId, int);
+  public void confirmCommitted(com.humanfactor.emf.repository.version.VersionId, int, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
   public void revert();
   public com.humanfactor.emf.repository.protocol.CommitToken currentCommitToken();
   public com.humanfactor.emf.repository.protocol.CommitToken commitToken();
@@ -3201,6 +3205,7 @@ public final class com.humanfactor.emf.repository.client.workspace.FilesystemWor
   public void persist(com.humanfactor.emf.repository.client.workspace.Workspace);
   public void writeSnapshot(java.lang.String, com.humanfactor.emf.repository.model.Project);
   public void writeSnapshot(java.lang.String, com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.version.VersionId);
+  public static byte[] exportableSnapshot(java.nio.file.Path) throws java.io.IOException;
   public java.util.Optional<com.humanfactor.emf.repository.model.Project> readSnapshot(java.lang.String);
   public java.lang.String projectSlot(java.lang.String, java.lang.String);
   public void deleteProject(java.lang.String);

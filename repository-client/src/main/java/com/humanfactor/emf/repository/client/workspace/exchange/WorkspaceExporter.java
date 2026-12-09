@@ -34,7 +34,8 @@ public final class WorkspaceExporter {
     private static ProjectEntry entry(ProjectSpaceHandle handle) {
         Path dir = Path.of(handle.stateKey()); // host-only bundle I/O: the FS store's slot key is a directory path
         try {
-            byte[] state = Files.readAllBytes(dir.resolve("state.snap"));
+            // The base, not the checkpoint: a replica's journal of later moves stays behind, so fold it in here.
+            byte[] state = com.humanfactor.emf.repository.client.workspace.FilesystemWorkspaceStore.exportableSnapshot(dir);
             Path pendingFile = dir.resolve("pending.log");
             byte[] pending = Files.exists(pendingFile) ? Files.readAllBytes(pendingFile) : new byte[0];
             return new ProjectEntry(handle.projectId(), handle.localName(), handle.origin().serverId(),

@@ -83,6 +83,9 @@ public final class WorkspaceImporter {
     private static void writeProjectFiles(Path dir, ProjectEntry e) {
         try {
             Files.createDirectories(dir);
+            // The bundle carries a whole base; a journal or stage already in this slot belongs to another one.
+            Files.deleteIfExists(dir.resolve("state.journal"));
+            Files.deleteIfExists(dir.resolve("state.snap.staged"));
             Files.write(dir.resolve("state.snap"), e.state());
             Files.write(dir.resolve("pending.log"), e.pending() == null ? new byte[0] : e.pending());
             Files.write(dir.resolve("header"), List.of(
