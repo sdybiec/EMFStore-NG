@@ -22,6 +22,7 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.it.integrity.WellFormedness;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -59,9 +60,15 @@ final class ConvergenceOracle {
     private ConvergenceOracle() {
     }
 
+    private static int runs;
+
     static void assertConverged(RepositoryService service, String projectId, VersionId baseVersion,
                                 List<ClientActor> actors) {
         Project head = service.checkout(projectId).project();
+        WellFormedness.observe("torture head", projectId + " run " + (++runs), WellFormedness.everyVersion(service, projectId,
+                new WellFormedness.Rules(EditGenerator.CONTAINMENT, true, java.util.Map.of(),
+                        java.util.Set.of("author", "editor", EditGenerator.BIDI_OPPOSITE),
+                        java.util.Set.of("tags", "related", EditGenerator.CONTAINMENT_FEATURE, EditGenerator.BIDI_MULTI))));
         assertReplicasMatchHead(head, actors);
         assertReferentiallyConsistent(head);
         List<AbstractOperation> accepted =

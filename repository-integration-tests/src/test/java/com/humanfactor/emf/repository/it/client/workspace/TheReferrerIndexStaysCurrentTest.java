@@ -10,6 +10,7 @@ import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject;
+import com.humanfactor.emf.repository.it.integrity.WellFormedness;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
@@ -256,6 +257,9 @@ class TheReferrerIndexStaysCurrentTest {
             }
             checks += compare(a, everCut, "seed " + seed + ", round " + round + ", after " + what);
         }
+        WellFormedness.Rules rules = WellFormedness.of(PKG);
+        WellFormedness.observe("referrer-index head", "seed " + seed, WellFormedness.everyVersion(service, PROJECT, rules));
+        WellFormedness.observe("referrer-index replica", "seed " + seed, WellFormedness.check(a.space.project(), rules));
         return checks;
     }
 

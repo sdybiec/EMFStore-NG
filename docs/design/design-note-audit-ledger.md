@@ -45438,3 +45438,89 @@ user made; it never leaves half a pair.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 110 ledger entries ago.
+
+## 2026-12-09 — Spike: one well-formedness check, on every committed version
+
+A design review of conflict detection and merging was proposed after this branch kept finding merge defects one test
+case at a time. Its first and cheapest step was a spike: one structural check, asserted after every sync in the
+randomized harnesses, to say where the system is actually broken before choosing what to redesign. The sweep on
+`4c83b11d` passed all 58 checks and `main` moved to it before this began.
+
+### What was built
+
+`it.integrity.WellFormedness`, test support in the integration module, deliberately not core API until a design note
+decides where it lives.
+
+**Rules:**
+- the three existing core constraints: referential integrity, a single container, no containment cycle;
+- whole `eOpposite` pairs;
+- single-valued references holding at most one value;
+- unique lists without repeats.
+
+Each harness declares which rules its model holds, because the system does not promise all of them everywhere. The
+torture generator writes one end of its pair by design, and cycles were accepted at head on 2026-09-17.
+`WellFormedness.of(EPackage...)` derives the rules from Ecore.
+
+**Every version, not the last:** `everyVersion` resolves and checks each committed version on the branch, and names
+the operations of the version where a violation first appears. An end-state oracle cannot see a version that was
+broken and repaired later.
+
+**Report mode:** it counts per harness and rule, prints the first three places, and writes
+`target/wellformed-summary.txt`. `-Dvellum.wellformed=assert` fails instead. It is wired into the live journal property
+test, the referrer-index guard, the pair-closure measurement, and `ConvergenceOracle.assertConverged`. The last of
+those covers every torture and convergence run.
+
+**One false start, kept for the next reader:** Ecore declares an `EMap` as a containment of entry objects, so the
+first derivation counted map values as contained. It reported 121 single-container violations and the containment
+cycles; all of them were that. Map-entry references are now skipped.
+
+### What it found
+
+The integration module run, 1666 tests / 62 skipped, all green:
+
+| harness | checked | result |
+| --- | --- | --- |
+| torture head | every version of 73 runs | clean |
+| pair-closure head | every version of 900 trials | clean |
+| live-journal head | every version of 16 seeds | 1 dangling reference, 1 seed |
+| live-journal replica | 16 seeds | clean |
+| referrer-index head | every version of 8 seeds | 10 dangling references, 4 seeds |
+| referrer-index replica | 8 seeds | clean |
+
+Every dangling reference is introduced by a commit that **deletes** an element while head holds a reference to it.
+The references are a plain reference, a map value, a feature-map entry, and one into a deleted subtree's child.
+
+**Traced for referrer-index seed 1:**
+- At round 30 user b commits the removal and delete of `i5`.
+- Afterwards b's own model holds `i2.favourite = []`, and head holds `i2.favourite = [i5]` with `i5` gone. The
+  replica and head disagree, and head holds a dangling reference.
+- The harness's clipboard is a plain list and touches no model, so the clear is the product's.
+
+**Mechanism, unconfirmed:**
+1. b's first commit is refused as stale after its commit-time scrub has already recorded `i2.favourite: i5 → null`.
+2. The merge re-applies the batch on the live model, delete first. Once `i5` is detached, the live model's view of
+   `i2.favourite` hides the reference, so the scrub re-applies as a no-op, or names an element absent after the merge,
+   and is dropped.
+3. The retry's scrub finds no referrer.
+
+That needs a targeted reproduction before any fix.
+
+**What no check saw:**
+- The referrer-index guard compares only its index against a walk.
+- The live journal test compares the replica with its reopened self.
+- Neither compares head with a replica after the other user's delete, nor checks head's references, so all of these
+  passed throughout.
+
+### What this does not say
+
+- Not yet covered: feature-map member and map-key uniqueness, attribute multiplicity, lower bounds, the neutral journal
+  test (it hides its service behind a connection), the scripted convergence tests, the engine soak and the browser
+  tiers.
+- Rules are keyed by feature name, as every policy here is. A metamodel with two features of one name under different
+  classes would be checked as one.
+- The mechanism above is a reading of three probes, not a confirmed cause.
+- No sweep ran for this spike. It changes test sources only, and it is in report mode, so it cannot fail a build until
+  asked to.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 111 ledger entries ago.

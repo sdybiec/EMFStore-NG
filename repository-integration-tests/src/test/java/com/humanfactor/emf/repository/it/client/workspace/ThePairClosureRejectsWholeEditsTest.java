@@ -15,6 +15,7 @@ import com.humanfactor.emf.repository.conflict.ConflictDetector;
 import com.humanfactor.emf.repository.conflict.FineGrainedConflictStrategy;
 import com.humanfactor.emf.repository.conflict.Severity;
 import com.humanfactor.emf.repository.drift.ProjectDigest;
+import com.humanfactor.emf.repository.it.integrity.WellFormedness;
 import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.merge.PreferIncomingPolicy;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -234,6 +235,7 @@ class ThePairClosureRejectsWholeEditsTest {
         assertPairsWhole(head, people, where);
         assertSame(head, replica.space.project(), where + ": the replica against head");
         reader.suspended(reader.controller::update);
+        WellFormedness.observe("pair-closure head", where, WellFormedness.everyVersion(service, PROJECT, WellFormedness.of(PKG)));
         assertSame(head, reader.space.project(), where + ": a third live user against head");
     }
 

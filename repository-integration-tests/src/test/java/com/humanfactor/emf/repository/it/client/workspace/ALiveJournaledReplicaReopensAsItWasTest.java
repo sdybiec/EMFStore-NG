@@ -17,6 +17,7 @@ import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject;
 import com.humanfactor.emf.repository.drift.ProjectDigest;
+import com.humanfactor.emf.repository.it.integrity.WellFormedness;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
@@ -334,6 +335,9 @@ class ALiveJournaledReplicaReopensAsItWasTest {
         reopenAndCompare(store, handle, a, "seed " + seed + ", at the end");
         assertTrue(journaled > 0 || System.getProperty("vellum.snapshotJournal.compactEntries") != null,
                 "seed " + seed + " never journaled a move, so it tested nothing about the journal");
+        WellFormedness.Rules rules = WellFormedness.of(PKG);
+        WellFormedness.observe("live-journal head", "seed " + seed, WellFormedness.everyVersion(service, PROJECT, rules));
+        WellFormedness.observe("live-journal replica", "seed " + seed, WellFormedness.check(a.space.project(), rules));
         a.recorder.uninstall();
         a.space.close();
         return longest;
