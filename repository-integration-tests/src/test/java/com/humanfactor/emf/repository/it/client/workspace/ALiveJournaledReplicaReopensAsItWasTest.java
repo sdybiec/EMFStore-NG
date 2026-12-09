@@ -457,8 +457,11 @@ class ALiveJournaledReplicaReopensAsItWasTest {
      * <p><b>Two users can still nest items in each other</b>: one moves X under Y while the other moves Y under X, each
      * legally. The first version of this test did exactly that and hung the client, so it was confined to moves that
      * could not compose a cycle (design ledger, 2026-12-09). The merge now drops a kept local move that would close a
-     * cycle on a live model, and a live model refuses one it receives, so the moves are unconfined again: this is the
-     * test of that fix as much as of the journal.
+     * cycle on a live model, and a live model refuses one it receives, so the moves are unconfined again.
+     *
+     * <p>That makes the pair <em>possible</em> here, not produced: with both of those guards injected away, every seed
+     * below stays green, so these seeds never compose one. The fix is proven by
+     * {@link TwoMovesThatNestEachOtherDoNotHangALiveClientTest}, which builds the pair on purpose.
      */
     @SuppressWarnings("unchecked")
     private static void reparent(EObject item, List<EObject> items, Replica r, Random rnd) {
