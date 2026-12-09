@@ -1186,6 +1186,41 @@ function serialReplay(bundle, genesisJson, allOpsJson, head) {
   return converged(replayed, head) ? null : "raw applyOps replay of the history disagrees with the applyIncoming head";
 }
 
+/** The references the generator writes as single-valued: one target at most, as Ecore's upper bound of 1 says. */
+const SINGLE_VALUED = new Set(["link"]);
+
+/** No single-valued reference holds more than one target — the rule the Java `WellFormedness` check calls single-valued. */
+function singleValued(project) {
+  for (const el of project.elements) {
+    for (const [feature, targets] of Object.entries(el.references ?? {})) {
+      if (SINGLE_VALUED.has(feature) && targets.length > 1) return `${el.id}.${feature} holds ${targets.length} targets`;
+    }
+  }
+  return null;
+}
+
+/**
+ * (9) Well formed at **every** accepted version, not only at the head: referential integrity, reference uniqueness, a
+ * single container and single-valued references, each version materialized by replaying its operations onto the one
+ * before. The browser engine's counterpart of the Java `WellFormedness.everyVersion` (design ledger, 2026-12-09): an
+ * oracle that reads only the final head cannot see a version that was broken and repaired later, and the Java check
+ * found dangling references in five of 24 live-harness runs that every end-state oracle had passed. The simulated
+ * server already refuses a package that dangles or duplicates a reference, so the first two can only fire here if that
+ * guard is wrong; the other two are new to every version. Cycles stay observed and not asserted, as above.
+ */
+function wellFormedAtEveryVersion(bundle, genesisJson, server) {
+  const history = server.history();
+  let state = genesisJson;
+  for (let i = 1; i < history.length; i++) {
+    state = bundle.applyOps(state, JSON.stringify(server.getChanges(history[i - 1].id, history[i].id)));
+    const project = JSON.parse(state);
+    const problem = referentialIntegrity(project) || referenceUniqueness(project) || singleContainer(project)
+      || singleValued(project);
+    if (problem) return `${history[i].id}: ${problem}`;
+  }
+  return null;
+}
+
 /** (5) Reverse-cancellation: apply the whole history forward, then its inverses back-to-front — must land back on
  *  genesis. Proves the accepted history (merge commits included — finding #3 re-records them well-formed) is cleanly
  *  invertible. `reverseOps` inverts each op in place, so the caller reverses the *list* order to apply them back-to-front. */
@@ -1465,6 +1500,7 @@ async function runScenario(bundle, spec, stepsOverride) {
       ["INV-1", inv1(server.history())],
       ["algebra axiom (o⁻¹)⁻¹=o", algebraAxiom(bundle, allOps)],
       ["detector self-agreement", detectorSelfAgreement(bundle, allOps)],
+      ["well formed at every version", wellFormedAtEveryVersion(bundle, genesisJson, server)],
     ];
     families = [...new Set(allOps.map((o) => o.op))].sort();
     shapes = SHAPE_PROBES.filter((probe) => allOps.some((o) => probe.matches(o))).map((probe) => probe.name);
