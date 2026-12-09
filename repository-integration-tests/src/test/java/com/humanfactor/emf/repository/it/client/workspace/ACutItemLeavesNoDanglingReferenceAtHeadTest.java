@@ -261,13 +261,15 @@ class ACutItemLeavesNoDanglingReferenceAtHeadTest {
      * put the citation back after the held entry, where head has it: the rewind's first version put it back at the
      * position its reversal recorded, clamped, which was in front; the merge then re-recorded the removal of the held
      * entry against that order, head applied it at the wrong index, and kept entries naming the deleted item
-     * (referrer-index seed 4, design ledger, 2026-12-09).
+     * (referrer-index seed 4, design ledger, 2026-12-09). The second arrangement puts the citation first, where
+     * appending it would be wrong instead.
      */
-    @Test
+    @ParameterizedTest(name = "citation {0}")
+    @CsvSource({"after, ", "first, "})
     @SuppressWarnings("unchecked")
-    void aHeldItemCutFromAFeatureMapThatAlsoCitesItKeepsTheFeatureMapsOrder() {
+    void aHeldItemCutFromAFeatureMapThatAlsoCitesItKeepsTheFeatureMapsOrder(String citation, String unused) {
         RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
-        service.share(PROJECT, seedHoldingAndCiting(), LOG);
+        service.share(PROJECT, seedHoldingAndCiting(citation.equals("first")), LOG);
         LiveUser cutter = new LiveUser(service);
         LiveUser other = new LiveUser(service);
         LiveUser watcher = new LiveUser(service);
@@ -290,9 +292,9 @@ class ACutItemLeavesNoDanglingReferenceAtHeadTest {
         assertSame(head, watcher.space.project(), "a model updated step by step");
     }
 
-    /** {@code lib.mixed} is {@code [cite:keeper, held:held, cite:held]}. */
+    /** {@code lib.mixed} is {@code [cite:keeper, held:held, cite:held]}, or {@code [cite:held, cite:keeper, held:held]}. */
     @SuppressWarnings("unchecked")
-    private static Project seedHoldingAndCiting() {
+    private static Project seedHoldingAndCiting(boolean citationFirst) {
         EmfModelMapper mapper = new EmfModelMapper();
         XMIResource resource = (XMIResource) mapper.newResourceSet(PKG).createResource(URI.createURI("cites.xmi"));
         EObject lib = EcoreUtil.create(LIBRARY);
@@ -304,9 +306,14 @@ class ACutItemLeavesNoDanglingReferenceAtHeadTest {
         EObject held = EcoreUtil.create(ITEM);
         resource.setID(held, "held");
         FeatureMap mixed = (FeatureMap) lib.eGet(MIXED);
+        if (citationFirst) {
+            mixed.add(CITE, held);
+        }
         mixed.add(CITE, keeper);
         mixed.add(HELD, held);
-        mixed.add(CITE, held);
+        if (!citationFirst) {
+            mixed.add(CITE, held);
+        }
         return mapper.toStructuredProject(resource, "Library", PKG.getNsURI());
     }
 
