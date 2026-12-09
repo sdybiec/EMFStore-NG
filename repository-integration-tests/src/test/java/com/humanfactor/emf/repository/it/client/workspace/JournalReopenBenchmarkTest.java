@@ -119,6 +119,7 @@ class JournalReopenBenchmarkTest {
                 System.out.print(bench.shape(Integer.parseInt(n.trim()), 1));
             }
             System.out.print(bench.shape(bulkUpdates, bulkOps));
+            System.out.print(bench.index());
         } finally {
             restore(COMPACT_ENTRIES, savedEntries);
             restore(COMPACT_BYTES, savedBytes);
@@ -255,6 +256,38 @@ class JournalReopenBenchmarkTest {
             }
         }
 
+        /**
+         * What building the inverse-reference index at open would add to a reopen: three opens of the checkpoint,
+         * each timed, then the index built and timed, then the heap it holds after a collection. The index answers
+         * which elements refer to what a commit deleted; it is built on the first commit that needs it, and this is
+         * the price of building it at open instead (design ledger, 2026-12-09).
+         */
+        String index() {
+            holdOffCompaction();
+            List<Long> openMs = new ArrayList<>();
+            List<Long> indexMs = new ArrayList<>();
+            List<Long> heapMb = new ArrayList<>();
+            java.util.Set<ModelElementId> lib = java.util.Set.of(ModelElementId.fromString("lib"));
+            for (int i = 0; i < 3; i++) {
+                long t = System.nanoTime();
+                ProjectSpace opened = store.open(handle, LIVE);
+                openMs.add(ms(t));
+                try {
+                    long before = usedAfterCollection();
+                    t = System.nanoTime();
+                    java.util.Set<ModelElementId> referrers = opened.project().referrersOf(lib);
+                    indexMs.add(ms(t));
+                    heapMb.add((usedAfterCollection() - before) / 1_048_576);
+                    assertEquals(1, referrers.size(), "the library's one referrer is the Model node naming it");
+                } finally {
+                    opened.close();
+                }
+            }
+            return String.format(Locale.ROOT,
+                    "BENCH   index at open: reopen %s   building the index %s (%.1f%% of the reopen)   heap it holds %s%n",
+                    stat(openMs), stat(indexMs), 100.0 * median(indexMs) / median(openMs), stat(heapMb, " MB"));
+        }
+
         long journalBytes() throws IOException {
             return Files.exists(journal) ? Files.size(journal) : 0;
         }
@@ -294,6 +327,14 @@ class JournalReopenBenchmarkTest {
     private static void holdOffCompaction() {
         System.setProperty(COMPACT_ENTRIES, Integer.toString(Integer.MAX_VALUE));
         System.setProperty(COMPACT_BYTES, Long.toString(Long.MAX_VALUE));
+    }
+
+    /** Heap in use after asking for two collections: an estimate, good to a few megabytes at this size. */
+    private static long usedAfterCollection() {
+        for (int i = 0; i < 2; i++) {
+            System.gc();
+        }
+        return ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed();
     }
 
     private static long median(List<Long> samples) {

@@ -90,9 +90,14 @@ final class BenchLibrary {
 
     /** "median [min-max] ms (n)". */
     static String stat(List<Long> samples) {
+        return stat(samples, "ms");
+    }
+
+    /** "median [min-max] unit (n)". */
+    static String stat(List<Long> samples, String unit) {
         long[] sorted = samples.stream().mapToLong(Long::longValue).sorted().toArray();
         long median = sorted[sorted.length / 2];
-        return String.format(Locale.ROOT, "%dms [%d-%d] n=%d", median, sorted[0], sorted[sorted.length - 1],
+        return String.format(Locale.ROOT, "%d%s [%d-%d] n=%d", median, unit, sorted[0], sorted[sorted.length - 1],
                 sorted.length);
     }
 }

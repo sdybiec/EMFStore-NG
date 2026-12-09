@@ -199,15 +199,27 @@ class BaseSnapshotStagingBenchmarkTest {
             }
         }
 
-        // What a commit that deletes something adds: since 2026-12-09 it scans the whole project for edges naming an
-        // absent element (DanglingEdges), on the model thread. Timed on the live model, which holds none, so the figure
-        // is the scan alone; a guard that it found nothing keeps it from being a scan that removed something.
-        List<Long> scanMs = new ArrayList<>();
+        // What a commit that deletes something adds. Until the narrowing it walked the whole project for edges naming an
+        // absent element (DanglingEdges.scrub); now it asks which elements refer to what was deleted, which a live
+        // model answers from an inverse-reference index built on first use. All three timed on the model thread: the
+        // old walk, the first lookup (which builds the index), and later ones. The model holds no dangling edge, and a
+        // book's only referrer is the library containing it, which the lookups are guarded to find and no more.
+        List<Long> walkMs = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
             model[0] = 0;
             List<AbstractOperation> found = space.onModelThread(() -> DanglingEdges.scrub(space.project()));
-            scanMs.add(model[0] / 1_000_000);
-            assertEquals(List.of(), found, "the scan removed edges from a model that holds none");
+            walkMs.add(model[0] / 1_000_000);
+            assertEquals(List.of(), found, "the walk removed edges from a model that holds none");
+        }
+        List<Long> firstLookupMs = new ArrayList<>();
+        List<Long> lookupMs = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            java.util.Set<ModelElementId> book = java.util.Set.of(ModelElementId.fromString("b" + (i * 7)));
+            model[0] = 0;
+            java.util.Set<ModelElementId> referrers = space.onModelThread(() -> space.project().referrersOf(book));
+            (i == 0 ? firstLookupMs : lookupMs).add(model[0] / 1_000_000);
+            assertEquals(java.util.Set.of(ModelElementId.fromString("lib")), referrers,
+                    "a book's one referrer is the library containing it");
         }
 
         // Guard 3: journal the last sync, then prove the checkpoint and its journal rebuild the whole project.
@@ -230,8 +242,10 @@ class BaseSnapshotStagingBenchmarkTest {
         StringBuilder report = new StringBuilder(String.format(Locale.ROOT,
                 "BENCH books=%d elements=%d snapshotBytes=%d open=%dms reopen=%dms%n"
                         + "BENCH   copy  median %s   write+force median %s%n"
-                        + "BENCH   dangling-edge scan a deleting commit adds (model thread)  %s%n",
-                books, elements, snapBytes, openMs, reopenMs, stat(copyMs), stat(writeMs), stat(scanMs)));
+                        + "BENCH   deleting commit, model thread: full walk %s   first lookup (builds the index) %s"
+                        + "   later lookups %s%n",
+                books, elements, snapBytes, openMs, reopenMs, stat(copyMs), stat(writeMs), stat(walkMs),
+                stat(firstLookupMs), stat(lookupMs)));
         for (int arm = 0; arm < arms; arm++) {
             report.append(String.format(Locale.ROOT,
                     "BENCH   %-9s commit %s  update %s   model-thread commit %s  update %s%n", names[arm],
