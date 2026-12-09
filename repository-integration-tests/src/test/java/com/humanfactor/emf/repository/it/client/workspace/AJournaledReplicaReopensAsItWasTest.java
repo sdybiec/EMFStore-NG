@@ -153,8 +153,16 @@ class AJournaledReplicaReopensAsItWasTest {
                     what = "commit";
                 }
                 case 2 -> {
-                    a.controller.update(new PreferLocalPolicy());
-                    what = "update";
+                    // Both overloads, because they reach the base by different code: update() fast-forwards or merges
+                    // under its gate, update(policy) merges under the policy. Each passes the delta its own way, and
+                    // a test of one says nothing about the other — which a falsification of update()'s delta showed.
+                    if (rnd.nextBoolean()) {
+                        a.controller.update(new PreferLocalPolicy());
+                        what = "update(policy)";
+                    } else {
+                        a.controller.update();
+                        what = "update()";
+                    }
                 }
                 default -> {
                     edit(b, rnd);
