@@ -124,6 +124,11 @@ public final class StructuredEmfProject implements Project {
         }
         for (EmfProject model : structured.models.values()) {
             model.rootTheUncontained();
+            // Built at open, not on the first commit that deletes something. Measured at 628,146 elements: 56-96 ms
+            // on a 2.9-3.5 s reopen (1.9-2.8%) and 43 MB of heap, against 148-184 ms on whichever commit got there
+            // first; every lookup after it read 0 ms (design ledger, 2026-12-09). A model this project creates later,
+            // on its first element, builds its index when first asked.
+            model.indexReferrers();
         }
         return structured;
     }
