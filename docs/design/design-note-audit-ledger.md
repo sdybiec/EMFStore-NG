@@ -44989,3 +44989,90 @@ could answer that from an EMF cross-referencer, and on the neutral model the wal
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 104 ledger entries ago.
+
+## 2026-12-09 — The commit scrub narrowed to the deleted items' referrers; the index built at open and guarded
+
+The previous entry measured the commit-time scrub at 0.7–0.9 s on the display thread per deleting commit on a
+628,146-element live model, because it walked every element. It now looks only at the elements that refer to what
+the batch deleted.
+
+### How it finds them
+
+- **`Project#referrersOf(targets)`** asks which elements hold an edge to any of the targets: a reference, a
+  feature-map entry, a map key or a map value. The default walks every element (`Referrers.byWalking`), which is all
+  the neutral model can do, so the neutral model and the merge are unchanged.
+- **A live EMF model answers from EMF's `ECrossReferenceAdapter`,** with three additions:
+  - Feature-map members are included. EMF declares them derived, and its adapter skips derived references; a probe
+    showed a citation invisible to it.
+  - References with an `eOpposite`, which the adapter leaves to the other end, are read off the target.
+  - A removed object stays findable by id while something still points at it, because a plain remove makes the
+    model's id index forget it while its referrers keep the pointer. Applied deletes record it too, so a cut that a
+    reopen replays is still found.
+  - A map entry that refers is reported as the element owning the map.
+- **`DanglingEdges.scrubEdgesTo(project, deleted)`** removes only edges to the batch's deleted ids that are still
+  absent, and only from their referrers, in a stable order. An item cut and pasted inside one batch is present
+  again and is left alone. Edges to other absent elements, which the batch did not delete, are not this commit's to
+  resolve.
+
+### Measured, three runs in separate JVMs at 628,146 elements
+
+| | run 1 | run 2 | run 3 |
+| --- | --- | --- | --- |
+| the full walk it replaces (median of 3) | 1,103 ms | 1,174 ms | 1,181 ms |
+| first lookup, building the index | 184 ms | 160 ms | 148 ms |
+| later lookups (median of 3) | 0 ms | 0 ms | 0 ms |
+| reopen (median of 3) | 2,914 ms | 3,482 ms | 3,382 ms |
+| building the index at reopen (median of 3) | 56 ms | 82 ms | 96 ms |
+| as a share of the reopen | 1.9% | 2.4% | 2.8% |
+| heap the index holds | 43 MB | 43 MB | 43 MB |
+
+The walk read 1.10–1.18 s here against 0.72–0.89 s in the previous entry's runs, on identical code, so the container
+was slower in this session. The ratios inside each run are what to read.
+
+### Decided: built at open
+
+The bar was a build that adds at most about 10% to a reopen and holds little heap next to the model. At 1.9–2.8% and
+43 MB it clears both, so `StructuredEmfProject.of` builds the index. No commit pays for building it, and every
+deleting commit pays one lookup, which read 0 ms. A model the project creates later, on its first element, builds its
+index on first use.
+
+### The guard: `TheReferrerIndexStaysCurrentTest`
+
+**What it does.** Two live users edit by plain EMF with every kind of edge:
+- references, a single reference, map values, and feature-map citations and moves;
+- held items, moves, cuts, deletes as the workbench does them, and pastes;
+- syncs, so merges and updates are applied to the replica.
+
+After every round, for every element and every item ever cut, the replica's index must report everything a full walk
+reports. That is eight seeds of 60 rounds.
+
+**Its first version also required nothing more, and was wrong to.** Seed 3 refuted it at round 13:
+1. The replica cut `i0` and pasted it back in one batch.
+2. A merge rewound and re-applied that batch, and the live model built `i0` afresh.
+3. Meanwhile the incoming span's new reference from `i0` had landed on the object the rewind detached.
+4. The index still knows that detached object as a referrer and reports it by its id, which the model holds again.
+
+That cannot cause a wrong removal, because the scrub re-reads each referrer's own edges. So the contract is "more,
+never fewer", and the test checks the half a missed referrer would break. The reasoning is written into the test.
+
+**Falsified**, each from `HEAD` with the clean jar reinstalled:
+
+| injection | guard | cut test |
+| --- | --- | --- |
+| feature-map members left out of the index (EMF's default rule) | red, seed 1 round 0 | red |
+| removed objects forgotten on an applied delete | red, seed 3 round 33 | green |
+| map entries reported as themselves, not their owner | red, seed 1 round 0 | green |
+| the live answer is always empty | red, seed 1 round 0 | red |
+
+### What this does not say
+
+- **No metamodel in either test has an `eOpposite` reference**, so the code that reads referrers off the target is
+  unexercised. An injection there would go unseen.
+- The index's memory and maintenance were measured on the benchmark's model, a flat list with no cross references,
+  so the 43 MB is most likely the adapter's per-object bookkeeping. That is an inference, not a measurement. A model
+  dense with references holds more, and nothing here measures how much more.
+- Every notification on a live model now also updates the index. Its cost per edit is not measured on its own, though
+  the journal and staging benchmarks ran with it in place.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 105 ledger entries ago.

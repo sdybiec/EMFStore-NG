@@ -1396,6 +1396,8 @@ public final class com.humanfactor.emf.repository.merge.AbortOnHardConflictPolic
 public final class com.humanfactor.emf.repository.merge.DanglingEdges {
   public static boolean deletesSomething(java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
   public static java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation> scrub(com.humanfactor.emf.repository.model.Project);
+  public static java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation> scrubEdgesTo(com.humanfactor.emf.repository.model.Project, java.util.Set<com.humanfactor.emf.repository.model.ModelElementId>);
+  public static java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> deletedBy(java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
 }
 public final class com.humanfactor.emf.repository.merge.Decision extends java.lang.Record {
   public com.humanfactor.emf.repository.merge.Decision(java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.time.Instant, java.time.Instant);
@@ -1746,6 +1748,11 @@ public interface com.humanfactor.emf.repository.model.Project {
   public default com.humanfactor.emf.repository.model.ModelElement elementForReading(com.humanfactor.emf.repository.model.ModelElementId);
   public abstract com.humanfactor.emf.repository.model.Project copy();
   public default boolean closesContainmentCycle(com.humanfactor.emf.repository.model.ModelElementId, com.humanfactor.emf.repository.model.ModelElementId);
+  public default java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> referrersOf(java.util.Set<com.humanfactor.emf.repository.model.ModelElementId>);
+}
+public final class com.humanfactor.emf.repository.model.Referrers {
+  public static java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> byWalking(com.humanfactor.emf.repository.model.Project, java.util.Set<com.humanfactor.emf.repository.model.ModelElementId>);
+  public static boolean names(com.humanfactor.emf.repository.model.ModelElement, java.util.Set<com.humanfactor.emf.repository.model.ModelElementId>);
 }
 public final class com.humanfactor.emf.repository.model.settings.ProjectSettings extends java.lang.Record {
   public com.humanfactor.emf.repository.model.settings.ProjectSettings(java.lang.String, java.lang.String, java.util.List<com.humanfactor.emf.repository.model.settings.ProjectSettings$FeatureRule>);
@@ -5932,6 +5939,7 @@ public final class com.humanfactor.emf.repository.clientkit.emf.EmfProject imple
   public java.lang.Iterable<com.humanfactor.emf.repository.model.ModelElementId> elementIds();
   public long structuralVersion();
   public com.humanfactor.emf.repository.model.Project copy();
+  public java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> referrersOf(java.util.Set<com.humanfactor.emf.repository.model.ModelElementId>);
   public boolean closesContainmentCycle(com.humanfactor.emf.repository.model.ModelElementId, com.humanfactor.emf.repository.model.ModelElementId);
 }
 public final class com.humanfactor.emf.repository.clientkit.emf.EmfSettings {
@@ -6128,6 +6136,7 @@ public final class com.humanfactor.emf.repository.clientkit.emf.StructuredEmfPro
   public java.util.List<com.humanfactor.emf.repository.model.ModelElementId> notInTheirModel();
   public boolean contains(com.humanfactor.emf.repository.model.ModelElementId);
   public com.humanfactor.emf.repository.model.ModelElement element(com.humanfactor.emf.repository.model.ModelElementId);
+  public java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> referrersOf(java.util.Set<com.humanfactor.emf.repository.model.ModelElementId>);
   public boolean closesContainmentCycle(com.humanfactor.emf.repository.model.ModelElementId, com.humanfactor.emf.repository.model.ModelElementId);
   public com.humanfactor.emf.repository.model.ModelElement elementForReading(com.humanfactor.emf.repository.model.ModelElementId);
   public void addElement(com.humanfactor.emf.repository.model.ModelElement);
