@@ -182,16 +182,54 @@ class CanonizationTest {
     }
 
     @Test
-    void nonAdjacentInverseIsNotReordered() {
-        // A and A⁻¹ straddle an independent edit B. They commute (different features), so [A, B, A⁻¹] ≡ [B] —
-        // but canonization only cancels ADJACENT inverses and never reorders, so all three survive. A LIFO
-        // command stack never produces this shape (you must undo B before A); it arises only from manual
-        // recording. Documents the boundary: canonization is adjacency-based, not a commutation-aware minimizer.
+    void anInverseAcrossASetOfAnotherSlotCancels() {
+        // A and A⁻¹ straddle an independent set B of another slot. On the neutral model a set writes only its own slot,
+        // so they commute and [A, B, A⁻¹] is [B]. Until 2026-12-09 this test asserted the opposite and said the shape
+        // "arises only from manual recording": it does not, because the EMF recorder writes one set of a bidirectional
+        // single reference as a set per end that moved, interleaved (design ledger, 2026-12-09).
         AbstractOperation opA = new AttributeOperation(book, "title", "v0", "v1");
         AbstractOperation opB = new AttributeOperation(book, "edition", "e0", "e1");
         List<AbstractOperation> ops = List.of(opA, opB, opA.reverse());
-        assertEquals(3, Canonization.canonize(ops).size(), "a non-adjacent inverse is left in place");
-        assertSemanticsPreserved(ops); // still semantics-preserving — it just isn't minimal
+        assertEquals(List.of(opB), Canonization.canonize(ops), "the pair across another slot's set cancels");
+        assertSemanticsPreserved(ops);
+    }
+
+    @Test
+    void anythingButASetEndsTheStep() {
+        // A list edit between them could reach a slot it does not name, so the two sets are left where they are.
+        AbstractOperation opA = new AttributeOperation(book, "title", "v0", "v1");
+        AbstractOperation add = new MultiReferenceOperation(book, "authors", true, 2, List.of(d));
+        List<AbstractOperation> ops = List.of(opA, add, opA.reverse());
+        assertEquals(3, Canonization.canonize(ops).size(), "a set and its inverse either side of a list edit");
+        assertSemanticsPreserved(ops);
+    }
+
+    @Test
+    void aBidirectionalSetAndItsReversalCancel() {
+        // p0.left goes from p1 to p3 and back, as the recorder writes it: each end that moved, in EMF's order.
+        ModelElementId p0 = ModelElementId.fromString("p0");
+        ModelElementId p1 = ModelElementId.fromString("p1");
+        ModelElementId p3 = ModelElementId.fromString("p3");
+        List<AbstractOperation> ops = List.of(
+                new SingleReferenceOperation(p1, "right", true, "left", p0, null),
+                new SingleReferenceOperation(p3, "right", true, "left", null, p0),
+                new SingleReferenceOperation(p0, "left", true, "right", p1, p3),
+                new SingleReferenceOperation(p3, "right", true, "left", p0, null),
+                new SingleReferenceOperation(p1, "right", true, "left", null, p0),
+                new SingleReferenceOperation(p0, "left", true, "right", p3, p1));
+        assertTrue(Canonization.canonize(ops).isEmpty(), "six operations that change nothing");
+
+        InMemoryProject before = new InMemoryProject();
+        for (ModelElementId id : List.of(p0, p1, p3)) {
+            before.addElement(ModelElement.create(id, "Person"));
+        }
+        before.element(p0).references("left").add(p1);
+        before.element(p1).references("right").add(p0);
+        InMemoryProject after = (InMemoryProject) before.copy();
+        for (AbstractOperation op : ops) {
+            op.apply(after);
+        }
+        assertEquals(before, after, "and the six do change nothing on the neutral model");
     }
 
     // ---- reference & move operations: closing the structural-equality gap ----------------------------

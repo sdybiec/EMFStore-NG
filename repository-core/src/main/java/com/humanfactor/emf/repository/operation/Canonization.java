@@ -24,7 +24,13 @@ import java.util.Set;
  *       repeats — see {@link #cancels}.</li>
  *   <li><b>Sequential-set merge</b> — two sets of the same feature (attribute or single reference) on the same
  *       element where the first's new value feeds the second collapse: {@code A→B} then {@code B→C} becomes
- *       {@code A→C} (and a round trip {@code A→B} then {@code B→A} becomes inert and drops).</li>
+ *       {@code A→C} (and a round trip {@code A→B} then {@code B→A} becomes inert and drops). The two need not be
+ *       adjacent: sets of <em>other</em> slots between them are stepped over, because on the neutral model a set
+ *       writes only its own slot, so sets of different slots commute. That is the shape one edit to a bidirectional
+ *       single reference records — a set per end that moved, interleaved — so a set and its reversal cancel instead
+ *       of surviving as six operations that change nothing and still conflict with the other user (design ledger,
+ *       2026-12-09). Any other kind of operation ends the step, so nothing that reaches across slots is reordered
+ *       past.</li>
  *   <li><b>Inert drop</b> — an operation that has become a no-op (a self-valued attribute or reference set, a
  *       move to the same index, an empty multi-reference or composite) is removed.</li>
  * </ul>
@@ -124,9 +130,10 @@ public final class Canonization {
                     changed = true;
                     break;
                 }
-                AbstractOperation merged = mergeSequential(a, b);
+                int j = nextSetOfTheSameSlot(work, i);
+                AbstractOperation merged = j < 0 ? null : mergeSequential(a, work.get(j));
                 if (merged != null) {
-                    work.remove(i + 1);
+                    work.remove(j);
                     if (isInert(merged)) {
                         work.remove(i);
                     } else {
@@ -155,6 +162,36 @@ public final class Canonization {
      */
     private static boolean cancels(AbstractOperation a, AbstractOperation b) {
         return b.equals(a.reverse());
+    }
+
+    /**
+     * The index of the next set of {@code work.get(i)}'s slot, stepping over sets of other slots only; {@code -1} if
+     * {@code work.get(i)} is not a set, or anything else comes first. On the neutral model an attribute or
+     * single-reference set writes its own slot and nothing else, so sets of different slots commute and moving the
+     * later set back to {@code i} keeps the sequence's meaning. Any other operation stops the step: a delete, a create
+     * or a list edit can reach a slot it does not name.
+     */
+    private static int nextSetOfTheSameSlot(List<AbstractOperation> work, int i) {
+        AbstractOperation a = work.get(i);
+        if (!isSet(a)) {
+            return -1;
+        }
+        FeatureOperation slot = (FeatureOperation) a;
+        for (int j = i + 1; j < work.size(); j++) {
+            AbstractOperation b = work.get(j);
+            if (!isSet(b)) {
+                return -1;
+            }
+            FeatureOperation other = (FeatureOperation) b;
+            if (other.modelElementId().equals(slot.modelElementId()) && other.featureName().equals(slot.featureName())) {
+                return j;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean isSet(AbstractOperation op) {
+        return op instanceof AttributeOperation || op instanceof SingleReferenceOperation;
     }
 
     /**

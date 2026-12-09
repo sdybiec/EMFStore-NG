@@ -14,6 +14,10 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureOperation;
+import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
+import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.ReferenceOperation;
+import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import com.humanfactor.emf.repository.operation.ReparentOperation;
 
 import java.time.Instant;
@@ -145,6 +149,7 @@ public final class Merger {
             return MergeResult.aborted(decisions);
         }
         closeRejectionUnderRequires(detector, rejected, local);
+        closeRejectionOverPairs(rejected, local);
 
         List<AbstractOperation> kept = new ArrayList<>();
         for (AbstractOperation op : local) {
@@ -172,8 +177,13 @@ public final class Merger {
         List<AbstractOperation> rerecorded = new ArrayList<>(kept.size());
         MergeRerecord.Echoes echoes = new MergeRerecord.Echoes(); // one re-apply: see Echoes
         for (AbstractOperation op : kept) {
-            rerecorded.add(MergeRerecord.normalizeAndApply(rebaseOntoIncomingReparent(op, movedByIncoming), workspace,
-                    echoes));
+            AbstractOperation rebased = rebaseOntoIncomingReparent(op, movedByIncoming);
+            AbstractOperation applied = MergeRerecord.normalizeAndApply(rebased, workspace, echoes);
+            rerecorded.add(applied);
+            AbstractOperation release = releaseOfAnOverwrittenPartner(rebased, applied, workspace, incomingApply);
+            if (release != null) {
+                rerecorded.add(MergeRerecord.normalizeAndApply(release, workspace, echoes));
+            }
         }
         for (AbstractOperation op : synthesized) {
             op.apply(workspace);
@@ -427,6 +437,127 @@ public final class Merger {
             }
         }
         return decisions;
+    }
+
+    /**
+     * <b>A rejected end of a bidirectional edit takes the other ends of that edit with it</b>, so head never keeps half
+     * a pair.
+     *
+     * <p>The recorder writes one edit to an {@code eOpposite} pair as an operation per end that moved, and the detector
+     * grades each on its own slot. When the incoming side wins one of them, the others used to stay: the replica set
+     * {@code p0.left = p3}, the other user had made {@code p3.right = p4}, prefer-incoming rejected the local
+     * {@code p3.right = p0} and kept the local {@code p0.left = p3}, and head held {@code p0.left = p3} against
+     * {@code p3.right = p4} (design ledger, 2026-12-09). Two local operations are ends of one edit when each names the
+     * other's element as a value and one writes the other's opposite feature; the closure runs to a fixpoint because an
+     * edit that takes a target from a previous partner has three ends, joined in a chain.
+     *
+     * <p>Only top-level reference operations are joined. A composite or a move is left to the rules it had: a move
+     * changes no opposite end, and a composite is the recorder's undo, which carries its own pairs.
+     */
+    private static void closeRejectionOverPairs(Set<AbstractOperation> rejected, List<AbstractOperation> local) {
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (AbstractOperation op : local) {
+                if (rejected.contains(op) || !isPairEnd(op)) {
+                    continue;
+                }
+                for (AbstractOperation r : new ArrayList<>(rejected)) {
+                    if (isPairEnd(r) && endsOfOneEdit((ReferenceOperation) op, (ReferenceOperation) r)) {
+                        rejected.add(op);
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean isPairEnd(AbstractOperation op) {
+        return op instanceof ReferenceOperation ref && ref.bidirectional() && ref.oppositeFeature() != null
+                && !(op instanceof MReferenceMoveOperation);
+    }
+
+    private static boolean endsOfOneEdit(ReferenceOperation a, ReferenceOperation b) {
+        boolean opposite = b.featureName().equals(a.oppositeFeature()) || a.featureName().equals(b.oppositeFeature());
+        return opposite && valuesOf(a).contains(b.modelElementId()) && valuesOf(b).contains(a.modelElementId());
+    }
+
+    /** The elements a reference operation names as values: both sides of a set, or the values a list edit moves. */
+    private static Set<ModelElementId> valuesOf(ReferenceOperation op) {
+        Set<ModelElementId> values = new LinkedHashSet<>();
+        if (op instanceof SingleReferenceOperation s) {
+            if (s.oldValue() != null) {
+                values.add(s.oldValue());
+            }
+            if (s.newValue() != null) {
+                values.add(s.newValue());
+            }
+        } else if (op instanceof MultiReferenceOperation m) {
+            values.addAll(m.values());
+        }
+        return values;
+    }
+
+    /**
+     * <b>When a kept local set overwrites what the incoming side put in a bidirectional single slot, the incoming
+     * partner is released from its end too</b>; {@code null} when there is nothing to release.
+     *
+     * <p>The local side wins {@code p3.right}, which the incoming side had set to {@code p4} along with
+     * {@code p4.left = p3}. Re-applying {@code p3.right = p0} on the neutral model writes that slot only, so head used
+     * to keep {@code p4.left = p3} with {@code p3.right = p0}: half a pair, and a live replica, whose model writes both
+     * ends, disagreed with it (design ledger, 2026-12-09). The local batch cannot carry that release, because the
+     * partner did not exist when the user made the edit; the merge adds it.
+     *
+     * <p>Asked of the re-recorded set, whose old value is what head holds in the slot: a value the user never saw
+     * there and the set does not write. Not of the slot itself, because on a live model an earlier operation of the
+     * same edit may already have written it — {@code p0.mentees.add(p1)} sets {@code p1.mentor} as it goes, and the
+     * overwritten mentor survives only as that operation's echo. Whether the partner's end is single or a list is read
+     * off the incoming operation that wrote it; if none did, nothing is released, because nothing says which it is.
+     * The release goes through the same re-apply as everything else, so on a live model, which has already cleared the
+     * end itself, it is kept as an echo with the value head still holds, and dropped if nothing explains it.
+     */
+    private static AbstractOperation releaseOfAnOverwrittenPartner(AbstractOperation recorded,
+                                                                   AbstractOperation applied, Project ws,
+                                                                   List<AbstractOperation> incomingApply) {
+        if (!(recorded instanceof SingleReferenceOperation s) || !(applied instanceof SingleReferenceOperation r)
+                || !r.bidirectional() || r.oppositeFeature() == null) {
+            return null;
+        }
+        ModelElementId held = r.oldValue();
+        if (held == null || held.equals(s.oldValue()) || held.equals(r.newValue())) {
+            return null;
+        }
+        ModelElement partner = ws.element(held);
+        ReferenceOperation writer = lastWriterOf(incomingApply, held, r.oppositeFeature());
+        if (partner == null || writer == null) {
+            return null;
+        }
+        List<ModelElementId> far = partner.references(r.oppositeFeature());
+        if (writer instanceof SingleReferenceOperation) {
+            if (!far.isEmpty() && !far.get(0).equals(r.modelElementId())) {
+                return null; // the partner has moved on already; its end is not ours to clear
+            }
+            return new SingleReferenceOperation(held, r.oppositeFeature(), true, r.featureName(),
+                    r.modelElementId(), null);
+        }
+        return new MultiReferenceOperation(held, r.oppositeFeature(), true, r.featureName(), false,
+                Math.max(far.indexOf(r.modelElementId()), 0), List.of(r.modelElementId()));
+    }
+
+    /** The last reference operation in {@code span}, composites included, that writes {@code feature} of {@code element}. */
+    private static ReferenceOperation lastWriterOf(List<AbstractOperation> span, ModelElementId element, String feature) {
+        ReferenceOperation last = null;
+        for (AbstractOperation op : span) {
+            ReferenceOperation found = op instanceof CompositeOperation c
+                    ? lastWriterOf(c.subOperations(), element, feature)
+                    : op instanceof ReferenceOperation r && r.modelElementId().equals(element)
+                            && r.featureName().equals(feature) && !(op instanceof MReferenceMoveOperation) ? r : null;
+            if (found != null) {
+                last = found;
+            }
+        }
+        return last;
     }
 
     /** A rejected operation drags with it any local operation that requires it (spec §8.4). */

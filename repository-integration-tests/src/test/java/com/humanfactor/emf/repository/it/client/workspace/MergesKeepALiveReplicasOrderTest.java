@@ -13,6 +13,8 @@ import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject;
 import com.humanfactor.emf.repository.drift.ProjectDigest;
+import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
+import com.humanfactor.emf.repository.merge.PreferIncomingPolicy;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
@@ -40,6 +42,7 @@ import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -70,6 +73,16 @@ import org.junit.jupiter.params.provider.ValueSource;
  * end's order alone; and an add and its remove must not outlive an update. A set to the value already held has no
  * many-to-many form, because neither end is a single reference.
  *
+ * <p>The single-with-single pair {@code left}/{@code right} has two: a target taken from its partner must reach head
+ * with all three ends that moved, and a set and its reversal must not outlive an update. A reorder has no form there,
+ * and a set to the value already held has one that cannot show the defect: with no list on the far end, a clear and
+ * a re-set land where they started. That case is kept, and the design ledger records which injections it survives.
+ *
+ * <p>And a genuine conflict on one end of a pair, resolved either way: the replica moves {@code p0}'s left to
+ * {@code p3} while the other user gives {@code p3} to {@code p4}, or moves {@code p1} to mentor {@code p0} while the
+ * other user moves it to {@code p3}. Whichever side wins, head must hold whole pairs, which until 2026-12-09 it did
+ * not under either policy.
+ *
  * <h2>What is asserted</h2>
  * After the replica's sync: head equals the replica, a third live user who takes the update equals head, the named
  * ends and orders are the ones the neutral model gives, and whatever the replica still holds pending, replayed onto
@@ -88,6 +101,8 @@ class MergesKeepALiveReplicasOrderTest {
     private static final EReference MENTOR;
     private static final EReference MENTEES;
     private static final EReference LIKES;
+    private static final EReference LEFT;
+    private static final EReference RIGHT;
     private static final EReference LIKED_BY;
     private static final EAttribute MIXED;
     private static final EAttribute NOTE;
@@ -125,7 +140,15 @@ class MergesKeepALiveReplicasOrderTest {
         LIKED_BY.setUpperBound(-1);
         LIKES.setEOpposite(LIKED_BY);
         LIKED_BY.setEOpposite(LIKES);
-        PERSON.getEStructuralFeatures().addAll(List.of(NAME, MENTOR, MENTEES, LIKES, LIKED_BY));
+        LEFT = f.createEReference();
+        LEFT.setName("left");
+        LEFT.setEType(PERSON);
+        RIGHT = f.createEReference();
+        RIGHT.setName("right");
+        RIGHT.setEType(PERSON);
+        LEFT.setEOpposite(RIGHT);
+        RIGHT.setEOpposite(LEFT);
+        PERSON.getEStructuralFeatures().addAll(List.of(NAME, MENTOR, MENTEES, LIKES, LIKED_BY, LEFT, RIGHT));
         MEMBERS = f.createEReference();
         MEMBERS.setName("members");
         MEMBERS.setEType(PERSON);
@@ -186,6 +209,118 @@ class MergesKeepALiveReplicasOrderTest {
 
         Project head = agreeing(service, replica, reader);
         assertEquals(List.of("p1", "p4"), references(head, "p0", "mentees"), "p0's mentees at head");
+    }
+
+    @ParameterizedTest(name = "{0}, keeping {1}")
+    @CsvSource({"left, local", "left, incoming", "mentor, local", "mentor, incoming"})
+    void aResolvedConflictOnOneEndKeepsEveryPairWhole(String pairing, String winner) {
+        RepositoryService service = shared();
+        LiveUser replica = new LiveUser(service);
+        LiveUser other = new LiveUser(service);
+        LiveUser reader = new LiveUser(service);
+        boolean leftRight = pairing.equals("left");
+
+        if (leftRight) {
+            replica.at(0).eSet(LEFT, replica.at(3));   // p0 leaves p1 for p3
+            other.at(4).eSet(LEFT, other.at(3));       // and p4 takes p3 first
+        } else {
+            replica.at(1).eSet(MENTOR, replica.at(0)); // p1 leaves p2 for p0
+            other.at(1).eSet(MENTOR, other.at(3));     // and for p3, on the other side
+        }
+        commit(other);
+        HeadlessMergePolicy policy = winner.equals("local") ? new PreferLocalPolicy() : new PreferIncomingPolicy();
+        assertEquals(UpdateResult.Status.MERGED, replica.suspended(() -> replica.controller.update(policy)).status());
+        CommitResult.Status committed = replica.controller.commit(LOG).status();
+        assertTrue(committed == CommitResult.Status.COMMITTED || committed == CommitResult.Status.NOTHING_TO_COMMIT,
+                "the replica's commit after the merge: " + committed);
+
+        Project head = agreeing(service, replica, reader);
+        if (leftRight) {
+            assertPairsWhole(head, "left", "right");
+            assertEquals(winner.equals("local") ? List.of("p3") : List.of("p1"), references(head, "p0", "left"));
+            assertEquals(winner.equals("local") ? List.of() : List.of("p3"), references(head, "p4", "left"));
+        } else {
+            assertPairsWhole(head, "mentor", "mentees");
+            assertEquals(winner.equals("local") ? List.of("p0") : List.of("p3"), references(head, "p1", "mentor"));
+        }
+    }
+
+    /** Every {@code one} end names an element whose {@code other} end names it back, and the converse. */
+    private static void assertPairsWhole(Project project, String one, String other) {
+        for (int i = 0; i < 5; i++) {
+            String x = "p" + i;
+            for (String y : references(project, x, one)) {
+                assertTrue(references(project, y, other).contains(x),
+                        x + "." + one + " = " + y + " but " + y + "." + other + " = " + references(project, y, other));
+            }
+            for (String y : references(project, x, other)) {
+                assertTrue(references(project, y, one).contains(x),
+                        x + "." + other + " holds " + y + " but " + y + "." + one + " = " + references(project, y, one));
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "from the {0} end")
+    @ValueSource(strings = {"left", "right"})
+    void aMergeKeepsAllThreeEndsOfASingleWithSingleTake(String end) {
+        RepositoryService service = shared();
+        LiveUser replica = new LiveUser(service);
+        LiveUser other = new LiveUser(service);
+        LiveUser reader = new LiveUser(service);
+
+        if (end.equals("left")) {
+            replica.at(2).eSet(LEFT, replica.at(1));   // takes p1 from p0: p0.left cleared, p1.right moved, p2.left set
+        } else {
+            replica.at(1).eSet(RIGHT, replica.at(2));  // the same take written from p1's end
+        }
+        other.at(4).eSet(NAME, "renamed");
+        commit(other);
+        sync(replica);
+
+        Project head = agreeing(service, replica, reader);
+        assertEquals(List.of("p1"), references(head, "p2", "left"), "p2's left at head");
+        assertEquals(List.of("p2"), references(head, "p1", "right"), "p1's right at head");
+        assertEquals(List.of(), references(head, "p0", "left"), "p0's left at head");
+    }
+
+    @Test
+    void aSingleWithSingleSetToTheValueAlreadyHeldChangesNothing() {
+        RepositoryService service = shared();
+        LiveUser replica = new LiveUser(service);
+        LiveUser other = new LiveUser(service);
+        LiveUser reader = new LiveUser(service);
+
+        replica.at(3).eSet(LEFT, replica.at(2));       // p2 had no right
+        other.at(2).eSet(NAME, "renamed");
+        commit(other);
+        sync(replica);
+
+        Project head = agreeing(service, replica, reader);
+        assertEquals(List.of("p2"), references(head, "p3", "left"), "p3's left at head");
+        assertEquals(List.of("p3"), references(head, "p2", "right"), "p2's right at head");
+    }
+
+    @ParameterizedTest(name = "with a policy: {0}")
+    @ValueSource(booleans = {false, true})
+    void aSingleWithSingleSetAndItsReversalDoNotOutliveAnUpdate(boolean withPolicy) {
+        RepositoryService service = shared();
+        LiveUser replica = new LiveUser(service);
+        LiveUser other = new LiveUser(service);
+        LiveUser reader = new LiveUser(service);
+
+        replica.at(0).eSet(LEFT, replica.at(3));       // p0 leaves p1 for p3
+        replica.at(0).eSet(LEFT, replica.at(1));       // and goes back
+        other.at(4).eSet(LEFT, other.at(3));           // meanwhile p3 becomes p4's: a leftover pair would undo that
+        commit(other);
+        UpdateResult update = replica.suspended(() -> withPolicy
+                ? replica.controller.update(new PreferLocalPolicy())
+                : replica.controller.update());
+        assertEquals(UpdateResult.Status.UPDATED, update.status());
+
+        assertEquals(List.of(), replica.space.pendingOperations(), "pending after the update");
+        Project head = agreeing(service, replica, reader);
+        assertEquals(List.of("p4"), references(head, "p3", "right"), "p3's right at head");
+        assertEquals(List.of("p0"), references(head, "p1", "right"), "p1's right at head");
     }
 
     @ParameterizedTest(name = "from the {0} end")
@@ -371,7 +506,8 @@ class MergesKeepALiveReplicasOrderTest {
     /**
      * A club of five: {@code p2} mentors {@code p1}, {@code p3} mentors {@code p4}, and the club's feature map holds
      * the notes {@code a}, {@code b}, {@code c}. {@code p0} likes {@code p2} then {@code p3}, and {@code p4} likes
-     * {@code p2}, so {@code p2} is liked by {@code p0} then {@code p4}.
+     * {@code p2}, so {@code p2} is liked by {@code p0} then {@code p4}. {@code p0}'s left is {@code p1}, so {@code p1}'s
+     * right is {@code p0}.
      */
     @SuppressWarnings("unchecked")
     private static Project seed() {
@@ -388,6 +524,7 @@ class MergesKeepALiveReplicasOrderTest {
         }
         ((EObject) resource.getEObject("p1")).eSet(MENTOR, resource.getEObject("p2"));
         ((EObject) resource.getEObject("p4")).eSet(MENTOR, resource.getEObject("p3"));
+        resource.getEObject("p0").eSet(LEFT, resource.getEObject("p1"));
         EList<EObject> likes = (EList<EObject>) resource.getEObject("p0").eGet(LIKES);
         likes.add(resource.getEObject("p2"));
         likes.add(resource.getEObject("p3"));
