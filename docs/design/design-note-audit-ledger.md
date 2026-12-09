@@ -45355,3 +45355,86 @@ No manifest row was added: the replay is at its 94-minute ceiling, as recorded f
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 109 ledger entries ago.
+
+## 2026-12-09 — How often the pair closure over-rejects, and the gap measuring it found
+
+The previous entry recorded that nothing measured how often `Merger.closeRejectionOverPairs` rejects more than the
+edits that lost. `ThePairClosureRejectsWholeEditsTest` does, and on its first run its correctness check found a half
+pair that the fixes of that entry, swept and on `main` at `766fdbb5`, still left.
+
+### How it measures
+
+Each trial: two live users on a club of N people with three `eOpposite` pairs (`left`/`right`, `mentor`/`mentees`,
+`likes`/`likedBy`), seeded half paired. The other user makes three random pair edits and commits; the replica makes
+k on the same base, and each of its recorded operations is tagged with the edit that wrote it. On the replica's
+canonized batch and the other user's, exactly as the controller passes them:
+- the **baseline** is every edit holding an operation prefer-incoming rejects directly, or one that requires such an
+  operation, closed over the tags. That is the least rejection that keeps edits whole;
+- the **closure** is the merge's own method, called reflectively on the same inputs, so the measured thing is the
+  shipped code and not a copy.
+
+An edit the closure rejects and the baseline keeps is over-rejected. A canonized operation that merged several edits
+carries all their tags, which can only grow the baseline, so the count is if anything low. After the measurement each
+trial runs the real update and commit, and asserts head holds whole pairs and a third live user equals head.
+
+### What it found first
+
+Seed 242, six people, ten edits. The replica's edit 3 gave `p0` to `p4`, taking it from `p5`; its edit 6 then gave
+`p2` to `p5`, recorded as `p5.left: null → p2` because edit 3 had cleared it. The other user gave `p4` to `p1`.
+Prefer-incoming rejected edit 3 whole, which is the closure working. `p5.left` was therefore still `p0` from the base
+when edit 6 re-applied as `p0 → p2`. The partner release fired only when the incoming side had written the partner's
+end, the only way it had to tell a single end from a list. Nothing incoming wrote `p0.right`, so head kept
+`p0.right = p5` against `p5.left = p2`.
+
+**Fix:** the release now reads single-or-list off any operation on that feature in either batch
+(`Merger.writerOf`), and releases whenever the re-recorded old value is one the user never saw, whoever put it there.
+This is not a regression of `766fdbb5`: before that commit the same sequence broke the same pair and more. It closes a
+case the previous entry's fix did not reach.
+
+**Scripted:** `AResolvedConflictKeepsBothEndsOfAPairTest.leftRightARejectedTakeStillReleasesTheBasePartner` replays
+those two edits against the other user's on the neutral model.
+
+**Falsified:** with the release restricted back to partners the incoming side wrote, exactly that case and the
+measurement's seed 242 go red, with the same half pair. Every other case stays green.
+
+### The rates, after the fix
+
+900 trials, 100 per configuration, seeds 1 to 900 in order; deterministic, so a rerun prints the same table.
+
+| people | replica edits | merges with a conflict | over-rejecting | edits lost / edits the baseline keeps | most lost in one merge |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 6 | 1 | 8 | 0 | 0 / 0 | 0 |
+| 6 | 3 | 39 | 0 | 0 / 54 | 0 |
+| 6 | 10 | 56 | 7 | 7 / 375 | 1 |
+| 12 | 1 | 5 | 0 | 0 / 0 | 0 |
+| 12 | 3 | 21 | 1 | 1 / 37 | 1 |
+| 12 | 10 | 49 | 4 | 5 / 377 | 2 |
+| 24 | 1 | 1 | 0 | 0 / 0 | 0 |
+| 24 | 3 | 12 | 0 | 0 / 23 | 0 |
+| 24 | 10 | 43 | 0 | 0 / 357 | 0 |
+
+Over all 234 merges that had a conflict, 12 over-rejected (5%), losing 13 of the 1,223 edits the baseline keeps (about
+1%), never more than two in one merge. It needs several edits in one batch and a small population: none with one
+edit, one in 72 merges with three, and none at 24 people even with ten.
+
+**What an over-rejection is, from the two printed.** Both pass one person along a chain of takes within one batch.
+Seed 217: edit 2 gave `p5` to `p0` and lost; edit 9 later moved `p0` on to `p4`, and its clear of `p5.right` names the
+same link as edit 2, so the closure took it too. Kept, it would have been consistent (`p0.left = p4`,
+`p4.right = p0`). Seed 221 is the same with the lost edit later in the chain. So an over-rejection loses an edit the
+user made; it never leaves half a pair.
+
+### What this does not say
+
+- The rates are this generator's: uniformly random edits across three pairs, half-paired seeds. They are an existence
+  claim and an order of magnitude, not a prediction for any real model. Real edits cluster on fewer people, which
+  pushes towards the 6-person rows.
+- Only prefer-incoming is measured. Prefer-local rejects nothing local, and an interactive merge rejects what a person
+  picks, so the closure's reach there depends on the picks.
+- That the baseline's extra edits are safe to keep was checked by reading two cases, not by running the merge with
+  them kept. A closure that stopped at edit boundaries would need the recorder to mark them, since the merge sees
+  operations, not edits. That is not built.
+- The test asserts no rate, deliberately: a threshold on a generator's output is the kind of number this file has
+  withdrawn four times.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 110 ledger entries ago.
