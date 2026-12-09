@@ -65,6 +65,11 @@ import org.junit.jupiter.params.provider.ValueSource;
  *       pending, where against the new head it moves the wrong entry.</li>
  * </ul>
  *
+ * <p>The many-to-many pair {@code likes}/{@code likedBy} has the same cases where it can: an insert at a position, from
+ * either end, must reach head with both ends; a reorder of one end, carried across the merge, must leave the other
+ * end's order alone; and an add and its remove must not outlive an update. A set to the value already held has no
+ * many-to-many form, because neither end is a single reference.
+ *
  * <h2>What is asserted</h2>
  * After the replica's sync: head equals the replica, a third live user who takes the update equals head, the named
  * ends and orders are the ones the neutral model gives, and whatever the replica still holds pending, replayed onto
@@ -82,6 +87,8 @@ class MergesKeepALiveReplicasOrderTest {
     private static final EReference MEMBERS;
     private static final EReference MENTOR;
     private static final EReference MENTEES;
+    private static final EReference LIKES;
+    private static final EReference LIKED_BY;
     private static final EAttribute MIXED;
     private static final EAttribute NOTE;
 
@@ -108,7 +115,17 @@ class MergesKeepALiveReplicasOrderTest {
         MENTEES.setUpperBound(-1);
         MENTOR.setEOpposite(MENTEES);
         MENTEES.setEOpposite(MENTOR);
-        PERSON.getEStructuralFeatures().addAll(List.of(NAME, MENTOR, MENTEES));
+        LIKES = f.createEReference();
+        LIKES.setName("likes");
+        LIKES.setEType(PERSON);
+        LIKES.setUpperBound(-1);
+        LIKED_BY = f.createEReference();
+        LIKED_BY.setName("likedBy");
+        LIKED_BY.setEType(PERSON);
+        LIKED_BY.setUpperBound(-1);
+        LIKES.setEOpposite(LIKED_BY);
+        LIKED_BY.setEOpposite(LIKES);
+        PERSON.getEStructuralFeatures().addAll(List.of(NAME, MENTOR, MENTEES, LIKES, LIKED_BY));
         MEMBERS = f.createEReference();
         MEMBERS.setName("members");
         MEMBERS.setEType(PERSON);
@@ -169,6 +186,73 @@ class MergesKeepALiveReplicasOrderTest {
 
         Project head = agreeing(service, replica, reader);
         assertEquals(List.of("p1", "p4"), references(head, "p0", "mentees"), "p0's mentees at head");
+    }
+
+    @ParameterizedTest(name = "from the {0} end")
+    @ValueSource(strings = {"likes", "likedBy"})
+    void aMergeKeepsBothEndsOfAManyToManyInsert(String end) {
+        RepositoryService service = shared();
+        LiveUser replica = new LiveUser(service);
+        LiveUser other = new LiveUser(service);
+        LiveUser reader = new LiveUser(service);
+
+        if (end.equals("likes")) {
+            replica.list(0, LIKES).add(0, replica.at(1));      // p0 likes p1 first: two operations, one per end
+        } else {
+            replica.list(2, LIKED_BY).add(0, replica.at(1));   // the same pairing written from the other end
+        }
+        other.at(4).eSet(NAME, "renamed");
+        commit(other);
+        sync(replica);
+
+        Project head = agreeing(service, replica, reader);
+        if (end.equals("likes")) {
+            assertEquals(List.of("p1", "p2", "p3"), references(head, "p0", "likes"), "p0's likes at head");
+            assertEquals(List.of("p0"), references(head, "p1", "likedBy"), "p1's likedBy at head");
+        } else {
+            assertEquals(List.of("p1", "p0", "p4"), references(head, "p2", "likedBy"), "p2's likedBy at head");
+            assertEquals(List.of("p2"), references(head, "p1", "likes"), "p1's likes at head");
+        }
+    }
+
+    @Test
+    void aMergedReorderOfOneEndLeavesTheOtherAlone() {
+        RepositoryService service = shared();
+        LiveUser replica = new LiveUser(service);
+        LiveUser other = new LiveUser(service);
+        LiveUser reader = new LiveUser(service);
+
+        replica.list(0, LIKES).move(1, 0);                     // p2, p3 to p3, p2: p2's likedBy must stay p0, p4
+        other.at(4).eSet(NAME, "renamed");
+        commit(other);
+        sync(replica);
+
+        Project head = agreeing(service, replica, reader);
+        assertEquals(List.of("p3", "p2"), references(head, "p0", "likes"), "p0's likes at head");
+        assertEquals(List.of("p0", "p4"), references(head, "p2", "likedBy"), "p2's likedBy at head");
+    }
+
+    @ParameterizedTest(name = "with a policy: {0}")
+    @ValueSource(booleans = {false, true})
+    void aManyToManyAddAndItsRemoveDoNotOutliveAnUpdate(boolean withPolicy) {
+        RepositoryService service = shared();
+        LiveUser replica = new LiveUser(service);
+        LiveUser other = new LiveUser(service);
+        LiveUser reader = new LiveUser(service);
+
+        replica.list(0, LIKES).add(0, replica.at(1));
+        replica.list(1, LIKED_BY).remove(replica.at(0));        // taken back from the other end
+        other.list(0, LIKES).add(0, other.at(4));               // p4, p2, p3
+        commit(other);
+        UpdateResult update = replica.suspended(() -> withPolicy
+                ? replica.controller.update(new PreferLocalPolicy())
+                : replica.controller.update());
+        assertEquals(UpdateResult.Status.UPDATED, update.status());
+
+        assertEquals(List.of(), replica.space.pendingOperations(), "pending after the update");
+        Project head = agreeing(service, replica, reader);
+        assertEquals(List.of("p4", "p2", "p3"), references(head, "p0", "likes"), "p0's likes at head");
+        assertEquals(List.of("p0"), references(head, "p4", "likedBy"), "p4's likedBy at head");
     }
 
     @ParameterizedTest(name = "with a policy: {0}")
@@ -286,7 +370,8 @@ class MergesKeepALiveReplicasOrderTest {
 
     /**
      * A club of five: {@code p2} mentors {@code p1}, {@code p3} mentors {@code p4}, and the club's feature map holds
-     * the notes {@code a}, {@code b}, {@code c}.
+     * the notes {@code a}, {@code b}, {@code c}. {@code p0} likes {@code p2} then {@code p3}, and {@code p4} likes
+     * {@code p2}, so {@code p2} is liked by {@code p0} then {@code p4}.
      */
     @SuppressWarnings("unchecked")
     private static Project seed() {
@@ -303,6 +388,10 @@ class MergesKeepALiveReplicasOrderTest {
         }
         ((EObject) resource.getEObject("p1")).eSet(MENTOR, resource.getEObject("p2"));
         ((EObject) resource.getEObject("p4")).eSet(MENTOR, resource.getEObject("p3"));
+        EList<EObject> likes = (EList<EObject>) resource.getEObject("p0").eGet(LIKES);
+        likes.add(resource.getEObject("p2"));
+        likes.add(resource.getEObject("p3"));
+        ((EList<EObject>) resource.getEObject("p4").eGet(LIKES)).add(resource.getEObject("p2"));
         FeatureMap mixed = (FeatureMap) club.eGet(MIXED);
         for (String note : List.of("a", "b", "c")) {
             mixed.add(NOTE, note);
