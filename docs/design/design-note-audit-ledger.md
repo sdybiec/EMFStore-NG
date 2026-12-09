@@ -44890,3 +44890,102 @@ citations and the live model with one.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 103 ledger entries ago.
+
+## 2026-12-09 — Feature-map uniqueness, and dangling references scrubbed at commit
+
+Both were filed by the live property test's entry above as findings 4 and 3. Both are fixed as decided on
+2026-12-09.
+
+### Finding 4: two users adding the same feature-map entry converge on one
+
+Plain references and multi-valued attributes have converged by set-union for months, because their operations
+carry the feature's uniqueness and the merge's re-apply drops a unique add of a value already there. A feature-map
+operation carried nothing, and the neutral model holds a feature map as a bag, so two users citing the same item
+(or adding the same note) re-applied onto a live feature map that refused the duplicate, and the update failed.
+
+**The flag, rather than a rule by member kind.** A reference member could have been treated as unique by rule, since
+EMF references are unique by default. A datatype member cannot: XML-schema mixed content declares its text members
+non-unique, and a repeated text run is legitimate. So the decision was to carry the member's real uniqueness on the
+operation, as the other two operations do.
+
+**The changes:**
+- `FeatureMapOperation.unique`, recorded by the notification recorder from the member feature, and excluded from
+  identity.
+- The codec writes it only when true, and an absent key decodes as a bag. Every record written before the flag, and
+  every operation without it, therefore encodes byte-for-byte as before. The server's stored-version codec does not
+  carry it: the merge reads the flag only on a user's own pending operations, which travel in the client's codec.
+- The merge's re-apply drops a unique add whose entry is already there.
+- A live feature map skips a duplicate of a unique member, the choice `ManyReferenceList` already makes, so a head
+  that holds one cannot fail an update.
+
+**Test.** `TwoUsersAddingTheSameFeatureMapEntryConvergeTest` covers note and citation in two cases:
+- two live users converge on one entry at head;
+- a head that two flagless clients filled twice reaches a live client without failing its update.
+
+It also covers both wire forms, including that an operation without the flag encodes without the key. The live
+property test cites freely again.
+
+**Falsified:**
+
+| injection | red |
+| --- | --- |
+| the merge's set-union removed | both live-user cases and the live property test |
+| the recorder writes `unique=false` | the same three |
+| the live duplicate skip removed | both duplicate-head cases |
+| the codec drops the flag | the wire test, and the live property test (the flag lost through the pending log on reopen) |
+
+### Finding 3: a commit that deletes scrubs references to what it deleted
+
+**Decided:** scrub at commit. EMF's Cut is a plain remove that keeps other references so a paste can restore the
+item whole, so scrubbing when the remove is recorded would break cut-and-paste. A commit is where EMF itself insists
+on resolution: it will not save a resource with a dangling reference.
+
+**The cost, accepted with the decision:** cutting, committing and only then pasting loses the references to the
+pasted item.
+
+**The change.** A commit whose batch deletes anything walks the project for edges naming an absent element and
+removes them. The walk runs inside model work, so a recorder does not echo it, and each removal is recorded like an
+edit, so the durable log carries it. The merge's own dangling scrub moved to `DanglingEdges`, so both use one rule.
+
+**Why reopening before the commit does not lose the edge.** A model built fresh from disk cannot hold a dangling
+edge, so a reopen between the cut and the commit could have hidden it from the scrub. It does not: a reopen replays
+pending edits onto the live model one by one, and the pointer to the detached object survives the replay exactly as
+it was. Only a dangling edge in the *base* is lost by a fresh build, and with this scrub the base never holds one.
+
+**Test.** `ACutItemLeavesNoDanglingReferenceAtHeadTest` has two cases:
+- an item named by a list entry, a single reference, a map value and a feature-map citation is cut and committed.
+  Head holds no edge to it, and the cutter's model, a second live user updated step by step, and a model built fresh
+  from head all equal head;
+- a cut and a paste inside one batch keep every cross reference.
+
+The live property test removes held items plainly again.
+
+**Falsified:**
+
+| injection | red |
+| --- | --- |
+| the commit never scrubs | the cut case |
+| the commit scrubs the model but does not record the removals | the cut case |
+
+The live property test stayed green under the first: its seeds no longer produce the cut-and-cite shape that found
+the defect. The cut test is what proves the fix.
+
+### Measured: the scan costs a deleting commit about 0.7–0.9 s on the display thread at 628,146 elements
+
+Timed on the live model's thread by the staging benchmark, three runs in separate JVMs with three samples each:
+medians of **722, 887 and 884 ms** (range 662–1,239 ms). The model holds no dangling edge, so this is the walk
+alone. It is paid only by a commit that deletes something, but on a model of this size that is a freeze of about the
+size the journal took off every sync. It is linear in the model, so on a 10,000-element model it should be about
+a sixtieth of that, roughly 15 ms. That is extrapolated, not measured; at 2,003 elements the benchmark read 1 ms.
+
+**The way to cut it**, not built: look only at the deleted elements' referrers rather than every edge. A live model
+could answer that from an EMF cross-referencer, and on the neutral model the walk is the only way to ask.
+
+### What this does not say
+
+- Element-keyed maps are not exercised by the cut test. A map entry whose key is the cut item is scrubbed by the same
+  rule, but nothing here watches it happen.
+- Cut, commit, then paste is accepted, not tested.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 104 ledger entries ago.

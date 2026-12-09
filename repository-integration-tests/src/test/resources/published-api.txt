@@ -1393,6 +1393,10 @@ public final class com.humanfactor.emf.repository.merge.AbortOnHardConflictPolic
   public com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy();
   public com.humanfactor.emf.repository.merge.MergeChoice decide(com.humanfactor.emf.repository.merge.Decision);
 }
+public final class com.humanfactor.emf.repository.merge.DanglingEdges {
+  public static boolean deletesSomething(java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
+  public static java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation> scrub(com.humanfactor.emf.repository.model.Project);
+}
 public final class com.humanfactor.emf.repository.merge.Decision extends java.lang.Record {
   public com.humanfactor.emf.repository.merge.Decision(java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.time.Instant, java.time.Instant);
   public com.humanfactor.emf.repository.merge.Decision(java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
@@ -1874,6 +1878,8 @@ public final class com.humanfactor.emf.repository.operation.FeatureMapMoveOperat
 }
 public class com.humanfactor.emf.repository.operation.FeatureMapOperation extends com.humanfactor.emf.repository.operation.FeatureOperation {
   public com.humanfactor.emf.repository.operation.FeatureMapOperation(com.humanfactor.emf.repository.model.ModelElementId, java.lang.String, boolean, int, com.humanfactor.emf.repository.model.FeatureMapEntry);
+  public com.humanfactor.emf.repository.operation.FeatureMapOperation(com.humanfactor.emf.repository.model.ModelElementId, java.lang.String, boolean, int, com.humanfactor.emf.repository.model.FeatureMapEntry, boolean);
+  public boolean unique();
   public boolean isAdd();
   public int index();
   public com.humanfactor.emf.repository.model.FeatureMapEntry entry();
