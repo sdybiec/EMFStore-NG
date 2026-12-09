@@ -29,13 +29,34 @@ public class FeatureMapOperation extends FeatureOperation {
     protected final boolean isAdd;
     protected final int index;
     protected final FeatureMapEntry entry;
+    /**
+     * Whether the entry's <b>member</b> feature is unique — holds a given value at most once — as the recording client's
+     * metamodel declares it. Merge metadata, like {@link MultiAttributeOperation#unique()}: the neutral model holds a
+     * feature map as a bag and cannot know, so the recorder says. A merge re-applying a unique add whose entry the
+     * group already holds drops it (set-union), which is how two users adding the same citation, or the same note,
+     * converge on one entry instead of a duplicate a live EMF model refuses. Excluded from identity, as for the other
+     * two flags. {@code false} — a bag, today's behaviour — when not said, including for every record written before it
+     * existed.
+     */
+    private final boolean unique;
 
     public FeatureMapOperation(ModelElementId elementId, String featureName,
                                boolean isAdd, int index, FeatureMapEntry entry) {
+        this(elementId, featureName, isAdd, index, entry, false);
+    }
+
+    public FeatureMapOperation(ModelElementId elementId, String featureName,
+                               boolean isAdd, int index, FeatureMapEntry entry, boolean unique) {
         super(elementId, featureName);
         this.isAdd = isAdd;
         this.index = index;
         this.entry = Objects.requireNonNull(entry, "entry");
+        this.unique = unique;
+    }
+
+    /** See the field: whether the member feature holds a value at most once. */
+    public boolean unique() {
+        return unique;
     }
 
     public boolean isAdd() {
@@ -86,7 +107,7 @@ public class FeatureMapOperation extends FeatureOperation {
 
     @Override
     public FeatureMapOperation reverse() {
-        return new FeatureMapOperation(elementId, featureName, !isAdd, index, entry);
+        return new FeatureMapOperation(elementId, featureName, !isAdd, index, entry, unique);
     }
 
     @Override

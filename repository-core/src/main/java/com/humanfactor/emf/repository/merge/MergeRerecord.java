@@ -341,8 +341,17 @@ final class MergeRerecord {
             if (!fm.isAdd() && removesNothing(list, fm.index(), one)) {
                 return null;
             }
+            if (fm.isAdd() && fm.unique() && list.contains(fm.entry())) {
+                // The feature-map twin of the unique multi-valued add above: a member that holds a value at most once
+                // already holds this one, so the add is a no-op whose reverse would remove the existing entry. Two users
+                // citing the same item, or adding the same note, at once converge on one entry (set-union). Kept, it
+                // re-applied onto a live EMF feature map that refused it — "The 'no duplicates' constraint is violated"
+                // — and failed the update (design ledger, 2026-12-09).
+                return null;
+            }
             int[] ix = listIndex(list, fm.isAdd(), fm.index(), one);
-            return ix == null ? op : new FeatureMapOperation(fm.modelElementId(), f, fm.isAdd(), ix[0], fm.entry());
+            return ix == null ? op
+                    : new FeatureMapOperation(fm.modelElementId(), f, fm.isAdd(), ix[0], fm.entry(), fm.unique());
         }
         return op;
     }

@@ -493,13 +493,10 @@ class ALiveJournaledReplicaReopensAsItWasTest {
             switch (rnd.nextInt(3)) {
                 case 0 -> mixed.add(at, NOTE, r.tag + "-" + rnd.nextInt(1000));
                 case 1 -> {
-                    // Each user cites only its own half of the items. Two users citing the same item at once is a
-                    // merge defect of its own — re-applying the kept citation onto a live feature map that already
-                    // holds the other's breaks EMF's uniqueness and fails the update (design ledger, 2026-12-09) —
-                    // and this test is about the journal.
+                    // Both users may cite the same item at once; the merge set-unions the unique citation since
+                    // 2026-12-09. Until then that failed a live update, and this test cited disjoint halves.
                     EObject cited = items.get(rnd.nextInt(items.size()));
-                    boolean mine = (r.library.getID(cited).chars().sum() % 2 == 0) == r.tag.equals("a");
-                    if (mine && !((List<?>) r.lib().eGet(CITE)).contains(cited)) { // a reference member is unique
+                    if (!((List<?>) r.lib().eGet(CITE)).contains(cited)) { // a reference member is unique
                         mixed.add(at, CITE, cited);
                     }
                 }

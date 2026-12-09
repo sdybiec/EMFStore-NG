@@ -159,14 +159,14 @@ final class NotificationTranslator {
         if (entry.isReference() && EmfFeatureMaps.isContainmentMember(member) && raw.getValue() instanceof EObject value) {
             sink.accept(new CreateDeleteOperation(subtreeOf(value), false));
         }
-        sink.accept(new FeatureMapOperation(ids.of(owner), fmFeature.getName(), true, index, entry));
+        sink.accept(new FeatureMapOperation(ids.of(owner), fmFeature.getName(), true, index, entry, member.isUnique()));
     }
 
     private void removeEntry(EObject owner, EAttribute fmFeature, FeatureMap.Entry raw, int index,
                              Consumer<AbstractOperation> sink) {
         EStructuralFeature member = raw.getEStructuralFeature();
         FeatureMapEntry entry = EmfFeatureMaps.entryOf(raw, ids::of);
-        sink.accept(new FeatureMapOperation(ids.of(owner), fmFeature.getName(), false, index, entry));
+        sink.accept(new FeatureMapOperation(ids.of(owner), fmFeature.getName(), false, index, entry, member.isUnique()));
         // A contained member's value element is deleted after the entry op that released it.
         if (entry.isReference() && EmfFeatureMaps.isContainmentMember(member) && raw.getValue() instanceof EObject value) {
             sink.accept(new CreateDeleteOperation(subtreeOf(value), true));

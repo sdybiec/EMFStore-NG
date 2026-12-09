@@ -563,10 +563,16 @@ public final class WireCodec {
                     "oldIndex", (long) fm.oldIndex(), "newIndex", (long) fm.newIndex());
         }
         if (op instanceof FeatureMapOperation fm) {
-            return Json.obj("op", "featureMap",
+            Map<String, Object> encoded = Json.obj("op", "featureMap",
                     "element", fm.modelElementId().value(), "feature", fm.featureName(),
                     "isAdd", fm.isAdd(), "index", (long) fm.index(),
                     "entryFeature", fm.entry().feature(), "entryValue", encodeMapValue(fm.entry().value()));
+            if (fm.unique()) {
+                // Written only when true: absent decodes as a bag, which is what every record before the flag meant,
+                // so the bytes of every operation that does not set it are exactly what they were.
+                encoded.put("unique", true);
+            }
+            return encoded;
         }
         // MAttributeMoveOperation must precede MultiAttributeOperation (it is a subtype).
         if (op instanceof MAttributeMoveOperation mv) {
@@ -616,7 +622,8 @@ public final class WireCodec {
                     intt(m, "oldIndex"), intt(m, "newIndex"));
             case "featureMap" -> new FeatureMapOperation(id(m, "element"), str(m, "feature"),
                     bool(m, "isAdd"), intt(m, "index"),
-                    new FeatureMapEntry(str(m, "entryFeature"), decodeMapValue(m.get("entryValue"))));
+                    new FeatureMapEntry(str(m, "entryFeature"), decodeMapValue(m.get("entryValue"))),
+                    m.containsKey("unique") && bool(m, "unique")); // absent => a bag, as before the flag
             case "moveAttr" -> new MAttributeMoveOperation(id(m, "element"), str(m, "feature"),
                     decodeValue(m.get("value")), intt(m, "oldIndex"), intt(m, "newIndex"));
             case "multiAttr" -> new MultiAttributeOperation(id(m, "element"), str(m, "feature"),

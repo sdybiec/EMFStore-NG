@@ -80,8 +80,25 @@ public final class EmfFeatureMaps {
         } else {
             value = EmfEnums.toEmf(member, entry.value().datatype());
         }
+        if (member.isUnique() && holds(featureMap, member, value)) {
+            // A unique member cannot hold a value twice, and EMF says so by throwing. The merge no longer composes such
+            // an add, but a head may carry one — recorded before the flag that lets the merge see it, or by a client
+            // that does not set it — and receiving it must not fail the update. The same choice ManyReferenceList makes
+            // for a unique reference: an add of a present value has nothing to do.
+            return;
+        }
         int at = Math.min(Math.max(index, 0), featureMap.size());
         featureMap.add(at, member, value);
+    }
+
+    /** Whether {@code featureMap} already holds {@code value} under {@code member}. */
+    private static boolean holds(FeatureMap featureMap, EStructuralFeature member, Object value) {
+        for (FeatureMap.Entry e : featureMap) {
+            if (e.getEStructuralFeature() == member && java.util.Objects.equals(e.getValue(), value)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Removes the entry at {@code index} from {@code owner}'s FeatureMap (bounds-checked). */
