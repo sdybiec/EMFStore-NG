@@ -15,20 +15,27 @@ import com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.InMemoryModelElement;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapMoveOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapOperation;
+import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -55,8 +62,34 @@ class AJournaledReplicaReopensAsItWasTest {
     private static final String PROJECT = "journal";
     private static final LogMessage LOG = new LogMessage("test", Instant.EPOCH, "edit");
     private static final int ELEMENTS = 6;
+    /** How many of the seeded elements are parents; the rest are their children. */
+    private static final int PARENTS = 2;
+    /** Two containment features, so a reparent can change feature as well as parent. */
+    private static final List<String> CONTAINMENTS = List.of("children", "extras");
+    /**
+     * The operation kinds each user must have recorded at least once across a test's seeds: these are the kinds whose
+     * deltas reach the journal through the commit path (the replica's own edits) and the update path (the other
+     * user's), and a run in which one never happened says nothing about it.
+     */
+    private static final Set<String> MUST_RECORD = Set.of("ReparentOperation", "MapOperation",
+            "FeatureMapOperation", "FeatureMapMoveOperation");
 
     @TempDir Path root;
+
+    /** Accumulated across one test method's seeds; see {@link #MUST_RECORD}. */
+    private final Set<String> recordedByA = new HashSet<>();
+    private final Set<String> recordedByB = new HashSet<>();
+
+    /** Each test's seeds made every new kind of edit on both sides, or the test said nothing about that kind. */
+    @AfterEach
+    void everyKindWasExercised() {
+        for (String kind : MUST_RECORD) {
+            assertTrue(recordedByA.contains(kind), "the replica never recorded a " + kind
+                    + ", so no commit journaled one; recorded: " + recordedByA);
+            assertTrue(recordedByB.contains(kind), "the other user never recorded a " + kind
+                    + ", so no update journaled one; recorded: " + recordedByB);
+        }
+    }
 
     @AfterEach
     void clearProperties() {
@@ -89,7 +122,7 @@ class AJournaledReplicaReopensAsItWasTest {
     @Test
     void reopensAsItWasWhenEveryOpenCompacts() throws Exception {
         System.setProperty("vellum.snapshotJournal.compactEntries", "0");
-        for (long seed = 101; seed <= 103; seed++) {
+        for (long seed = 101; seed <= 106; seed++) {
             run(seed, 40);
         }
     }
@@ -100,10 +133,13 @@ class AJournaledReplicaReopensAsItWasTest {
         final ApiChangeRecorder recorder = new ApiChangeRecorder();
         SynchronizationController controller;
         final String tag;
+        /** The class of every operation this user recorded, so a test can say which kinds it exercised. */
+        final Set<String> recorded;
         int created;
 
-        Replica(String tag, ProjectSpace space, ServerConnection connection) {
+        Replica(String tag, ProjectSpace space, ServerConnection connection, Set<String> recorded) {
             this.tag = tag;
+            this.recorded = recorded;
             adopt(space, connection);
         }
 
@@ -133,10 +169,11 @@ class AJournaledReplicaReopensAsItWasTest {
         ProjectSpace durable = new ProjectSpace(PROJECT, checkout.project(), checkout.version());
         store.enableDurability(durable, handle);
         store.writeSnapshot(slot, checkout.project().copy(), checkout.version());
-        Replica a = new Replica("a", durable, connection);
+        Replica a = new Replica("a", durable, connection, recordedByA);
 
         CheckoutResult other = connection.checkout(PROJECT);
-        Replica b = new Replica("b", new ProjectSpace(PROJECT, other.project(), other.version()), connection);
+        Replica b = new Replica("b", new ProjectSpace(PROJECT, other.project(), other.version()), connection,
+                recordedByB);
 
         int journaled = 0;
         int longest = 0;
@@ -231,7 +268,12 @@ class AJournaledReplicaReopensAsItWasTest {
         throw new AssertionError(r.tag + " could not commit");
     }
 
-    /** One to three edits through the recorder: titles, references, creates and deletes, on shared elements. */
+    /**
+     * One to three edits on shared elements: titles, references, creates and deletes, reparents, map entries, and
+     * feature-map entries added, removed and moved. The first four kinds and reparents go through the recorder; maps
+     * and feature maps have no recorder call, so they are applied and recorded as the operation a recorder observing
+     * the model would write — the same two steps the recorder takes for the others.
+     */
     private static void edit(Replica r, Random rnd) {
         Project p = r.space.project();
         int n = 1 + rnd.nextInt(3);
@@ -239,7 +281,12 @@ class AJournaledReplicaReopensAsItWasTest {
             List<ModelElementId> ids = new ArrayList<>();
             p.elementIds().forEach(ids::add);
             ModelElementId target = ids.get(rnd.nextInt(ids.size()));
-            switch (rnd.nextInt(5)) {
+            int before = r.space.pendingOperations().size();
+            int kind = rnd.nextInt(9);
+            switch (kind) {
+                case 5 -> reparent(r, p, rnd);
+                case 6 -> mapEntry(r, p, target, ids, rnd);
+                case 7, 8 -> featureMapEntry(r, p, ModelElementId.fromString("e0"), ids, rnd);
                 case 0, 1 -> r.recorder.setAttribute(target, "title", r.tag + "-" + rnd.nextInt(1000));
                 case 2 -> {
                     ModelElementId to = ids.get(rnd.nextInt(ids.size()));
@@ -269,15 +316,99 @@ class AJournaledReplicaReopensAsItWasTest {
                     }
                 }
             }
+            if (r.space.pendingOperations().size() > before) {
+                r.recorded.add(r.space.pendingOperations().get(r.space.pendingOperations().size() - 1).getClass()
+                        .getSimpleName());
+            }
         }
     }
 
+    /** Moves one of the seeded children to a parent and containment feature it is not in, at a random index. */
+    private static void reparent(Replica r, Project p, Random rnd) {
+        ModelElementId child = ModelElementId.fromString("e" + (PARENTS + rnd.nextInt(ELEMENTS - PARENTS)));
+        for (int parent = 0; parent < PARENTS; parent++) {
+            ModelElementId from = ModelElementId.fromString("e" + parent);
+            for (String feature : CONTAINMENTS) {
+                if (p.element(from).references(feature).contains(child)) {
+                    ModelElementId to = ModelElementId.fromString("e" + rnd.nextInt(PARENTS));
+                    String into = CONTAINMENTS.get(rnd.nextInt(CONTAINMENTS.size()));
+                    if (to.equals(from) && into.equals(feature)) {
+                        into = CONTAINMENTS.get((CONTAINMENTS.indexOf(feature) + 1) % CONTAINMENTS.size());
+                    }
+                    r.recorder.reparent(child, from, feature, to, into,
+                            rnd.nextInt(p.element(to).references(into).size() + 1));
+                    return;
+                }
+            }
+        }
+        // Concurrent reparents of one child, merged, can leave it in no seeded parent; then there is nothing to move.
+    }
+
+    /** Puts, updates or removes one entry of a keyed map, whose cells are datatype values or element references. */
+    private static void mapEntry(Replica r, Project p, ModelElementId target, List<ModelElementId> ids, Random rnd) {
+        String key = "k" + rnd.nextInt(4);
+        MapValue was = p.element(target).mapValues("tags").get(key);
+        MapValue now;
+        if (was != null && rnd.nextInt(3) == 0) {
+            now = null; // a removal
+        } else if (rnd.nextBoolean()) {
+            now = MapValue.datatype(r.tag + "-" + rnd.nextInt(1000));
+        } else {
+            now = MapValue.ref(ids.get(rnd.nextInt(ids.size())));
+        }
+        if (java.util.Objects.equals(was, now)) {
+            return;
+        }
+        apply(r, p, new MapOperation(target, "tags", key, was, now));
+    }
+
+    /**
+     * Adds, removes or moves one entry of a feature map mixing a datatype member and a reference member. Kept to one
+     * element, always an add below two entries, and half moves above: spread over every element, the first version
+     * of this test made too few edits per group to ever move one — the replica edits in one round in five — and two
+     * tighter versions still left a test with no move by one user or the other. Each was caught by
+     * {@link #everyKindWasExercised}, which is what it is for.
+     */
+    private static void featureMapEntry(Replica r, Project p, ModelElementId target, List<ModelElementId> ids,
+                                        Random rnd) {
+        List<FeatureMapEntry> group = p.element(target).featureMap("mixed");
+        int choice = group.size() < 2 ? 0 : rnd.nextInt(4); // 0 add, 1 remove, 2-3 move
+        if (choice == 0) {
+            FeatureMapEntry entry = rnd.nextBoolean()
+                    ? FeatureMapEntry.datatype("note", r.tag + "-" + rnd.nextInt(1000))
+                    : FeatureMapEntry.ref("cite", ids.get(rnd.nextInt(ids.size())));
+            apply(r, p, new FeatureMapOperation(target, "mixed", true, rnd.nextInt(group.size() + 1), entry));
+        } else if (choice == 1) {
+            int at = rnd.nextInt(group.size());
+            apply(r, p, new FeatureMapOperation(target, "mixed", false, at, group.get(at)));
+        } else {
+            int from = rnd.nextInt(group.size());
+            int to = (from + 1 + rnd.nextInt(group.size() - 1)) % group.size();
+            apply(r, p, new FeatureMapMoveOperation(target, "mixed", group.get(from), from, to));
+        }
+    }
+
+    /** What the recorder does for the kinds it has a call for: mutate the live model, then write the operation down. */
+    private static void apply(Replica r, Project p, AbstractOperation op) {
+        op.apply(p);
+        r.space.record(op);
+    }
+
+    /**
+     * {@code e0}..{@code e5}, of which the first {@link #PARENTS} hold the rest in their {@code children}, alternately,
+     * so a reparent has something to move from the first edit on. Parents are never children, and only created items
+     * are ever deleted, so no reparent makes a cycle and no delete takes a seeded child with it.
+     */
     private static Project seedProject() {
         InMemoryProject p = new InMemoryProject();
         for (int i = 0; i < ELEMENTS; i++) {
             InMemoryModelElement e = new InMemoryModelElement(ModelElementId.fromString("e" + i), "Item");
             e.setAttribute("title", "e" + i);
             p.addElement(e);
+        }
+        for (int child = PARENTS; child < ELEMENTS; child++) {
+            p.element(ModelElementId.fromString("e" + (child % PARENTS))).references("children")
+                    .add(ModelElementId.fromString("e" + child));
         }
         return p;
     }
