@@ -44450,3 +44450,107 @@ every restart after a sync reopened on the checkout-time snapshot.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 97 ledger entries ago.
+
+## 2026-12-09 — The delta journal: a sync stages what it changed, not the model
+
+Asked to build the delta journal the previous entry proposed. Built in `d370ef57`, with one test widened in
+`42f773d9` after a falsification found it blind.
+
+**What it is.**
+- `state.snap` is a checkpoint, labelled with its version.
+- `state.journal` holds one checksummed entry per move of the base: `from → to`, the operations that made the move,
+  and the batch digest and commit token the log was moved with.
+- The base at version H is the checkpoint plus the chain of entries ending at H.
+- Staging a sync appends one forced entry before the log's commit point. There is nothing to promote: the log naming
+  the entry's version is what commits it.
+
+**The deltas are exact, not reconstructed.** Each one is what the server applied, so no diff of two bases is needed:
+
+| path | delta |
+| --- | --- |
+| commit | the canonized batch `doCommit` sent |
+| update with a merge | the raw span the merger applied to the rewound base (all three `rebaseOnto` callers) |
+| fast-forward | the raw span `applyRaw` applied (both update overloads) |
+
+**Where the full copy remains.** `ProjectSpace` gains overloads that carry the delta. The old signatures remain for
+the CLI, `WorkspaceView`'s share promotion and the server's `EditSession`, and stage a full copy as before. So does
+any move the store cannot chain: an unlabelled pre-1.0.0 checkpoint, or a `from` that is not the chain's end.
+
+**What open does.**
+- Follows the chain from the checkpoint to the version the log names, and cuts what follows: entries staged for a
+  commit point that never came.
+- Refuses a chain that stops short of the log.
+- Repairs a damaged stamp from the most recent stage — a staged checkpoint, or the last entry — when its digest
+  matches the log.
+- Finishes an interrupted move by writing the sidecar and retiring the stamp.
+- Folds the journal into a new checkpoint once it passes a quarter of the checkpoint's size or 256 entries. At that
+  point the base is neutral and nothing shows it, so the display thread pays nothing.
+
+**Two consequences found by the existing suite.**
+- **Export.** A workspace export carried `state.snap` as raw bytes, which is now a checkpoint, and the importer wrote
+  a header from the registry's version. `WorkspaceExchangeTest` caught it: the reimported replica named `v1` over a
+  `v0` checkpoint, and the open refused it, as it should. Export now folds the journal in
+  (`FilesystemWorkspaceStore.exportableSnapshot`), and import clears any journal or stage already in the slot.
+- **The SDK's snapshot write.** `writeSnapshot` skips when the chain already reaches the version, so `advance` does not
+  write the base whole again after a journaled sync.
+
+**A choice made deliberately: no in-process truncation.** If a log move throws after its entry is written, this
+object cannot know whether the rename happened; the log can. So an unpromoted entry is not cut in-process. The next
+move instead refuses to chain onto it and stages a full copy from the live base, whose promotion resets the journal.
+Recovery cuts the entry by what the log names.
+
+**The test the journal stands on.** `AJournaledReplicaReopensAsItWasTest`:
+- One durable replica runs against a second user making competing edits: titles, references, creates and deletes on
+  shared elements.
+- It is closed and reopened from disk **after every action**, and must come back with the same base version, the same
+  pending operations and the same project by value.
+- It then carries on from the reopened copy, so every later delta is chained onto a base the journal rebuilt.
+- It runs under three settings: default compaction (on six elements, one entry already passes the byte bound, so most
+  opens compact), never compacting (chains of ten or more entries replayed on every reopen), and compacting at every
+  open.
+
+Beside it, `TheJournalMovesWithThePendingLogTest` builds a cut at each step, as its full-copy sibling does.
+
+**Falsified**, each reverted from `HEAD`:
+
+| # | injection | red |
+| --- | --- | --- |
+| J1 | open does not replay the journal | every reopen past a move; both end-to-end cut tests |
+| J2 | a commit journals an empty delta | the property test (all three settings), exchange, the commit cut |
+| J3 | a merge journals an empty delta | the property test, the merge cut |
+| J4 | open applies entries past the log's version | the cut after the entry: refused, `v2` against `v1` |
+| J5 | export carries the checkpoint | the export round trip |
+| J6 | the SDK's write is never skipped | the skip test |
+| J7 | `update(policy)`'s fast-forward journals an empty delta | the property test |
+| J8 | `update()`'s fast-forward journals an empty delta | **first run green**; red once the property test drove both overloads |
+
+J8's first result is the finding. Nothing outside the gated benchmark called the plain `update()`, so its delta had
+no guard. The replica's update action now picks either overload at random.
+
+**Measured.** `BaseSnapshotStagingBenchmarkTest` now times three arms in one run, in rotated order: the journal, the
+full copy (reproduced by a staging that refuses deltas), and none. Before each journal sample the checkpoint is
+re-anchored outside the timer, because the other arms leave the journal behind the live base and a journal sample
+would otherwise fall back to a full stage. 628,146 elements, three runs, medians of five:
+
+| per sync | journal | full copy | none |
+| --- | --- | --- | --- |
+| commit | 100 / 195 / 172 ms | 2,145 / 2,251 / 2,222 ms | 102 / 126 / 144 ms |
+| fast-forward update | 1 / 1 / 1 ms | 2,097 / 2,092 / 1,919 ms | 0 / 0 / 0 ms |
+| model (display) thread | 0 ms | 804–887 ms | 0 ms |
+
+The journal's medians sit within about 70 ms of "none" in both directions across the three runs. That is inside the
+noise of five samples per arm, so the honest reading is "indistinguishable from not staging at all", not a number.
+The frozen window is gone. At 100,000 elements, one run: journal 8 ms, full copy 160 ms, none 7 ms per commit.
+
+Both workbench runs in `rcp-resolve` passed, with no confinement breach but the control probe. All eight
+transpiled-engine checks passed with the rebuilt bundle.
+
+**What this does not say.**
+- Open after a long session was not measured. Replay is proportional to the journal, and compaction is one full
+  write at open (about 1.1–1.4 s at this size); the bound keeps replay under a quarter of the checkpoint's size.
+- Whether a delta is exact on every path is argued from the code and checked by the property test. That test covers
+  titles, references, creates and deletes, not reparents, maps or feature maps.
+- The fallback paths (CLI, share promotion, `EditSession`) still copy the whole base.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 98 ledger entries ago.

@@ -381,6 +381,24 @@ flowchart LR
 record; `Header` is a small atomic sidecar; `state.snap` is written to a temp file then
 atomically renamed. A crash never yields a half-open workspace.
 
+> **As built (2026-12-09): a checkpoint and a journal, paired with the log by version.** The
+> sketch above rewrites `state.snap` after each sync. What shipped differs in two ways, both
+> recorded with their measurements in the design ledger:
+>
+> - **The snapshot is paired with the log.** `state.snap` carries the version it is the base of.
+>   Every move of the base is staged *before* the pending log's commit point, and on open the
+>   store keeps what the log names and drops the rest, refusing a snapshot and a log that name
+>   different versions. Written after the log, as sketched here, a crash between the two reopened
+>   a replica labelled with the new version over the old content, which then never received the
+>   changes in between.
+> - **A move is journaled, not copied.** `state.snap` is a *checkpoint*. Each commit or update
+>   appends one entry to `state.journal`: the operations that moved the base, checksummed, with
+>   the version they moved it from and to. The base at the log's version is the checkpoint plus
+>   that chain. On a 628,146-element live model this took a sync from about 2.2 s, 0.8–1.1 s of
+>   it on the display thread, to the cost of the sync itself. Open folds the journal into a new
+>   checkpoint once it passes a quarter of the checkpoint's size or 256 entries. A caller that
+>   does not say what moved the base falls back to staging a full copy.
+
 ---
 
 ## 6. Workspace Directory — the Folder Overlay
