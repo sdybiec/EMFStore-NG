@@ -44682,3 +44682,122 @@ Reverted from `HEAD`; the clean client reinstalled.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 101 ledger entries ago.
+
+## 2026-12-09 — The journal's property test on live EMF models, and two merge findings on the way
+
+The journal entries argued the delta was exact on every path and checked it on the neutral model. The workbench
+does not open a neutral model. It opens a live one: the user edits plain EMF objects, a
+`NotificationChangeRecorder` turns notifications into operations, and incoming spans are applied to those same
+objects. That pairs a reparent from a remove and an add, records a map entry as an `EMap` entry object, and records a
+feature map through derived member views. None of it was under the property.
+
+**The test.** `ALiveJournaledReplicaReopensAsItWasTest` runs the same property with both users live, over a metamodel
+holding every kind the journal must carry:
+- titles and cross references on items;
+- two containment lists on the library and one on each item;
+- a `String→String` `EMap` on each item;
+- a feature map on the library with a datatype member (`note`), a reference member (`cite`) and a containment member
+  (`held`).
+
+The replica is reopened through the workbench's projection after every action, and a new recorder is installed on
+the reopened model, as the workbench does. Each of its three tests must show both users recorded every operation
+kind: attribute, multi-reference, create/delete, reparent, map, feature-map add/remove and feature-map move. The class
+takes about 2 s.
+
+It took four generator fixes and two product findings to get there.
+
+### Finding 1, fixed: a kept edge to a deleted element stranded every later commit on a live model
+
+**The shape.** One user deletes an element. The other, not yet updated, adds a reference to it, commits, is refused
+as stale, and merges keeping the local side.
+
+**What went wrong.** A delete is authoritative over references to the element, so the merge scrubs any reference
+left naming it, and it found those references by walking the merged workspace.
+- The neutral model holds the dangling entry the re-applied add leaves, so the scrub pairs it with a removal and the
+  package nets to nothing.
+- A live model cannot point at an object that does not exist, so the re-applied add did nothing and the scrub found
+  nothing. The merged pending kept an add naming a deleted element.
+- The server refused the next commit with *reference to unknown element*, and every commit after it, because the
+  add stayed pending. The user's other edits were stranded with it.
+
+**Every kind failed.** `AKeptReferenceToADeletedElementDoesNotStrandACommitTest` runs the shape for a list entry, a
+single reference, a map value and a feature-map citation, on a live and a neutral model. Before the fix all four live
+cases threw and all four neutral cases passed.
+
+**The fix**, in `Merger`: drop the part of a kept local operation that adds an edge to an element absent when that
+operation replays, unless the scrub removed that edge. The exemption is what keeps the neutral model's add-and-remove
+pair exactly as it was.
+
+**The first version was wrong, and a standing test said so.** It judged presence by the state after the whole
+package. That dropped a local add of a child the same package later deleted with its parent, though the child
+existed when the add replayed. `AKeptDeleteCarriesTheStateItRemovesTest` failed: the package no longer reversed to
+head. Presence is now advanced through creates and deletes in order, the rule the absent-owner pass already states
+for owners.
+
+### Finding 2, not fixed: two users' moves compose a containment cycle, which hangs a live client
+
+**Reproduced in two steps.** One live user moves `i1` under `i2` and commits. The other, not yet updated, moves `i2`
+under `i1`, is refused as stale, and merges keeping the local side. Re-applying the move puts `i2` inside its own
+subtree. The recorder translates every notification even while suspended, and its subtree walk
+(`NotificationTranslator.subtreeOf`) goes round the cycle until the heap is gone. On a 256 MB heap that is under a
+second. The property test found it first, at seed 203, round 48 of the no-compaction run.
+
+**Why it is not simply a bug in the merge.** On 2026-09-17 the design accepted that a merged head may hold a
+containment cycle: the server only reports one, as an advisory soft conflict. That decision was made on the neutral
+model, which can hold a cycle. A live model cannot, and even with a cycle-safe walk the cycle's items would drop out
+of the live model, which would then disagree with the server.
+
+**Decided 2026-12-09: filed, not fixed.** The options are:
+- make the live client cycle-safe and accept the divergence;
+- give the merge the containment policy and refuse a kept move that would close a cycle, overturning the 2026-09-17
+  decision.
+
+The test keeps its moves cycle-free instead. Two seeded items are anchors that never move and are never deleted, and
+every move goes into the library's lists or an anchor's children, so no moving item is ever inside another.
+
+### Finding 3, not fixed: a plain remove of a contained element replicates a dangling reference
+
+The other user removed a held item with `FeatureMap.remove`, not `EcoreUtil.delete`.
+- EMF leaves other references to a removed object in place. The recorder recorded the remove and the delete, and
+  nothing for the citation still naming the item.
+- The server accepted the package. It validates the references an operation names, not the state the package leaves.
+- So head held a dangling citation. The replica's live model, updated incrementally, kept it, because a detached
+  object stays reachable by its id. The same model rebuilt from disk dropped it, because the projection cannot resolve
+  an absent element.
+- Two replicas of one head then differ, and the reopen comparison said so: seed 103, round 20.
+
+A workbench Delete removes references, as `EcoreUtil.delete` does, so the test now deletes held items that way. A
+remove that leaves references behind (a cut, a custom command) is still a way to put a dangling edge into head.
+Possible remedies are a recorder that scrubs references when it records a delete, or a server that validates the
+resulting state. Filed for decision.
+
+### The generator fixes, which are the test working
+
+- It cited an item the feature map already cited, which EMF refuses because a reference member is unique.
+- It allowed cycle-forming moves (finding 2).
+- It removed held items by plain remove (finding 3).
+- Per-kind coverage needed the same concentration as the neutral test's.
+
+### Falsified
+
+**Journal replay.** Skipping each kind at replay turned all three tests red, each on a reopened live model that
+differed from the closed one:
+- attribute;
+- reparent;
+- map;
+- feature-map move;
+- feature-map add/remove.
+
+**Merge fix.** Reverting it turned the live property test red with the *reference to unknown element* rejection,
+and the regression test's four live cases red. Both were reverted from `HEAD`, with the clean jars reinstalled.
+
+### What this does not say
+
+- Map keys are strings. Element-keyed maps and containment-valued maps are covered by neither property test.
+- The anchor scheme means the live test never moves an item under another moving item. That case is finding 2.
+- The merge fix is in `repository-core`, so it is in the transpiled engine too. The browser client's model is
+  neutral, so its behaviour there is unchanged by construction, and the engine-parity tiers in the sweep are what
+  check that.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 102 ledger entries ago.
