@@ -397,7 +397,10 @@ atomically renamed. A crash never yields a half-open workspace.
 >   that chain. On a 628,146-element live model this took a sync from about 2.2 s, 0.8–1.1 s of
 >   it on the display thread, to the cost of the sync itself. Open folds the journal into a new
 >   checkpoint once it passes a quarter of the checkpoint's size or 256 entries. A caller that
->   does not say what moved the base falls back to staging a full copy.
+>   does not say what moved the base falls back to staging a full copy. Reopening across a long
+>   journal costs little at that size: against an open of about 3 s, 4,096 single-edit syncs added
+>   nothing measurable, a 27 MB journal of 200,000 edits added 0.1–0.8 s, and the fold that
+>   follows a long session adds 0.15–1.2 s once.
 
 ---
 

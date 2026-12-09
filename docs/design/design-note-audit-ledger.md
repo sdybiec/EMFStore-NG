@@ -44573,3 +44573,64 @@ strict, and all 8 injections are refused.
 change to a `ProjectSpace` path owes the workbench tier. Neither is in the docs pass, and both have now cost a sweep.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 99 ledger entries ago.
+
+## 2026-12-09 — Reopening after a long snapshot journal, measured
+
+The journal entry above left one question open: what an open costs after a long session. Compaction happens only at
+open, so the journal an open replays is bounded by how many syncs the session made, not by the quarter-of-the-
+checkpoint or 256-entry thresholds. A workbench left open for a week of syncs reopens across all of them once.
+
+**How.** `JournalReopenBenchmarkTest` (`vellum.bench`) shares the 628,143-book library, 628,146 elements with a
+124 MB checkpoint. Every open goes through the workbench's live-model projection. For each journal shape, a session
+takes real fast-forward updates and closes. Each shape then times three kinds of open on the same files:
+- **journaled** ×3, with compaction held off, so each replays the whole journal and leaves it;
+- **folding** ×3, with compaction forced, each from a copy of the same files: the open a user gets after a long
+  session;
+- **checkpoint** ×3, from the checkpoint the last fold wrote: the control.
+
+Each open also records the collection time the JVM charged to it. The guards check that every update updated, that
+each open left the journal it should, and that every open is at the right version with every element and every
+retitle. The model library moved into `BenchLibrary`, so this test and the staging benchmark measure the same model.
+
+**Results.** Three runs in separate JVMs; each figure is one run's median of three opens.
+
+| journal | replay (journaled − checkpoint) | fold (folding − journaled) |
+| --- | --- | --- |
+| 16 entries, 2.5 KB | −24 / 141 / 174 ms | 898 / 482 / 943 ms |
+| 256 entries, 42 KB | −153 / 125 / −80 ms | 851 / 383 / 1,181 ms |
+| 1,024 entries, 170 KB | −127 / −1 / 169 ms | 607 / 1,007 / 360 ms |
+| 4,096 entries, 687 KB | −279 / −67 / 98 ms | 1,020 / 151 / 512 ms |
+| 8 entries of 25,000 edits, 27 MB (22% of the checkpoint) | 376 / 135 / 768 ms | 686 / 1,104 / 944 ms |
+
+The checkpoint opens' medians were 2.68–3.35 s, of which 0.6–0.9 s was collection.
+
+**Reading.**
+- **Entry count costs nothing measurable.** Twelve replay figures for single-edit journals up to 4,096 entries fall
+  between −279 and +174 ms, on both sides of zero, so the honest reading is "inside the noise of a 3 s open", not a
+  number. The 256-entry bound does nothing for open time at this size; it is a bound on the file's entry count, and
+  this is no reason to change it.
+- **Journal bytes do cost something.** 27 MB of edits, just under the byte bound, added 0.1–0.8 s, 4–28% of the
+  open. That is the one shape where replay shows above the noise.
+- **The fold is the visible cost**, 0.15–1.2 s on top of the replay, paid once, on the open after a long session. It
+  agrees with the 1.1–1.4 s the previous entry estimated for one full write.
+
+**One sample that did not survive, recorded because it nearly became the headline.** The first complete-enough run
+timed one fold at 256 entries at **13.9 s**, against 4.3 s a shape earlier. Its server snapshotted the 628,146-element
+model every five versions, its default. The next shape died: the container killed the JVM with exit code 137. The
+first attempt, on a default heap, had already died with `OutOfMemoryError`. With server snapshots every 1,024
+versions, nine folds at that length took 3.1–4.7 s. So the 13.9 s was most likely the heap that server left behind,
+not the fold, and it was one sample. That is why the fold is now timed three times and every open reports its
+collection time.
+
+**What this does not say.**
+- One machine, this container's disk. A laptop SSD or a network home directory would move the fold most, since it is
+  a 124 MB forced write.
+- The control always runs after the folds, so an order effect cannot be separated from replay. The journaled opens
+  came out faster than the control in seven of fifteen cells, which is what an order effect or noise would look like.
+- No shape had both thousands of entries and large ones. A week of heavy updates would sit somewhere past the bulk
+  row, and this is not a measurement of it. Replay there should grow with the journal's bytes; at the rates above it
+  would add seconds, not minutes, but that is extrapolation.
+- The edits are attribute changes on a flat model, as in the staging benchmark. Sonoteca's model is richer.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 100 ledger entries ago.
