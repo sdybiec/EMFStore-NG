@@ -170,8 +170,10 @@ public final class Merger {
         // cleanly invertible (design note finding #3). Uncontended ops rebuild to themselves.
         Map<ModelElementId, ReparentOperation> movedByIncoming = reparentsByChild(incomingApply);
         List<AbstractOperation> rerecorded = new ArrayList<>(kept.size());
+        MergeRerecord.Echoes echoes = new MergeRerecord.Echoes(); // one re-apply: see Echoes
         for (AbstractOperation op : kept) {
-            rerecorded.add(MergeRerecord.normalizeAndApply(rebaseOntoIncomingReparent(op, movedByIncoming), workspace));
+            rerecorded.add(MergeRerecord.normalizeAndApply(rebaseOntoIncomingReparent(op, movedByIncoming), workspace,
+                    echoes));
         }
         for (AbstractOperation op : synthesized) {
             op.apply(workspace);

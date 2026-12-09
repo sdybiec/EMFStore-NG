@@ -1089,8 +1089,23 @@ public final class SynchronizationController {
      * and is canonized for real at commit — so the durable log is not rewritten here, and an empty result
      * simply means the local changes net to nothing.
      */
+    /**
+     * The pending batch, canonized — and, when it canonizes to nothing, the batch itself dropped, as a commit drops it.
+     *
+     * <p>A batch that nets to nothing on the state it was recorded against need not net to nothing on another: two
+     * moves of one entry, 1→0 then 0→1, cancel where they were made and move it once an update has put another entry
+     * before it. The update paths below decide from this canonized view, so they saw nothing pending and fast-forwarded,
+     * leaving the raw pair behind; replayed on a reopen it moved the entry, and at commit canonization dropped it, so
+     * the replica and head disagreed either way (design ledger, 2026-12-09). Dropped here, before the update, it is
+     * what it was where it was recorded: nothing.
+     */
     private List<AbstractOperation> canonizedPending() {
-        return Canonization.canonize(projectSpace.pendingOperations());
+        List<AbstractOperation> raw = projectSpace.pendingOperations();
+        List<AbstractOperation> canonized = Canonization.canonize(raw);
+        if (canonized.isEmpty() && !raw.isEmpty()) {
+            projectSpace.clearCommitted(raw.size());
+        }
+        return canonized;
     }
 
     /**

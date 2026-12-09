@@ -198,7 +198,8 @@ public final class EmfModelElement implements ModelElement {
     // ---- live reference-list views --------------------------------------------
 
     /** A live {@code List<ModelElementId>} over a many-valued EReference's {@code EList}. */
-    private static final class ManyReferenceList extends AbstractList<ModelElementId> {
+    private static final class ManyReferenceList extends AbstractList<ModelElementId>
+            implements com.humanfactor.emf.repository.model.ReorderableList {
         private final EObject owner;
         private final EList<EObject> list;
         private final EmfProject project;
@@ -256,6 +257,18 @@ public final class EmfModelElement implements ModelElement {
                 return;
             }
             if (unique && list.contains(target)) {
+                // Already here, put here by EMF writing the other end of a bidirectional pair: the recorder writes a
+                // many-end insert as the single end's set and then the add, and replaying the set appends this element
+                // to the end of the list. Skipping the add, as this did, left it there; the neutral model, which writes
+                // each end alone, puts it where the add says — so a live replica, a reopened one included, held the
+                // list in a different order from head (design ledger, 2026-12-09). The add's position is the one the
+                // user chose, so the element moves there: the list then has the size and the order the neutral one has.
+                int from = list.indexOf(target);
+                int to = Math.min(Math.max(index, 0), list.size() - 1);
+                if (from != to) {
+                    list.move(to, from);
+                    modCount++;
+                }
                 return;
             }
             if (parents && EmfProject.nests(owner, target)) {
@@ -266,6 +279,13 @@ public final class EmfModelElement implements ModelElement {
             if (parents) {
                 project.settle(target);
             }
+        }
+
+        /** {@code EList.move}: one change that writes neither end's opposite. See ReorderableList. */
+        @Override
+        public void reorder(int to, int from) {
+            list.move(to, from);
+            modCount++;
         }
 
         @Override

@@ -56,6 +56,20 @@ public final class MReferenceMoveOperation extends MultiReferenceOperation {
             return;
         }
         List<ModelElementId> ref = element.references(featureName);
+        if (ref instanceof com.humanfactor.emf.repository.model.ReorderableList reorderable) {
+            // One change, not a remove and an add: on a live bidirectional reference those would rewrite the other
+            // end's order too. Same final position as below: the removal shortens the list by one before the insert.
+            int from = oldIndex >= 0 && oldIndex < ref.size() && value.equals(ref.get(oldIndex))
+                    ? oldIndex : ref.indexOf(value);
+            if (from < 0) {
+                return; // zero effect if the value is not present
+            }
+            int to = Math.min(Math.max(newIndex, 0), ref.size() - 1);
+            if (to != from) {
+                reorderable.reorder(to, from);
+            }
+            return;
+        }
         if (!removeAtIndexOrValue(ref, oldIndex, value)) {
             return; // zero effect if the value is not present
         }

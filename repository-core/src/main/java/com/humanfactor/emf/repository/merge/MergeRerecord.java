@@ -21,6 +21,7 @@ import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -58,25 +59,137 @@ final class MergeRerecord {
      * </ul>
      */
     static AbstractOperation normalizeAndApply(AbstractOperation op, Project ws) {
+        return normalizeAndApply(op, ws, new Echoes());
+    }
+
+    /**
+     * What applying a bidirectional operation wrote at ends it does not name — on a model that writes them.
+     *
+     * <h2>Why a merge needs to know</h2>
+     * The recorder writes one edit to one end of an {@code eOpposite} pair as an operation per end that moved, and on
+     * the neutral model each writes only its own. A live EMF model writes the opposite end itself, so when the merge
+     * re-applies such a batch, the first operation of a pair already did the second's work. The second then looked
+     * like a no-op — a single reference already set, a unique add of a present value, a remove of an absent one — and
+     * was dropped, which on a live model is invisible and on head is half a pair: one user's {@code i1.mentor = i3}
+     * with no {@code i1} in {@code i3}'s mentees, and a list order the live model invented (design ledger,
+     * 2026-12-09). An operation whose no-op is an echo of an earlier one in the same re-apply is kept, with the old
+     * value or position the neutral model holds, because that is the model head is.
+     *
+     * <p>Observed, never assumed: an operation's far ends are snapshotted before it applies and compared after. On the
+     * neutral model nothing moves there, so nothing is recorded and its merges are exactly what they were; a genuine
+     * duplicate — present because the other user put it there — is still dropped, because no echo explains it.
+     */
+    static final class Echoes {
+        private final java.util.Map<String, Integer> removed = new java.util.HashMap<>();
+        private final java.util.Set<String> added = new java.util.HashSet<>();
+        private final java.util.Map<String, ModelElementId> clearedSingle = new java.util.HashMap<>();
+
+        private static String key(ModelElementId element, String feature, ModelElementId value) {
+            return element.value() + "\u0000" + feature + "\u0000" + value.value();
+        }
+
+        private static String end(ModelElementId element, String feature) {
+            return element.value() + "\u0000" + feature;
+        }
+
+        boolean takeAdded(ModelElementId element, String feature, ModelElementId value) {
+            return added.remove(key(element, feature, value));
+        }
+
+        /** The index the value held before an echo removed it, or {@code null} if no echo did. */
+        Integer takeRemoved(ModelElementId element, String feature, ModelElementId value) {
+            return removed.remove(key(element, feature, value));
+        }
+
+        /** The value an echo cleared from a single-valued end, or {@code null}; consumed. */
+        ModelElementId takeClearedSingle(ModelElementId element, String feature) {
+            return clearedSingle.remove(end(element, feature));
+        }
+
+        /** The ends an operation could write besides its own, with their current contents. */
+        Map<String, List<ModelElementId>> snapshot(AbstractOperation op, Project ws) {
+            Map<String, List<ModelElementId>> ends = new java.util.LinkedHashMap<>();
+            if (!(op instanceof com.humanfactor.emf.repository.operation.ReferenceOperation ref)
+                    || !ref.bidirectional() || ref.oppositeFeature() == null) {
+                return ends;
+            }
+            List<ModelElementId> targets = new ArrayList<>();
+            if (op instanceof SingleReferenceOperation sr) {
+                ModelElement owner = ws.element(sr.modelElementId());
+                if (owner != null) {
+                    targets.addAll(owner.references(sr.featureName()));
+                }
+                if (sr.newValue() != null) {
+                    targets.add(sr.newValue());
+                }
+            } else if (op instanceof MultiReferenceOperation mr) {
+                targets.addAll(mr.values());
+            }
+            for (ModelElementId target : targets) {
+                ModelElement t = ws.element(target);
+                if (t == null) {
+                    continue;
+                }
+                List<ModelElementId> far = t.references(ref.oppositeFeature());
+                ends.putIfAbsent(end(target, ref.oppositeFeature()), new ArrayList<>(far));
+                // A one-to-one or one-to-many pair also takes the target from its previous partner at this end.
+                for (ModelElementId partner : far) {
+                    ModelElement p = ws.element(partner);
+                    if (p != null && !partner.equals(ref.modelElementId())) {
+                        ends.putIfAbsent(end(partner, ref.featureName()), new ArrayList<>(p.references(ref.featureName())));
+                    }
+                }
+            }
+            return ends;
+        }
+
+        /** Records what changed at the snapshotted ends. */
+        void record(Map<String, List<ModelElementId>> before, Project ws) {
+            for (Map.Entry<String, List<ModelElementId>> e : before.entrySet()) {
+                String[] parts = e.getKey().split("\u0000", 2);
+                ModelElement element = ws.element(ModelElementId.fromString(parts[0]));
+                if (element == null) {
+                    continue;
+                }
+                List<ModelElementId> was = e.getValue();
+                List<ModelElementId> now = element.references(parts[1]);
+                for (int i = 0; i < was.size(); i++) {
+                    if (!now.contains(was.get(i))) {
+                        removed.put(key(element.id(), parts[1], was.get(i)), i);
+                        clearedSingle.put(end(element.id(), parts[1]), was.get(i));
+                    }
+                }
+                for (ModelElementId value : now) {
+                    if (!was.contains(value)) {
+                        added.add(key(element.id(), parts[1], value));
+                    }
+                }
+            }
+        }
+    }
+
+    static AbstractOperation normalizeAndApply(AbstractOperation op, Project ws, Echoes echoes) {
         if (op instanceof CompositeOperation composite) {
             // Each sub-op is normalized against the state the previous sub-ops leave, so the whole composite stays
             // well-formed and its reverse (sub-ops reversed, in reverse order) is faithful. A composite that reduces
             // to no live sub-ops is itself dropped.
             List<AbstractOperation> subs = new ArrayList<>(composite.subOperations().size());
             for (AbstractOperation sub : composite.subOperations()) {
-                AbstractOperation rebuilt = normalizeAndApply(sub, ws);
+                AbstractOperation rebuilt = normalizeAndApply(sub, ws, echoes);
                 if (rebuilt != null) {
                     subs.add(rebuilt);
                 }
             }
             return subs.isEmpty() ? null : new CompositeOperation(subs);
         }
-        AbstractOperation wellFormed = wellFormed(op, ws);
+        AbstractOperation wellFormed = wellFormed(op, ws, echoes);
         if (wellFormed == null) {
             return null; // a no-op remove of an absent value: drop it (do not apply)
         }
         Object before = edgeToAnAbsentElement(wellFormed, ws) ? featureState(wellFormed, ws) : null;
+        Map<String, List<ModelElementId>> ends = echoes.snapshot(wellFormed, ws);
         wellFormed.apply(ws);
+        echoes.record(ends, ws);
         return before == null ? wellFormed : whatTheAddDid(wellFormed, before, ws);
     }
 
@@ -175,7 +288,7 @@ final class MergeRerecord {
      * already well-formed, a rebuilt op with corrected old value / index, or {@code null} to drop a no-op remove of an
      * absent value.
      */
-    private static AbstractOperation wellFormed(AbstractOperation op, Project ws) {
+    private static AbstractOperation wellFormed(AbstractOperation op, Project ws, Echoes echoes) {
         if (op instanceof CreateDeleteOperation cd && cd.isDelete()) {
             return recapturedDelete(cd, ws);
         }
@@ -245,6 +358,20 @@ final class MergeRerecord {
         if (op instanceof SingleReferenceOperation s) {
             List<ModelElementId> ref = element.references(f);
             ModelElementId currentOld = ref.isEmpty() ? null : ref.get(0);
+            // What the neutral model holds here may not be what this model shows: an earlier operation's echo may
+            // have set or cleared this end already (see Echoes). Then the operation stays, with the old value the
+            // echo replaced, because head writes this end only through it.
+            ModelElementId echoedOld = s.bidirectional() ? echoes.takeClearedSingle(s.modelElementId(), f) : null;
+            boolean echoedNew = s.bidirectional() && s.newValue() != null
+                    && echoes.takeAdded(s.modelElementId(), f, s.newValue());
+            if (echoedOld != null || echoedNew) {
+                ModelElementId neutralOld = echoedOld != null ? echoedOld : echoedNew ? null : currentOld;
+                if (echoedNew && echoedOld == null && !Objects.equals(currentOld, s.newValue())) {
+                    neutralOld = currentOld;
+                }
+                return new SingleReferenceOperation(s.modelElementId(), f, s.bidirectional(), s.oppositeFeature(),
+                        neutralOld, s.newValue());
+            }
             if (Objects.equals(currentOld, s.newValue())) {
                 return null; // rerecords to a no-op — the single reference already points at the target. Drop it (as
                 // for the attribute no-op above): idempotent recovery of an already-applied identical set.
@@ -260,6 +387,23 @@ final class MergeRerecord {
             List<ModelElementId> ref = element.references(f);
             if (mr.isAdd()) {
                 List<ModelElementId> values = mr.values();
+                List<ModelElementId> echoed = new ArrayList<>();
+                if (mr.bidirectional()) {
+                    for (ModelElementId v : values) {
+                        if (ref.contains(v) && echoes.takeAdded(mr.modelElementId(), f, v)) {
+                            echoed.add(v); // present only as an earlier operation's echo: the neutral model lacks it
+                        }
+                    }
+                }
+                if (!echoed.isEmpty()) {
+                    // Kept, and placed where the user put it: positioned against the list the neutral model has, which
+                    // does not hold the echoed values. A live list moves a present value to the position it is given.
+                    List<ModelElementId> neutralRef = new ArrayList<>(ref);
+                    neutralRef.removeAll(echoed);
+                    int[] ixEcho = listIndex(neutralRef, true, mr.index(), values);
+                    return new MultiReferenceOperation(mr.modelElementId(), f, mr.bidirectional(),
+                            mr.oppositeFeature(), true, ixEcho[0], values, mr.unique());
+                }
                 if (mr.unique()) {
                     // A unique reference (every EMF EReference) cannot hold a target twice, so a synthesized add of a
                     // value the reference already holds is a no-op whose reverse would remove the existing occurrence.
@@ -283,6 +427,14 @@ final class MergeRerecord {
                         mr.oppositeFeature(), true, ixAdd[0], values, mr.unique());
             }
             if (removesNothing(ref, mr.index(), mr.values())) {
+                if (mr.bidirectional() && mr.values().size() == 1) {
+                    Integer at = echoes.takeRemoved(mr.modelElementId(), f, mr.values().get(0));
+                    if (at != null) {
+                        // Gone only as an earlier operation's echo: the neutral model still holds it, at this index.
+                        return new MultiReferenceOperation(mr.modelElementId(), f, mr.bidirectional(),
+                                mr.oppositeFeature(), false, at, mr.values(), mr.unique());
+                    }
+                }
                 return null; // double-remove: the value is already gone; drop it
             }
             int[] ix = listIndex(ref, false, mr.index(), mr.values());

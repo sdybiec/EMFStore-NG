@@ -48,6 +48,12 @@ public final class SingleReferenceOperation extends ReferenceOperation {
             return;
         }
         List<ModelElementId> ref = element.references(featureName);
+        if (newValue != null && ref.size() == 1 && newValue.equals(ref.get(0))) {
+            // Already so. Not "clear, then add the same value": on a live bidirectional reference the clear takes this
+            // element out of the opposite list and the add appends it back at the end, reordering a list this
+            // operation does not name (design ledger, 2026-12-09). On the neutral model the two are the same.
+            return;
+        }
         ref.clear();
         if (newValue != null) {
             ref.add(newValue);

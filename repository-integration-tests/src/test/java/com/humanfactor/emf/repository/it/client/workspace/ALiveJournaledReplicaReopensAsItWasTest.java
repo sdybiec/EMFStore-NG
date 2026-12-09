@@ -90,6 +90,9 @@ class ALiveJournaledReplicaReopensAsItWasTest {
     private static final EReference REFS;
     private static final EReference CHILDREN;
     private static final EReference TAGS;
+    /** A bidirectional pair: an item's mentor, and the mentor's mentees. One edit is several notifications. */
+    private static final EReference MENTOR;
+    private static final EReference MENTEES;
     private static final EReference ITEMS;
     private static final EReference EXTRAS;
     private static final EAttribute MIXED;
@@ -116,7 +119,13 @@ class ALiveJournaledReplicaReopensAsItWasTest {
         REFS = many(f.createEReference(), "refs", ITEM, false);
         CHILDREN = many(f.createEReference(), "children", ITEM, true);
         TAGS = many(f.createEReference(), "tags", EcorePackage.Literals.ESTRING_TO_STRING_MAP_ENTRY, true);
-        ITEM.getEStructuralFeatures().addAll(List.of(TITLE, REFS, CHILDREN, TAGS));
+        MENTOR = f.createEReference();
+        MENTOR.setName("mentor");
+        MENTOR.setEType(ITEM);
+        MENTEES = many(f.createEReference(), "mentees", ITEM, false);
+        MENTOR.setEOpposite(MENTEES);
+        MENTEES.setEOpposite(MENTOR);
+        ITEM.getEStructuralFeatures().addAll(List.of(TITLE, REFS, CHILDREN, TAGS, MENTOR, MENTEES));
 
         ITEMS = many(f.createEReference(), "items", ITEM, true);
         EXTRAS = many(f.createEReference(), "extras", ITEM, true);
@@ -390,7 +399,7 @@ class ALiveJournaledReplicaReopensAsItWasTest {
             int before = r.space.pendingOperations().size();
             List<EObject> items = items(r);
             EObject item = items.get(rnd.nextInt(items.size()));
-            switch (rnd.nextInt(9)) {
+            switch (rnd.nextInt(10)) {
                 case 0 -> item.eSet(TITLE, r.tag + "-" + rnd.nextInt(1000));
                 case 1 -> {
                     EList<EObject> refs = (EList<EObject>) item.eGet(REFS);
@@ -410,6 +419,21 @@ class ALiveJournaledReplicaReopensAsItWasTest {
                         tags.removeKey(key);
                     } else {
                         tags.put(key, r.tag + "-" + rnd.nextInt(1000));
+                    }
+                }
+                case 9 -> {
+                    // Either end of the bidirectional pair; EMF writes the other end, and takes the mentee from a
+                    // previous mentor first.
+                    EObject other = items.get(rnd.nextInt(items.size()));
+                    if (rnd.nextBoolean()) {
+                        item.eSet(MENTOR, other == item || rnd.nextInt(4) == 0 ? null : other);
+                    } else {
+                        EList<EObject> mentees = (EList<EObject>) item.eGet(MENTEES);
+                        if (mentees.contains(other)) {
+                            mentees.remove(other);
+                        } else if (other != item) {
+                            mentees.add(rnd.nextInt(mentees.size() + 1), other);
+                        }
                     }
                 }
                 default -> featureMapEntry(r, items, rnd);
