@@ -44634,3 +44634,51 @@ collection time.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 100 ledger entries ago.
+
+## 2026-12-09 — The journal's property test now covers reparents, maps and feature maps
+
+The delta-journal entry recorded a gap: `AJournaledReplicaReopensAsItWasTest` drove titles, references, creates and
+deletes, and not reparents, maps or feature maps. Those are the operations whose effect reaches furthest from the
+feature they name: a reparent moves an element between two parents, and a map or feature-map entry can carry a
+reference. A journal that recorded them wrongly would rebuild a wrong base and say nothing.
+
+**What the generator does now.** Two of the six seeded elements are parents, holding the other four in `children`.
+- **Reparents** go through the recorder's own `reparent`. They move a seeded child to another parent, another
+  containment feature (`children` or `extras`), or both, at a random index. Parents are never children and only
+  created items are deleted, so no reparent makes a cycle and no delete cascades into a seeded child.
+- **Maps** put, update and remove entries of `tags` under four keys, with datatype and element-reference cells.
+- **Feature maps** add, remove and move entries of `mixed`, mixing a datatype member (`note`) and a reference
+  member (`cite`). They stay on one element, and a group below two entries always gets an add.
+- The recorder has no call for maps or feature maps, so the test applies the operation to the live model and then
+  records it: the two steps the recorder takes for every other kind.
+
+**And a check that the generator generated.** After each of the three tests, both users must have recorded a
+`ReparentOperation`, a `MapOperation`, a `FeatureMapOperation` and a `FeatureMapMoveOperation` across its seeds.
+The replica's edits reach the journal through commits, the other user's through updates, so a kind one user never
+made is a path the test never took. The check failed three versions of the generator before it passed:
+- Spread over every element, feature-map groups never grew long enough to move within. The replica edits in only
+  one round in five.
+- Kept to the two parents, the run where every open compacts still made no move, across six seeds as well as three.
+  A trace showed moves happening and recorded as moves, just rarely.
+- One tighter version left a different test without a move by the other user.
+
+The final shape puts the feature map on one element and gives it two of the nine edit kinds. The compacting test also
+runs six seeds where it ran three. The whole class takes about a second.
+
+**Falsified: skipping each kind at replay turns the test red.** Each injection made `open` skip one operation kind
+while replaying the journal, with the client installed so the integration module read it:
+- `ReparentOperation`, `MapOperation`, `FeatureMapMoveOperation`, and `FeatureMapOperation` other than a move.
+- Every injection failed all three tests, each on a reopen whose base differed from the one closed. Failures landed
+  after commits and after updates.
+
+Reverted from `HEAD`; the clean client reinstalled.
+
+**What this does not say.**
+- The model is neutral, through `ApiChangeRecorder`. A live EMF model records maps and feature maps by observing
+  notifications, a different path to the same operations, and this test does not drive it.
+- Map keys are strings. Element-keyed maps, and containment values that create and delete elements with an entry,
+  are not generated.
+- Multi-valued attributes and attribute moves are still not generated.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 101 ledger entries ago.
