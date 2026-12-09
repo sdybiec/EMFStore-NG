@@ -45613,3 +45613,63 @@ a probe and is not yet asserted by the guard.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 112 ledger entries ago.
+
+## 2026-12-09 — The torture tiers with the check on, and the browser engine's soak checked at every version
+
+The previous entry left two places the well-formedness check had not reached: the gated torture classes, and the
+browser engine's tests. The sweep on `5c39440f` passed all 58 checks and `main` moved to it before either ran.
+
+### The gated torture tiers, with `WellFormedness` failing by default
+
+Run as this file prescribes: `mvn -B -ntp install -DskipTests`, then
+`mvn -pl repository-integration-tests -am test -Dvellum.torture=true`.
+
+**Result:** 1674 tests, 44 skipped, all green. The ungated module skips 62, so the gate turned exactly 18 skips into
+runs, which is the count of the gate annotation: the torture classes ran.
+
+**What the check saw:** every committed version of all 403 torture runs was well formed under the torture model's
+rules. Those are referential integrity, a single container, no cycles, single-valued `author`, `editor` and
+`createdBy`, and unique `tags`, `related`, `parts` and `works`. The live harnesses were clean in the same run. This is
+the first gated run with the check on; the torture model has no whole pairs to check, by design.
+
+### `engine-soak.mjs`: well formed at every accepted version
+
+**The gap.** The soak's oracle checked structure only at the final head. Its simulated server already refuses a
+package that would dangle or duplicate a reference. So the gap was:
+- a single container at each version, not only the last;
+- single-valued references, which nothing checked: the generator writes `link` as one.
+
+**The layer.** `wellFormedAtEveryVersion` replays each accepted version onto the one before with the bundle's
+`applyOps`, and runs the soak's own referential-integrity, uniqueness and single-container oracles on it, plus a new
+`singleValued`. Containment cycles stay observed and not asserted, as the head checks already record, because the
+design accepts them from neutral merges. The torture README and `the-browser-torture-tiers.md` describe the new layer,
+and `the-testing-vocabulary.md` has a row for it.
+
+**Result:** all eight `transpiled-engine` checks green, 79 of 79 soak scenarios.
+
+### Falsified
+
+The injection: the neutral single-reference set appends instead of replacing (`SingleReferenceOperation.apply` keeps
+the old value). The bundle was rebuilt with it and the soak run twice:
+
+| run | scenarios failing |
+| --- | --- |
+| with the new layer | 60 |
+| the new layer disabled | 51 |
+| failing **only** on the new layer | 9: two convergence, one crash, one adversarial, one adversarial+crash, one containment+adversarial+crash, one soak, two soak-containment |
+
+In those nine every replica agreed on a model whose `link` held two targets, so convergence, serial replay and every
+other layer passed. For example: convergence seed 1, `v7: e0.link holds 2 targets`. Reverted from `HEAD`, then the
+bundle and the server dist were rebuilt, and `staleArtifacts` printed `[]`.
+
+### What this does not say
+
+- **The browser tiers proper are not covered:** the live-server SPA tiers and the browser-storage soak. The engine soak
+  is the randomized harness that runs the transpiled merge, and this is the counterpart there.
+- **The JS check has no whole-pair rule,** because the soak's model has no bidirectional references, and no rule for
+  map or feature-map uniqueness, matching the Java check's gaps.
+- **Only the injection above proves the new layer.** A single-container violation at an intermediate version was not
+  injected.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 113 ledger entries ago.

@@ -71,8 +71,9 @@ only at the converged head — and it means a rejection is a statement about the
 never produces one.
 
 The oracle mirrors the Java one layer for layer — convergence to the serial-replay head, referential integrity,
-reference uniqueness, serial replay, reverse cancellation, INV-1, the algebra axiom, detector self-agreement —
-and the last four drive the transpiled bundle **directly** over the real operations the run produced, through
+reference uniqueness, serial replay, reverse cancellation, INV-1, the algebra axiom, detector self-agreement, and
+well-formedness at every accepted version (since 2026-12-09, the counterpart of the Java `WellFormedness` check) —
+and the algebra and detector layers drive the transpiled bundle **directly** over the real operations the run produced, through
 `applyOps` / `reverseOps` / `conflictSeverity`. So those checks run the same operation algebra and conflict
 detector the server validates, transpiled to JS.
 
