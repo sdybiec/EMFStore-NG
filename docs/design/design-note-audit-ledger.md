@@ -44386,3 +44386,67 @@ followed **any restart after a sync**, because the snapshot stayed at the checko
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 96 ledger entries ago.
+
+## 2026-12-09 — What staging the base snapshot costs a workbench sync on a large live model
+
+The previous entry left the cost of staging on a large live model unmeasured, and said it was real time. Measured
+now, with a new bench-gated test, `BaseSnapshotStagingBenchmarkTest`.
+
+**The setup.** It follows `LargeModelOpenBenchmarkTest`'s conventions: gated on `vellum.bench`, sizes from a
+property, guards asserted and no time asserted.
+- A synthetic library of N books is shared as the workbench shares one (`EmfModelMapper.toStructuredProject`),
+  checked out as a live `StructuredEmfProject`, and made durable through `FilesystemWorkspaceStore`, which installs
+  the staging exactly as on the workbench path.
+- Each round makes one commit of a retitle and takes one fast-forward update of another user's retitle, once with
+  staging and once without, in ABBA order so a container that drifts charges both sides equally.
+- Model work runs through a runner that times it. That is the time the display thread would be blocked.
+- The copy and the forced write are also timed on their own.
+- **Guards:** every commit committed and every update updated; a staged sync rewrote `state.snap` and an unstaged one
+  did not (from its modification time); and a reopen from the last staged snapshot held every element at the right
+  version.
+
+**Results.** 10,000 and 100,000 books come from one run, ten syncs per side. 628,143 books (628,146 elements,
+Sonoteca's count) comes from **three runs** in separate JVMs; each figure is a median over ten syncs, and the three
+runs' medians are given as a range.
+
+| elements | `state.snap` | staged commit | unstaged commit | staged update | unstaged update | model thread per staged sync |
+| --- | --- | --- | --- | --- | --- | --- |
+| 10,003 | 1.9 MB | 48 ms | 5 ms | 36 ms | 0 ms | 9 ms |
+| 100,003 | 19.5 MB | 280 ms | 14 ms | 266 ms | 0 ms | 97-132 ms |
+| 628,146 | 124 MB | 2.28-2.58 s | 0.14-0.28 s | 2.28-2.33 s | 0 ms | 1.02-1.18 s |
+
+The components at 628,146 elements account for the difference: the copy took 0.99-1.22 s, and the stream write
+with its fsync took 1.31-1.62 s (medians of three, per run). The cost is roughly linear in model size: about 3.5 µs
+per element of added wall time, and 1.7 µs per element on the model thread.
+
+**What it means for a workbench user at Sonoteca's size.** Every commit and every update now takes about 2.2 s
+longer than before, and **about 1.1 s of that is a frozen window**: the copy is model work, so it runs on the
+display thread. A fast-forward update that took no measurable time takes over two seconds. Each sync also writes
+124 MB to disk. Below about 100,000 elements the added time is under a third of a second, with under 150 ms frozen.
+
+**Against what it buys.** It buys a snapshot that matches its log after every sync. Before it, on the workbench path,
+nothing rewrote `state.snap` after a sync at all. This was inferred in the previous entry, not measured. If it holds,
+every restart after a sync reopened on the checkout-time snapshot.
+
+**Options, not taken.** Choosing between them is a design decision.
+- **A delta journal.** Stage only what the sync changed, and append it to a log beside the snapshot. Recovery is
+  then the snapshot plus its deltas, and the full snapshot is rewritten occasionally (on close, or past a size
+  bound). Staging then costs what the sync changed: a commit of one edit stages one edit. This is the shape that
+  scales. It also moves the recovery protocol from one file per side to a checkpoint and a journal, which is more to
+  get right.
+- **Take the copy off the display thread.** The copy is model work only because the live model is confined. If
+  `StructuredEmfProject` could hand out a neutral, immutable view of its base, the worker could stream it while the
+  display thread did nothing. Whether it can was not looked at.
+- **Accept the cost** for models below some size, and say so in the release notes.
+
+**What this does not say.**
+- The disk was this container's, so the 124 MB forced write took 1.3-1.6 s here. A laptop's SSD or a network home
+  directory would move that number in either direction.
+- No real workbench ran. The display-thread figure is the time the model work took inline, which is what a
+  `syncExec` would hold the display thread for. It does not include repainting or event dispatch.
+- The library is a flat list of single-attribute books. A model with richer elements costs more per element.
+  Sonoteca's 628,146 elements came from 100,000 tracks, not 628,143 books.
+- No manifest row was added. The test asserts no time, and its guards are its falsification surface.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 97 ledger entries ago.
