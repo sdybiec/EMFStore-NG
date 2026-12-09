@@ -24,19 +24,25 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.io.IOException;
+import java.lang.management.GarbageCollectorMXBean;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
@@ -60,11 +66,13 @@ import org.junit.jupiter.api.io.TempDir;
  * <ol>
  *   <li><b>journaled</b>, three times, with compaction held off so each open replays the whole journal and leaves it
  *       in place for the next;</li>
- *   <li><b>folding</b>, once, with compaction forced: the open a user actually gets after a long session, which
- *       replays and then writes a new checkpoint;</li>
- *   <li><b>checkpoint</b>, three times: the same content from the checkpoint that fold wrote, with an empty journal.
- *       This is the control, and it runs on the same files minutes from the others.</li>
+ *   <li><b>folding</b>, three times, each from a copy of the same files, with compaction forced: the open a user
+ *       actually gets after a long session, which replays and then writes a new checkpoint;</li>
+ *   <li><b>checkpoint</b>, three times: the same content from the checkpoint the last fold wrote, with an empty
+ *       journal. This is the control, and it runs on the same files minutes from the others.</li>
  * </ol>
+ * Each open also reports the collection time the JVM charged to it, so a slow sample can be told apart from one a
+ * pause landed in.
  * The shapes are {@code vellum.bench.journalEntries} single-retitle updates (default 16, 256 and 1,024 entries) and
  * {@code vellum.bench.bulkUpdates} updates of {@code vellum.bench.bulkOps} retitles each (default 8 of 25,000),
  * so both the entry count and the byte count are varied.
@@ -88,6 +96,8 @@ class JournalReopenBenchmarkTest {
     private static final String COMPACT_BYTES = "vellum.snapshotJournal.compactBytes";
     /** The workbench's projection for a project whose Model node names {@link BenchLibrary#LIBRARY}. */
     private static final ProjectProjection LIVE = base -> StructuredEmfProject.of(base, List.of(LIBRARY));
+
+    private static final int SERVER_SNAPSHOT_INTERVAL = 1_024;
 
     @TempDir Path root;
 
@@ -117,7 +127,13 @@ class JournalReopenBenchmarkTest {
 
     private final class Bench {
         final int books;
-        final RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
+        /**
+         * The server keeps a full snapshot every {@link #SERVER_SNAPSHOT_INTERVAL} versions rather than its default
+         * five: at 628,146 elements a snapshot is hundreds of megabytes of heap, and the default had the container
+         * kill the run part-way through the 1,024-entry shape. The server is not what this measures.
+         */
+        final RepositoryService service = new RepositoryService(
+                new VersioningEngine(new InMemoryPersistenceProvider(), SERVER_SNAPSHOT_INTERVAL));
         final FilesystemWorkspaceStore store;
         final ProjectSpaceHandle handle;
         final Path snap;
@@ -176,35 +192,55 @@ class JournalReopenBenchmarkTest {
             long bytes = journalBytes();
             assertTrue(bytes > 0, "guard 2: the updates journaled nothing");
 
-            List<Long> journaled = new ArrayList<>();
+            Samples journaled = new Samples();
             for (int i = 0; i < 3; i++) {
-                journaled.add(timedOpen(head));
+                timedOpen(head, journaled);
                 assertEquals(bytes, journalBytes(), "guard 2: a journaled open did not leave its journal in place");
             }
-            System.setProperty(COMPACT_ENTRIES, "0");
-            long folding = timedOpen(head);
-            assertEquals(0, journalBytes(), "guard 2: a folding open left a journal");
-            holdOffCompaction();
-            List<Long> checkpoint = new ArrayList<>();
+            // A fold is destructive, so each one after the first starts from a copy of the files the first started
+            // from: three samples of the same fold, not one sample that a pause could decide.
+            Path slot = snap.getParent();
+            Path saved = copyTree(slot, root.resolve("fold-" + updates + "x" + ops));
+            Samples folding = new Samples();
             for (int i = 0; i < 3; i++) {
-                checkpoint.add(timedOpen(head));
+                if (i > 0) {
+                    deleteTree(slot);
+                    copyTree(saved, slot);
+                    assertEquals(bytes, journalBytes(), "the restored journal is not the one the first fold folded");
+                }
+                System.setProperty(COMPACT_ENTRIES, "0");
+                timedOpen(head, folding);
+                holdOffCompaction();
+                assertEquals(0, journalBytes(), "guard 2: a folding open left a journal");
+            }
+            deleteTree(saved);
+            Samples checkpoint = new Samples();
+            for (int i = 0; i < 3; i++) {
+                timedOpen(head, checkpoint);
                 assertEquals(0, journalBytes(), "guard 2: a checkpoint open found a journal");
             }
 
-            long replay = median(journaled) - median(checkpoint);
+            long replay = median(journaled.ms) - median(checkpoint.ms);
+            long fold = median(folding.ms) - median(journaled.ms);
             return String.format(Locale.ROOT,
                     "BENCH   %5d entries x %6d ops  journal=%,d bytes (%.1f%% of checkpoint)  grown in %dms%n"
-                            + "BENCH         journaled %s   folding %dms   checkpoint %s%n"
-                            + "BENCH         replay = journaled - checkpoint = %dms  (%.3f ms/entry, %.1f ms/MB)%n",
-                    updates, ops, bytes, 100.0 * bytes / Files.size(snap), growMs, stat(journaled), folding,
-                    stat(checkpoint), replay, (double) replay / updates, replay / (bytes / 1_048_576.0));
+                            + "BENCH         journaled  %s  gc %s%n"
+                            + "BENCH         folding    %s  gc %s%n"
+                            + "BENCH         checkpoint %s  gc %s%n"
+                            + "BENCH         replay = journaled - checkpoint = %dms (%.3f ms/entry, %.1f ms/MB);"
+                            + " fold = folding - journaled = %dms%n",
+                    updates, ops, bytes, 100.0 * bytes / Files.size(snap), growMs, stat(journaled.ms),
+                    stat(journaled.gc), stat(folding.ms), stat(folding.gc), stat(checkpoint.ms), stat(checkpoint.gc),
+                    replay, (double) replay / updates, replay / (bytes / 1_048_576.0), fold);
         }
 
-        /** One timed open, then guard 3 on what it opened, outside the timer. */
-        long timedOpen(VersionId head) {
+        /** One timed open into {@code into}, with the collection time charged to it, then guard 3, untimed. */
+        void timedOpen(VersionId head, Samples into) {
+            long gc = gcMillis();
             long t = System.nanoTime();
             ProjectSpace opened = store.open(handle, LIVE);
-            long took = ms(t);
+            into.ms.add(ms(t));
+            into.gc.add(gcMillis() - gc);
             try {
                 assertEquals(head, opened.baseVersion(), "guard 3: the open is not at the last update's version");
                 Project project = opened.project();
@@ -217,11 +253,41 @@ class JournalReopenBenchmarkTest {
             } finally {
                 opened.close();
             }
-            return took;
         }
 
         long journalBytes() throws IOException {
             return Files.exists(journal) ? Files.size(journal) : 0;
+        }
+    }
+
+    /** Wall-clock and collection milliseconds for a set of opens of one kind. */
+    private static final class Samples {
+        final List<Long> ms = new ArrayList<>();
+        final List<Long> gc = new ArrayList<>();
+    }
+
+    private static long gcMillis() {
+        long total = 0;
+        for (GarbageCollectorMXBean collector : ManagementFactory.getGarbageCollectorMXBeans()) {
+            total += Math.max(0, collector.getCollectionTime());
+        }
+        return total;
+    }
+
+    private static Path copyTree(Path from, Path to) throws IOException {
+        try (Stream<Path> walk = Files.walk(from)) {
+            for (Path p : (Iterable<Path>) walk::iterator) {
+                Files.copy(p, to.resolve(from.relativize(p).toString()), StandardCopyOption.COPY_ATTRIBUTES);
+            }
+        }
+        return to;
+    }
+
+    private static void deleteTree(Path dir) throws IOException {
+        try (Stream<Path> walk = Files.walk(dir)) {
+            for (Path p : (Iterable<Path>) walk.sorted(Comparator.reverseOrder())::iterator) {
+                Files.delete(p);
+            }
         }
     }
 
