@@ -102,14 +102,13 @@ class JournalReopenBenchmarkTest {
         String savedBytes = System.getProperty(COMPACT_BYTES);
         try {
             Bench bench = new Bench(books);
-            StringBuilder report = new StringBuilder(String.format(Locale.ROOT,
-                    "BENCH reopen books=%d elements=%d snapshotBytes=%d first-open=%dms%n", books, bench.elements,
-                    Files.size(bench.snap), bench.firstOpenMs));
+            // Each shape is printed as it finishes, so a run that dies part-way still reports what it measured.
+            System.out.printf(Locale.ROOT, "BENCH reopen books=%d elements=%d snapshotBytes=%d first-open=%dms%n",
+                    books, bench.elements, Files.size(bench.snap), bench.firstOpenMs);
             for (String n : entries.split(",")) {
-                report.append(bench.shape(Integer.parseInt(n.trim()), 1));
+                System.out.print(bench.shape(Integer.parseInt(n.trim()), 1));
             }
-            report.append(bench.shape(bulkUpdates, bulkOps));
-            System.out.print(report);
+            System.out.print(bench.shape(bulkUpdates, bulkOps));
         } finally {
             restore(COMPACT_ENTRIES, savedEntries);
             restore(COMPACT_BYTES, savedBytes);
