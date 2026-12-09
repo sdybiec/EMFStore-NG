@@ -509,12 +509,13 @@ class ALiveJournaledReplicaReopensAsItWasTest {
             }
         } else if (choice == 1) {
             int at = rnd.nextInt(mixed.size());
-            if (mixed.getEStructuralFeature(at) == HELD) {
-                // A held item is removed as the workbench deletes one, taking every reference to it along. A plain
-                // remove leaves other references pointing at the detached object, which replicate as dangling edges;
-                // that is recorded as its own finding (ledger, 2026-12-09), and is not what this test is about.
+            if (mixed.getEStructuralFeature(at) == HELD && rnd.nextBoolean()) {
+                // As the workbench's Delete removes one, taking every reference to it along.
                 EcoreUtil.delete((EObject) mixed.getValue(at), true);
             } else {
+                // A plain remove, as the workbench's Cut does: other references to a held item stay, pointing at the
+                // detached object, until the commit scrubs them. Before that scrub existed they reached head as
+                // dangling edges, and this test confined itself to the Delete above (design ledger, 2026-12-09).
                 mixed.remove(at);
             }
         } else {

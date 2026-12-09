@@ -29,6 +29,7 @@ import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.validate.ModelValidator;
 import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
+import com.humanfactor.emf.repository.merge.DanglingEdges;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeResult;
@@ -740,6 +741,19 @@ public final class SynchronizationController {
             if (!violations.isEmpty()) {
                 return invalid(violations);
             }
+        }
+        // A batch that deletes something may leave other references naming what it deleted: a live EMF model's plain
+        // remove (EMF's Cut) keeps them, so the item can be pasted back whole. A commit is where they must resolve, as
+        // an EMF save is, so any edge left naming an absent element is removed here — from the model, inside model
+        // work so a recorder does not echo it, and from the batch, recorded like any edit so the durable log carries
+        // it. Without this head held the dangling edge, and two live replicas of that head disagreed about it
+        // (design ledger, 2026-12-09). Only for a batch that deletes, because the scan walks the whole project.
+        if (DanglingEdges.deletesSomething(projectSpace.pendingOperations())) {
+            projectSpace.runOnModelThread(() -> {
+                for (AbstractOperation scrub : DanglingEdges.scrub(projectSpace.project())) {
+                    projectSpace.record(scrub);
+                }
+            });
         }
         // Canonize a COPY for the wire (spec §5.3): collapse inverse-adjacent pairs (an edit then its undo)
         // and merge sequential sets, so the committed version carries clean history. The stored pending and
