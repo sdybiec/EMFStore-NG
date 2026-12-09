@@ -22,6 +22,7 @@ import com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject;
+import com.humanfactor.emf.repository.merge.DanglingEdges;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
@@ -198,6 +199,17 @@ class BaseSnapshotStagingBenchmarkTest {
             }
         }
 
+        // What a commit that deletes something adds: since 2026-12-09 it scans the whole project for edges naming an
+        // absent element (DanglingEdges), on the model thread. Timed on the live model, which holds none, so the figure
+        // is the scan alone; a guard that it found nothing keeps it from being a scan that removed something.
+        List<Long> scanMs = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            model[0] = 0;
+            List<AbstractOperation> found = space.onModelThread(() -> DanglingEdges.scrub(space.project()));
+            scanMs.add(model[0] / 1_000_000);
+            assertEquals(List.of(), found, "the scan removed edges from a model that holds none");
+        }
+
         // Guard 3: journal the last sync, then prove the checkpoint and its journal rebuild the whole project.
         store.writeSnapshot(slot, project.copy(), space.baseVersion());
         store.enableDurability(space, handle);
@@ -217,8 +229,9 @@ class BaseSnapshotStagingBenchmarkTest {
 
         StringBuilder report = new StringBuilder(String.format(Locale.ROOT,
                 "BENCH books=%d elements=%d snapshotBytes=%d open=%dms reopen=%dms%n"
-                        + "BENCH   copy  median %s   write+force median %s%n",
-                books, elements, snapBytes, openMs, reopenMs, stat(copyMs), stat(writeMs)));
+                        + "BENCH   copy  median %s   write+force median %s%n"
+                        + "BENCH   dangling-edge scan a deleting commit adds (model thread)  %s%n",
+                books, elements, snapBytes, openMs, reopenMs, stat(copyMs), stat(writeMs), stat(scanMs)));
         for (int arm = 0; arm < arms; arm++) {
             report.append(String.format(Locale.ROOT,
                     "BENCH   %-9s commit %s  update %s   model-thread commit %s  update %s%n", names[arm],
