@@ -204,7 +204,7 @@ public final class Merger {
         // parent, moved it out, then deleted the parent; the add was dropped as "an edit of a deleted element", the
         // reparent it fed was kept, and on replay the reparent had nothing to move.
         Set<ModelElementId> live = new LinkedHashSet<>(afterIncoming);
-        Set<ModelElementId> present = idSet(workspace);
+        Set<ModelElementId> reachable = new LinkedHashSet<>(afterIncoming); // tracked separately: see below
         Set<Edge> scrubbed = edgesOf(reconciliation);
         for (AbstractOperation op : rerecorded) {
             AbstractOperation stripped = stripRedundantDeletes(op, deletedByIncoming);
@@ -212,7 +212,7 @@ public final class Merger {
                 stripped = dropEditsOfAbsentOwners(stripped, live);
             }
             if (stripped != null) {
-                stripped = dropEdgesTheWorkspaceCouldNotHold(stripped, present, scrubbed);
+                stripped = dropEdgesTheWorkspaceCouldNotHold(stripped, reachable, scrubbed);
             }
             if (stripped != null) {
                 mergedPending.add(stripped);
@@ -445,9 +445,26 @@ public final class Merger {
      * removal — which is why an edge the scrub <em>did</em> remove is left alone: there the workspace held it, and the
      * pair is already in the package. Only additions are considered. A removal naming a deleted element is either a
      * scrub's own or was already handled by the redundant-delete and absent-owner passes above.
+     *
+     * <h2>Present when, exactly</h2>
+     * {@code present} is the set of elements as the operation <em>replays onto</em>, and is advanced as creates and
+     * deletes go by — the rule {@link #dropEditsOfAbsentOwners} states for owners holds for targets too. The first
+     * version asked about the state the whole package leaves behind, and dropped a local add of a child the same
+     * package later deleted with its parent: the child existed when the add replayed, so the edge was real, and
+     * {@code AKeptDeleteCarriesTheStateItRemovesTest} caught the package no longer reversing to head.
      */
     private static AbstractOperation dropEdgesTheWorkspaceCouldNotHold(AbstractOperation op,
                                                                       Set<ModelElementId> present, Set<Edge> scrubbed) {
+        if (op instanceof CreateDeleteOperation cd) {
+            for (ModelElement element : cd.elements()) {
+                if (cd.isDelete()) {
+                    present.remove(element.id());
+                } else {
+                    present.add(element.id());
+                }
+            }
+            return op;
+        }
         if (op instanceof CompositeOperation composite) {
             List<AbstractOperation> kept = new ArrayList<>();
             boolean changed = false;
