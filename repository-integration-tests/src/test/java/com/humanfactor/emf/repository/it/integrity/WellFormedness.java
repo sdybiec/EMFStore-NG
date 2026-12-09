@@ -42,9 +42,11 @@ import org.eclipse.emf.ecore.EStructuralFeature;
  * in this model"), so whole pairs are not its invariant. Containment cycles were accepted at head on 2026-09-17. Each
  * harness says which rules its model holds, and {@link #of(EPackage...)} derives them from Ecore where there is one.
  *
- * <h2>A spike</h2>
- * Report mode by default: violations are counted per harness and rule, with the first few printed and the counts in
- * {@code target/wellformed-summary.txt}, so a run says what breaks without stopping at the first. {@code -Dvellum.wellformed=assert} fails instead. Not yet covered: the
+ * <h2>Failing by default, since every harness it is wired into came clean</h2>
+ * Built as a spike in report mode, it found dangling references at head in five of 24 live-harness runs; both causes
+ * were fixed in the merge's rewind (design ledger, 2026-12-09), and a violation now fails the harness that found it.
+ * {@code -Dvellum.wellformed=report} counts instead: per harness and rule, the first few printed and the counts in
+ * {@code target/wellformed-summary.txt}, so a run says what breaks without stopping at the first. Not yet covered: the
  * uniqueness of feature-map members and map keys, attribute multiplicity, and lower bounds.
  */
 public final class WellFormedness {
@@ -171,12 +173,12 @@ public final class WellFormedness {
 
     /**
      * Records one check by {@code harness} at {@code where}, clean or not: violations counted per rule, the first three
-     * places per rule printed, and {@code target/wellformed-summary.txt} rewritten with every count so far. Under
-     * {@code -Dvellum.wellformed=assert} a violation fails the caller instead.
+     * places per rule printed, and {@code target/wellformed-summary.txt} rewritten with every count so far. A violation
+     * fails the caller, unless {@code -Dvellum.wellformed=report} asks only for the counts.
      */
     public static synchronized void observe(String harness, String where, List<String> violations) {
         PLACES.merge(harness, 1, Integer::sum);
-        if (!violations.isEmpty() && "assert".equals(System.getProperty("vellum.wellformed"))) {
+        if (!violations.isEmpty() && !"report".equals(System.getProperty("vellum.wellformed"))) {
             throw new AssertionError(harness + ", " + where + ": not well formed:\n  "
                     + String.join("\n  ", violations.subList(0, Math.min(8, violations.size()))));
         }

@@ -13,6 +13,9 @@ import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.StructuredEmfProject;
 import com.humanfactor.emf.repository.drift.ProjectDigest;
+import com.humanfactor.emf.repository.it.integrity.WellFormedness;
+import com.humanfactor.emf.repository.merge.PreferIncomingPolicy;
+import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
@@ -42,6 +45,8 @@ import org.eclipse.emf.ecore.util.ExtendedMetaData;
 import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * <b>An item cut from a live model and never pasted leaves no reference to it at head</b>, and an item cut and pasted
@@ -76,6 +81,7 @@ class ACutItemLeavesNoDanglingReferenceAtHeadTest {
     private static final EReference LINKS;
     private static final EAttribute MIXED;
     private static final EReference CITE;
+    private static final EReference HELD;
 
     static {
         EcoreFactory f = EcoreFactory.eINSTANCE;
@@ -116,7 +122,12 @@ class ACutItemLeavesNoDanglingReferenceAtHeadTest {
         CITE.setTransient(true);
         CITE.setDerived(true);
         annotate(CITE, "group", "#mixed");
-        LIBRARY.getEStructuralFeatures().addAll(List.of(ITEMS, MIXED, CITE));
+        HELD = reference(f, "held", ITEM, -1, true);
+        HELD.setVolatile(true);
+        HELD.setTransient(true);
+        HELD.setDerived(true);
+        annotate(HELD, "group", "#mixed");
+        LIBRARY.getEStructuralFeatures().addAll(List.of(ITEMS, MIXED, CITE, HELD));
     }
 
     private static EReference reference(EcoreFactory f, String name, EClass type, int upper, boolean containment) {
@@ -154,6 +165,166 @@ class ACutItemLeavesNoDanglingReferenceAtHeadTest {
         assertSame(head, watcher.space.project(), "a model updated step by step");
         assertSame(head, StructuredEmfProject.of(service.checkout(PROJECT).project(), List.of(PKG)),
                 "a model built fresh from head");
+    }
+
+    /**
+     * The same cut, committed after the other user's commit: refused as stale, merged, committed again.
+     *
+     * <p>Found by the well-formedness spike (design ledger, 2026-12-09). The refused commit had already scrubbed the
+     * four edges into the batch; the merge's rewind reversed those removals while the item was still deleted, and a live
+     * model cannot hold an edge to an element it does not have, so they came back as nothing. The re-apply dropped the
+     * removals as no-ops, the retried commit's scrub found no referrers, and head kept all four edges while the cutter's
+     * model had none.
+     *
+     * <p>Under prefer-incoming the other user's new edge to the item conflicts with the delete and wins, so the item
+     * stays, with its references: the invariant is that head holds no edge to an element it does not have, not that the
+     * cut always lands.
+     */
+    @ParameterizedTest(name = "other user {0}, keeping {1}")
+    @CsvSource({"retitles, local", "retitles, incoming", "links, local", "links, incoming"})
+    @SuppressWarnings("unchecked")
+    void aCutCommittedAcrossAMergeLeavesNoReferenceToAnAbsentItem(String otherEdit, String winner) {
+        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
+        service.share(PROJECT, seed(), LOG);
+        LiveUser cutter = new LiveUser(service);
+        LiveUser other = new LiveUser(service);
+        LiveUser watcher = new LiveUser(service);
+
+        EObject item = cutter.object(CUT);
+        ((EList<EObject>) cutter.object(ModelElementId.fromString("lib")).eGet(ITEMS)).remove(item); // Cut
+        EObject keeper = other.object(ModelElementId.fromString("keeper"));
+        if (otherEdit.equals("retitles")) {
+            keeper.eSet(TITLE, "renamed");                                    // nothing to do with the cut
+        } else {
+            ((EMap<String, EObject>) keeper.eGet(LINKS)).put("second", other.object(CUT)); // a new edge to it
+        }
+        assertEquals(CommitResult.Status.COMMITTED, other.controller.commit(LOG).status());
+
+        assertEquals(CommitResult.Status.REJECTED, cutter.controller.commit(LOG).status(), "behind the other user");
+        cutter.suspended(() -> cutter.controller.update(winner.equals("local") ? new PreferLocalPolicy()
+                : new PreferIncomingPolicy()));
+        CommitResult.Status committed = cutter.controller.commit(LOG).status();
+        assertTrue(committed == CommitResult.Status.COMMITTED || committed == CommitResult.Status.NOTHING_TO_COMMIT,
+                "the cutter's commit after the merge: " + committed);
+
+        Project head = service.checkout(PROJECT).project();
+        boolean deleteLost = otherEdit.equals("links") && winner.equals("incoming");
+        assertEquals(!deleteLost, !head.contains(CUT), "whether the cut landed");
+        if (!head.contains(CUT)) {
+            assertEquals(List.of(), edgesTo(head, CUT), "head holds a reference to the deleted item");
+        }
+        assertEquals(List.of(), WellFormedness.check(head, WellFormedness.of(PKG)), "head is well formed");
+        assertSame(head, cutter.space.project(), "the cutter's model");
+        assertEquals(UpdateResult.Status.UPDATED, watcher.suspended(watcher.controller::update).status());
+        assertSame(head, watcher.space.project(), "a model updated step by step");
+    }
+
+    /**
+     * An item held in the library's feature map is cut while the other user cites it in that same feature map. Found by
+     * the well-formedness spike's referrer-index run, seed 4, after the rewind was fixed (design ledger, 2026-12-09).
+     */
+    @ParameterizedTest(name = "keeping {0}")
+    @CsvSource({"local", "incoming"})
+    @SuppressWarnings("unchecked")
+    void aHeldItemCutWhileTheOtherUserCitesItLeavesNoReferenceToAnAbsentItem(String winner) {
+        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
+        service.share(PROJECT, seedHolding(), LOG);
+        LiveUser cutter = new LiveUser(service);
+        LiveUser other = new LiveUser(service);
+        LiveUser watcher = new LiveUser(service);
+        ModelElementId held = ModelElementId.fromString("held");
+
+        ((List<?>) cutter.object(ModelElementId.fromString("lib")).eGet(HELD)).remove(cutter.object(held)); // Cut
+        FeatureMap theirs = (FeatureMap) other.object(ModelElementId.fromString("lib")).eGet(MIXED);
+        theirs.add(CITE, other.object(held));                                       // a citation of it
+        assertEquals(CommitResult.Status.COMMITTED, other.controller.commit(LOG).status());
+
+        assertEquals(CommitResult.Status.REJECTED, cutter.controller.commit(LOG).status(), "behind the other user");
+        cutter.suspended(() -> cutter.controller.update(winner.equals("local") ? new PreferLocalPolicy()
+                : new PreferIncomingPolicy()));
+        CommitResult.Status committed = cutter.controller.commit(LOG).status();
+        assertTrue(committed == CommitResult.Status.COMMITTED || committed == CommitResult.Status.NOTHING_TO_COMMIT,
+                "the cutter's commit after the merge: " + committed);
+
+        Project head = service.checkout(PROJECT).project();
+        if (!head.contains(held)) {
+            assertEquals(List.of(), edgesTo(head, held), "head holds a reference to the deleted item");
+        }
+        assertEquals(List.of(), WellFormedness.check(head, WellFormedness.of(PKG)), "head is well formed");
+        assertSame(head, cutter.space.project(), "the cutter's model");
+        assertEquals(UpdateResult.Status.UPDATED, watcher.suspended(watcher.controller::update).status());
+        assertSame(head, watcher.space.project(), "a model updated step by step");
+    }
+
+    /**
+     * A held item cut from a feature map that also cites it, merged past an unrelated commit. Undoing the batch has to
+     * put the citation back after the held entry, where head has it: the rewind's first version put it back at the
+     * position its reversal recorded, clamped, which was in front; the merge then re-recorded the removal of the held
+     * entry against that order, head applied it at the wrong index, and kept entries naming the deleted item
+     * (referrer-index seed 4, design ledger, 2026-12-09).
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void aHeldItemCutFromAFeatureMapThatAlsoCitesItKeepsTheFeatureMapsOrder() {
+        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
+        service.share(PROJECT, seedHoldingAndCiting(), LOG);
+        LiveUser cutter = new LiveUser(service);
+        LiveUser other = new LiveUser(service);
+        LiveUser watcher = new LiveUser(service);
+        ModelElementId held = ModelElementId.fromString("held");
+
+        ((List<?>) cutter.object(ModelElementId.fromString("lib")).eGet(HELD)).remove(cutter.object(held)); // Cut
+        other.object(ModelElementId.fromString("keeper")).eSet(TITLE, "renamed");
+        assertEquals(CommitResult.Status.COMMITTED, other.controller.commit(LOG).status());
+
+        assertEquals(CommitResult.Status.REJECTED, cutter.controller.commit(LOG).status(), "behind the other user");
+        cutter.suspended(() -> cutter.controller.update(new PreferLocalPolicy()));
+        assertEquals(CommitResult.Status.COMMITTED, cutter.controller.commit(LOG).status());
+
+        Project head = service.checkout(PROJECT).project();
+        assertEquals(List.of(), WellFormedness.check(head, WellFormedness.of(PKG)), "head is well formed");
+        assertEquals(List.of(FeatureMapEntry.ref("cite", ModelElementId.fromString("keeper"))),
+                head.element(ModelElementId.fromString("lib")).featureMap("mixed"), "head's feature map");
+        assertSame(head, cutter.space.project(), "the cutter's model");
+        assertEquals(UpdateResult.Status.UPDATED, watcher.suspended(watcher.controller::update).status());
+        assertSame(head, watcher.space.project(), "a model updated step by step");
+    }
+
+    /** {@code lib.mixed} is {@code [cite:keeper, held:held, cite:held]}. */
+    @SuppressWarnings("unchecked")
+    private static Project seedHoldingAndCiting() {
+        EmfModelMapper mapper = new EmfModelMapper();
+        XMIResource resource = (XMIResource) mapper.newResourceSet(PKG).createResource(URI.createURI("cites.xmi"));
+        EObject lib = EcoreUtil.create(LIBRARY);
+        resource.setID(lib, "lib");
+        resource.getContents().add(lib);
+        EObject keeper = EcoreUtil.create(ITEM);
+        resource.setID(keeper, "keeper");
+        ((EList<EObject>) lib.eGet(ITEMS)).add(keeper);
+        EObject held = EcoreUtil.create(ITEM);
+        resource.setID(held, "held");
+        FeatureMap mixed = (FeatureMap) lib.eGet(MIXED);
+        mixed.add(CITE, keeper);
+        mixed.add(HELD, held);
+        mixed.add(CITE, held);
+        return mapper.toStructuredProject(resource, "Library", PKG.getNsURI());
+    }
+
+    /** A library holding {@code keeper}, and {@code held} inside its feature map; nothing refers to {@code held}. */
+    @SuppressWarnings("unchecked")
+    private static Project seedHolding() {
+        EmfModelMapper mapper = new EmfModelMapper();
+        XMIResource resource = (XMIResource) mapper.newResourceSet(PKG).createResource(URI.createURI("held.xmi"));
+        EObject lib = EcoreUtil.create(LIBRARY);
+        resource.setID(lib, "lib");
+        resource.getContents().add(lib);
+        EObject keeper = EcoreUtil.create(ITEM);
+        resource.setID(keeper, "keeper");
+        ((EList<EObject>) lib.eGet(ITEMS)).add(keeper);
+        EObject held = EcoreUtil.create(ITEM);
+        resource.setID(held, "held");
+        ((FeatureMap) lib.eGet(MIXED)).add(HELD, held);
+        return mapper.toStructuredProject(resource, "Library", PKG.getNsURI());
     }
 
     @Test
