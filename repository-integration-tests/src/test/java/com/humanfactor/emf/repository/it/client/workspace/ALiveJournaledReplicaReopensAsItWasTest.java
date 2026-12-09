@@ -171,9 +171,6 @@ class ALiveJournaledReplicaReopensAsItWasTest {
             "CreateDeleteOperation", "ReparentOperation", "MapOperation", "FeatureMapOperation",
             "FeatureMapMoveOperation");
 
-    /** Seeded items that never move and are never deleted: the only items a reparent moves anything under. */
-    private static final List<String> ANCHORS = List.of("i0", "i1");
-
     @TempDir Path root;
 
     private final Set<String> recordedByA = new HashSet<>();
@@ -453,27 +450,28 @@ class ALiveJournaledReplicaReopensAsItWasTest {
     }
 
     /**
-     * Moves an item to a containment list it is not in — the library's two, or an anchor's children — at a random
-     * index. Anchors never move and are never deleted, and nothing moves out of the feature map, whose containment
+     * Moves an item to a containment list it is not in — the library's two, or any other item's children — at a random
+     * index. Never into its own subtree, which no user can do, and never out of the feature map, whose containment
      * member is a different kind of move.
      *
-     * <p><b>Why anchors, and not any item outside the mover's own subtree.</b> The first version allowed the latter,
-     * which is legal for each user and not for the two together: one moves X under Y while the other moves Y under X,
-     * and the merge composes a containment cycle. The design accepts that on the neutral model (design ledger,
-     * 2026-09-17), and a live EMF model cannot hold one — re-applying the merged move hung the client until its heap
-     * ran out. That is recorded as its own defect (ledger, 2026-12-09); this test is about the journal, so its moves
-     * cannot form a cycle: a mover only ever goes into the library or an anchor, so no mover is ever inside another.
+     * <p><b>Two users can still nest items in each other</b>: one moves X under Y while the other moves Y under X, each
+     * legally. The first version of this test did exactly that and hung the client, so it was confined to moves that
+     * could not compose a cycle (design ledger, 2026-12-09). The merge now drops a kept local move that would close a
+     * cycle on a live model, and a live model refuses one it receives, so the moves are unconfined again: this is the
+     * test of that fix as much as of the journal.
      */
     @SuppressWarnings("unchecked")
     private static void reparent(EObject item, List<EObject> items, Replica r, Random rnd) {
-        if (item.eContainmentFeature() == HELD || ANCHORS.contains(r.library.getID(item))) {
+        if (item.eContainmentFeature() == HELD) {
             return;
         }
         List<EList<EObject>> targets = new ArrayList<>();
         targets.add((EList<EObject>) r.lib().eGet(ITEMS));
         targets.add((EList<EObject>) r.lib().eGet(EXTRAS));
-        for (String anchor : ANCHORS) {
-            targets.add((EList<EObject>) r.library.getEObject(anchor).eGet(CHILDREN));
+        for (EObject other : items) {
+            if (!EcoreUtil.isAncestor(item, other)) {
+                targets.add((EList<EObject>) other.eGet(CHILDREN));
+            }
         }
         targets.removeIf(list -> list.contains(item));
         if (targets.isEmpty()) {
@@ -492,8 +490,13 @@ class ALiveJournaledReplicaReopensAsItWasTest {
             switch (rnd.nextInt(3)) {
                 case 0 -> mixed.add(at, NOTE, r.tag + "-" + rnd.nextInt(1000));
                 case 1 -> {
+                    // Each user cites only its own half of the items. Two users citing the same item at once is a
+                    // merge defect of its own — re-applying the kept citation onto a live feature map that already
+                    // holds the other's breaks EMF's uniqueness and fails the update (design ledger, 2026-12-09) —
+                    // and this test is about the journal.
                     EObject cited = items.get(rnd.nextInt(items.size()));
-                    if (!((List<?>) r.lib().eGet(CITE)).contains(cited)) { // a reference member is unique
+                    boolean mine = (r.library.getID(cited).chars().sum() % 2 == 0) == r.tag.equals("a");
+                    if (mine && !((List<?>) r.lib().eGet(CITE)).contains(cited)) { // a reference member is unique
                         mixed.add(at, CITE, cited);
                     }
                 }

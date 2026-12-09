@@ -213,6 +213,14 @@ final class MergeRerecord {
             if (oldIndex < 0) {
                 return null;
             }
+            // A move that would put the child inside itself is dropped on a model that cannot hold the cycle. Each
+            // user's move was legal; the merge composed them — one moved X under Y, the other Y under X — and on a
+            // live EMF model re-applying the second made a cycle EMF does not refuse, which hung the client walking
+            // it. The incoming move is already head, so the kept local one is the one that cannot stand. On the
+            // neutral model this is never asked: Project#closesContainmentCycle answers no there, by design.
+            if (ws.closesContainmentCycle(r.child(), r.newParent())) {
+                return null;
+            }
             // Mirror apply()'s arithmetic exactly: the detach happens first, so when both ends are the same list the
             // insertion point is clamped against a list one shorter.
             boolean sameList = r.oldParent().equals(r.newParent()) && r.oldFeature().equals(r.newFeature());

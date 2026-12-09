@@ -517,6 +517,29 @@ public final class EmfProject implements Project {
         return ids.of(eo);
     }
 
+    /** EMF containment is real here, so the answer is: is the new parent the child, or inside it. */
+    @Override
+    public boolean closesContainmentCycle(ModelElementId child, ModelElementId newParent) {
+        return nests(byId.get(newParent), byId.get(child));
+    }
+
+    /**
+     * Whether making {@code child} a content of {@code container} would put it inside itself: the container is the
+     * child, or lies in its subtree.
+     *
+     * <p>Every containment write through this model asks this first and does nothing when the answer is yes, because
+     * EMF does not: it makes the cycle, and then every walk over contents goes round it for ever. Two of them did — the
+     * notification recorder's subtree walk and {@link #settle}'s id restore — each filling the heap in under a second,
+     * when a head two other clients had merged carried one user's item under another's and the other's under the first
+     * (design ledger, 2026-12-09). The neutral model holds such a head as it is; a live model cannot, so it keeps the
+     * child where the move left it — out of its old container and, by {@link #settle}, a root — which is the closest
+     * state it can hold. The merge asks the same question earlier, through {@link #closesContainmentCycle}, so a live
+     * client never composes one itself.
+     */
+    static boolean nests(EObject container, EObject child) {
+        return container != null && child != null && EcoreUtil.isAncestor(child, container);
+    }
+
     EObject resolve(ModelElementId id) {
         return byId.get(id);
     }

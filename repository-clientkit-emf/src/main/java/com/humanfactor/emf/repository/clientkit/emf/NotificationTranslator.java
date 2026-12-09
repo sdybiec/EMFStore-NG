@@ -366,16 +366,40 @@ final class NotificationTranslator {
      * than being an element of its own, but a containment key or value <em>under</em> that entry is an element, and
      * the walk has to reach it.
      */
+    /**
+     * {@code root} and everything it contains, each once. Walked with a visited set rather than {@code eAllContents},
+     * because EMF does not refuse a containment cycle and {@code eAllContents} goes round one for ever: a merged head
+     * can hold one (design ledger, 2026-09-17), applying it to a live model made one, and this walk — which runs on
+     * every notification, recorded or not — filled the heap in under a second (design ledger, 2026-12-09). The merge
+     * no longer composes one on a live model; a head another client merged can still carry one, and this is what
+     * keeps it from hanging the workbench.
+     */
     private List<ModelElement> subtreeOf(EObject root) {
         List<ModelElement> elements = new ArrayList<>();
+        java.util.Set<EObject> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        java.util.ArrayDeque<EObject> stack = new java.util.ArrayDeque<>();
+        seen.add(root);
         elements.add(EmfModelMapper.toModelElement(root, ids::of));
-        for (var contents = root.eAllContents(); contents.hasNext(); ) {
-            EObject child = contents.next();
+        pushContents(root, stack);
+        while (!stack.isEmpty()) {
+            EObject child = stack.pop();
+            if (!seen.add(child)) {
+                continue;
+            }
             if (!EmfMaps.isMapEntry(child)) {
                 elements.add(EmfModelMapper.toModelElement(child, ids::of));
             }
+            pushContents(child, stack);
         }
         return elements;
+    }
+
+    /** {@code parent}'s contents onto {@code stack} so that they pop in document order, as {@code eAllContents} visits. */
+    private static void pushContents(EObject parent, java.util.ArrayDeque<EObject> stack) {
+        List<EObject> contents = parent.eContents();
+        for (int i = contents.size() - 1; i >= 0; i--) {
+            stack.push(contents.get(i));
+        }
     }
 
     /**

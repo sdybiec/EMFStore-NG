@@ -62,4 +62,19 @@ public interface Project {
 
     /** A deep, independent copy of the whole project state (for snapshots, §4.3). */
     Project copy();
+
+    /**
+     * Whether moving {@code child} under {@code newParent} would put it inside itself — the parent is the child or
+     * lies in its subtree — in a model that <b>cannot hold a containment cycle</b>.
+     *
+     * <p>The default answers {@code false}, and that is a statement about this model, not a guess: a project that
+     * stores ids holds a cycle as readily as anything else, and the design accepts one at a merged head, reported by
+     * the server rather than refused (design ledger, 2026-09-17). It also has no way to know which features contain.
+     * A live EMF model knows both, and cannot hold one — so it overrides this, and the merge asks before re-applying
+     * a kept local move. Two users moving X under Y and Y under X each act legally; composing them on a live model
+     * made a cycle EMF does not refuse and the client could not survive (design ledger, 2026-12-09).
+     */
+    default boolean closesContainmentCycle(ModelElementId child, ModelElementId newParent) {
+        return false;
+    }
 }

@@ -199,6 +199,7 @@ public final class EmfModelElement implements ModelElement {
 
     /** A live {@code List<ModelElementId>} over a many-valued EReference's {@code EList}. */
     private static final class ManyReferenceList extends AbstractList<ModelElementId> {
+        private final EObject owner;
         private final EList<EObject> list;
         private final EmfProject project;
         private final boolean unique;
@@ -206,6 +207,7 @@ public final class EmfModelElement implements ModelElement {
         private final boolean parents;
 
         ManyReferenceList(EObject eo, EReference reference, EmfProject project) {
+            this.owner = eo;
             this.list = EmfProject.eList(eo, reference);
             this.project = project;
             this.unique = reference.isUnique();
@@ -256,6 +258,9 @@ public final class EmfModelElement implements ModelElement {
             if (unique && list.contains(target)) {
                 return;
             }
+            if (parents && EmfProject.nests(owner, target)) {
+                return; // a live model cannot hold a containment cycle: see EmfProject#nests
+            }
             list.add(index, target);
             modCount++;
             if (parents) {
@@ -277,6 +282,9 @@ public final class EmfModelElement implements ModelElement {
         @Override
         public ModelElementId set(int index, ModelElementId id) {
             EObject target = project.resolve(id);
+            if (parents && EmfProject.nests(owner, target)) {
+                return project.idOf(list.get(index)); // see EmfProject#nests
+            }
             EObject old = list.set(index, target);
             ModelElementId oldId = project.idOf(old);
             if (parents) {
@@ -459,7 +467,7 @@ public final class EmfModelElement implements ModelElement {
         @Override
         public void add(int index, ModelElementId id) {
             EObject target = project.resolve(id);
-            if (target != null) {
+            if (target != null && !nestsItself(target)) {
                 EObject old = current();
                 eo.eSet(reference, target);
                 modCount++;
@@ -481,10 +489,23 @@ public final class EmfModelElement implements ModelElement {
         public ModelElementId set(int index, ModelElementId id) {
             EObject old = current();
             EObject target = project.resolve(id);
+            if (nestsItself(target)) {
+                return old == null ? null : project.idOf(old); // see EmfProject#nests
+            }
             eo.eSet(reference, target);
             ModelElementId oldId = old == null ? null : project.idOf(old);
             settle(old, target);
             return oldId;
+        }
+
+        /**
+         * Whether writing {@code target} here would put something inside itself: on a containment, the target would
+         * contain this element; on a container reference (a containment's {@code eOpposite}), this element would
+         * contain its new container. See {@link EmfProject#nests}.
+         */
+        private boolean nestsItself(EObject target) {
+            return reference.isContainment() ? EmfProject.nests(eo, target)
+                    : reference.isContainer() && EmfProject.nests(target, eo);
         }
 
         /**
