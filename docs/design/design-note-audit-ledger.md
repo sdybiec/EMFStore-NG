@@ -44801,3 +44801,92 @@ and the regression test's four live cases red. Both were reverted from `HEAD`, w
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 102 ledger entries ago.
+
+## 2026-12-09 — The sweep on `b1a31dd0` failed, the stranded-commit fix moved, and the cycle finding fixed
+
+### The sweep failed 2 of 58, and both were the stranded-commit fix
+
+- The transpiled engine's soak failed 9 of 79 scenarios on reverse-cancellation.
+- The reactor verify failed `TierATortureTest`, `PowerCutTortureTest` and `TortureContentionTest`, each in its
+  adversarial run.
+
+The fix for finding 1 dropped kept adds of edges to deleted elements in a pass over the finished package. On the
+neutral model a batch can add an edge and later remove it. When the incoming span deleted the target, that batch
+leaves no dangling edge for the scrub to pair, so the pass dropped the add and kept the remove. The remove does
+nothing forward, but reverses into an edge head never had.
+
+**What should have caught it first.** I ran core's tests and the new tests, not the integration module. A change to
+the merge owes the module, as a change to a design note owes the docs site.
+
+**Where the rule lives now.** It is in `MergeRerecord`, where each kept operation re-applies, beside the
+no-op-remove drop. An add of an edge to an element the workspace does not hold is dropped if applying it changed
+nothing, and a list add is trimmed to the values it took.
+- The neutral model takes such adds, so its merges are byte-for-byte what they were.
+- A live model cannot, so the stranded commit stays fixed.
+- A later remove in the same batch now finds no edge, and is dropped as the no-op it is.
+
+The `Merger` pass is gone. The soak is 79 of 79 on the rebuilt bundle, and the three torture classes pass.
+
+### Finding 2, fixed as decided: live merges do not compose a cycle, and a live model refuses one
+
+The decision on 2026-12-09 was to fix the live side and leave the neutral design alone. A merged head on the neutral
+model may still hold a containment cycle, as decided on 2026-09-17.
+
+- **`Project#closesContainmentCycle(child, newParent)`** asks whether a move would put the child inside itself, on a
+  model that cannot hold a cycle. The default answers no, which is true of the neutral model and is why browser, CLI
+  and server behaviour do not change. `EmfProject` answers from EMF containment, and `StructuredEmfProject` asks the
+  part holding both.
+- **The merge's re-apply drops a kept local move that would close one.** The incoming move is already head.
+- **A live model's containment writes refuse to nest an object in itself.** This covers many-valued containment
+  adds and sets, single-valued containment sets, and container (`eOpposite`) sets. The guard is needed because a
+  head that neutral clients merged can carry a cycle to the workbench, and adding a check in the merge did not stop
+  that. The first version guarded only the recorder's subtree walk. The receiving case then hung in a second walk,
+  `EmfProject.settle`'s id restore, and a guard on each walk would have been whack-a-mole. A model that never holds
+  the cycle has no walk to protect. The subtree walk is cycle-safe as well, as a second line.
+
+**The residual gap.** A cycle that neutral clients merged at head is held by the live model as far as it can be:
+the moved item leaves its old container and becomes a root. The workbench then shows that item at the top level,
+not where head nests it, until someone moves it. The server's advisory `containment-acyclic` report still names the
+head.
+
+**Tests.** `TwoMovesThatNestEachOtherDoNotHangALiveClientTest` covers two cases:
+- a live client merging the pair: its move is dropped, it has nothing to commit, its model equals head, and head
+  nests one item under the other, not each under each;
+- a live client receiving the pair from two neutral clients: it finishes its update and its next edit reaches the
+  server. Each runs under a 60 s preemptive timeout.
+
+The live journal property test's moves are unconfined again.
+
+**Falsified**, each on a 512 MB heap, reverted from `HEAD` with the jars reinstalled:
+
+| injection | result |
+| --- | --- |
+| the merge's cycle check removed | merging case red |
+| `EmfProject.nests` answers no (both live guards off) | the fork dies, `Java heap space` |
+| the containment-list guard alone removed | the fork dies, `Java heap space` |
+| the no-op edge-add drop disabled | the four live regression cases and the live property test red |
+
+**And one claim withdrawn before it was committed as true.** The unconfined live property test was described as a
+test of the cycle fix. With both live guards injected away it stays green on every seed: its seeds allow the pair,
+they do not produce it. The javadoc now says so, and the nesting test is what proves the fix.
+
+### Finding 4, not fixed: two users citing one item fail a live merge on uniqueness
+
+Unconfining the moves changed the random path, and it found another shape. Both users cite the same item in the
+feature map at once. The merge re-applies the kept citation onto a live feature map that already holds the other
+user's, and EMF refuses it: *The 'no duplicates' constraint is violated*. The update fails.
+
+`ManyReferenceList` skips exactly this duplicate on a unique list (the Sonoteca fix). `LiveFeatureMapView` does not,
+and the neutral `FeatureMapEntry` carries no uniqueness, so a skip on the live side alone would leave head with two
+citations and the live model with one.
+
+**Filed for decision.** The test now gives each user its own half of the items to cite.
+
+### Bookkeeping
+
+- The published API gains `Project.closesContainmentCycle` and its two overrides: three additions, no removals.
+- `containment-create-carries-the-subtree` is re-anchored on the new walk. The injection no longer pushes the
+  root's contents, leaving only the root, and the replay is red, naming the injected defect.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 103 ledger entries ago.
