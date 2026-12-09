@@ -15,11 +15,13 @@ import com.humanfactor.emf.repository.model.settings.Settings;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapMoveOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.FeatureOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.ReparentOperation;
+import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -202,10 +204,15 @@ public final class Merger {
         // parent, moved it out, then deleted the parent; the add was dropped as "an edit of a deleted element", the
         // reparent it fed was kept, and on replay the reparent had nothing to move.
         Set<ModelElementId> live = new LinkedHashSet<>(afterIncoming);
+        Set<ModelElementId> present = idSet(workspace);
+        Set<Edge> scrubbed = edgesOf(reconciliation);
         for (AbstractOperation op : rerecorded) {
             AbstractOperation stripped = stripRedundantDeletes(op, deletedByIncoming);
             if (stripped != null) {
                 stripped = dropEditsOfAbsentOwners(stripped, live);
+            }
+            if (stripped != null) {
+                stripped = dropEdgesTheWorkspaceCouldNotHold(stripped, present, scrubbed);
             }
             if (stripped != null) {
                 mergedPending.add(stripped);
@@ -389,6 +396,105 @@ public final class Merger {
             return kept.isEmpty() ? null : new CompositeOperation(kept);
         }
         return op;
+    }
+
+    /** One edge, as a scrub removes it: the element holding it, the feature, and the element it names. */
+    private record Edge(ModelElementId owner, String feature, ModelElementId target) {
+    }
+
+    /** The edges the dangling scrub removed, so a kept add it already paired with a removal can be told apart. */
+    private static Set<Edge> edgesOf(List<AbstractOperation> scrubs) {
+        Set<Edge> edges = new LinkedHashSet<>();
+        for (AbstractOperation op : scrubs) {
+            if (op instanceof MultiReferenceOperation m) {
+                for (ModelElementId target : m.values()) {
+                    edges.add(new Edge(m.modelElementId(), m.featureName(), target));
+                }
+            } else if (op instanceof FeatureMapOperation fm && fm.entry().isReference()) {
+                edges.add(new Edge(fm.modelElementId(), fm.featureName(), fm.entry().value().reference()));
+            } else if (op instanceof MapOperation mp) {
+                if (mp.key() instanceof ModelElementId key) {
+                    edges.add(new Edge(mp.modelElementId(), mp.featureName(), key));
+                }
+                if (mp.oldValue() != null && mp.oldValue().isReference()) {
+                    edges.add(new Edge(mp.modelElementId(), mp.featureName(), mp.oldValue().reference()));
+                }
+            }
+        }
+        return edges;
+    }
+
+    /**
+     * Drops the part of a kept local operation that adds an edge to an element the merge deleted, when the workspace
+     * never held that edge — descending into composites.
+     *
+     * <h2>Why the scrub above does not cover it</h2>
+     * The scrub finds dangling edges by walking the merged workspace, which assumes the workspace holds whatever the
+     * kept operations wrote. The neutral model does: re-applying a local add of an edge to a deleted element leaves a
+     * dangling entry, the scrub finds it, and the package carries the add and its removal, which net to nothing. A
+     * <b>live EMF model cannot</b>: an edge is a pointer to an object, and there is no object to point to, so
+     * re-applying the add changes nothing and the scrub finds nothing to remove. The merged pending then kept an add
+     * naming a deleted element, and the server refused the next commit with <i>reference to unknown element</i> —
+     * and every commit after it, because the add stayed pending, stranding the user's other edits with it. Found by
+     * the journal's live-model property test through a feature-map citation; list entries, single references and map
+     * values failed the same way.
+     *
+     * <h2>Why dropping is exact</h2>
+     * The add did nothing to the workspace, so dropping it keeps {@code workspace == head-after-mergedPending}: head
+     * never gets the edge either. And it is the outcome the neutral model reaches by another road — an add and its
+     * removal — which is why an edge the scrub <em>did</em> remove is left alone: there the workspace held it, and the
+     * pair is already in the package. Only additions are considered. A removal naming a deleted element is either a
+     * scrub's own or was already handled by the redundant-delete and absent-owner passes above.
+     */
+    private static AbstractOperation dropEdgesTheWorkspaceCouldNotHold(AbstractOperation op,
+                                                                      Set<ModelElementId> present, Set<Edge> scrubbed) {
+        if (op instanceof CompositeOperation composite) {
+            List<AbstractOperation> kept = new ArrayList<>();
+            boolean changed = false;
+            for (AbstractOperation sub : composite.subOperations()) {
+                AbstractOperation keptSub = dropEdgesTheWorkspaceCouldNotHold(sub, present, scrubbed);
+                changed |= keptSub != sub;
+                if (keptSub != null) {
+                    kept.add(keptSub);
+                }
+            }
+            return !changed ? op : kept.isEmpty() ? null : new CompositeOperation(kept);
+        }
+        if (op instanceof MultiReferenceOperation m && m.isAdd()) {
+            List<ModelElementId> held = new ArrayList<>();
+            for (ModelElementId target : m.values()) {
+                if (holdable(m.modelElementId(), m.featureName(), target, present, scrubbed)) {
+                    held.add(target);
+                }
+            }
+            if (held.size() == m.values().size()) {
+                return op;
+            }
+            return held.isEmpty() ? null : new MultiReferenceOperation(m.modelElementId(), m.featureName(),
+                    m.bidirectional(), m.oppositeFeature(), true, m.index(), held, m.unique());
+        }
+        if (op instanceof SingleReferenceOperation sr && sr.newValue() != null) {
+            return holdable(sr.modelElementId(), sr.featureName(), sr.newValue(), present, scrubbed) ? op : null;
+        }
+        if (op instanceof FeatureMapOperation fm && (fm.isAdd() || fm instanceof FeatureMapMoveOperation)
+                && fm.entry().isReference()) {
+            return holdable(fm.modelElementId(), fm.featureName(), fm.entry().value().reference(), present, scrubbed)
+                    ? op : null;
+        }
+        if (op instanceof MapOperation mp && mp.newValue() != null) {
+            boolean keyHeld = !(mp.key() instanceof ModelElementId key)
+                    || holdable(mp.modelElementId(), mp.featureName(), key, present, scrubbed);
+            boolean valueHeld = !mp.newValue().isReference()
+                    || holdable(mp.modelElementId(), mp.featureName(), mp.newValue().reference(), present, scrubbed);
+            return keyHeld && valueHeld ? op : null;
+        }
+        return op;
+    }
+
+    /** Whether an edge to {@code target} is one the workspace can hold, or held until the scrub removed it. */
+    private static boolean holdable(ModelElementId owner, String feature, ModelElementId target,
+                                    Set<ModelElementId> present, Set<Edge> scrubbed) {
+        return present.contains(target) || scrubbed.contains(new Edge(owner, feature, target));
     }
 
     /**
