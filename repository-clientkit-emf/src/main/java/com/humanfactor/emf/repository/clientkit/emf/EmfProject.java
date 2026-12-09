@@ -16,6 +16,7 @@ import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.InternalEObject;
+import org.eclipse.emf.ecore.util.ECrossReferenceAdapter;
 import org.eclipse.emf.ecore.util.InternalEList;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.xmi.XMIResource;
@@ -40,6 +41,14 @@ public final class EmfProject implements Project {
     private final EPackage metamodel;
     private final EmfElementIds ids;
     private final Map<ModelElementId, EObject> byId = new LinkedHashMap<>();
+    /**
+     * Objects removed from this model by id, kept while something may still point at them; see {@link #referrersOf}.
+     * A plain remove (EMF's Cut) leaves other references on the detached object, and {@link #byId} forgets the id, so
+     * without this a commit could not find the object its referrers still name.
+     */
+    private final Map<ModelElementId, EObject> removed = new java.util.HashMap<>();
+    /** Who refers to what, kept current by EMF once installed; null until first needed. See {@link #referrersOf}. */
+    private ECrossReferenceAdapter inverse;
     /**
      * Links whose target had not arrived yet, keyed by the id each is waiting for.
      *
@@ -124,13 +133,16 @@ public final class EmfProject implements Project {
             for (ModelElement carried : createDelete.elements()) {
                 ModelElementId id = carried.id();
                 if (createDelete.isDelete()) {
-                    if (byId.remove(id) != null) {
+                    EObject gone = byId.remove(id);
+                    if (gone != null) {
+                        removed.put(id, gone);
                         structuralVersion++; // EMF already removed the object; only the index still had it
                     }
                 } else if (!byId.containsKey(id)) {
                     EObject eo = resource.getEObject(id.value());
                     if (eo != null) {
                         byId.put(id, eo);
+                        removed.remove(id);
                         structuralVersion++;
                     }
                 }
@@ -200,6 +212,7 @@ public final class EmfProject implements Project {
             resource.setID(eo, element.id().value());
             ids.of(eo); // remembered, so a detach that clears it can be undone; see settle
             byId.put(element.id(), eo);
+            removed.remove(element.id());
             structuralVersion++; // a new id joined the project
             if (!rootsDeferred) {
                 contents().addUnique(eo); // a root until a containment reference re-parents it; see settle
@@ -473,6 +486,7 @@ public final class EmfProject implements Project {
         facetsWaitingFor.remove(id);
         EObject eo = byId.remove(id);
         if (eo != null) {
+            removed.put(id, eo); // a replayed cut leaves its referrers pointing here too
             structuralVersion++;
             // A child this removal does not name stays in the project, where nothing contains it now, so it is a root.
             // A delete names a subtree parent first, so its children are rooted here and removed a moment later; that
@@ -515,6 +529,89 @@ public final class EmfProject implements Project {
 
     ModelElementId idOf(EObject eo) {
         return ids.of(eo);
+    }
+
+    /**
+     * Answered from an inverse-reference index rather than a walk, so a commit that deletes something costs what the
+     * deleted items' referrers cost, not what the model costs. The walk it replaces held the display thread for
+     * 0.7–0.9 s per such commit on a 628,146-element model (design ledger, 2026-12-09).
+     *
+     * <p>The index is EMF's {@link ECrossReferenceAdapter}, which EMF keeps current through every change once it is
+     * installed, with two additions: feature-map members, which EMF declares derived and its adapter skips, so a
+     * citation was invisible to it; and references with an {@code eOpposite}, which it leaves to the opposite end and
+     * which are therefore read off the target. A map entry that refers is reported as the element owning the map.
+     * Targets this model no longer holds are found through {@link #removed}; one nothing refers to any more is
+     * forgotten here.
+     */
+    @Override
+    public java.util.Set<ModelElementId> referrersOf(java.util.Set<ModelElementId> targets) {
+        java.util.Set<ModelElementId> referrers = new java.util.LinkedHashSet<>();
+        if (targets.isEmpty()) {
+            return referrers;
+        }
+        ECrossReferenceAdapter index = index();
+        for (ModelElementId id : targets) {
+            EObject target = byId.get(id);
+            if (target == null) {
+                target = removed.get(id);
+            }
+            if (target == null) {
+                continue;
+            }
+            int found = referrers.size();
+            for (EStructuralFeature.Setting setting : index.getInverseReferences(target, false)) {
+                addOwner(setting.getEObject(), referrers);
+            }
+            for (EReference reference : target.eClass().getEAllReferences()) {
+                if (reference.getEOpposite() != null && !reference.isContainment() && !reference.isContainer()) {
+                    Object value = target.eGet(reference, false);
+                    if (value instanceof EObject one) {
+                        addOwner(one, referrers);
+                    } else if (value instanceof List<?> many) {
+                        for (Object each : many) {
+                            if (each instanceof EObject eo) {
+                                addOwner(eo, referrers);
+                            }
+                        }
+                    }
+                }
+            }
+            if (referrers.size() == found && !byId.containsKey(id)) {
+                removed.remove(id); // nothing points at it any more, so nothing will ask
+            }
+        }
+        return referrers;
+    }
+
+    /** Builds the inverse-reference index now rather than on the first commit that needs it. */
+    void indexReferrers() {
+        index();
+    }
+
+    private ECrossReferenceAdapter index() {
+        if (inverse == null) {
+            inverse = new ECrossReferenceAdapter() {
+                @Override
+                protected boolean isIncluded(EReference reference) {
+                    // EMF's own rule skips derived references, and every feature-map member is declared derived.
+                    return reference.getEOpposite() == null
+                            && (!reference.isDerived() || EmfFeatureMaps.isFeatureMapMember(reference));
+                }
+            };
+            resource.eAdapters().add(inverse);
+        }
+        return inverse;
+    }
+
+    /** {@code o}'s element id into {@code into}: a map entry is reported as the element whose map holds it. */
+    private void addOwner(EObject o, java.util.Set<ModelElementId> into) {
+        EObject owner = EmfMaps.isMapEntry(o) ? o.eContainer() : o;
+        if (owner != null) {
+            ModelElementId id = ids.known(owner);
+            if (id != null) {
+                into.add(id);
+            }
+        }
     }
 
     /** EMF containment is real here, so the answer is: is the new parent the child, or inside it. */

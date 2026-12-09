@@ -250,6 +250,17 @@ public final class StructuredEmfProject implements Project {
         return part == null ? null : part.element(id);
     }
 
+    /** Asked of every part: the structure walks (it is small), each live model answers from its index. */
+    @Override
+    public java.util.Set<ModelElementId> referrersOf(java.util.Set<ModelElementId> targets) {
+        owned("referrersOf");
+        java.util.Set<ModelElementId> referrers = new java.util.LinkedHashSet<>(structure.referrersOf(targets));
+        for (EmfProject model : models.values()) {
+            referrers.addAll(model.referrersOf(targets));
+        }
+        return referrers;
+    }
+
     /** Asked of the part holding both: a move across parts is not supported (see the class note), so it cannot. */
     @Override
     public boolean closesContainmentCycle(ModelElementId child, ModelElementId newParent) {

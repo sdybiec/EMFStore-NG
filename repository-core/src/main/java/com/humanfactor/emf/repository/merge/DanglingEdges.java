@@ -17,6 +17,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Edges that name an element the project no longer holds, and the operations that remove them.
@@ -73,21 +74,81 @@ public final class DanglingEdges {
             present.add(id);
         }
         List<AbstractOperation> scrubs = new ArrayList<>();
+        Predicate<ModelElementId> dangling = target -> !present.contains(target);
         for (ModelElementId id : new ArrayList<>(present)) {
-            ModelElement element = workspace.element(id);
-            for (String feature : new ArrayList<>(element.allReferences().keySet())) {
-                int idx;
-                while ((idx = firstAbsent(element.references(feature), present)) >= 0) {
-                    ModelElementId target = element.references(feature).get(idx);
-                    AbstractOperation scrub = new MultiReferenceOperation(id, feature, false, idx, List.of(target));
-                    scrub.apply(workspace);
-                    scrubs.add(scrub);
-                }
-            }
-            scrubDanglingFeatureMapEntries(workspace, element, id, present, scrubs);
-            scrubDanglingMapEntries(workspace, element, id, present, scrubs);
+            scrubElement(workspace, id, dangling, scrubs);
         }
         return scrubs;
+    }
+
+    /**
+     * Removes the edges naming {@code gone} — elements a commit's batch deleted — from the elements that hold them, and
+     * nothing else; returns the removals, each applied.
+     *
+     * <p>The commit's form of {@link #scrub}, narrowed. {@link #scrub} walks every element, which on a 628,146-element
+     * live model held the display thread for 0.7–0.9 s on every commit that deleted something (design ledger,
+     * 2026-12-09). This asks the project which elements hold an edge to what was deleted ({@link Project#referrersOf})
+     * and looks only there. A live EMF model answers from an inverse-reference index; any other project answers by
+     * walking, which costs what {@link #scrub} did. An id in {@code gone} that the project holds again — cut and pasted
+     * inside one batch — names nothing dangling and is left alone. Edges to other absent elements, which the batch did
+     * not delete, are not this commit's to resolve.
+     */
+    public static List<AbstractOperation> scrubEdgesTo(Project workspace, Set<ModelElementId> gone) {
+        Set<ModelElementId> absent = new LinkedHashSet<>();
+        for (ModelElementId id : gone) {
+            if (!workspace.contains(id)) {
+                absent.add(id);
+            }
+        }
+        List<AbstractOperation> scrubs = new ArrayList<>();
+        if (absent.isEmpty()) {
+            return scrubs;
+        }
+        // Sorted, so the batch's removals come out in one order whichever order an index happens to answer in.
+        List<ModelElementId> referrers = new ArrayList<>(workspace.referrersOf(absent));
+        referrers.sort(java.util.Comparator.comparing(ModelElementId::value));
+        for (ModelElementId id : referrers) {
+            if (workspace.contains(id)) {
+                scrubElement(workspace, id, absent::contains, scrubs);
+            }
+        }
+        return scrubs;
+    }
+
+    /** Every element id that a batch's deletes name, at any depth: what a commit that carries it deletes. */
+    public static Set<ModelElementId> deletedBy(List<AbstractOperation> ops) {
+        Set<ModelElementId> ids = new LinkedHashSet<>();
+        collectDeleted(ops, ids);
+        return ids;
+    }
+
+    private static void collectDeleted(List<AbstractOperation> ops, Set<ModelElementId> into) {
+        for (AbstractOperation op : ops) {
+            if (op instanceof CreateDeleteOperation cd && cd.isDelete()) {
+                for (ModelElement element : cd.elements()) {
+                    into.add(element.id());
+                }
+            } else if (op instanceof CompositeOperation composite) {
+                collectDeleted(composite.subOperations(), into);
+            }
+        }
+    }
+
+    /** Removes {@code id}'s edges whose target is {@code dangling}, in all four structures, applying each removal. */
+    private static void scrubElement(Project workspace, ModelElementId id, Predicate<ModelElementId> dangling,
+                                     List<AbstractOperation> scrubs) {
+        ModelElement element = workspace.element(id);
+        for (String feature : new ArrayList<>(element.allReferences().keySet())) {
+            int idx;
+            while ((idx = firstDangling(element.references(feature), dangling)) >= 0) {
+                ModelElementId target = element.references(feature).get(idx);
+                AbstractOperation scrub = new MultiReferenceOperation(id, feature, false, idx, List.of(target));
+                scrub.apply(workspace);
+                scrubs.add(scrub);
+            }
+        }
+        scrubDanglingFeatureMapEntries(workspace, element, id, dangling, scrubs);
+        scrubDanglingMapEntries(workspace, element, id, dangling, scrubs);
     }
 
     /**
@@ -96,12 +157,13 @@ public final class DanglingEdges {
      * entry after it, invalidating the indices the later operations carry.
      */
     private static void scrubDanglingFeatureMapEntries(Project workspace, ModelElement element, ModelElementId id,
-                                                       Set<ModelElementId> present, List<AbstractOperation> scrubs) {
+                                                       Predicate<ModelElementId> dangling,
+                                                       List<AbstractOperation> scrubs) {
         for (String feature : new ArrayList<>(element.allFeatureMaps().keySet())) {
             List<FeatureMapEntry> entries = element.featureMap(feature);
             for (int i = entries.size() - 1; i >= 0; i--) {
                 FeatureMapEntry entry = entries.get(i);
-                if (entry.isReference() && !present.contains(entry.value().reference())) {
+                if (entry.isReference() && dangling.test(entry.value().reference())) {
                     AbstractOperation scrub = new FeatureMapOperation(id, feature, false, i, entry);
                     scrub.apply(workspace);
                     scrubs.add(scrub);
@@ -115,12 +177,12 @@ public final class DanglingEdges {
      * {@code ModelElementId} keys, so the key is an edge too, and it is the one that does not look like one.
      */
     private static void scrubDanglingMapEntries(Project workspace, ModelElement element, ModelElementId id,
-                                                Set<ModelElementId> present, List<AbstractOperation> scrubs) {
+                                                Predicate<ModelElementId> dangling, List<AbstractOperation> scrubs) {
         for (String feature : new ArrayList<>(element.allMaps().keySet())) {
             for (Map.Entry<Object, MapValue> e : new ArrayList<>(element.mapValues(feature).entrySet())) {
                 MapValue value = e.getValue();
-                boolean danglingKey = e.getKey() instanceof ModelElementId k && !present.contains(k);
-                boolean danglingValue = value != null && value.isReference() && !present.contains(value.reference());
+                boolean danglingKey = e.getKey() instanceof ModelElementId k && dangling.test(k);
+                boolean danglingValue = value != null && value.isReference() && dangling.test(value.reference());
                 if (danglingKey || danglingValue) {
                     AbstractOperation scrub = new MapOperation(id, feature, e.getKey(), value, null);
                     scrub.apply(workspace);
@@ -130,10 +192,10 @@ public final class DanglingEdges {
         }
     }
 
-    /** The index of the first value not in {@code present}, or {@code -1} if every value resolves. */
-    private static int firstAbsent(List<ModelElementId> refs, Set<ModelElementId> present) {
+    /** The index of the first value that is {@code dangling}, or {@code -1} if none is. */
+    private static int firstDangling(List<ModelElementId> refs, Predicate<ModelElementId> dangling) {
         for (int i = 0; i < refs.size(); i++) {
-            if (!present.contains(refs.get(i))) {
+            if (dangling.test(refs.get(i))) {
                 return i;
             }
         }

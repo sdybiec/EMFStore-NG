@@ -77,4 +77,17 @@ public interface Project {
     default boolean closesContainmentCycle(ModelElementId child, ModelElementId newParent) {
         return false;
     }
+
+    /**
+     * The ids of the elements holding an edge — a reference, a feature-map entry, a map key or value — to any of
+     * {@code targets}, whether or not the targets are still in this project.
+     *
+     * <p>The default walks every element ({@link Referrers#byWalking}), which is all a project without an index can do.
+     * A live EMF model keeps an inverse-reference index and answers from it, which is what lets a commit that deletes
+     * something look only at what referred to it instead of at the whole model (design ledger, 2026-12-09). An
+     * implementation may answer with more ids than hold such an edge, never fewer.
+     */
+    default java.util.Set<ModelElementId> referrersOf(java.util.Set<ModelElementId> targets) {
+        return Referrers.byWalking(this, targets);
+    }
 }
