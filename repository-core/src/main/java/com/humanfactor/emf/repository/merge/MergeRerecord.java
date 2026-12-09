@@ -75,8 +75,99 @@ final class MergeRerecord {
         if (wellFormed == null) {
             return null; // a no-op remove of an absent value: drop it (do not apply)
         }
+        Object before = edgeToAnAbsentElement(wellFormed, ws) ? featureState(wellFormed, ws) : null;
         wellFormed.apply(ws);
-        return wellFormed;
+        return before == null ? wellFormed : whatTheAddDid(wellFormed, before, ws);
+    }
+
+    /**
+     * An add of an edge to an element this workspace does not hold, judged by what applying it actually did.
+     *
+     * <h2>Why a model decides this, and not the merge</h2>
+     * The incoming span can delete an element a kept local operation adds an edge to. What applying that add does
+     * depends on the model. The <b>neutral</b> model stores ids, so it takes the dangling edge, and the merge's dangling
+     * scrub then pairs it with a removal, so the package nets to nothing. A <b>live EMF model</b> stores pointers to
+     * objects, and there is no object to point to, so the add changes nothing; the scrub, which walks the workspace,
+     * then finds nothing to remove, and the package kept an add naming a deleted element. The server refused the next
+     * commit with <i>reference to unknown element</i> — and every one after, because the add stayed pending — which
+     * stranded the user's other edits with it.
+     *
+     * <p>So an add that changed nothing is dropped, for the reason this class drops a no-op remove: it contributed
+     * nothing to the workspace, and a package should not carry an operation that has stopped meaning anything. A list
+     * add that took some of its values is kept with just those. An add that took effect is returned unchanged, so the
+     * neutral model's merges are exactly what they were.
+     *
+     * <p>Decided here, as each operation applies, and not by a pass over the finished package: the first version of
+     * this fix did the latter, and dropped an add the same batch later removed, keeping the remove — which reversed
+     * into an edge head never had, and broke the torture harnesses' reverse-cancellation oracle. Judged in order, the
+     * later remove finds no edge and is dropped as the no-op it is.
+     */
+    private static AbstractOperation whatTheAddDid(AbstractOperation op, Object before, Project ws) {
+        if (op instanceof MultiReferenceOperation m) {
+            List<ModelElementId> now = ws.element(m.modelElementId()).references(m.featureName());
+            List<ModelElementId> took = new ArrayList<>();
+            for (ModelElementId value : m.values()) {
+                if (ws.contains(value) || now.contains(value)) {
+                    took.add(value);
+                }
+            }
+            if (took.size() == m.values().size()) {
+                return op;
+            }
+            return took.isEmpty() ? null : new MultiReferenceOperation(m.modelElementId(), m.featureName(),
+                    m.bidirectional(), m.oppositeFeature(), true, m.index(), took, m.unique());
+        }
+        return before.equals(featureState(op, ws)) ? null : op;
+    }
+
+    /** Whether {@code op} adds an edge, from an element the workspace holds, to one it does not. */
+    private static boolean edgeToAnAbsentElement(AbstractOperation op, Project ws) {
+        ModelElementId owner;
+        List<ModelElementId> targets = new ArrayList<>();
+        if (op instanceof MultiReferenceOperation m && m.isAdd()) {
+            owner = m.modelElementId();
+            targets.addAll(m.values());
+        } else if (op instanceof SingleReferenceOperation sr && sr.newValue() != null) {
+            owner = sr.modelElementId();
+            targets.add(sr.newValue());
+        } else if (op instanceof FeatureMapOperation fm && (fm.isAdd() || fm instanceof FeatureMapMoveOperation)
+                && fm.entry().isReference()) {
+            owner = fm.modelElementId();
+            targets.add(fm.entry().value().reference());
+        } else if (op instanceof MapOperation mp && mp.newValue() != null) {
+            owner = mp.modelElementId();
+            if (mp.key() instanceof ModelElementId key) {
+                targets.add(key);
+            }
+            if (mp.newValue().isReference()) {
+                targets.add(mp.newValue().reference());
+            }
+        } else {
+            return false;
+        }
+        if (ws.element(owner) == null) {
+            return false; // an edit of an absent owner: the merge's absent-owner pass deals with it
+        }
+        for (ModelElementId target : targets) {
+            if (!ws.contains(target)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A copy of the feature {@code op} writes, as it stands — what an add that did nothing leaves unchanged. */
+    private static Object featureState(AbstractOperation op, Project ws) {
+        com.humanfactor.emf.repository.operation.FeatureOperation feature =
+                (com.humanfactor.emf.repository.operation.FeatureOperation) op;
+        ModelElement owner = ws.element(feature.modelElementId());
+        if (op instanceof FeatureMapOperation) {
+            return new ArrayList<>(owner.featureMap(feature.featureName()));
+        }
+        if (op instanceof MapOperation) {
+            return new java.util.LinkedHashMap<>(owner.mapValues(feature.featureName()));
+        }
+        return new ArrayList<>(owner.references(feature.featureName()));
     }
 
     /**
