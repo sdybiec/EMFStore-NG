@@ -68,7 +68,8 @@ final class ConvergenceOracle {
         WellFormedness.observe("torture head", projectId + " run " + (++runs), WellFormedness.everyVersion(service, projectId,
                 new WellFormedness.Rules(EditGenerator.CONTAINMENT, true, java.util.Map.of(),
                         java.util.Set.of("author", "editor", EditGenerator.BIDI_OPPOSITE),
-                        java.util.Set.of("tags", "related", EditGenerator.CONTAINMENT_FEATURE, EditGenerator.BIDI_MULTI))));
+                        java.util.Set.of("tags", "related", EditGenerator.CONTAINMENT_FEATURE, EditGenerator.BIDI_MULTI),
+                        java.util.Set.of()))); // its feature-map values repeat by design: shared pools
         assertReplicasMatchHead(head, actors);
         assertReferentiallyConsistent(head);
         List<AbstractOperation> accepted =

@@ -25,7 +25,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadMergeCoreBundle } from "../../vellum-engine-mergecore/parity/load-bundle.mjs";
 import { assertDeclaredCount } from "../declared-count.mjs";
-import { referentialIntegrity, referenceUniqueness, singleValued } from "../e2e/model-oracle.mjs";
+import { featureMapUniqueness, mapKeyUniqueness, referentialIntegrity, referenceUniqueness, singleValued } from "../e2e/model-oracle.mjs";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -633,7 +633,11 @@ function realize(host, intent, faultMode) {
     const content = el.featureMaps?.content ?? [];
     if (intent.target) {
       if (!project.elements.some((e) => e.id === intent.target)) return []; // don't reference an absent target
-      return [{ op: "featureMap", element: el.id, feature: "content", isAdd: true, index: content.length, entryFeature: "held", entryValue: { ref: intent.target } }];
+      // `held` is a reference member, which EMF holds each value of once: an app that knows its metamodel neither adds
+      // a present one nor leaves the operation's `unique` unset, and the flag is the only way the merge learns it —
+      // the wire carries no metamodel. Without it, two actors adding one entry both kept it (design ledger, 2026-12-10).
+      if (content.some((e) => e.feature === "held" && e.value?.ref === intent.target)) return [];
+      return [{ op: "featureMap", element: el.id, feature: "content", isAdd: true, index: content.length, entryFeature: "held", entryValue: { ref: intent.target }, unique: true }];
     }
     return [{ op: "featureMap", element: el.id, feature: "content", isAdd: true, index: content.length, entryFeature: "note", entryValue: { dat: { k: "s", v: intent.value } } }];
   }
@@ -937,7 +941,7 @@ function cascadeDeleteOps(project, rootId) {
       for (let i = (entries ?? []).length - 1; i >= 0; i--) {
         const entry = entries[i];
         if (doomed.has(entry?.value?.ref)) {
-          ops.push({ op: "featureMap", element: src.id, feature, isAdd: false, index: i, entryFeature: entry.feature, entryValue: entry.value });
+          ops.push({ op: "featureMap", element: src.id, feature, isAdd: false, index: i, entryFeature: entry.feature, entryValue: entry.value, unique: entry.feature === "held" });
         }
       }
     }
@@ -1130,6 +1134,9 @@ function serialReplay(bundle, genesisJson, allOpsJson, head) {
 /** The references the generator writes as single-valued: one target at most, as Ecore's upper bound of 1 says. */
 const SINGLE_VALUED = new Set(["link"]);
 
+/** The feature-map members held once: `held` is a reference member, and its operations say so. `note` is an attribute the generator repeats freely. */
+const UNIQUE_FEATURE_MAP_MEMBERS = new Set(["held"]);
+
 
 /**
  * (9) Well formed at **every** accepted version, not only at the head: referential integrity, reference uniqueness, a
@@ -1147,7 +1154,8 @@ function wellFormedAtEveryVersion(bundle, genesisJson, server) {
     state = bundle.applyOps(state, JSON.stringify(server.getChanges(history[i - 1].id, history[i].id)));
     const project = JSON.parse(state);
     const problem = referentialIntegrity(project) || referenceUniqueness(project) || singleContainer(project)
-      || singleValued(project, SINGLE_VALUED);
+      || singleValued(project, SINGLE_VALUED) || mapKeyUniqueness(project)
+      || featureMapUniqueness(project, UNIQUE_FEATURE_MAP_MEMBERS);
     if (problem) return `${history[i].id}: ${problem}`;
   }
   return null;

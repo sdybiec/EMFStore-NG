@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.integrity.IntegrityViolation;
 import com.humanfactor.emf.repository.integrity.ReferentialIntegrityConstraint;
 import com.humanfactor.emf.repository.integrity.SingleContainerConstraint;
 import com.humanfactor.emf.repository.model.ContainmentPolicy;
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
@@ -26,6 +27,7 @@ import org.eclipse.emf.ecore.EClassifier;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.util.ExtendedMetaData;
 
 /**
  * <b>Is this model well formed under its metamodel</b> — one answer for every randomized harness, asked of every
@@ -46,8 +48,14 @@ import org.eclipse.emf.ecore.EStructuralFeature;
  * Built as a spike in report mode, it found dangling references at head in five of 24 live-harness runs; both causes
  * were fixed in the merge's rewind (design ledger, 2026-12-09), and a violation now fails the harness that found it.
  * {@code -Dvellum.wellformed=report} counts instead: per harness and rule, the first few printed and the counts in
- * {@code target/wellformed-summary.txt}, so a run says what breaks without stopping at the first. Not yet covered: the
- * uniqueness of feature-map members and map keys, attribute multiplicity, and lower bounds.
+ * {@code target/wellformed-summary.txt}, so a run says what breaks without stopping at the first.
+ *
+ * <h2>Uniqueness, and the one kind it does not check</h2>
+ * References in a unique list are checked, and so are feature-map entries of a member EMF holds once — a reference
+ * member, or an attribute member declared unique. Map keys are not checked here: the neutral model holds a map as a
+ * {@code Map}, so a repeated key cannot be represented and the rule could never fire. On the wire a map is a list of
+ * entries, so the browser tiers' oracle ({@code e2e/model-oracle.mjs}) checks keys there. Not yet covered: attribute
+ * multiplicity and lower bounds.
  */
 public final class WellFormedness {
 
@@ -56,12 +64,13 @@ public final class WellFormedness {
 
     /** Which structural rules a model is held to. Feature names stand for features, as every policy here keys them. */
     public record Rules(ContainmentPolicy containment, boolean acyclic, Map<String, String> opposites,
-                        Set<String> singleValued, Set<String> unique) {
+                        Set<String> singleValued, Set<String> unique, Set<String> uniqueFeatureMapMembers) {
 
         public Rules {
             opposites = Map.copyOf(opposites);
             singleValued = Set.copyOf(singleValued);
             unique = Set.copyOf(unique);
+            uniqueFeatureMapMembers = Set.copyOf(uniqueFeatureMapMembers);
         }
     }
 
@@ -74,12 +83,18 @@ public final class WellFormedness {
         Map<String, String> opposites = new LinkedHashMap<>();
         Set<String> single = new LinkedHashSet<>();
         Set<String> unique = new LinkedHashSet<>();
+        Set<String> uniqueMembers = new LinkedHashSet<>();
         for (EPackage pkg : packages) {
             for (EClassifier classifier : pkg.getEClassifiers()) {
                 if (!(classifier instanceof EClass c)) {
                     continue;
                 }
                 for (EStructuralFeature f : c.getEStructuralFeatures()) {
+                    // A feature-map member — derived and transient, a view of its group — holds each value once when it
+                    // is a reference, or an attribute declared unique; that is what EMF's own feature maps enforce.
+                    if (ExtendedMetaData.INSTANCE.getGroup(f) != null && f.isUnique()) {
+                        uniqueMembers.add(f.getName());
+                    }
                     if (!(f instanceof EReference r) || r.isDerived() || r.isTransient()) {
                         continue;
                     }
@@ -102,7 +117,7 @@ public final class WellFormedness {
                 }
             }
         }
-        return new Rules(ContainmentPolicy.of(containment), true, opposites, single, unique);
+        return new Rules(ContainmentPolicy.of(containment), true, opposites, single, unique, uniqueMembers);
     }
 
     /** Every rule {@code rules} holds the project to that it breaks, as one line each. */
@@ -120,6 +135,7 @@ public final class WellFormedness {
         }
         for (ModelElementId id : project.elementIds()) {
             ModelElement x = project.element(id);
+            featureMapUniqueness(id, x, rules, out);
             for (Map.Entry<String, List<ModelElementId>> ref : x.allReferences().entrySet()) {
                 String f = ref.getKey();
                 List<ModelElementId> targets = ref.getValue();
@@ -143,6 +159,20 @@ public final class WellFormedness {
             }
         }
         return out;
+    }
+
+    /** The feature-map entries of {@code x} that repeat a (member, value) pair a unique member may hold once. */
+    private static void featureMapUniqueness(ModelElementId id, ModelElement x, Rules rules, List<String> out) {
+        for (Map.Entry<String, List<FeatureMapEntry>> map : x.allFeatureMaps().entrySet()) {
+            Set<FeatureMapEntry> seen = new HashSet<>();
+            for (FeatureMapEntry entry : map.getValue()) {
+                if (rules.uniqueFeatureMapMembers().contains(entry.feature()) && !seen.add(entry)) {
+                    out.add("feature-map-unique: " + id.value() + "." + map.getKey() + " repeats " + entry.feature()
+                            + ":" + (entry.value().reference() != null ? entry.value().reference().value()
+                                    : String.valueOf(entry.value().datatype())));
+                }
+            }
+        }
     }
 
     /** {@link #check} of every version on the default branch, each line prefixed with the version's sequence. */

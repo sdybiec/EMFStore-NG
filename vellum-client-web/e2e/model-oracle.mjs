@@ -206,9 +206,50 @@ export function singleValued(project, features) {
 }
 
 /**
- * The first structural rule {@code project} breaks, or {@code null}: referential integrity, reference uniqueness and
- * single-valued references. A single container is the engine soak's own rule, because only its model has containment.
+ * No map names one key twice. On the wire a map is a list of `{key, value}` entries, so a repeat is representable here
+ * even though the neutral model, which holds a map as a Java `Map`, cannot hold one; only a codec defect could put it
+ * there, and this is what would see it. Keys compare as canonical values, so a key's own field order does not matter.
  */
-export function wellFormed(project, { singleValuedFeatures = new Set() } = {}) {
-  return referentialIntegrity(project) || referenceUniqueness(project) || singleValued(project, singleValuedFeatures);
+export function mapKeyUniqueness(project) {
+  for (const el of project.elements) {
+    for (const [feature, entries] of Object.entries(el.maps ?? {})) {
+      const seen = new Set();
+      for (const entry of entries ?? []) {
+        const key = JSON.stringify(canonical(entry?.key));
+        if (seen.has(key)) return `${el.id}.${feature} names the key ${key} twice`;
+        seen.add(key);
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * No feature map holds one (member, value) entry twice for a member in {@code members}: the members EMF holds each
+ * value of once — a reference member, or an attribute member declared unique. The wire does not say which members those
+ * are, so each harness names them, as it names its single-valued references.
+ */
+export function featureMapUniqueness(project, members) {
+  for (const el of project.elements) {
+    for (const [feature, entries] of Object.entries(el.featureMaps ?? {})) {
+      const seen = new Set();
+      for (const entry of entries ?? []) {
+        if (!members.has(entry?.feature)) continue;
+        const key = `${entry.feature} ${JSON.stringify(canonical(entry.value))}`;
+        if (seen.has(key)) return `${el.id}.${feature} holds ${key} twice`;
+        seen.add(key);
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The first structural rule {@code project} breaks, or {@code null}: referential integrity, reference uniqueness, map-key
+ * uniqueness, single-valued references and feature-map uniqueness for the unique members named. A single container is
+ * the engine soak's own rule, because only its model has containment.
+ */
+export function wellFormed(project, { singleValuedFeatures = new Set(), uniqueFeatureMapMembers = new Set() } = {}) {
+  return referentialIntegrity(project) || referenceUniqueness(project) || mapKeyUniqueness(project)
+    || singleValued(project, singleValuedFeatures) || featureMapUniqueness(project, uniqueFeatureMapMembers);
 }
