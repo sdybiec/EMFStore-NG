@@ -13,7 +13,8 @@ import {
   type ChangePackageBody,
   type WireLog,
 } from "../src/runtime/workspace-host.js";
-import { FakeBundle } from "./fake-engine.js";
+import { FakeBundle, FakeSession } from "./fake-engine.js";
+import type { WorkspaceSession } from "../src/runtime/engine.js";
 import {
   ConflictError,
   LeaseExpiredError,
@@ -176,6 +177,34 @@ class SerializingLocks implements LockManagerLike {
     });
     this.tail.set(name, run.then(() => undefined, () => undefined));
     return run;
+  }
+}
+
+/** A fake engine whose sessions, like the transpiled one, leave `mergedProject` out of replies once asked to. */
+class LeanSession extends FakeSession {
+  omit = false;
+  omitProjectFromReplies(): void {
+    this.omit = true;
+  }
+  private lean(reply: string): string {
+    if (!this.omit) return reply;
+    const { mergedProject: _dropped, ...rest } = JSON.parse(reply) as Record<string, unknown>;
+    return JSON.stringify(rest);
+  }
+  override applyIncoming(incomingJson: string, policy: string, headVersion: string): string {
+    return this.lean(super.applyIncoming(incomingJson, policy, headVersion));
+  }
+  override resolve(policy: string): string {
+    return this.lean(super.resolve(policy));
+  }
+}
+
+class LeanBundle extends FakeBundle {
+  readonly sessions: LeanSession[] = [];
+  override openSession(baseJson: string, _projectId: string, baseVersion: string): WorkspaceSession {
+    const session = new LeanSession(JSON.parse(baseJson), baseVersion);
+    this.sessions.push(session);
+    return session;
   }
 }
 
@@ -433,34 +462,58 @@ describe("WorkspaceHost — async stores around the session", () => {
     expect(log.readHeader()?.baseVersion).toBe("v1");
   });
 
-  it("update and resolve leave the whole project out unless asked, and read it fresh when asked", async () => {
-    // Encoding the whole merged project was nearly all of an update's cost on a large model (design ledger,
-    // 2026-12-10), and nothing that called update read it; so it is opt-in. The fake engine still puts it in every
-    // reply, as an engine without omitProjectFromReplies would, so this also holds the host to dropping it itself.
-    const { host, endpoint } = makeHost();
-    await host.open({ elements: [] }, "v0");
-    await host.record([{ op: "local" }]);
-    endpoint.head = "v1";
-    endpoint.incoming = [{ op: "remote" }];
-    const plain = await host.update("PreferLocal");
-    expect(plain).toMatchObject({ status: "MERGED", version: "v1" });
-    expect("mergedProject" in plain).toBe(false);
+  // Encoding the whole merged project was nearly all of an update's cost on a large model (design ledger,
+  // 2026-12-10), and nothing that called update read it; so it is opt-in. Run against two engines: one that leaves it
+  // out of its replies when asked, as the transpiled engine does, and one that cannot, whose field the host must drop.
+  // The first is what catches a host that returns the reply's project instead of reading project(): with the field
+  // omitted there is nothing in the reply to return.
+  for (const [engine, bundle] of [
+    ["an engine that omits it", () => new LeanBundle()],
+    ["an engine that cannot", () => new FakeBundle()],
+  ] as const) {
+    it(`update and resolve leave the whole project out unless asked, and read it fresh when asked (${engine})`, async () => {
+      const endpoint = new FakeEndpoint();
+      const engineBundle = bundle();
+      const store = new MemoryWorkspaceStore();
+      const pendingLog = new MemoryPendingLogStore();
+      const host = new WorkspaceHost({ bundle: engineBundle, store, pendingLog, endpoint, projectId: "proj" });
+      await host.open({ elements: [] }, "v0");
+      await host.record([{ op: "local" }]);
+      endpoint.head = "v1";
+      endpoint.incoming = [{ op: "remote" }];
+      const plain = await host.update("PreferLocal");
+      expect(plain).toMatchObject({ status: "MERGED", version: "v1" });
+      expect("mergedProject" in plain).toBe(false);
 
-    endpoint.head = "v2";
-    endpoint.incoming = [{ op: "remote2" }];
-    const asked = await host.update("PreferLocal", { withProject: true });
-    expect(asked).toMatchObject({ status: "MERGED", version: "v2" });
-    expect((asked as { mergedProject?: unknown }).mergedProject).toEqual(host.project());
+      endpoint.head = "v2";
+      endpoint.incoming = [{ op: "remote2" }];
+      const asked = await host.update("PreferLocal", { withProject: true });
+      expect(asked).toMatchObject({ status: "MERGED", version: "v2" });
+      expect((asked as { mergedProject?: unknown }).mergedProject).toEqual(host.project());
 
-    endpoint.head = "v3";
-    endpoint.incoming = [{ op: "remote3" }];
-    expect(await host.update("AbortOnHardConflict")).toMatchObject({ status: "ABORTED" });
-    const resolved = await host.resolve("PreferLocal");
-    expect(resolved).toMatchObject({ status: "MERGED", version: "v3" });
-    expect("mergedProject" in resolved).toBe(false);
-    const again = await host.resolve("PreferLocal", { withProject: true });
-    expect((again as { mergedProject?: unknown }).mergedProject).toEqual(host.project());
-  });
+      endpoint.head = "v3";
+      endpoint.incoming = [{ op: "remote3" }];
+      expect(await host.update("AbortOnHardConflict")).toMatchObject({ status: "ABORTED" });
+      const resolved = await host.resolve("PreferLocal");
+      expect(resolved).toMatchObject({ status: "MERGED", version: "v3" });
+      expect("mergedProject" in resolved).toBe(false);
+      const again = await host.resolve("PreferLocal", { withProject: true });
+      expect((again as { mergedProject?: unknown }).mergedProject).toEqual(host.project());
+      // Reopened from its saved snapshot, the other way a host gets a session: the same, without being asked.
+      const reopened = new WorkspaceHost({ bundle: engineBundle, store, pendingLog, endpoint, projectId: "proj" });
+      await reopened.open();
+      endpoint.head = "v4";
+      endpoint.incoming = [{ op: "remote4" }];
+      const afterReopen = await reopened.update("PreferLocal");
+      expect(afterReopen).toMatchObject({ status: "MERGED", version: "v4" });
+      expect("mergedProject" in afterReopen).toBe(false);
+      if (engineBundle instanceof LeanBundle) {
+        // The saving is the engine not encoding it at all, which the host's shape cannot show: ask the engine.
+        expect(engineBundle.sessions.length).toBe(2);
+        expect(engineBundle.sessions.every((s) => s.omit)).toBe(true);
+      }
+    });
+  }
 
   it("previewUpdate is a dry run: reports the outcome without mutating the workspace", async () => {
     const { host, store, log, endpoint } = makeHost();
