@@ -25,6 +25,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadMergeCoreBundle } from "../../vellum-engine-mergecore/parity/load-bundle.mjs";
 import { assertDeclaredCount } from "../declared-count.mjs";
+import { referentialIntegrity, referenceUniqueness, singleValued } from "../e2e/model-oracle.mjs";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -138,7 +139,7 @@ const isContainmentFeature = (feature) => feature === CONTAINMENT_FEATURE;
  *
  * <p>Four, not one, and the count is the whole point of writing this once. An element can hold an id as a plain
  * reference, as a feature-map entry value, as a keyed-map value, or as a keyed-map **key**. That list is the same
- * one {@link referentialIntegrity} above carries a long comment about, having spent its whole life reading three
+ * one {@link referentialIntegrity} (in `../e2e/model-oracle.mjs`) carries a long comment about, having spent its whole life reading three
  * of the four — and the map-key case is the one it could not see, because a key is a tagged value
  * (`{k:"ref", v:"<id>"}`) where a value is a `MapValue` (`{ref:"<id>"}`). A containment walk has exactly the same
  * four paths and exactly the same way to get it wrong, so the shapes are read here in one place.
@@ -1002,68 +1003,8 @@ function normalizeProject(project) {
 }
 const converged = (a, b) => normalizeProject(a) === normalizeProject(b);
 
-/**
- * Dangling-edge detection over **every** structure that can hold an element id, mirroring the Java
- * `ReferentialIntegrityConstraint`.
- *
- * <p>This checked `references` alone, exactly as its Java counterpart did, and for the same reason: both were
- * written when references were the only edge kind and neither learned about feature maps or keyed maps. The
- * harness's simulated server validates commits with this function, so the simulation was *also* accepting change
- * packages that dangle — the one place a stricter-than-production server would have caught the production defect,
- * had it not shared the blind spot.
- *
- * <p>A keyed map's **key** is an edge too: the model permits element-valued keys. That clause was written at the
- * same time as the others and was **structurally unable to fire** until the generator learned to produce such a
- * key. It read `entry.key.ref`, which is `undefined` for every key there has ever been: a map VALUE is a
- * `MapValue` (`{ref:"<id>"}` or `{dat:…}`), but a map KEY is a tagged VALUE (`{k:"ref", v:"<id>"}`), because
- * `WireCodec` encodes it with `encodeValue`, where an element id is simply the `ref` kind. Two edge kinds, two
- * shapes, one reader — so the check that existed to catch a dangling key could not see one.
- *
- * <p>It was found the way the comment on the delete scrub said it would be: the generator started emitting
- * element-valued keys, and the promise that this would "fail loudly rather than pass silently" was tested. It
- * did not. 19/19 base and 59/59 soak stayed green over 177 and 2,218 committed key edges respectively, **two of
- * them dangling** — accepted by the simulated server, which validates with this very function. Reading the shape
- * correctly turns those two into named failures.
- *
- * <p>The reason it survived is worth keeping, because it is the general case: with the delete scrub in place
- * nothing dangles, so a blind clause and a correct one behave identically. Reverting this fix while keeping the
- * scrub is green — **a wrong check is observable only where the defect it looks for actually occurs**, and a
- * codebase that never produces that defect preserves the wrong check indefinitely.
- */
-function referentialIntegrity(project) {
-  const present = new Set(project.elements.map((e) => e.id));
-  const absent = (id) => id !== undefined && id !== null && !present.has(id);
-  for (const el of project.elements) {
-    for (const targets of Object.values(el.references ?? {})) {
-      for (const t of targets) if (absent(t)) return `${el.id} references absent ${t}`;
-    }
-    for (const [feature, entries] of Object.entries(el.featureMaps ?? {})) {
-      for (const entry of entries ?? []) {
-        if (absent(entry?.value?.ref)) return `${el.id}.${feature} feature-map entry references absent ${entry.value.ref}`;
-      }
-    }
-    for (const [feature, entries] of Object.entries(el.maps ?? {})) {
-      for (const entry of entries ?? []) {
-        if (absent(entry?.value?.ref)) return `${el.id}.${feature} map value references absent ${entry.value.ref}`;
-        // A map KEY and a map VALUE are shaped differently on the wire, and reading them the same way is how this
-        // clause spent its whole life unable to fire. A value is a `MapValue` — `{ref:"<id>"}` or `{dat:…}`. A key
-        // is a tagged VALUE — `{k:"ref", v:"<id>"}` — because `WireCodec` encodes it with `encodeValue`, where an
-        // element id is just the `ref` kind. The original clause read `entry.key.ref`, which is `undefined` for
-        // every key there has ever been, so it was a dangling-edge check that could not detect a dangling edge.
-        if (entry?.key?.k === "ref" && absent(entry.key.v)) return `${el.id}.${feature} map key references absent ${entry.key.v}`;
-      }
-    }
-  }
-  return null;
-}
-function referenceUniqueness(project) {
-  for (const el of project.elements) {
-    for (const [feature, targets] of Object.entries(el.references ?? {})) {
-      if (new Set(targets).size !== targets.length) return `${el.id}.${feature} names a target twice`;
-    }
-  }
-  return null;
-}
+// `referentialIntegrity` and `referenceUniqueness` live in `../e2e/model-oracle.mjs` since 2026-12-09, shared with the
+// browser-storage soak so the four edge shapes have one reader.
 
 /**
  * Containment invariant (spec §8.5), mirroring `SingleContainerConstraint`: an element is contained **at most
@@ -1189,15 +1130,6 @@ function serialReplay(bundle, genesisJson, allOpsJson, head) {
 /** The references the generator writes as single-valued: one target at most, as Ecore's upper bound of 1 says. */
 const SINGLE_VALUED = new Set(["link"]);
 
-/** No single-valued reference holds more than one target — the rule the Java `WellFormedness` check calls single-valued. */
-function singleValued(project) {
-  for (const el of project.elements) {
-    for (const [feature, targets] of Object.entries(el.references ?? {})) {
-      if (SINGLE_VALUED.has(feature) && targets.length > 1) return `${el.id}.${feature} holds ${targets.length} targets`;
-    }
-  }
-  return null;
-}
 
 /**
  * (9) Well formed at **every** accepted version, not only at the head: referential integrity, reference uniqueness, a
@@ -1215,7 +1147,7 @@ function wellFormedAtEveryVersion(bundle, genesisJson, server) {
     state = bundle.applyOps(state, JSON.stringify(server.getChanges(history[i - 1].id, history[i].id)));
     const project = JSON.parse(state);
     const problem = referentialIntegrity(project) || referenceUniqueness(project) || singleContainer(project)
-      || singleValued(project);
+      || singleValued(project, SINGLE_VALUED);
     if (problem) return `${history[i].id}: ${problem}`;
   }
   return null;

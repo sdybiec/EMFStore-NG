@@ -124,3 +124,91 @@ export const DRIVEN_FAMILIES = [
   "attribute", "composite", "createDelete", "featureMap", "map",
   "moveAttr", "moveFeatureMap", "moveRef", "multiAttr", "multiRef", "singleRef",
 ];
+
+// ---- well-formedness: the structural rules every accepted version must keep -------------------------------------------
+// Moved here from `torture/engine-soak.mjs` on 2026-12-09, verbatim, so the engine soak and the browser-storage soak read
+// the four edge shapes with one reader: two readers of one wire shape is how the map-key clause below spent its whole life
+// unable to fire. The Java side's counterpart is `it.integrity.WellFormedness`.
+
+/**
+ * Dangling-edge detection over **every** structure that can hold an element id, mirroring the Java
+ * `ReferentialIntegrityConstraint`.
+ *
+ * <p>This checked `references` alone, exactly as its Java counterpart did, and for the same reason: both were
+ * written when references were the only edge kind and neither learned about feature maps or keyed maps. The
+ * harness's simulated server validates commits with this function, so the simulation was *also* accepting change
+ * packages that dangle — the one place a stricter-than-production server would have caught the production defect,
+ * had it not shared the blind spot.
+ *
+ * <p>A keyed map's **key** is an edge too: the model permits element-valued keys. That clause was written at the
+ * same time as the others and was **structurally unable to fire** until the generator learned to produce such a
+ * key. It read `entry.key.ref`, which is `undefined` for every key there has ever been: a map VALUE is a
+ * `MapValue` (`{ref:"<id>"}` or `{dat:…}`), but a map KEY is a tagged VALUE (`{k:"ref", v:"<id>"}`), because
+ * `WireCodec` encodes it with `encodeValue`, where an element id is simply the `ref` kind. Two edge kinds, two
+ * shapes, one reader — so the check that existed to catch a dangling key could not see one.
+ *
+ * <p>It was found the way the comment on the delete scrub said it would be: the generator started emitting
+ * element-valued keys, and the promise that this would "fail loudly rather than pass silently" was tested. It
+ * did not. 19/19 base and 59/59 soak stayed green over 177 and 2,218 committed key edges respectively, **two of
+ * them dangling** — accepted by the simulated server, which validates with this very function. Reading the shape
+ * correctly turns those two into named failures.
+ *
+ * <p>The reason it survived is worth keeping, because it is the general case: with the delete scrub in place
+ * nothing dangles, so a blind clause and a correct one behave identically. Reverting this fix while keeping the
+ * scrub is green — **a wrong check is observable only where the defect it looks for actually occurs**, and a
+ * codebase that never produces that defect preserves the wrong check indefinitely.
+ */
+export function referentialIntegrity(project) {
+  const present = new Set(project.elements.map((e) => e.id));
+  const absent = (id) => id !== undefined && id !== null && !present.has(id);
+  for (const el of project.elements) {
+    for (const targets of Object.values(el.references ?? {})) {
+      for (const t of targets) if (absent(t)) return `${el.id} references absent ${t}`;
+    }
+    for (const [feature, entries] of Object.entries(el.featureMaps ?? {})) {
+      for (const entry of entries ?? []) {
+        if (absent(entry?.value?.ref)) return `${el.id}.${feature} feature-map entry references absent ${entry.value.ref}`;
+      }
+    }
+    for (const [feature, entries] of Object.entries(el.maps ?? {})) {
+      for (const entry of entries ?? []) {
+        if (absent(entry?.value?.ref)) return `${el.id}.${feature} map value references absent ${entry.value.ref}`;
+        // A map KEY and a map VALUE are shaped differently on the wire, and reading them the same way is how this
+        // clause spent its whole life unable to fire. A value is a `MapValue` — `{ref:"<id>"}` or `{dat:…}`. A key
+        // is a tagged VALUE — `{k:"ref", v:"<id>"}` — because `WireCodec` encodes it with `encodeValue`, where an
+        // element id is just the `ref` kind. The original clause read `entry.key.ref`, which is `undefined` for
+        // every key there has ever been, so it was a dangling-edge check that could not detect a dangling edge.
+        if (entry?.key?.k === "ref" && absent(entry.key.v)) return `${el.id}.${feature} map key references absent ${entry.key.v}`;
+      }
+    }
+  }
+  return null;
+}
+
+/** Reference uniqueness: no reference list names one target twice. */
+export function referenceUniqueness(project) {
+  for (const el of project.elements) {
+    for (const [feature, targets] of Object.entries(el.references ?? {})) {
+      if (new Set(targets).size !== targets.length) return `${el.id}.${feature} names a target twice`;
+    }
+  }
+  return null;
+}
+
+/** No reference in {@code features} — the single-valued ones — holds more than one target. */
+export function singleValued(project, features) {
+  for (const el of project.elements) {
+    for (const [feature, targets] of Object.entries(el.references ?? {})) {
+      if (features.has(feature) && targets.length > 1) return `${el.id}.${feature} holds ${targets.length} targets`;
+    }
+  }
+  return null;
+}
+
+/**
+ * The first structural rule {@code project} breaks, or {@code null}: referential integrity, reference uniqueness and
+ * single-valued references. A single container is the engine soak's own rule, because only its model has containment.
+ */
+export function wellFormed(project, { singleValuedFeatures = new Set() } = {}) {
+  return referentialIntegrity(project) || referenceUniqueness(project) || singleValued(project, singleValuedFeatures);
+}

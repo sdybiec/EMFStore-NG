@@ -36,7 +36,7 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runHarness } from "./harness.mjs";
-import { DRIVEN_FAMILIES, divergences, familiesIn, normalise as normFull } from "./model-oracle.mjs";
+import { DRIVEN_FAMILIES, divergences, familiesIn, normalise as normFull, wellFormed } from "./model-oracle.mjs";
 import { assertDeclaredCount } from "../declared-count.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -451,8 +451,18 @@ const result = await runHarness({
         heads.push(await wbs[i]("baseVersion", `s${i}`));
       }
       const serverHead = await (await fetch(origin + `/projects/${PS}/head?branch=trunk`, { headers: { "X-Session-Id": sids[0] } })).json();
+      // Every accepted version, as the server materializes it, for the well-formedness clause below: an oracle that
+      // reads only the converged head cannot see a version that was broken and repaired later (design ledger,
+      // 2026-12-09, where the Java check of every version found what every end-state oracle had passed).
+      const auth = { headers: { "X-Session-Id": sids[0] } };
+      const history = (await (await fetch(origin + `/projects/${PS}/history?branch=trunk`, auth)).json()).versions ?? [];
+      const versions = [];
+      for (const v of history) {
+        const at = await (await fetch(origin + `/projects/${PS}/checkoutVersion?version=${encodeURIComponent(v.id)}`, auth)).json();
+        versions.push({ id: v.id, project: at.project });
+      }
       for (const c of ctxs) await c.close();
-      S = { users, rounds, feats, expected: prev, pendingFamilies, projects, heads, serverHead };
+      S = { users, rounds, feats, expected: prev, pendingFamilies, projects, heads, serverHead, versions };
     }
 
     return {
@@ -640,6 +650,11 @@ if (S) {
     && JSON.stringify(listOf(head, "multiAttributes", `ctags${i}`).map((x) => x?.v ?? x))
       === JSON.stringify(Array.from({ length: R }, (_, r) => `c${i}-r${r + 1}`)));
 
+  // Referential integrity, unique references and the users' single references (`ref0`…), at every accepted version.
+  const singleValuedFeatures = new Set(Array.from({ length: S.users }, (_, i) => `ref${i}`));
+  const firstIllFormed = S.versions
+    .map((v) => { const problem = wellFormed(v.project, { singleValuedFeatures }); return problem && `${v.id}: ${problem}`; })
+    .find((p) => p) ?? null;
   checks.push(
     [`SOAK: all ${S.users} users drained to the server head (${S.rounds} rounds)`, allAtHead],
     ["SOAK: converged head carries every user's latest value", headCarriesAll],
@@ -657,6 +672,8 @@ if (S) {
       elementKeyedMapAccumulated],
     [`SOAK: the three move families reversed all ${R} of each user's per-round seeded pairs`, movesSettled],
     [`SOAK: composite landed BOTH sub-operations every round (attribute + ${R} accumulated tags)`, compositesLanded],
+    [`SOAK: every one of the ${S.versions.length} accepted versions is well formed${firstIllFormed ? ` — ${firstIllFormed}` : ""}`,
+      S.versions.length > S.rounds && !firstIllFormed],
   );
 }
 
@@ -686,7 +703,7 @@ for (const [name, ok] of checks) {
  * *and* lowers the floor to 42, so the run passes. A guard that reads the same flag the defect corrupts cannot see that
  * defect. Read the request, and compare it against what actually ran.
  */
-const MINIMUM = process.argv.includes("--soak") ? 55 : 42;
+const MINIMUM = process.argv.includes("--soak") ? 56 : 42;
 if (checks.length < MINIMUM) {
   console.log(`\nFAILED: only ${checks.length} checks ran, expected at least ${MINIMUM}`
     + (SOAK ? " for a --soak run (the 13 SOAK clauses may not have been added)" : ""));

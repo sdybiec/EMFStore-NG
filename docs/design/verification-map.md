@@ -332,7 +332,7 @@ than of somebody's memory of one.
 | engine-soak (base) | `torture/engine-soak.mjs` | 29 scenarios | **23 s** |
 | engine-soak (--soak) | `torture/engine-soak.mjs --soak` | 79 scenarios | **100 s** |
 | browser-storage (base) | `e2e/run-browser-storage.mjs` | 42 checks | — |
-| browser-storage (--soak) | `e2e/run-browser-storage.mjs --soak` | 55 checks | **8 s** |
+| browser-storage (--soak) | `e2e/run-browser-storage.mjs --soak` | 56 checks | **8 s** |
 | multi-process (base) | `e2e/run-multi-process.mjs` | 22 checks, 2 Chromium processes | — |
 | multi-process (--soak) | `e2e/run-multi-process.mjs --soak` | 22 checks, 3 Chromium processes | **6 s** |
 | Endpoint contract | `e2e/run-endpoint-contract.mjs` | 33 checks | **15 s** |
