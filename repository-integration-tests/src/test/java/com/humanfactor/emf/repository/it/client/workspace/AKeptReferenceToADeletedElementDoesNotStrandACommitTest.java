@@ -186,6 +186,8 @@ class AKeptReferenceToADeletedElementDoesNotStrandACommitTest {
     @ParameterizedTest(name = "{0}")
     @EnumSource(value = Edge.class, names = {"LIST_ENTRY", "SINGLE_REFERENCE", "MAP_VALUE"})
     void whenTheSameBatchDeletesTheEdgesOwner(Edge edge) {
+        // RETRY-POLICY: not a retry loop. It runs the scenario once per model kind, each on its own server, and the
+        // one refused commit inside it is the stale refusal the scenario asserts, answered by a single update.
         for (Model model : Model.values()) {
             RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
             service.share(PROJECT, seed(), LOG);
