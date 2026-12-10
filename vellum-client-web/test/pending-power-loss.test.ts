@@ -220,6 +220,14 @@ class OneIncomingChange implements SyncEndpoint {
   }
 }
 
+/** Each fetch finds the server one version further on: two updates in a row both merge, and both journal. */
+class MovingHead extends OneIncomingChange {
+  private heads = ["v1", "v3"];
+  override async headOf(): Promise<string> {
+    return this.heads.length > 1 ? this.heads.shift()! : this.heads[0]!;
+  }
+}
+
 interface Observed {
   baseVersion: string;
   baseProject: string;
@@ -246,8 +254,8 @@ function observe(host: WorkspaceHost): Observed {
 }
 
 /** A workspace at v0 with three offline edits, which nothing but this disk holds. */
-async function workspaceWithOfflineEdits(disk: Disk): Promise<WorkspaceHost> {
-  const host = await hostOn(disk);
+async function workspaceWithOfflineEdits(disk: Disk, endpoint?: SyncEndpoint): Promise<WorkspaceHost> {
+  const host = await hostOn(disk, endpoint);
   await host.open({ elements: ["base"] }, "v0");
   await host.record([{ op: "edit", n: 1 }]);
   await host.record([{ op: "edit", n: 2 }]);
@@ -260,9 +268,14 @@ async function workspaceWithOfflineEdits(disk: Disk): Promise<WorkspaceHost> {
  * and asserting the reopened workspace is the state before or the state after — and that some crash points land on
  * each, so the sweep is not vacuous.
  */
-async function everyCrashPoint(operation: (host: WorkspaceHost) => Promise<unknown>): Promise<void> {
+async function everyCrashPoint(
+  operation: (host: WorkspaceHost) => Promise<unknown>,
+  endpoint: () => SyncEndpoint | undefined = () => undefined,
+  prepare: (host: WorkspaceHost) => Promise<unknown> = async () => {},
+): Promise<void> {
   const clean = new Disk();
-  const cleanHost = await workspaceWithOfflineEdits(clean);
+  const cleanHost = await workspaceWithOfflineEdits(clean, endpoint());
+  await prepare(cleanHost);
   const before = observe(cleanHost);
   clean.armAt(Infinity);
   await operation(cleanHost);
@@ -275,7 +288,8 @@ async function everyCrashPoint(operation: (host: WorkspaceHost) => Promise<unkno
   for (const survival of SURVIVALS) {
     for (let k = 0; k <= length; k++) {
       const disk = new Disk();
-      const host = await workspaceWithOfflineEdits(disk);
+      const host = await workspaceWithOfflineEdits(disk, endpoint());
+      await prepare(host);
       disk.armAt(k);
       try {
         await operation(host);
@@ -319,6 +333,49 @@ describe("a power loss during a reshape of the browser's pending log", () => {
 
   it("leaves a commit either not started or finished", async () => {
     await everyCrashPoint((host) => host.commitWithRebase("m"));
+  });
+});
+
+describe("a power loss in the base snapshot's journal", () => {
+  it("leaves a second journalled sync either not started or finished", async () => {
+    // The first update leaves an entry; this one appends the second, so a crash lands between a written entry and
+    // the log's replace with another entry already beside the checkpoint.
+    await everyCrashPoint(
+      (host) => host.update("PreferLocal"),
+      () => new MovingHead(),
+      (host) => host.update("PreferLocal"), // the first entry, already beside the checkpoint
+    );
+  });
+
+  it("leaves a fold on reopen either undone or done, at every write it makes", async () => {
+    // A workspace whose journal is long beside its checkpoint, so the next open folds it: one checkpoint write, then
+    // the entries deleted. Every crash point inside that open must reopen onto the same state.
+    const prepared = async () => {
+      const disk = new Disk();
+      const host = await workspaceWithOfflineEdits(disk);
+      await host.update("PreferLocal");
+      return { disk, expected: observe(host) };
+    };
+    const clean = await prepared();
+    clean.disk.armAt(Infinity);
+    await (await hostOn(clean.disk)).open();
+    const writes = clean.disk.calls;
+    expect(writes).toBeGreaterThanOrEqual(2); // the checkpoint and at least one entry's deletion: a real fold
+    for (const survival of SURVIVALS) {
+      for (let k = 0; k <= writes; k++) {
+        const { disk, expected } = await prepared();
+        disk.armAt(k);
+        try {
+          await (await hostOn(disk)).open();
+        } catch (error) {
+          if (!(error instanceof PowerLoss)) throw error;
+        }
+        disk.disarm();
+        const reopened = await hostOn(disk.survivor(survival));
+        await reopened.open();
+        expect(observe(reopened), `crash at write ${k} of ${writes} in the fold, ${survival} survived`).toEqual(expected);
+      }
+    }
   });
 });
 

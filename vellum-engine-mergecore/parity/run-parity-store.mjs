@@ -161,6 +161,29 @@ for (const fx of fixtures) {
   console.log(`${ok ? "PASS" : "FAIL"}  ${fx.name}${ok ? "" : "  (" + mismatches.join(", ") + ")"}`);
 }
 
+// An app writes its own operations, and can get an old value wrong: here a put says the key was empty when the base
+// holds "seed" for it. The engine derives its base by undoing pending edits, so before record-time correction it lost
+// "seed", disagreed with the server's base, and a reopen — which rebuilds the base from the server's operations —
+// came back different from the live session (design ledger, 2026-12-10). Recorded as the model holds it, it cannot.
+{
+  const lib = (entries) => ({ id: "lib", type: "Library", attributes: {}, references: {}, maps: { byElement: entries }, featureMaps: {}, multiAttributes: {} });
+  const plain = (id, type) => ({ id, type, attributes: {}, references: {}, maps: {}, featureMaps: {}, multiAttributes: {} });
+  const put = (key, oldValue, value) => ({ op: "map", element: "lib", feature: "byElement", key: { k: "ref", v: key }, oldValue, newValue: { dat: { k: "s", v: value } } });
+  const base = { elements: [lib([{ key: { k: "ref", v: "b1" }, value: { dat: { k: "s", v: "seed" } } }]), plain("b1", "Book"), plain("author", "Author")] };
+  const store = memWorkspaceStore();
+  const log = memPendingLog();
+  const endpoint = { headOf: async () => "v1", getChanges: async () => [put("author", null, "incoming")] };
+  const host = workspaceHost({ bundle, store, pendingLog: log, endpoint, projectId: "app-written" });
+  await host.open(base, "v0");
+  await host.record([put("b1", null, "local")]); // wrong: b1 held "seed"
+  const out = await host.update("PreferLocal");
+  const reopened = workspaceHost({ bundle, store, pendingLog: log, endpoint, projectId: "app-written" });
+  await reopened.open();
+  const ok = out.status === "MERGED" && jsonEqual(reopened.project(), host.project());
+  if (!ok) failures++;
+  console.log(`${ok ? "PASS" : "FAIL"}  an app-written edit with a wrong old value${ok ? "" : "  (reopen≠working)"}`);
+}
+
 if (failures === 0) {
   console.log(
     `\nstore-loop parity gate: ${fixtures.length}/${fixtures.length} fixtures ran the open → record → update loop over ` +

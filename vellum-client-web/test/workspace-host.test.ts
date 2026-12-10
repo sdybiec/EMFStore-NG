@@ -14,6 +14,7 @@ import {
   type WireLog,
 } from "../src/runtime/workspace-host.js";
 import { FakeBundle, FakeSession } from "./fake-engine.js";
+import { SnapshotJournalError, entrySlot } from "../src/workspace/snapshot-journal.js";
 import type { WorkspaceSession } from "../src/runtime/engine.js";
 import {
   ConflictError,
@@ -1129,5 +1130,135 @@ describe("WorkspaceHost — drift detection against the server (option C, browse
 
     endpoint.serverDigest = beforeEdits;
     expect((await host.verifyAgainstServer()).status).toBe("agreed");
+  });
+});
+
+/** A fake engine that cannot replay a journal, as an engine built before `advanceBase` cannot. */
+class NoReplayBundle extends FakeBundle {
+  override openSession(baseJson: string, projectId: string, baseVersion: string): WorkspaceSession {
+    const session = super.openSession(baseJson, projectId, baseVersion) as FakeSession & { advanceBase?: unknown };
+    Object.defineProperty(session, "advanceBase", { value: undefined });
+    return session;
+  }
+}
+
+describe("the base snapshot journal", () => {
+  const slot = (store: MemoryWorkspaceStore) => store.projectSlot("proj");
+  async function entries(store: MemoryWorkspaceStore): Promise<unknown[]> {
+    const out: unknown[] = [];
+    for (let n = 1; ; n++) {
+      const bytes = await store.readSnapshot(entrySlot(slot(store), n));
+      if (bytes === null) return out;
+      out.push(JSON.parse(decoder.decode(bytes)));
+    }
+  }
+  const reopen = async (store: MemoryWorkspaceStore, log: MemoryPendingLogStore, endpoint: FakeEndpoint, bundle = new FakeBundle()) => {
+    const host = new WorkspaceHost({ bundle, store, pendingLog: log, endpoint, projectId: "proj" });
+    await host.open();
+    return host;
+  };
+  // A checkpoint large enough that a handful of entries stays under a quarter of it, so a reopen does not fold.
+  const largeBase = { elements: Array.from({ length: 400 }, (_, i) => `element-${i}`) };
+
+  it("rebuilds the base after updates, a commit, a revert and a resolve, journalling each move and nothing else", async () => {
+    const { host, store, log, endpoint } = makeHost();
+    await host.open(largeBase, "v0");
+    await host.record([{ op: "a" }]);
+    endpoint.head = "h1";
+    endpoint.incoming = [{ op: "r1" }];
+    await host.update("PreferLocal");
+    await host.commit("one");
+    await host.record([{ op: "b" }]);
+    await host.revert(); // the base does not move: no entry
+    await host.record([{ op: "c" }]);
+    endpoint.head = "h2";
+    endpoint.incoming = [{ op: "r2" }];
+    expect(await host.update("AbortOnHardConflict")).toMatchObject({ status: "ABORTED" });
+    await host.resolve("PreferLocal");
+    await host.record([{ op: "d" }]);
+
+    expect((await entries(store)).map((e) => (e as { from: string; to: string }).from + "→" + (e as { to: string }).to))
+      .toEqual(["v0→h1", "h1→v2", "v2→h2"]);
+    const reopened = await reopen(store, log, endpoint);
+    expect(reopened.baseVersion()).toBe(host.baseVersion());
+    expect(reopened.project()).toEqual(host.project());
+    expect(reopened.pending()).toEqual(host.pending());
+    expect(await entries(store)).toHaveLength(3); // small beside the checkpoint: not folded
+
+    // …and the reopened host keeps journalling from where the durable state left off.
+    endpoint.head = "h3";
+    endpoint.incoming = [{ op: "r3" }];
+    await reopened.update("PreferLocal");
+    expect(await entries(store)).toHaveLength(4);
+    expect((await reopen(store, log, endpoint)).project()).toEqual(reopened.project());
+  });
+
+  it("folds a long journal into a labelled checkpoint on reopen, and reopens the same after it", async () => {
+    const { host, store, log, endpoint } = makeHost();
+    await host.open({ elements: [] }, "v0"); // a tiny checkpoint: one entry is already more than a quarter of it
+    endpoint.head = "h1";
+    endpoint.incoming = [{ op: "r1" }];
+    await host.update("PreferLocal");
+    expect(await entries(store)).toHaveLength(1);
+    const folded = await reopen(store, log, endpoint);
+    expect(await entries(store)).toEqual([]);
+    expect(decoder.decode((await store.readSnapshot(slot(store)))!).startsWith('{"journalCheckpoint":"h1"')).toBe(true);
+    expect(folded.project()).toEqual(host.project());
+    expect((await reopen(store, log, endpoint)).project()).toEqual(host.project());
+  });
+
+  it("deletes an entry for a sync that never reached its commit point", async () => {
+    const { host, store, log, endpoint } = makeHost();
+    await host.open(largeBase, "v0");
+    const before = host.project();
+    // What a crash between the entry and the log's replace leaves: an entry the log does not name.
+    await store.writeSnapshot(entrySlot(slot(store), 1), new TextEncoder().encode(JSON.stringify({ from: "v0", to: "h9", ops: [] })));
+    const reopened = await reopen(store, log, endpoint);
+    expect(reopened.baseVersion()).toBe("v0");
+    expect(reopened.project()).toEqual(before);
+    expect(await entries(store)).toEqual([]);
+  });
+
+  it("refuses to open on a journal that cannot reach the version the log names", async () => {
+    const { host, store, log, endpoint } = makeHost();
+    await host.open(largeBase, "v0");
+    endpoint.head = "h1";
+    endpoint.incoming = [{ op: "r1" }];
+    await host.update("PreferLocal");
+    endpoint.head = "h2";
+    await host.update("PreferLocal");
+    await store.deleteProject(entrySlot(slot(store), 2));
+    await expect(reopen(store, log, endpoint)).rejects.toThrow(SnapshotJournalError);
+  });
+
+  it("saves the whole base, as before, with an engine that cannot replay a journal", async () => {
+    const store = new MemoryWorkspaceStore();
+    const log = new MemoryPendingLogStore();
+    const endpoint = new FakeEndpoint();
+    const host = new WorkspaceHost({ bundle: new NoReplayBundle(), store, pendingLog: log, endpoint, projectId: "proj" });
+    await host.open(largeBase, "v0");
+    endpoint.head = "h1";
+    endpoint.incoming = [{ op: "r1" }];
+    await host.update("PreferLocal");
+    expect(await entries(store)).toEqual([]);
+    expect(decoder.decode((await store.readSnapshot(slot(store)))!).startsWith('{"journalCheckpoint":"h1"')).toBe(true);
+    expect((await reopen(store, log, endpoint, new NoReplayBundle())).project()).toEqual(host.project());
+  });
+
+  it("opens a workspace saved before the journal: a bare snapshot, and one a crash left staged", async () => {
+    const store = new MemoryWorkspaceStore();
+    const log = new MemoryPendingLogStore();
+    const endpoint = new FakeEndpoint();
+    // The layout a 1.0.0 host left mid-flush: the old base in the slot, the new one staged, the log naming the new.
+    await store.writeSnapshot(slot(store), new TextEncoder().encode(JSON.stringify({ elements: ["old"] })));
+    await store.writeSnapshot(`${slot(store)}#staged`, new TextEncoder().encode(JSON.stringify({ version: "v1", project: JSON.stringify({ elements: ["new"] }) })));
+    log.replace([new TextEncoder().encode(JSON.stringify({ op: "kept" }))], { projectId: "proj", baseVersion: "v1", commitToken: null });
+    const opened = await reopen(store, log, endpoint);
+    expect(opened.baseVersion()).toBe("v1");
+    expect(opened.project()).toEqual({ base: { elements: ["new"] }, pending: [{ op: "kept" }] });
+    // And with nothing staged: the bare slot is the base the log names.
+    await store.deleteProject(`${slot(store)}#staged`);
+    await store.writeSnapshot(slot(store), new TextEncoder().encode(JSON.stringify({ elements: ["bare"] })));
+    expect((await reopen(store, log, endpoint)).project()).toEqual({ base: { elements: ["bare"] }, pending: [{ op: "kept" }] });
   });
 });
