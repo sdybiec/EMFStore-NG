@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 109 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 106 design notes that leaves, **all 106 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
+what is still owed · **Coverage:** `docs/design/` holds 110 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 107 design notes that leaves, **all 107 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
 OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
@@ -46012,3 +46012,46 @@ What this cannot say: no check notices a `-Dtest` list that selects less than it
 surefire report against the list, after the sweep.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 119 ledger entries ago.
+
+## 2026-12-10 — A design note on how far the server should understand the metamodel
+
+`server-metamodel-understanding.md`, written as a proposal; nothing in it is built. It follows the question of whether
+the desktop client should fetch the server's schema, and asks the server-side half: what the server should do with
+the metamodels it is given, beyond what it does now.
+
+### What the note rests on, and one correction made while writing it
+
+**What the server does today was read from the code, not recalled.** `RepositoryService.uploadMetamodel` stores bytes
+and drops cached validators; `EcoreConformance` rebuilds a validator from them lazily, per metamodel id (ADR 0019 slice
+2); the validator runs on the neutral `ConformanceSchema`, the same code the browser runs (slice 6); the posture is per
+project and accepts by default; and content carries a metamodel version (ADR 0014).
+
+**The correction.** In conversation before the note was written I said the server upgrades models on checkout and
+cited `CambiumUpgradeOnCheckoutOverHttpTest` for it. The test says otherwise: the upgrade is
+`WorkspaceActions.upgradeOnCheckout`, in the workbench. The note says the upgrade runs on the client and nothing else
+migrates, which is what makes server-side migration one of its options rather than a description of the present.
+
+**Two claims were softened before committing**, because nothing read during the writing backed them: that
+`KeyedUniquenessConstraint` belongs to the reserved settings model (it is in `repository-core`'s integrity package,
+and that is all the note now says), and that Cambium's translations are data-driven (dropped).
+
+### What it proposes
+
+Six options in increasing depth: a richer projection; a small declarative rule vocabulary; OCL from the Ecore; a live
+EMF model on the server; a server that merges; and metamodel evolution on the server. It recommends keeping EMF at the
+edges and the commit path on the projection, avoiding OCL and a live EMF model on the commit path, and doing
+evolution first — version the schema, record the version on every change package, judge a commit under the version
+it was made under, check uploads for compatibility — which is `metamodel-aware-merging.md`'s decision 4 made
+concrete.
+
+### What it cannot say
+
+No option was prototyped or measured. The cost claims for OCL and a live EMF model are reasoned from the neutral
+model's measured copy cost (about a second for 628,146 elements), not from any EMF-on-server run. Whether a refusal
+under an older schema version is common enough to matter is unknown, because nothing records the version yet.
+
+The note is indexed under conflict detection and merge with the status **not built**, has a card in the rendered
+index twin (its lock re-pointed to the README's new hash), and moves the ledger header's counts to 110 files and
+107 design notes.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 120 ledger entries ago.

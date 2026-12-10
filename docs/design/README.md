@@ -307,6 +307,14 @@ same six-point structural contract (identity, type, features, containment, order
   uniqueness, order and feature-map groups, per type) handed to the merge and to commit validation, and a merge that
   runs on a copy-on-write neutral overlay whose validated result is applied to the live model as a diff. Proposes an
   order, the evidence each step needs, and four decisions it cannot make for itself.
+- **[server-metamodel-understanding.md](server-metamodel-understanding.md)** — *How far the server should understand
+  the metamodel.* (**not built**) **A proposal, nothing built.** States what the server does with metamodels today —
+  stores them as bytes, parses them only to project a neutral `ConformanceSchema` it validates against, and stamps
+  content with a metamodel version the workbench upgrades from on checkout — and weighs six ways to go further: a
+  richer projection, declarative constraints, OCL, a live EMF model on the server, a server that merges, and metamodel
+  evolution on the server. Recommends keeping EMF at the edges and the commit path on the projection, and doing
+  evolution first: version the schema, record the version on every change package, and check uploads for
+  compatibility.
 - **[join-merge-policy-seam.md](join-merge-policy-seam.md)** — *The `JoinMergePolicy` seam
   (CvRDT-on-selected-features).* (**partly built**) An opt-in, per-feature convergent-merge policy that resolves selected features by a
   join (CvRDT semilattice) instead of flagging a conflict — the auto-resolution complement to the detection engines
