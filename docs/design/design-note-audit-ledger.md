@@ -45991,3 +45991,24 @@ what stands behind it. The browser engine carries the transpiled overlay classes
 added, so `--list` reads 60. Nothing ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 118 ledger entries ago.
+
+## 2026-12-10 — The step-2 sweep: one red, and a green that ran half its list
+
+The sweep on `ccaa775a` ran 60 checks and failed one, so `main` stayed at `0b5ef110`. **The red was a hand-maintained
+count**: `vellum-client-web/test/ci-tiers.test.ts` pins the number of `-Ptycho` tiers, at 4, and the workbench's
+overlay run made it 5. Its own comment says the count only guards the filter against matching nothing; it moved with
+the comment.
+
+**The green that mattered more was the other new run.** `supply-chain`'s overlay step passed with **47 tests in 13
+classes**, where the list it names selects **106 in 22**. The `-Dtest` value was single-quoted in the workflow, and
+the local runner hands a step's words to Maven without a shell, so the quotes reached Surefire: the first pattern was
+`'*Torture*Test` and the last class name ended in a quote, and both matched nothing. Every ungated stress test and the
+kept-reference test were silently not run, under a passing check whose name says they were. The Postgres step beside it
+passes its list unquoted, which is the fix; a `*` there cannot glob in Actions' bash, since no file begins
+`-Dtest=`. Run by hand afterwards with the runner's exact words: 106 tests, 18 skipped behind the torture gate, all
+passing.
+
+What this cannot say: no check notices a `-Dtest` list that selects less than it names. The 47 was found by reading the
+surefire report against the list, after the sweep.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 119 ledger entries ago.

@@ -64,7 +64,7 @@ jobs:
       # run without the torture gate, and the convergence tests -- run again with it on. Reuses the compiled output.
       - name: Merges on the overlay (-Dvellum.mergeOverlay=true)
         if: ${{ !cancelled() }}
-        run: mvn -B -e -ntp -pl repository-integration-tests -am test -Dvellum.mergeOverlay=true -Dsurefire.failIfNoSpecifiedTests=false -Dtest='*Torture*Test,*ConvergenceTest,ALiveJournaledReplicaReopensAsItWasTest,TheReferrerIndexStaysCurrentTest,ThePairClosureRejectsWholeEditsTest,MergesKeepALiveReplicasOrderTest,ACutItemLeavesNoDanglingReferenceAtHeadTest,TheRecorderHandlesOppositeReferencesTest,TwoMovesThatNestEachOtherDoNotHangALiveClientTest,AKeptReferenceToADeletedElementDoesNotStrandACommitTest'
+        run: mvn -B -e -ntp -pl repository-integration-tests -am test -Dvellum.mergeOverlay=true -Dsurefire.failIfNoSpecifiedTests=false -Dtest=*Torture*Test,*ConvergenceTest,ALiveJournaledReplicaReopensAsItWasTest,TheReferrerIndexStaysCurrentTest,ThePairClosureRejectsWholeEditsTest,MergesKeepALiveReplicasOrderTest,ACutItemLeavesNoDanglingReferenceAtHeadTest,TheRecorderHandlesOppositeReferencesTest,TwoMovesThatNestEachOtherDoNotHangALiveClientTest,AKeptReferenceToADeletedElementDoesNotStrandACommitTest
 
       # --- SBOM per build (CycloneDX, via the CI-only Maven profile) ---
       - name: Generate SBOM
