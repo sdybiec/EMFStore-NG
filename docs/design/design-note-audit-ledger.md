@@ -46055,3 +46055,25 @@ index twin (its lock re-pointed to the README's new hash), and moves the ledger 
 107 design notes.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 120 ledger entries ago.
+
+## 2026-12-10 — ADR 0021: the boundary of the conformance schema
+
+Drafted as **Proposed**, nothing built. The question it answers came from the server note: if `ConformanceSchema`
+keeps gaining Ecore's capabilities, has the project rebuilt EMF in the browser under another name? Its §5 records the
+reasoning in full; this entry records only what the drafting changed.
+
+**One argument was withdrawn as a claim and kept as a test.** It had been argued that the schema must serve more than
+EMF, since ADR 0014 put a JSON family and Rubric on the same server. Reading the code before writing showed that
+nothing projects a non-EMF metamodel into `ConformanceSchema`: `EcoreSchemas` is its only source, and Rubric validates
+with its own grammar. The ADR keeps the idea only as a design test (§4.4), and says the decision rests on the schema's
+properties as data rather than on present use by other families.
+
+**The rule it proposes was already half there.** The schema's class comment says its fields are "what the rules
+consult — no more" and that it is "a projection, not a published schema language". The ADR makes that a membership
+rule with a test, adds "data, never behaviour", and names a stop condition: a browser need for EMF's runtime is met
+with Ecore itself, in a record of its own, never by extending the schema.
+
+**What it cannot say:** whether a JavaScript Ecore or a translation of EMF's core would serve the browser better was
+not assessed, and no mechanical guard for the membership rule exists yet; the ADR lists one as an open phase.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 121 ledger entries ago.
