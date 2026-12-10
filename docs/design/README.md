@@ -298,9 +298,10 @@ same six-point structural contract (identity, type, features, containment, order
   built: a Workbench editor for individual rules. Its "As built" section records where the build departs from the
   design and what each verification step showed, including what an older EMF client does with such a project.
 - **[metamodel-aware-merging.md](metamodel-aware-merging.md)** — *Giving the merge the metamodel, and merging off the
-  live model.* (**partly built**) **Step 1 built: the schema carries containment, opposites and uniqueness, and commit
-  validation enforces whole pairs, one container, unique references and feature-map members, and no dangling map or
-  feature-map edge; the randomized live-model harnesses run against a refusing server.** Sorts the fifteen merge defects of 2026-12-08 to 2026-12-10 by cause — a metamodel fact
+  live model.* (**partly built**) **Steps 1 and 2 built: the schema carries containment, opposites and uniqueness, and
+  commit validation enforces whole pairs, one container, unique references and feature-map members, and no dangling
+  map or feature-map edge; and the client's merge runs on a neutral copy-on-write overlay written in as a diff, behind
+  `-Dvellum.mergeOverlay=true`, which CI runs.** Sorts the fifteen merge defects of 2026-12-08 to 2026-12-10 by cause — a metamodel fact
   the merge or server lacked, the merge running on the live EMF model, or a broken head the server accepted — and
   proposes two remedies: one structural description (`ConformanceSchema` extended with containment, opposites,
   uniqueness, order and feature-map groups, per type) handed to the merge and to commit validation, and a merge that

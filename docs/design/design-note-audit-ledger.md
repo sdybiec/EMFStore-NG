@@ -45926,3 +45926,63 @@ browser soaks' models have no uploaded metamodel, so the browser's refusal path 
 corpus. The widened incremental scope's cost on a large model is not measured. Containment cycles are not refused.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 117 ledger entries ago.
+
+## 2026-12-10 — Step 2 of metamodel-aware merging: the merge on an overlay, behind a switch
+
+The second step of `metamodel-aware-merging.md`, in `a5540c7a` and the commits after it: the client's merge can run on
+a neutral copy-on-write `OverlayProject` and be written into the working copy by `OverlayDiff`, behind
+`-Dvellum.mergeOverlay=true`, off by default. The design note's §8 has the mechanism; this entry has the run.
+
+**The first run of the live harnesses on the overlay: 36 of 37.** The one refusal was a commit naming a deleted element,
+`gen-a-2.mentor -> i2`. My first diagnosis was wrong, and is recorded because it shaped the first draft of the fix's
+javadoc: I said the server refuses a package that adds an edge and later removes it. It does not —
+`CommitValidator.requireTargetsPresent` excuses an added edge the same package removes, and the existing neutral test for
+this case passes for exactly that reason. Dumping the pending batch found the real shape: the batch set
+`gen-a-2.mentor` to `i2`, which the other user had deleted, and **later deleted `gen-a-2` itself**. Nothing dangled at
+the end, the scrub paired nothing, and the add reached the server unpaired.
+
+**That defect is older than this step and is the neutral model's**, so the browser's too. Proved by running the new
+test against `MergeRerecord` as it stood before `a5540c7a`: all three item-owned edge kinds (list entry, single
+reference, map value) fail on the neutral model and pass on the live one, which never kept such an add. Fixed for every
+model by dropping the edge before it is applied; the live model's outcome is now everyone's. The merge parity golden
+`delete-vs-reference-prefer-local` lost the add and its paired removal from its pending; its merged model and digest
+did not move. Disabling the fix fails `whenTheSameBatchDeletesTheEdgesOwner` on both paths, and the live cases of the
+older test as well, since the live model's own drop went with it.
+
+**The stress tests then failed 21 on the overlay, and passed in place.** Entry order in keyed maps: the diff appended new
+keys, a replica's digest reads order, and the diff's own landing check compared elements with `equals`, which does not.
+Fixed in the diff and in its check.
+
+**The workbench then failed 1 of 240 on the overlay.** Keep Mine on a conflict leaves the live model exactly as it was,
+so no write reached the recorder and the editor still offered undo across the merge. The guarantee had been resting on
+a side effect of merging in place. The space now announces a moved base after every finished merge, on the model
+thread, on both paths. Removing the announcement brings back exactly that failure, and only on the overlay path —
+which is the argument for keeping the announcement on the in-place path too: there it is redundant, and it is what
+the guarantee should have rested on.
+
+**Falsifications** (each reverted from `HEAD`):
+
+| removed | failing |
+| --- | --- |
+| `OverlayDiff.apply` (a no-op) | 38 tests across 10 classes of the live and stress set; the in-place equivalence test |
+| the overlay's cycle answer | `TwoMovesThatNestEachOtherDoNotHangALiveClientTest`; `OverlayProjectTest` |
+| the reorder pass | 12 tests across 5 classes; the equivalence test |
+| the referrers' correction for rewritten and removed elements | **none** of the live and stress set; `OverlayProjectTest` |
+| the overlay's own referrers | `TwoMovesThatNestEachOtherDoNotHangALiveClientTest`; two `OverlayProjectTest` cases |
+| the base-moved announcement | the workbench's Keep Mine test (a Tycho run, so recorded here, not in the manifest) |
+| dropping edges to absent elements | `whenTheSameBatchDeletesTheEdgesOwner`, the live cases beside it, `TheReferrerIndexStaysCurrentTest` |
+
+The referrers' correction is a precision guarantee: every caller re-checks a referrer before acting on it, so no
+integration test can see a superset. The unit test is the only thing that holds it.
+
+**Cost, measured** (`OverlayMergeBenchmarkTest`, five rounds, arms alternating in one JVM): 100,000 books, 103 ms in
+place against 115 ms on the overlay; 628,146 books, 1,387 ms against 1,319 ms. Inside the spread both times. Both arms
+spend about 1.3 s on the model thread at the large size for a one-retitle merge, a cost they share; the full-model
+dangling scrub is the obvious suspect and this run did not attribute it.
+
+**What this cannot say.** The torture tiers behind `vellum.torture` have not run on the overlay. The overlay is not
+validated before it is applied, because the desktop client has no schema to validate with; the server's step-1 check is
+what stands behind it. The browser engine carries the transpiled overlay classes and does not use them. Two CI runs were
+added, so `--list` reads 60. Nothing ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 118 ledger entries ago.

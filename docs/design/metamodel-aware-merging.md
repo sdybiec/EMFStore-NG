@@ -2,9 +2,10 @@
 
 *For anyone deciding what to build next in conflict detection and merging, or reviewing why.*
 
-**Status:** proposed 2026-12-10; **step 1 built** 2026-12-10 (see [§8, As built](#8-as-built)): the schema carries
-containment, opposites and uniqueness, and commit validation enforces the structural rules. Steps 2 to 4 are not
-built. It answers options 2 and 3 of the design review that followed the merge defects of 2026-12-08 to 2026-12-10.
+**Status:** proposed 2026-12-10; **steps 1 and 2 built** 2026-12-10 (see [§8, As built](#8-as-built)): the schema
+carries containment, opposites and uniqueness, and commit validation enforces the structural rules; and the client's
+merge can run on a neutral overlay and land as a diff, behind `-Dvellum.mergeOverlay=true`, off by default. Steps 3
+and 4 are not built. It answers options 2 and 3 of the design review that followed the merge defects of 2026-12-08 to 2026-12-10.
 
 The short version: of the fifteen merge defects found in those three days, every one that reached head did so because
 the merge or the server could not see the metamodel, or because the merge ran on the user's live EMF model. Most of
@@ -279,3 +280,84 @@ case per new violation); the transpiled validator agrees on all ten fixtures and
 evidence is the well-formedness check, which asserts the same rules after the fact; containment cycles are not
 refused (decision 2); the cost of the widened incremental scope on a large model is not measured; nothing ran on
 Windows.
+
+### Step 2 — the overlay and the diff, behind a switch (2026-12-10)
+
+**What was built.** `OverlayProject` (repository-core, `model`) is a copy-on-write neutral `Project` over another: an
+element is deep-copied into it the first time the merge asks for it to write, reads go through to the base, and the
+base is never written. `OverlayDiff.apply` then writes what the overlay changed into the base in the order §4.2 gives:
+created elements added bare; every touched element's features brought to the overlay's values in three passes over
+all of them — values a list lacks inserted, surplus removed, the rest reordered by moves (`ReorderableList`), never a
+remove and an add — repeated over whatever still differs, because a live model writes the far end of a pair itself;
+then removed elements removed. It checks that every touched element, and every element any of them named before or
+after, reads afterwards as the overlay does, keyed-map entry order included, and throws naming the first that does
+not. `SynchronizationController` routes its three merges through one method that merges in place by default and on an
+overlay with `-Dvellum.mergeOverlay=true`, read per merge.
+
+Two things a live base answers differently from a neutral one are carried across. Referrers are the base's answer
+corrected for what the overlay rewrote, removed and created. Whether a move closes a containment cycle is answered by
+walking up the overlay's own containers, which needs to know which features contain: `Project` gained
+`containsThrough(type, feature)`, false on a neutral project and read from the EClass on a live one, so an overlay over
+a live model refuses the same moves the live model would, and one over a neutral model refuses none, as before.
+
+**Not built from §4.2:** validation of the overlay before it is applied. A live model has no `ConformanceSchema` on
+the client today — `repository-clientkit-emf` does not depend on `repository-emf`, where the projector lives — and
+the server's copy is reachable (`GET /projects/{id}/conformanceSchema`) but not fetched by the desktop client. So an
+invalid merge result is still caught at the server, by step 1, and not before it reaches the user's model. The diff's
+own landing check is the only check before the server.
+
+**What running it found, in order.**
+
+1. *A neutral-merge defect, older than this step.* A kept local edge to an element the incoming span deleted was
+   applied on the neutral model and left to the merge's dangling scrub, which pairs it with a removal — unless the
+   same batch later deletes the edge's owner, when nothing dangles at the end and the add goes unpaired. The server
+   refuses it as a reference to an unknown element, on every commit after. The live model never kept such an add,
+   having nothing to point at; the neutral model, and so the browser, did. Reproduced on the code before this step for
+   a list entry, a single reference and a map value, on the neutral model only
+   (`AKeptReferenceToADeletedElementDoesNotStrandACommitTest#whenTheSameBatchDeletesTheEdgesOwner`). Fixed in the
+   merge for every model: such an edge is dropped before it is applied. One merge parity golden changed —
+   `delete-vs-reference-prefer-local` loses the add and its removal from its pending; its merged model and digest are
+   unchanged.
+2. *The dangling scrub asked for every element to write.* On an overlay that would copy the whole model. It reads
+   first now, and asks to write only an element that names something absent.
+3. *Keyed-map order.* The diff appended new keys at the end; 21 stress tests failed on entry order on the overlay path
+   while the diff's own check, which compared elements by `equals`, passed. Maps are now reordered, and the check
+   compares key order.
+4. *Undo after a merge that leaves the model as it was.* Keeping one's own side of a conflict, on the overlay, writes
+   nothing to the live model, so the recorder never saw the space's own work and the workbench kept offering to undo
+   an edit whose base had moved (`ARemoteCommitReachesTheOpenEditorTest`, Keep Mine). The space now announces a moved
+   base on the model thread after every finished merge, on both paths, and the recorder discards undo on it.
+
+**Evidence.**
+
+| suite | in place | overlay |
+| --- | --- | --- |
+| integration module | 1677, 2 bookkeeping failures since fixed | the same |
+| stress and convergence tests (ungated) | pass | 57, pass |
+| live-model harnesses | 37, pass | 37, pass |
+| workbench suite | (sweep) | 240, pass |
+| merge parity scenarios, overlay against in place | — | all identical: pending, status, digest |
+
+Each overlay mechanism was removed in turn and failed tests: the diff (38 failing tests across 10 classes among the live and
+stress tests, and the equivalence test), the cycle answer (`TwoMovesThatNestEachOtherDoNotHangALiveClientTest`, and a
+unit test), the reorder pass (12 failures, and the equivalence test), the referrers' correction and the overlay's own
+referrers (unit tests; the first is a precision guarantee every caller re-checks, so only a unit test can see it), and
+the base-moved announcement (the workbench's Keep Mine test).
+
+**Cost.** `OverlayMergeBenchmarkTest`, both arms in one run, alternating, five rounds:
+
+| books | in place, merging update | overlay |
+| --- | --- | --- |
+| 100,000 | 103 ms [82–364] | 115 ms [94–166] |
+| 628,146 | 1,387 ms [994–1,580] | 1,319 ms [993–1,591] |
+
+The overlay costs nothing this measurement can see. Both arms spend about 1.3 s on the model thread at the large size,
+for a one-retitle merge: a cost they share and that this run did not attribute. The full-model dangling scrub is the
+obvious candidate, and unconfirmed.
+
+**CI.** `supply-chain` runs the merging classes of the integration module with the switch on, and `rcp-resolve` the
+whole workbench suite, whose test bundles now forward `vellum.mergeOverlay` to their JVMs as they forward
+`vellum.structuredSpaces`.
+
+**Not covered.** The torture tiers behind `vellum.torture` have not run on the overlay; nothing ran on Windows; the
+browser engine merges in place as before — it carries the transpiled overlay classes and does not use them.
