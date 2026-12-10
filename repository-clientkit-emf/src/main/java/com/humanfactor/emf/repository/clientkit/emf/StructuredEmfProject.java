@@ -278,13 +278,6 @@ public final class StructuredEmfProject implements Project {
         return false;
     }
 
-    /** Asked of the part holding both: a move across parts is not supported (see the class note), so it cannot. */
-    @Override
-    public boolean closesContainmentCycle(ModelElementId child, ModelElementId newParent) {
-        owned("closesContainmentCycle");
-        Project part = where.get(child);
-        return part != null && part == where.get(newParent) && part.closesContainmentCycle(child, newParent);
-    }
 
     @Override
     public ModelElement elementForReading(ModelElementId id) {

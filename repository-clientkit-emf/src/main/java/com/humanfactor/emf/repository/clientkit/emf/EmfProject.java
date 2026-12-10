@@ -615,10 +615,6 @@ public final class EmfProject implements Project {
         return f instanceof EReference reference && reference.isContainment();
     }
 
-    @Override
-    public boolean closesContainmentCycle(ModelElementId child, ModelElementId newParent) {
-        return nests(byId.get(newParent), byId.get(child));
-    }
 
     /**
      * Whether making {@code child} a content of {@code container} would put it inside itself: the container is the
@@ -630,8 +626,8 @@ public final class EmfProject implements Project {
      * when a head two other clients had merged carried one user's item under another's and the other's under the first
      * (design ledger, 2026-12-09). The neutral model holds such a head as it is; a live model cannot, so it keeps the
      * child where the move left it — out of its old container and, by {@link #settle}, a root — which is the closest
-     * state it can hold. The merge asks the same question earlier, through {@link #closesContainmentCycle}, so a live
-     * client never composes one itself.
+     * state it can hold. The merge asks the same question earlier, on its overlay, using {@link #containsThrough}, so a
+     * live client never composes one itself.
      */
     static boolean nests(EObject container, EObject child) {
         return container != null && child != null && EcoreUtil.isAncestor(child, container);

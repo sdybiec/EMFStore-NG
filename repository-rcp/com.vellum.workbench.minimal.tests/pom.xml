@@ -21,11 +21,6 @@
   -->
   <packaging>eclipse-test-plugin</packaging>
 
-  <properties>
-    <!-- See com.vellum.workbench.tests: merges on the overlay unless -Dvellum.mergeOverlay=false, forwarded to the test JVM. -->
-    <vellum.mergeOverlay>true</vellum.mergeOverlay>
-  </properties>
-
   <name>Vellum Model Editor (UI tests)</name>
 
   <!-- The Vellum jars this module is built on, from the reactor in a root build: see workbench-sdk-jars/pom.xml. -->
@@ -76,7 +71,7 @@
             <include>**/*Test.java</include>
           </includes>
           <!-- SWT/GTK needs a windowing system; on headless CI wrap the build in xvfb-run. -->
-          <argLine>-Xmx1024m -Dvellum.mergeOverlay=${vellum.mergeOverlay}</argLine>
+          <argLine>-Xmx1024m</argLine>
         </configuration>
       </plugin>
     </plugins>

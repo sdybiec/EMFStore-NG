@@ -238,11 +238,3 @@ jobs:
       - name: Workbench UI tests with live models off (the off-switch)
         if: ${{ !cancelled() }}
         run: xvfb-run -a mvn -B -e -ntp -Ptycho -f repository-rcp/pom.xml verify -Dvellum.structuredSpaces=false
-
-      # AND THE MERGE OVERLAY'S OFF-SWITCH. Merges run on a neutral overlay and land on the live models as a diff by
-      # default (docs/design/metamodel-aware-merging.md, step 2), so the SWTBot step above tests that; with
-      # -Dvellum.mergeOverlay=false they run in place, as before. The workbench is where a live model meets a merge,
-      # so the suite runs both paths until the in-place one is removed.
-      - name: Workbench UI tests with merges in place (the off-switch)
-        if: ${{ !cancelled() }}
-        run: xvfb-run -a mvn -B -e -ntp -Ptycho -f repository-rcp/pom.xml verify -Dvellum.mergeOverlay=false

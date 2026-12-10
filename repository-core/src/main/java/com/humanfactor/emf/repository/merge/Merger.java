@@ -10,6 +10,8 @@ import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.OverlayDiff;
+import com.humanfactor.emf.repository.model.OverlayProject;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.model.settings.ProjectSettings;
 import com.humanfactor.emf.repository.model.settings.Settings;
@@ -117,6 +119,22 @@ public final class Merger {
     public MergeResult merge(Project workspace, List<AbstractOperation> local,
                              List<AbstractOperation> incoming, List<AbstractOperation> incomingApply,
                              HeadlessMergePolicy policy, Instant localCommitTime, Instant incomingCommitTime) {
+        // Every merge runs on a neutral overlay of the workspace and is written into it only once it has finished
+        // (design note metamodel-aware-merging.md, step 2). So an abort or a failure leaves the workspace exactly as
+        // it was, and a live EMF model never sees the merge's intermediate states — which is what let the merge drop
+        // its live-model compensations.
+        OverlayProject overlay = new OverlayProject(workspace);
+        MergeResult result = mergeOn(overlay, local, incoming, incomingApply, policy, localCommitTime,
+                incomingCommitTime);
+        if (!result.isAborted()) {
+            OverlayDiff.apply(overlay);
+        }
+        return result;
+    }
+
+    private MergeResult mergeOn(Project workspace, List<AbstractOperation> local,
+                                List<AbstractOperation> incoming, List<AbstractOperation> incomingApply,
+                                HeadlessMergePolicy policy, Instant localCommitTime, Instant incomingCommitTime) {
         // The project's settings, as committed at the head being merged in -- never the local pending edits, so an
         // unpushed loosening cannot decide how its own sync resolves. A plain read when neither side touches them.
         Optional<ProjectSettings> settings = ProjectSettings.atIncomingHead(workspace, local, incomingApply);
@@ -180,14 +198,13 @@ public final class Merger {
         // cleanly invertible (design note finding #3). Uncontended ops rebuild to themselves.
         Map<ModelElementId, ReparentOperation> movedByIncoming = reparentsByChild(incomingApply);
         List<AbstractOperation> rerecorded = new ArrayList<>(kept.size());
-        MergeRerecord.Echoes echoes = new MergeRerecord.Echoes(); // one re-apply: see Echoes
         for (AbstractOperation op : kept) {
             AbstractOperation rebased = rebaseOntoIncomingReparent(op, movedByIncoming);
-            AbstractOperation applied = MergeRerecord.normalizeAndApply(rebased, workspace, echoes);
+            AbstractOperation applied = MergeRerecord.normalizeAndApply(rebased, workspace);
             rerecorded.add(applied);
             AbstractOperation release = releaseOfAnOverwrittenPartner(rebased, applied, workspace, incomingApply, local);
             if (release != null) {
-                rerecorded.add(MergeRerecord.normalizeAndApply(release, workspace, echoes));
+                rerecorded.add(MergeRerecord.normalizeAndApply(release, workspace));
             }
         }
         for (AbstractOperation op : synthesized) {
@@ -445,200 +462,17 @@ public final class Merger {
     }
 
     /**
-     * <b>Undoes the local batch on the workspace, restoring every edge it removed even when its target was gone at that
-     * step.</b>
-     *
-     * <p>Reversing last-first is exact on the neutral model, which stores an edge as an id whether or not the element
-     * is there. A live model cannot hold an edge to an element it does not have, and in a batch that deletes an element
-     * and then removes the edges to it — what the commit-time scrub records — the edges are reversed first, while the
-     * element is still deleted, and came back as nothing. The re-apply then found no edges to remove and dropped the
-     * scrub, the retried commit's scrub found no referrers, and head kept every edge to the deleted element while the
-     * user's own model had none (design ledger, 2026-12-09: found by the well-formedness spike, reproduced by
-     * {@code ACutItemLeavesNoDanglingReferenceAtHeadTest}).
-     *
-     * <p>So an edge a reversal should have restored and did not is restored again once the whole batch is undone, when
-     * every element the batch deleted is back. Observed, not assumed: on the neutral model every edge lands the first
-     * time, nothing is deferred, and its merges are what they were. What goes back is what a neutral shadow of the
-     * feature, undone alongside, holds. The first version clamped the position the reversal recorded, which the
-     * operations undone after it had shifted: the merge then re-recorded the batch's feature-map removals against the
-     * wrong order, and head kept entries naming deleted elements (referrer-index seed 4). It also checked a composite's
-     * edges after the whole composite, which counted an edge a later part of it took back as missed, and restored it on
-     * the neutral model too ({@code PowerCutTortureTest}, seed 3).
+     * Undoes the local batch on the workspace, last operation first. Exact, because the workspace is always the
+     * merge's neutral overlay, which stores an edge as an id whether or not its target is there. On a live model it
+     * was not: an edge to an element the batch had deleted came back as nothing, and the merge carried a neutral
+     * shadow of those features to restore them afterwards (design ledger, 2026-12-09). The overlay made that
+     * unnecessary, and it went with the in-place merge.
      */
     private static void rewind(List<AbstractOperation> local, Project workspace) {
-        InMemoryProject shadow = shadowOfEdgesToDeletedTargets(local, workspace);
-        Map<String, FeatureOperation> missed = new LinkedHashMap<>();
         for (int i = local.size() - 1; i >= 0; i--) {
-            // One primitive at a time, and each edge checked the moment it is written: inside a composite a later
-            // operation may legitimately take back what an earlier one wrote, and that is not a miss.
-            for (AbstractOperation back : flatten(List.of(local.get(i).reverse()))) {
-                back.apply(workspace);
-                applyToShadow(back, shadow);
-                if (!edgeLanded(back, workspace)) {
-                    FeatureOperation f = (FeatureOperation) back;
-                    missed.putIfAbsent(f.modelElementId().value() + "\u0000" + f.featureName(), f);
-                }
-            }
-        }
-        for (FeatureOperation edge : missed.values()) {
-            restoreFromShadow(edge, workspace, shadow);
+            local.get(i).reverse().apply(workspace);
         }
     }
-
-    /**
-     * A neutral copy of every element the batch takes an edge to a deleted element from — the elements whose edges a
-     * live rewind can miss. Undone alongside the workspace, it says exactly what each such feature held before the
-     * batch, positions included, which neither the reversal's own position nor its own value can: the operations
-     * undone after it may shift the list it named, or take back an edge the batch itself had added. Empty, and free,
-     * for a batch that deletes nothing.
-     */
-    private static InMemoryProject shadowOfEdgesToDeletedTargets(List<AbstractOperation> local, Project ws) {
-        InMemoryProject shadow = new InMemoryProject();
-        Set<ModelElementId> gone = DanglingEdges.deletedBy(local);
-        if (gone.isEmpty()) {
-            return shadow;
-        }
-        for (AbstractOperation op : flatten(local)) {
-            if (op instanceof FeatureOperation f && takesAnEdgeTo(op, gone)) {
-                ModelElementId owner = f.modelElementId();
-                if (!shadow.contains(owner) && ws.element(owner) != null) {
-                    shadow.addElement(ws.element(owner).deepCopy());
-                }
-            }
-        }
-        return shadow;
-    }
-
-    /** Whether {@code op} removes an edge naming one of {@code gone}: what a reversal then has to put back. */
-    private static boolean takesAnEdgeTo(AbstractOperation op, Set<ModelElementId> gone) {
-        if (op instanceof MReferenceMoveOperation) {
-            return false;
-        }
-        if (op instanceof MultiReferenceOperation m) {
-            return !m.isAdd() && !Collections.disjoint(m.values(), gone);
-        }
-        if (op instanceof SingleReferenceOperation s) {
-            return s.oldValue() != null && gone.contains(s.oldValue());
-        }
-        if (op instanceof MapOperation m) {
-            return m.oldValue() != null && m.oldValue().reference() != null && gone.contains(m.oldValue().reference());
-        }
-        if (op instanceof FeatureMapOperation fm) {
-            return !fm.isAdd() && fm.entry().value().reference() != null
-                    && gone.contains(fm.entry().value().reference());
-        }
-        return false;
-    }
-
-    /** Applies an edge edit of a shadowed element to the shadow; nothing else changes a shadowed feature. */
-    private static void applyToShadow(AbstractOperation op, InMemoryProject shadow) {
-        if (op instanceof FeatureOperation f && shadow.contains(f.modelElementId())
-                && (op instanceof MultiReferenceOperation || op instanceof SingleReferenceOperation
-                    || op instanceof MapOperation || op instanceof FeatureMapOperation
-                    || op instanceof FeatureMapMoveOperation)) {
-            op.apply(shadow);
-        }
-    }
-
-    private static List<AbstractOperation> flatten(List<AbstractOperation> ops) {
-        List<AbstractOperation> out = new ArrayList<>();
-        for (AbstractOperation op : ops) {
-            if (op instanceof CompositeOperation c) {
-                out.addAll(flatten(c.subOperations()));
-            } else {
-                out.add(op);
-            }
-        }
-        return out;
-    }
-
-    /**
-     * Puts back what the shadow says the missed edge's feature held and the workspace could not: list entries at the
-     * shadow's positions, front to back, so the list becomes the shadow's; a single reference or a map cell as the
-     * shadow has it. Where the shadow has not got the element — a miss nothing anticipated — nothing is restored,
-     * which is what the rewind did before it restored anything.
-     */
-    private static void restoreFromShadow(FeatureOperation missed, Project ws, InMemoryProject shadow) {
-        ModelElementId owner = missed.modelElementId();
-        String feature = missed.featureName();
-        ModelElement live = ws.element(owner);
-        ModelElement want = shadow.element(owner);
-        if (live == null || want == null) {
-            return;
-        }
-        if (missed instanceof SingleReferenceOperation s) {
-            List<ModelElementId> target = want.references(feature);
-            List<ModelElementId> now = live.references(feature);
-            if (!target.equals(now)) {
-                new SingleReferenceOperation(owner, feature, s.bidirectional(), s.oppositeFeature(),
-                        now.isEmpty() ? null : now.get(0), target.isEmpty() ? null : target.get(0)).apply(ws);
-            }
-        } else if (missed instanceof MultiReferenceOperation m) {
-            List<ModelElementId> target = want.references(feature);
-            for (int i = 0; i < target.size(); i++) {
-                List<ModelElementId> now = live.references(feature);
-                if (!now.contains(target.get(i))) {
-                    new MultiReferenceOperation(owner, feature, m.bidirectional(), m.oppositeFeature(), true,
-                            Math.min(i, now.size()), List.of(target.get(i))).apply(ws);
-                }
-            }
-        } else if (missed instanceof MapOperation) {
-            for (Map.Entry<Object, MapValue> cell : want.mapValues(feature).entrySet()) {
-                MapValue now = live.mapValues(feature).get(cell.getKey());
-                if (cell.getValue().reference() != null && !cell.getValue().equals(now)) {
-                    new MapOperation(owner, feature, cell.getKey(), now, cell.getValue()).apply(ws);
-                }
-            }
-        } else if (missed instanceof FeatureMapOperation fm) {
-            List<FeatureMapEntry> target = want.featureMap(feature);
-            for (int i = 0; i < target.size(); i++) {
-                List<FeatureMapEntry> now = live.featureMap(feature);
-                if ((i >= now.size() || !now.get(i).equals(target.get(i)))
-                        && countOf(now, target.get(i)) < countOf(target.subList(0, i + 1), target.get(i))) {
-                    new FeatureMapOperation(owner, feature, true, Math.min(i, now.size()), target.get(i), fm.unique())
-                            .apply(ws);
-                }
-            }
-        }
-    }
-
-    private static int countOf(List<FeatureMapEntry> entries, FeatureMapEntry entry) {
-        int n = 0;
-        for (FeatureMapEntry e : entries) {
-            if (e.equals(entry)) {
-                n++;
-            }
-        }
-        return n;
-    }
-
-    /** Whether an operation that writes an edge left it in place; {@code true} for anything that writes none. */
-    private static boolean edgeLanded(AbstractOperation op, Project ws) {
-        if (!(op instanceof FeatureOperation f) || op instanceof MReferenceMoveOperation) {
-            return true;
-        }
-        ModelElement owner = ws.element(f.modelElementId());
-        if (owner == null) {
-            return true; // nothing to hold the edge; not this method's case
-        }
-        String feature = f.featureName();
-        if (op instanceof SingleReferenceOperation s) {
-            return s.newValue() == null || owner.references(feature).contains(s.newValue());
-        }
-        if (op instanceof MultiReferenceOperation m) {
-            return !m.isAdd() || owner.references(feature).containsAll(m.values());
-        }
-        if (op instanceof MapOperation m) {
-            return m.newValue() == null || m.newValue().reference() == null
-                    || Objects.equals(owner.mapValues(feature).get(m.key()), m.newValue());
-        }
-        if (op instanceof FeatureMapOperation fm) {
-            return !fm.isAdd() || fm.entry().value().reference() == null
-                    || owner.featureMap(feature).contains(fm.entry());
-        }
-        return true;
-    }
-
 
     /**
      * <b>A rejected end of a bidirectional edit takes the other ends of that edit with it</b>, so head never keeps half

@@ -34,16 +34,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 /**
- * What a merge costs on the overlay against in place, on a large live model, in one run (design note
- * {@code metamodel-aware-merging.md}, §4.3: "the first build step is a benchmark of overlay plus diff against today's
- * in-place merge on the large model").
+ * What a merging update costs on a large live model (design note {@code metamodel-aware-merging.md}, §4.3).
  *
  * <p>One live replica with a pending retitle takes an update that brings another user's retitle of a different book,
- * through a policy, so the merge runs; then it commits, untimed, to clear the batch. The two arms alternate inside
- * each round, which arm goes first rotating, and the switch is a system property the controller reads per merge, so
- * the same JVM, model and server serve both. Timed: the whole update, and the part of it on the model thread. After
- * every update the replica must equal head plus its pending edit by digest — the arms are only comparable if both
- * produced the same result.
+ * through a policy, so the merge runs on its overlay and lands as a diff; then it commits, untimed, to clear the batch.
+ * Timed: the whole update, and the part of it on the model thread. After every commit the replica must equal head.
+ *
+ * <p>Until the in-place merge was removed this ran it as a second arm, alternating, and the two came out within each
+ * other's spread (ledger, 2026-12-10): 103 against 115 ms at 100,000 books, 1,387 against 1,319 ms at 628,146. Both
+ * spent about 1.3 s on the model thread at the large size, a cost they shared and nobody has attributed.
  *
  * <p>Gated on {@code vellum.bench}, like the other benchmarks. Sizes from {@code vellum.bench.books}.
  */
@@ -54,19 +53,10 @@ class OverlayMergeBenchmarkTest {
 
     @Test
     @EnabledIfSystemProperty(named = "vellum.bench", matches = "true")
-    void overlayAgainstInPlaceOnALiveModel() {
+    void aMergingUpdateOnALiveModel() {
         int rounds = Integer.getInteger("vellum.bench.rounds", 5);
-        String was = System.getProperty("vellum.mergeOverlay");
-        try {
-            for (String size : System.getProperty("vellum.bench.books", "10000,100000").split(",")) {
-                measure(Integer.parseInt(size.trim()), rounds);
-            }
-        } finally {
-            if (was == null) {
-                System.clearProperty("vellum.mergeOverlay");
-            } else {
-                System.setProperty("vellum.mergeOverlay", was);
-            }
+        for (String size : System.getProperty("vellum.bench.books", "10000,100000").split(",")) {
+            measure(Integer.parseInt(size.trim()), rounds);
         }
     }
 
@@ -88,49 +78,39 @@ class OverlayMergeBenchmarkTest {
         recorder.install(() -> space);
         SynchronizationController controller = new SynchronizationController(service, space);
 
-        String[] names = {"in place", "overlay"};
-        List<List<Long>> updateMs = List.of(new ArrayList<>(), new ArrayList<>());
-        List<List<Long>> modelMs = List.of(new ArrayList<>(), new ArrayList<>());
-        int edit = 0;
+        List<Long> updateMs = new ArrayList<>();
+        List<Long> modelMs = new ArrayList<>();
         // RETRY-POLICY: none, and this is not a retry loop. One replica and the server, nothing else writing: each
         // update merges the one commit made just before it, and each commit lands first time or the run fails.
-        for (int round = 0; round < rounds; round++) {
-            for (int slot = 0; slot < 2; slot++) {
-                int arm = (round + slot) % 2;
-                System.setProperty("vellum.mergeOverlay", Boolean.toString(arm == 1));
-                library.getEObject("b" + (edit % books)).eSet(TITLE, "mine " + edit);
-                String other = "b" + ((edit + books / 2) % books);
-                service.commit(PROJECT, Branch.DEFAULT, new ChangePackage(List.of(new AttributeOperation(
-                        ModelElementId.fromString(other), "title", null, "theirs " + edit)), LOG), LOG);
+        for (int edit = 0; edit < rounds; edit++) {
+            library.getEObject("b" + (edit % books)).eSet(TITLE, "mine " + edit);
+            String other = "b" + ((edit + books / 2) % books);
+            service.commit(PROJECT, Branch.DEFAULT, new ChangePackage(List.of(new AttributeOperation(
+                    ModelElementId.fromString(other), "title", null, "theirs " + edit)), LOG), LOG);
 
-                model[0] = 0;
-                recorder.suspend();
-                long t = System.nanoTime();
-                UpdateResult updated;
-                try {
-                    updated = controller.update(new PreferLocalPolicy());
-                } finally {
-                    recorder.resume();
-                }
-                updateMs.get(arm).add(ms(t));
-                modelMs.get(arm).add(model[0] / 1_000_000);
-                assertEquals(UpdateResult.Status.MERGED, updated.status(), names[arm]);
-                assertEquals(other.equals("b" + (edit % books)) ? "mine " + edit : "theirs " + edit,
-                        library.getEObject(other).eGet(TITLE), names[arm] + ": the incoming retitle landed");
-
-                CommitResult committed = controller.commit(LOG);
-                assertEquals(CommitResult.Status.COMMITTED, committed.status(), names[arm]);
-                assertEquals(ProjectDigest.of(service.checkout(PROJECT).project()), ProjectDigest.of(project.copy()),
-                        names[arm] + ": the replica is head after the commit");
-                edit++;
+            model[0] = 0;
+            recorder.suspend();
+            long t = System.nanoTime();
+            UpdateResult updated;
+            try {
+                updated = controller.update(new PreferLocalPolicy());
+            } finally {
+                recorder.resume();
             }
+            updateMs.add(ms(t));
+            modelMs.add(model[0] / 1_000_000);
+            assertEquals(UpdateResult.Status.MERGED, updated.status());
+            assertEquals("theirs " + edit, library.getEObject(other).eGet(TITLE), "the incoming retitle landed");
+
+            CommitResult committed = controller.commit(LOG);
+            assertEquals(CommitResult.Status.COMMITTED, committed.status());
+            assertEquals(ProjectDigest.of(service.checkout(PROJECT).project()), ProjectDigest.of(project.copy()),
+                    "the replica is head after the commit");
         }
-        StringBuilder report = new StringBuilder(String.format(Locale.ROOT,
-                "BENCH overlay books=%d elements=%d rounds=%d%n", books, elements, rounds));
-        for (int arm = 0; arm < 2; arm++) {
-            report.append(String.format(Locale.ROOT, "BENCH   %-8s merging update %s   model thread %s%n",
-                    names[arm], stat(updateMs.get(arm)), stat(modelMs.get(arm))));
-        }
+        String report = String.format(Locale.ROOT,
+                "BENCH overlay books=%d elements=%d rounds=%d%n"
+                        + "BENCH   merging update %s   model thread %s%n",
+                books, elements, rounds, stat(updateMs), stat(modelMs));
         System.out.print(report);
     }
 }

@@ -47,11 +47,6 @@
   -->
   <packaging>eclipse-test-plugin</packaging>
 
-  <properties>
-    <!-- See com.vellum.workbench.tests: merges on the overlay unless -Dvellum.mergeOverlay=false, forwarded to the test JVM. -->
-    <vellum.mergeOverlay>true</vellum.mergeOverlay>
-  </properties>
-
   <name>Vellum Workbench (app in-package tests)</name>
 
   <!-- The Vellum jars this module is built on, from the reactor in a root build: see workbench-sdk-jars/pom.xml. -->
@@ -98,7 +93,7 @@
           <includes>
             <include>**/*Test.java</include>
           </includes>
-          <argLine>-Xmx512m -Dvellum.mergeOverlay=${vellum.mergeOverlay}</argLine>
+          <argLine>-Xmx512m</argLine>
         </configuration>
       </plugin>
     </plugins>

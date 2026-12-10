@@ -10,8 +10,6 @@ import java.time.Duration;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.ModelElementId;
-import com.humanfactor.emf.repository.model.OverlayDiff;
-import com.humanfactor.emf.repository.model.OverlayProject;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.model.settings.ProjectSettings;
 import com.humanfactor.emf.repository.drift.ProjectDigest;
@@ -1254,37 +1252,20 @@ public final class SynchronizationController {
      * where it cannot.
      */
     /**
-     * The merge, on the model's thread. By default it runs on a neutral {@link OverlayProject} over the working copy,
-     * and only a merge that finished is written into the working copy, as a diff ({@link OverlayDiff}): so an aborted
-     * or failed merge leaves the user's model exactly as it was, and on a live EMF model the merge sees neutral
-     * semantics throughout (design note {@code metamodel-aware-merging.md}, step 2). {@code -Dvellum.mergeOverlay=false}
-     * merges on the working copy itself, as every merge did until the overlay became the default; it stays while the
-     * in-place path is kept, and CI runs it. The switch is read per merge, so a test can run both paths in one JVM.
+     * The merge, on the model's thread. The {@link Merger} runs it on a neutral overlay of the working copy and writes
+     * only a finished merge into it, so an aborted or failed merge leaves the user's model exactly as it was (design
+     * note {@code metamodel-aware-merging.md}, step 2). Every merge here, and any other caller's, takes that path:
+     * the in-place merge, and the switch that selected it, were removed once the overlay had been the default.
      */
     private MergeResult mergeInto(List<AbstractOperation> pending, List<AbstractOperation> incoming,
                                   List<AbstractOperation> raw, HeadlessMergePolicy policy) {
-        Project workspace = projectSpace.project();
-        MergeResult result;
-        if (!mergesOnAnOverlay()) {
-            result = merger.merge(workspace, pending, incoming, raw, policy, null, null);
-        } else {
-            OverlayProject overlay = new OverlayProject(workspace);
-            result = merger.merge(overlay, pending, incoming, raw, policy, null, null);
-            if (!result.isAborted()) {
-                OverlayDiff.apply(overlay);
-            }
-        }
+        MergeResult result = merger.merge(projectSpace.project(), pending, incoming, raw, policy, null, null);
         if (!result.isAborted()) {
             // Said outright, not left to be inferred from the model being written: a merge that keeps one's own side
             // of a conflict can leave a live model exactly as it was, and an undo history must still be dropped.
             projectSpace.announceBaseMoved();
         }
         return result;
-    }
-
-    /** Whether merges run on an overlay: yes unless {@code -Dvellum.mergeOverlay=false}. */
-    static boolean mergesOnAnOverlay() {
-        return !"false".equalsIgnoreCase(System.getProperty("vellum.mergeOverlay"));
     }
 
     private void rebaseOnto(VersionId head, MergeResult result, List<AbstractOperation> incoming) {
