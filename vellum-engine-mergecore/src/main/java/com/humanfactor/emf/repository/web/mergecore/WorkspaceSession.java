@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.merge.Decision;
 import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.merge.Merger;
+import com.humanfactor.emf.repository.merge.RecordedOperations;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.Canonization;
@@ -60,8 +61,12 @@ public final class WorkspaceSession {
   public void recordAll(String opsJson) {
     List<AbstractOperation> ops = WireCodec.decodeOps(Json.parse(opsJson));
     for (AbstractOperation op : ops) {
-      op.apply(projectSpace.project()); // advance the workspace, as an edit would
-      projectSpace.record(op); // then log it to the pending / durable log
+      // Applied and logged as the model holds it: an app's hand-written old value or index is corrected first, so the
+      // pending edits undo exactly and the base derived by undoing them is the server's (RecordedOperations).
+      AbstractOperation recorded = RecordedOperations.correctedAndApplied(op, projectSpace.project());
+      if (recorded != null) {
+        projectSpace.record(recorded);
+      }
     }
   }
 
@@ -232,6 +237,25 @@ public final class WorkspaceSession {
    */
   public void markCommitted(String newVersion) {
     projectSpace.clearPending();
+    projectSpace.setBaseVersion(VersionId.of(newVersion));
+  }
+
+  /**
+   * Moves the base by {@code opsJson} to {@code newVersion}, with no pending edits in the way: what a reopen does to
+   * rebuild a base from a checkpoint and the journal of the syncs since (the host's {@code snapshot-journal}). Each
+   * entry holds exactly the operations the sync applied to the base — the incoming span of an update, the committed
+   * batch of a commit — so applying them in order reproduces it without encoding the whole project at every sync.
+   *
+   * @throws IllegalStateException with pending edits: the journal is replayed before the pending log, and an entry
+   *     applied under pending edits would land in the workspace and not in the base
+   */
+  public void advanceBase(String opsJson, String newVersion) {
+    if (!projectSpace.pendingOperations().isEmpty()) {
+      throw new IllegalStateException("advanceBase with pending edits: replay the journal before the pending log");
+    }
+    for (AbstractOperation op : WireCodec.decodeOps(Json.parse(opsJson))) {
+      op.apply(projectSpace.project());
+    }
     projectSpace.setBaseVersion(VersionId.of(newVersion));
   }
 

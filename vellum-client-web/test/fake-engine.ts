@@ -140,7 +140,15 @@ export class FakeSession implements WorkspaceSession {
     return this.pendingOps.length > 0;
   }
   markCommitted(newVersion: string): void {
+    // A commit moves the base, as it does in the real engine: the pending edits are in it now.
+    this.baseState = { head: newVersion, from: this.baseState };
     this.pendingOps = [];
+    this.version = newVersion;
+  }
+  /** The stand-in for applying a journal entry: the same base move an update or a commit makes, by version. */
+  advanceBase(_opsJson: string, newVersion: string): void {
+    if (this.pendingOps.length > 0) throw new Error("advanceBase with pending edits");
+    this.baseState = { head: newVersion, from: this.baseState };
     this.version = newVersion;
   }
   revert(): void {

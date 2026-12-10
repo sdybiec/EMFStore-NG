@@ -229,7 +229,10 @@ class MergeParityFixturesTest {
                     + "{ref:...} a reference-valued map ENTRY carries.",
                 "PreferLocal",
                 MergeParityFixturesTest::shelfKeyedByElement,
-                () -> List.of(new MapOperation(LIB, "byElement", B1, null, MapValue.datatype("local"))),
+                // The base holds b1 -> "seed", so the local put's old value is "seed". It was null until the browser's
+                // journal rebuilt a base from the server's operations and found the engine's own base, derived by
+                // undoing this put, had lost "seed" (design ledger, 2026-12-10).
+                () -> List.of(new MapOperation(LIB, "byElement", B1, MapValue.datatype("seed"), MapValue.datatype("local"))),
                 () -> List.of(new MapOperation(LIB, "byElement", AUTHOR, null, MapValue.datatype("incoming")))),
 
             new Scenario("map-element-keyed-same-key-conflict",

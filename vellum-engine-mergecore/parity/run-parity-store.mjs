@@ -14,6 +14,7 @@
  *   node vellum-engine-mergecore/parity/run-parity-store.mjs
  */
 import { loadMergeCoreBundle, loadFixtures } from "./load-bundle.mjs";
+import { journalledBase } from "./journal-mirror.mjs";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -55,36 +56,19 @@ function workspaceHost({ bundle, store, pendingLog, endpoint, projectId }) {
   const slot = store.projectSlot(projectId);
   let session = null;
   const header = (baseVersion) => ({ projectId, baseVersion, commitToken: null });
-  // The real host's flush: stage the snapshot under its version, replace the log (the commit point), promote.
-  const staged = `${slot}#staged`;
-  async function flush(baseVersion) {
-    const baseProject = session.baseProject();
-    await store.writeSnapshot(staged, enc.encode(JSON.stringify({ version: baseVersion, project: baseProject })));
-    pendingLog.replace(JSON.parse(session.pending()).map((op) => enc.encode(JSON.stringify(op))), header(baseVersion));
-    await store.writeSnapshot(slot, enc.encode(baseProject));
-    await store.deleteProject(staged);
-  }
-  async function recoveredSnapshot() {
-    const stagedBytes = await store.readSnapshot(staged);
-    if (stagedBytes) {
-      const { version, project } = JSON.parse(dec.decode(stagedBytes));
-      if (pendingLog.readHeader()?.baseVersion === version) await store.writeSnapshot(slot, enc.encode(project));
-      await store.deleteProject(staged);
-    }
-    return store.readSnapshot(slot);
-  }
+  // The real host's base persistence: a checkpoint and a journal of each sync's operations (journal-mirror.mjs).
+  const durable = journalledBase({ bundle, store, pendingLog: pendingLog, slot, projectId, sessionOf: () => session, header });
   return {
     async open(initialBase, initialVersion = "v0") {
-      const snapshot = await recoveredSnapshot();
+      const snapshot = await durable.recovered();
       if (snapshot) {
         const h = pendingLog.readHeader();
-        session = bundle.openSession(dec.decode(snapshot), projectId, h?.baseVersion ?? initialVersion);
+        session = await durable.rebuilt(snapshot, h?.baseVersion ?? initialVersion);
         const records = pendingLog.readAll();
         if (records.length) session.recordAll(JSON.stringify(records.map((r) => JSON.parse(dec.decode(r)))));
       } else {
         session = bundle.openSession(JSON.stringify(initialBase), projectId, initialVersion);
-        await store.writeSnapshot(slot, enc.encode(JSON.stringify(initialBase)));
-        pendingLog.writeHeader(header(initialVersion));
+        await durable.fresh(initialBase, initialVersion);
       }
     },
     async record(ops) {
@@ -98,7 +82,7 @@ function workspaceHost({ bundle, store, pendingLog, endpoint, projectId }) {
       if (head === base) return { status: "UP_TO_DATE", version: base };
       const incoming = await endpoint.getChanges();
       const out = JSON.parse(session.applyIncoming(JSON.stringify(incoming), policy, head));
-      if (out.status === "MERGED") await flush(head);
+      if (out.status === "MERGED") await durable.flush(head, incoming);
       return { version: head, ...out };
     },
     async commit(message) {
@@ -107,7 +91,7 @@ function workspaceHost({ bundle, store, pendingLog, endpoint, projectId }) {
       const cp = JSON.parse(session.changePackageJson("browser", message));
       const receipt = await endpoint.commit(base, cp, cp.logMessage);
       session.markCommitted(receipt.version);
-      await flush(receipt.version);
+      await durable.flush(receipt.version, cp.operations);
       return { status: "COMMITTED", version: receipt.version };
     },
     project: () => JSON.parse(session.project()),

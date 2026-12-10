@@ -74,6 +74,12 @@ export interface WorkspaceSession {
    * an engine without it still works: the host then drops the field itself.
    */
   omitProjectFromReplies?(): void;
+  /**
+   * Move the base by `opsJson` to `newVersion` with no pending edits recorded: how a reopen rebuilds the base from a
+   * checkpoint and the journal of syncs since (`snapshot-journal.ts`). Optional: without it the host saves the whole
+   * base at every sync, as it did before the journal.
+   */
+  advanceBase?(opsJson: string, newVersion: string): void;
   /** Dry-run reconcile on a copy (no mutation): returns the would-be merge result JSON (`{status, conflicts, …}`). */
   previewIncoming(incomingJson: string, policy: string): string;
   /** The unresolved-conflict inbox from the last aborted reconcile, as JSON (`[{ local, incoming }]`); empty otherwise. */

@@ -24,6 +24,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadMergeCoreBundle } from "../../vellum-engine-mergecore/parity/load-bundle.mjs";
+import { journalledBase } from "../../vellum-engine-mergecore/parity/journal-mirror.mjs";
 import { assertDeclaredCount } from "../declared-count.mjs";
 import { featureMapUniqueness, mapKeyUniqueness, referentialIntegrity, referenceUniqueness, singleValued } from "../e2e/model-oracle.mjs";
 
@@ -352,30 +353,15 @@ function workspaceHost({ bundle, store, pendingLog, endpoint, projectId, author,
     }
     return commitToken;
   };
-  // The real host's flush: stage the snapshot under its version, replace the log (the commit point), promote.
-  const staged = `${slot}#staged`;
-  async function flush(baseVersion) {
-    const baseProject = session.baseProject();
-    await store.writeSnapshot(staged, enc.encode(JSON.stringify({ version: baseVersion, project: baseProject })));
-    pendingLog.replace(JSON.parse(session.pending()).map((op) => enc.encode(JSON.stringify(op))), header(baseVersion));
-    await store.writeSnapshot(slot, enc.encode(baseProject));
-    await store.deleteProject(staged);
-  }
-  async function recoveredSnapshot() {
-    const stagedBytes = await store.readSnapshot(staged);
-    if (stagedBytes) {
-      const { version, project } = JSON.parse(dec.decode(stagedBytes));
-      if (pendingLog.readHeader()?.baseVersion === version) await store.writeSnapshot(slot, enc.encode(project));
-      await store.deleteProject(staged);
-    }
-    return store.readSnapshot(slot);
-  }
+  // The real host's base persistence — a checkpoint and a journal of each sync's operations — mirrored in one module
+  // shared with run-parity-store, because this tier builds no TypeScript (journal-mirror.mjs).
+  const durable = journalledBase({ bundle, store, pendingLog, slot, projectId, sessionOf: () => session, header });
   return {
     async open(initialBase, initialVersion = "v0") {
-      const snapshot = await recoveredSnapshot();
+      const snapshot = await durable.recovered();
       if (snapshot) {
         const h = pendingLog.readHeader();
-        session = bundle.openSession(dec.decode(snapshot), projectId, h?.baseVersion ?? initialVersion);
+        session = await durable.rebuilt(snapshot, h?.baseVersion ?? initialVersion);
         const records = pendingLog.readAll();
         if (records.length) session.recordAll(JSON.stringify(records.map((r) => JSON.parse(dec.decode(r)))));
         // Recover the in-flight token — but normalize a lingering token over empty pending to null (a crash between
@@ -383,8 +369,7 @@ function workspaceHost({ bundle, store, pendingLog, endpoint, projectId, author,
         commitToken = records.length === 0 ? null : (h?.commitToken ?? null);
       } else {
         session = bundle.openSession(JSON.stringify(initialBase), projectId, initialVersion);
-        await store.writeSnapshot(slot, enc.encode(JSON.stringify(initialBase)));
-        pendingLog.writeHeader(header(initialVersion));
+        await durable.fresh(initialBase, initialVersion);
       }
     },
     async record(ops) {
@@ -398,7 +383,7 @@ function workspaceHost({ bundle, store, pendingLog, endpoint, projectId, author,
       if (head === base) return { status: "UP_TO_DATE", version: base };
       const incoming = await endpoint.getChanges(base, head);
       const out = JSON.parse(session.applyIncoming(JSON.stringify(incoming), policy, head));
-      if (out.status === "MERGED") await flush(head);
+      if (out.status === "MERGED") await durable.flush(head, incoming);
       return { version: head, ...out };
     },
     async commit(message) {
@@ -409,7 +394,7 @@ function workspaceHost({ bundle, store, pendingLog, endpoint, projectId, author,
       const receipt = await endpoint.commit(base, cp, token); // throws { stale:true } on a lost race
       session.markCommitted(receipt.version);
       commitToken = null; // confirmed: a fresh batch mints a new token
-      await flush(receipt.version);
+      await durable.flush(receipt.version, cp.operations);
       return { status: "COMMITTED", version: receipt.version };
     },
     project: () => JSON.parse(session.project()),
@@ -1375,9 +1360,14 @@ async function runScenario(bundle, spec, stepsOverride) {
   // replays the pending log onto the snapshot). The recovered pending must equal what was durable pre-crash.
   async function crash(a) {
     const before = normalizePending(a.host.pending());
+    const projectBefore = JSON.stringify(normalizeProject(a.host.project()));
+    const versionBefore = a.host.baseVersion();
     a.host = buildHost(a);
-    await a.host.open(); // no initialBase → recover from snapshot + pending log
+    await a.host.open(); // no initialBase → recover from the checkpoint, its journal, and the pending log
     if (normalizePending(a.host.pending()) !== before) problems.push(`actor-${a.i} lost pending across a crash`);
+    // The base is rebuilt by replaying the journal through the real engine; it has to land where the live host was.
+    if (a.host.baseVersion() !== versionBefore) problems.push(`actor-${a.i} reopened at ${a.host.baseVersion()}, not ${versionBefore}`);
+    if (JSON.stringify(normalizeProject(a.host.project())) !== projectBefore) problems.push(`actor-${a.i}'s model changed across a crash`);
   }
 
   try {

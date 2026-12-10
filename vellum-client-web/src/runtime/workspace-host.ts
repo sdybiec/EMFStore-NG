@@ -1,4 +1,13 @@
 import type { WorkspaceStore } from "../workspace/store.js";
+import {
+  checkpointBytes,
+  deleteEntries,
+  footprint,
+  replay,
+  shouldFold,
+  SnapshotJournalError,
+  writeEntry,
+} from "../workspace/snapshot-journal.js";
 import type { PendingLogStore, PendingLogHeader } from "../pending/store.js";
 import type { CommitReceipt } from "../endpoint.js";
 import { ConflictError, LeaseExpiredError, SyncNotConvergedError } from "../errors.js";
@@ -283,6 +292,12 @@ export class WorkspaceHost {
   /** The durable idempotency token for the current uncommitted batch (spec §14.3), or `null` when none is in flight —
    *  created write-ahead on the first commit attempt, reused across retries + restarts, cleared on a confirmed commit. */
   private commitToken: string | null = null;
+  /** The base version the durable state names: where the next journal entry starts. */
+  private persistedVersion: string | null = null;
+  /** Entries beside the checkpoint, and their bytes: where the next one goes, and when a reopen should fold. */
+  private journalLength = 0;
+  /** The span of the last update that aborted, which a resolve then applies: its journal entry. */
+  private abortedSpan: unknown[] | null = null;
 
   /**
    * How often a locked sync renews its lease, in milliseconds; `0` disables the heartbeat.
@@ -317,7 +332,7 @@ export class WorkspaceHost {
     if (snapshot) {
       const header = this.deps.pendingLog.readHeader();
       const baseVersion = header?.baseVersion ?? initialVersion;
-      const session = this.deps.bundle.openSession(decoder.decode(snapshot), this.deps.projectId, baseVersion);
+      const session = await this.rebuiltBase(snapshot, baseVersion);
       const records = this.deps.pendingLog.readAll();
       if (records.length > 0) {
         const ops = records.map((r) => JSON.parse(decoder.decode(r)) as unknown);
@@ -335,8 +350,11 @@ export class WorkspaceHost {
       }
       this.session = this.deps.bundle.openSession(JSON.stringify(initialBase), this.deps.projectId, initialVersion);
       this.session.omitProjectFromReplies?.();
+      await deleteEntries(this.deps.store, this.slot, 1); // a forgotten workspace's journal is not this one's
       await this.deps.store.writeSnapshot(this.slot, encoder.encode(JSON.stringify(initialBase)));
       this.deps.pendingLog.writeHeader(this.header(initialVersion));
+      this.persistedVersion = initialVersion;
+      this.journalLength = 0;
     }
   }
 
@@ -395,9 +413,13 @@ export class WorkspaceHost {
   async forget(): Promise<void> {
     this.deps.pendingLog.clear();
     await this.deps.store.deleteProject(this.stagedSlot());
+    await deleteEntries(this.deps.store, this.slot, 1);
     await this.deps.store.deleteProject(this.slot);
     this.session = null;
     this.commitToken = null;
+    this.persistedVersion = null;
+    this.journalLength = 0;
+    this.abortedSpan = null;
   }
 
   /**
@@ -412,7 +434,8 @@ export class WorkspaceHost {
     if (!session.hasPending() && this.commitToken === null) return;
     session.revert();
     this.commitToken = null;
-    await this.flush(session.baseVersion());
+    this.abortedSpan = null;
+    await this.flush(session.baseVersion(), []); // the base does not move: no entry, only the log
   }
 
   /** Records local edits: applies + logs them in the engine, then appends each durably to the pending log. */
@@ -440,7 +463,10 @@ export class WorkspaceHost {
     }
     const out = JSON.parse(session.applyIncoming(JSON.stringify(span.operations), policy, head)) as MergeOutput;
     if (out.status === "MERGED") {
-      await this.flush(head);
+      this.abortedSpan = null;
+      await this.flush(head, span.operations as unknown[]); // the base moved by exactly the span it applied
+    } else {
+      this.abortedSpan = span.operations as unknown[]; // what a resolve will apply, if one follows
     }
     return { version: head, ...this.withProjectIfAsked(session, out, options) };
   }
@@ -636,7 +662,10 @@ export class WorkspaceHost {
     const session = this.require();
     const out = JSON.parse(session.resolve(policy)) as MergeOutput;
     if (out.status === "MERGED") {
-      await this.flush(session.baseVersion());
+      // The span the aborted update fetched is what the resolve applied; without it, save the whole base.
+      const span = this.abortedSpan;
+      this.abortedSpan = null;
+      await this.flush(session.baseVersion(), span ?? undefined);
     }
     return { version: session.baseVersion(), ...this.withProjectIfAsked(session, out, options) };
   }
@@ -683,8 +712,9 @@ export class WorkspaceHost {
     );
     session.markCommitted(receipt.version);
     // Confirmed: drop the token (a fresh batch mints a new one), then flush the advanced snapshot + cleared pending log.
+    // The base moved by the batch the server applied.
     this.commitToken = null;
-    await this.flush(receipt.version);
+    await this.flush(receipt.version, changePackage.operations as unknown[]);
     return { status: "COMMITTED", version: receipt.version };
   }
 
@@ -909,13 +939,12 @@ export class WorkspaceHost {
     const session = this.require();
     const records = this.deps.pendingLog.readAll();
     const pendingBytes = records.reduce((sum, r) => sum + r.byteLength, 0);
-    const snapshot = await this.deps.store.readSnapshot(this.slot);
     return {
       projectId: this.deps.projectId,
       baseVersion: session.baseVersion(),
       pendingOps: records.length,
       pendingBytes,
-      snapshotBytes: snapshot?.byteLength ?? 0,
+      snapshotBytes: await footprint(this.deps.store, this.slot), // the checkpoint and its journal
       hasPending: session.hasPending(),
     };
   }
@@ -973,16 +1002,44 @@ export class WorkspaceHost {
    * measured in {@code test/pending-power-loss.test.ts}: after the snapshot alone, the pre-merge edits replayed onto
    * the merged base under the old version; after the clear, an offline user's edits were gone with nothing anywhere
    * holding them; after the appends, a rebased batch sat under the base it had been rebased away from.
+   *
+   * <h2>Usually there is no snapshot to save</h2>
+   * A sync moves the base by the operations it applied, and those are what is saved when they are known: one journal
+   * entry beside an unchanged checkpoint, written before the commit point in place of step 1, with no step 3
+   * ({@code snapshot-journal.ts}). A revert does not move the base and saves only the log. The whole base is saved, by
+   * the three steps above, only when no delta is given or the engine cannot replay one; it then becomes the new
+   * checkpoint and the journal is dropped. Re-encoding the whole base at every sync was most of a browser update's
+   * time on a large model (design ledger, 2026-12-10).
    */
-  private async flush(baseVersion: string): Promise<void> {
+  private async flush(baseVersion: string, delta?: unknown[]): Promise<void> {
     const session = this.require();
+    const records = (JSON.parse(session.pending()) as unknown[]).map((op) => encoder.encode(JSON.stringify(op)));
+    const from = this.persistedVersion;
+    if (delta !== undefined && from === baseVersion && delta.length === 0) {
+      // The base did not move (a revert): only the log changes, and its replace is the whole step.
+      this.deps.pendingLog.replace(records, this.header(baseVersion));
+      return;
+    }
+    if (delta !== undefined && from !== null && from !== baseVersion && session.advanceBase) {
+      // The base moved by `delta`: journal that, beside the checkpoint, before the commit point. A reboot that finds
+      // it with the log still naming `from` drops it (snapshot-journal.ts).
+      const n = this.journalLength + 1;
+      await writeEntry(this.deps.store, this.slot, n, { from, to: baseVersion, ops: delta });
+      this.deps.pendingLog.replace(records, this.header(baseVersion)); // the commit point
+      this.journalLength = n;
+      this.persistedVersion = baseVersion;
+      return;
+    }
+    // No delta to journal, or an engine that cannot replay one: save the whole base, as a new checkpoint.
     const baseProject = session.baseProject();
     const staged: StagedSnapshot = { version: baseVersion, project: baseProject };
     await this.deps.store.writeSnapshot(this.stagedSlot(), encoder.encode(JSON.stringify(staged)));
-    const records = (JSON.parse(session.pending()) as unknown[]).map((op) => encoder.encode(JSON.stringify(op)));
     this.deps.pendingLog.replace(records, this.header(baseVersion)); // the commit point
-    await this.deps.store.writeSnapshot(this.slot, encoder.encode(baseProject));
+    await this.deps.store.writeSnapshot(this.slot, checkpointBytes(baseVersion, baseProject));
+    await deleteEntries(this.deps.store, this.slot, 1, this.journalLength); // stale now: the checkpoint is past them
     await this.deps.store.deleteProject(this.stagedSlot());
+    this.journalLength = 0;
+    this.persistedVersion = baseVersion;
   }
 
   /**
@@ -991,19 +1048,57 @@ export class WorkspaceHost {
    * other staged snapshot belongs to a flush that never committed, and is dropped. Both repairs are idempotent, so a
    * crash during this one is repaired the same way on the next open.
    *
-   * <p>"The version the log names" is enough to tell them apart because a version identifies one base state: a
-   * flush that does not move the version — a revert — stages the snapshot the workspace already has.
+   * <p>"The version the log names" is enough to tell them apart because a version identifies one base state. The
+   * promoted snapshot is written as a labelled checkpoint, so any journal entries beside it, which start at an earlier
+   * version, read as stale.
    */
   private async recoveredSnapshot(): Promise<Uint8Array | null> {
     const staged = await this.deps.store.readSnapshot(this.stagedSlot());
     if (staged) {
       const { version, project } = JSON.parse(decoder.decode(staged)) as StagedSnapshot;
       if (this.deps.pendingLog.readHeader()?.baseVersion === version) {
-        await this.deps.store.writeSnapshot(this.slot, encoder.encode(project));
+        await this.deps.store.writeSnapshot(this.slot, checkpointBytes(version, project));
       }
       await this.deps.store.deleteProject(this.stagedSlot());
     }
     return this.deps.store.readSnapshot(this.slot);
+  }
+
+  /**
+   * Opens a session on the base the durable log names: the checkpoint, then each journal entry from it to that version
+   * (snapshot-journal.ts). Deletes entries that are not on that chain — a sync that never committed, or a fold a crash
+   * cut short — and folds the journal into a new checkpoint when it has grown long, here, where nothing is waiting on
+   * it. Refuses a journal that cannot reach the logged version, and one this engine cannot replay.
+   */
+  private async rebuiltBase(snapshot: Uint8Array, baseVersion: string): Promise<WorkspaceSession> {
+    const target = this.deps.pendingLog.readHeader()?.baseVersion ?? null;
+    const journal = await replay(this.deps.store, this.slot, snapshot, target);
+    const session = this.deps.bundle.openSession(
+      journal.checkpoint.projectJson,
+      this.deps.projectId,
+      journal.checkpoint.version ?? baseVersion,
+    );
+    if (journal.chain.length > 0 && !session.advanceBase) {
+      throw new SnapshotJournalError(
+        `the base snapshot of ${this.slot} has ${journal.chain.length} journal entries and this engine cannot replay them`,
+      );
+    }
+    for (const entry of journal.chain) {
+      session.advanceBase!(JSON.stringify(entry.ops), entry.to);
+    }
+    if (journal.stored > journal.chain.length) {
+      await deleteEntries(this.deps.store, this.slot, journal.chain.length + 1, journal.stored);
+    }
+    this.journalLength = journal.chain.length;
+    this.persistedVersion = session.baseVersion();
+    if (journal.chain.length > 0 && shouldFold(journal.chain.length, journal.chainBytes, journal.checkpointBytes)) {
+      // One write that lands whole, then the entries: a crash between leaves a checkpoint at the logged version and
+      // entries that start before it, which the next open deletes as stale.
+      await this.deps.store.writeSnapshot(this.slot, checkpointBytes(session.baseVersion(), session.baseProject()));
+      await deleteEntries(this.deps.store, this.slot, 1, journal.chain.length);
+      this.journalLength = 0;
+    }
+    return session;
   }
 
   /** Where {@link flush} stages a base snapshot before its commit point — beside the slot, never instead of it. */

@@ -58,6 +58,30 @@ final class MergeRerecord {
      *       ops to no-ops that drop, instead of leaving them to re-commit as a redundant empty version.
      * </ul>
      */
+    /**
+     * {@code op} with its old values and indices corrected to what {@code ws} holds, applied; {@code null} for a remove
+     * of something absent, which changes nothing and is neither applied nor returned. Unlike
+     * {@link #normalizeAndApply} it keeps an edge to an absent element: at record time that is the caller's operation as
+     * written, and refusing it is the server's call, not the recorder's. {@link RecordedOperations} is the public face.
+     */
+    static AbstractOperation correctAndApply(AbstractOperation op, Project ws) {
+        if (op instanceof CompositeOperation composite) {
+            List<AbstractOperation> subs = new ArrayList<>(composite.subOperations().size());
+            for (AbstractOperation sub : composite.subOperations()) {
+                AbstractOperation corrected = correctAndApply(sub, ws);
+                if (corrected != null) {
+                    subs.add(corrected);
+                }
+            }
+            return subs.isEmpty() ? null : new CompositeOperation(subs);
+        }
+        AbstractOperation wellFormed = wellFormed(op, ws);
+        if (wellFormed != null) {
+            wellFormed.apply(ws);
+        }
+        return wellFormed;
+    }
+
     static AbstractOperation normalizeAndApply(AbstractOperation op, Project ws) {
         if (op instanceof CompositeOperation composite) {
             // Each sub-op is normalized against the state the previous sub-ops leave, so the whole composite stays

@@ -456,10 +456,20 @@ describe("WorkspaceHost — async stores around the session", () => {
     const out = await host.update("PreferLocal");
     expect(out).toMatchObject({ status: "MERGED", version: "v1" });
     expect(host.baseVersion()).toBe("v1");
-    // snapshot is the new base state (baseProject), pending log holds the rebased edits.
-    expect(decoder.decode((await store.readSnapshot(store.projectSlot("proj")))!)).toBe(JSON.stringify({ head: "v1", from: { elements: [] } }));
+    // The checkpoint is untouched; the base's move is journalled beside it as the span the update applied, and the
+    // pending log holds the rebased edits. A reopen rebuilds the new base from the two.
+    expect(decoder.decode((await store.readSnapshot(store.projectSlot("proj")))!)).toBe(JSON.stringify({ elements: [] }));
+    expect(JSON.parse(decoder.decode((await store.readSnapshot(`${store.projectSlot("proj")}#j1`))!))).toEqual({
+      from: "v0",
+      to: "v1",
+      ops: [{ op: "remote" }],
+    });
     expect(log.readAll().map((r) => JSON.parse(decoder.decode(r)))).toEqual([{ op: "remote" }]);
     expect(log.readHeader()?.baseVersion).toBe("v1");
+    const reopened = makeHost(store, log, endpoint).host;
+    await reopened.open();
+    expect(reopened.baseVersion()).toBe("v1");
+    expect(reopened.project()).toEqual(host.project());
   });
 
   // Encoding the whole merged project was nearly all of an update's cost on a large model (design ledger,
@@ -561,9 +571,16 @@ describe("WorkspaceHost — async stores around the session", () => {
     expect(resolved).toMatchObject({ status: "MERGED", version: "v1" });
     expect(host.baseVersion()).toBe("v1"); // rebased on resolve
     expect(host.conflicts()).toEqual([]); // inbox cleared
-    // the resolve flushed the new base snapshot + rebased pending log
+    // the resolve journalled the span the aborted update fetched, and rebased the pending log
     expect(log.readHeader()?.baseVersion).toBe("v1");
-    expect(decoder.decode((await store.readSnapshot(store.projectSlot("proj")))!)).toBe(JSON.stringify({ head: "v1", from: { elements: [] } }));
+    expect(JSON.parse(decoder.decode((await store.readSnapshot(`${store.projectSlot("proj")}#j1`))!))).toEqual({
+      from: "v0",
+      to: "v1",
+      ops: [{ op: "remote" }],
+    });
+    const reopened = makeHost(store, log, endpoint).host;
+    await reopened.open();
+    expect(reopened.project()).toEqual(host.project());
   });
 
   it("conflicts is empty and resolve is UP_TO_DATE when nothing is pending", async () => {
