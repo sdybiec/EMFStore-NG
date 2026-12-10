@@ -45862,3 +45862,67 @@ card in the rendered index twin (its lock re-pointed to the README's new hash), 
 109 files and 106 design notes.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 116 ledger entries ago.
+
+## 2026-12-10 — Step 1 of metamodel-aware merging: the server checks structure
+
+The first step of `metamodel-aware-merging.md`: the schema carries the structural facts and commit validation
+enforces them. Built in `390eabb5`, with a referrer-scope test and the parity cases in the two commits after it.
+
+**What changed.** `ConformanceSchema.Feature` gained `containment`, `opposite`, `unique` and `uniqueMembers`, projected
+by `EcoreSchemas` and written by the codec only when known, so an older schema encodes byte-identically and reads back
+as unknown. `SchemaModelValidator` reports `multiple-containers`, `half-pair`, `duplicate-reference`,
+`duplicate-feature-map-entry`, and `dangling-reference` through a feature map or a map. Its incremental scope now
+re-checks a reference edit's old and new targets, re-checks whatever named a deleted element through all four edge
+kinds (it read plain references only), and runs the container scan only for a package that edits containment. The
+published API gained the four accessors and the canonical constructor; the eleven-argument constructor stays, so
+nothing was removed.
+
+**What it does to a deployment: nothing is refused by default.** The rules run under the server's
+`ConformancePolicy`, whose default is `FLAG_EVERY_WRITER`. They refuse only under `REJECT_EVERY_WRITER`, for a project
+with an uploaded metamodel. So the note's decision 1 is not taken by this step; the default posture answers it for
+now, and the note says so.
+
+**Evidence that honest merges pass.** The six live-model harnesses (journal property test, referrer-index guard,
+pair-closure measurement, merge-order cases, cut cases, structured-EMF convergence) now commit to a server under
+`REJECT_EVERY_WRITER` with their metamodel uploaded, through a new `it.integrity.GovernedServers`. 34 tests, every
+commit accepted.
+
+**Evidence that broken ones are refused**, with a merge fix removed and the same harnesses run:
+
+| injection | refusal | failing |
+| --- | --- | --- |
+| `Merger.releaseOfAnOverwrittenPartner` returns null | `[half-pair] p4.left: references 'p3', but 'p3.right' does not name 'p4' back`, and two like it | 3 |
+| the rewind's `restoreFromShadow` call removed | `[dangling-reference]`, one to four violations per commit | 7, of which 6 refused at the commit |
+
+The second injection failed 7 tests before this step too, by assertion after the fact; now six of them fail at the
+commit that would have written the bad head, which is the difference the step was for.
+
+**Each rule falsified**, against `StructuralConformanceRulesTest` (10, then 11 tests):
+
+| rule disabled | failing |
+| --- | --- |
+| half pair | 2 |
+| duplicate reference | 1 |
+| feature-map dangling entry | 1 |
+| feature-map duplicate member | 1 |
+| map dangling key or value | 1 |
+| multiple containers | 2 |
+| containment edits widening the scope (`collectReowned`) | 1 |
+| a delete re-checking referrers through all edge kinds | **0**, then 1 |
+
+The last one was green: no test deleted an element named only through a map or a feature map. Added
+`incrementallyADeleteRechecksWhatNamedItThroughAMapOrAFeatureMap`, which fails with the injection and passes without.
+
+**Browser parity.** Two conformance fixtures added, `structural-clean` and `structural-violations` (7 violations);
+`run-parity-conformance.mjs` reads 10 fixtures, 30 violations, identical verdicts. The other parity harnesses pass on
+the rebuilt bundle.
+
+**Suites.** core 433, emf 45, client 285, clientkit-emf 372, server 1153 (27 skipped), integration 1674 with 62
+skipped. The only failure was the published-API record, re-recorded as five additions.
+
+**What this cannot say.** The torture tests and both browser soaks still commit to ungoverned servers; for them the
+evidence is the well-formedness check, which asserts the same rules after the fact but cannot show a refusal. The
+browser soaks' models have no uploaded metamodel, so the browser's refusal path is exercised only by the parity
+corpus. The widened incremental scope's cost on a large model is not measured. Containment cycles are not refused.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 117 ledger entries ago.

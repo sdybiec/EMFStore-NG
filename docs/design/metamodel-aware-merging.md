@@ -2,8 +2,9 @@
 
 *For anyone deciding what to build next in conflict detection and merging, or reviewing why.*
 
-**Status:** proposed, 2026-12-10. Nothing here is built. It answers options 2 and 3 of the design review that followed
-the merge defects of 2026-12-08 to 2026-12-10, and it needs the decisions listed at the end before any of it is.
+**Status:** proposed 2026-12-10; **step 1 built** 2026-12-10 (see [§8, As built](#8-as-built)): the schema carries
+containment, opposites and uniqueness, and commit validation enforces the structural rules. Steps 2 to 4 are not
+built. It answers options 2 and 3 of the design review that followed the merge defects of 2026-12-08 to 2026-12-10.
 
 The short version: of the fifteen merge defects found in those three days, every one that reached head did so because
 the merge or the server could not see the metamodel, or because the merge ran on the user's live EMF model. Most of
@@ -221,3 +222,60 @@ result.
    removing the merge's live compensations and gaining failure atomicity?
 4. **Does a package record the schema version it was recorded under**, so a merge across a metamodel change knows which
    rules applied to each side?
+
+## 8. As built
+
+### Step 1 — validation at the server (2026-12-10)
+
+**What was built.** Four of §3.1's fields, the ones §3.2's rules read: `ConformanceSchema.Feature` gained
+`containment`, `opposite` (the other end's name, for cross-reference pairs only), `unique` and `uniqueMembers` (the
+members of a feature-map group that hold each value at most once). `ordered`, `group` and `key` were left for step 3,
+which is the step that has a reader for them. The projector is `EcoreSchemas`, not `EcoreModelValidator` as §3.1 says;
+it is the one the server and the browser already share. `ConformanceSchemaCodec` writes each field only when it is
+known, so a schema projected before this change encodes byte-identically and reads back as *unknown*, never *false*.
+
+`SchemaModelValidator` enforces, for a project whose schema carries the facts:
+
+| rule | code |
+| --- | --- |
+| an element has at most one container | `multiple-containers` |
+| a paired reference is named back by its target | `half-pair` |
+| a unique list names each target once | `duplicate-reference` |
+| a unique feature-map member holds each value once | `duplicate-feature-map-entry` |
+| a feature-map entry, a map key and a map value name elements that exist | `dangling-reference` |
+
+"A single-valued reference holds one value" needed nothing new: the existing upper-bound check already reports it.
+Incrementally, the scope widened in three ways: a reference edit's old and new targets are re-checked (the stale end
+of a broken pair sits on an element the package never touched); a delete re-checks whatever named the deleted element
+through any of the four edge kinds, where it used to read plain references only; and the container scan runs only
+for a package that edits containment.
+
+**Decision 1 was answered by the existing posture, not by this step.** Validation runs under the server's
+`ConformancePolicy`, whose default is `FLAG_EVERY_WRITER`: violations are recorded and nothing is refused. So for
+every existing deployment these rules add findings, not refusals. A refusal happens only where an operator has chosen
+`REJECT_EVERY_WRITER` for a project with an uploaded metamodel. Whether the default should move is still open.
+
+**Evidence that an honest merge is never refused.** The randomized and scripted live-model harnesses now commit to a
+server under `REJECT_EVERY_WRITER` with the harness's own metamodel uploaded (`GovernedServers`): the journal
+property test, the referrer-index guard, the pair-closure measurement, the merge-order cases, the cut cases and the
+structured-EMF convergence test. All 34 tests pass, every commit accepted.
+
+**And that the server does refuse a broken merge.** Run against the same harnesses with a fix removed:
+
+| injected | refused as | tests failing |
+| --- | --- | --- |
+| no partner release in the merge | `half-pair` | 3 |
+| no missed-edge restore in the rewind | `dangling-reference` | 7 (6 refused at the commit) |
+
+Each of the eight new validator checks was disabled in turn and each failed at least one test in
+`StructuralConformanceRulesTest`. One stayed green on the first pass: widening the delete's referrer scope to maps
+and feature maps, which no test exercised. A test now deletes an element named only through those, and the injection
+fails it.
+
+**The browser.** The validator is transpiled. Two conformance parity fixtures were added (a clean control and one
+case per new violation); the transpiled validator agrees on all ten fixtures and thirty violations.
+
+**Not covered.** The torture tests and the browser soaks still commit to ungoverned servers, so for them the
+evidence is the well-formedness check, which asserts the same rules after the fact; containment cycles are not
+refused (decision 2); the cost of the widened incremental scope on a large model is not measured; nothing ran on
+Windows.
