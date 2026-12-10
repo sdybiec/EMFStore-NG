@@ -4,8 +4,8 @@
 
 **Status:** proposed 2026-12-10; **steps 1 and 2 built** 2026-12-10 (see [§8, As built](#8-as-built)): the schema
 carries containment, opposites and uniqueness, and commit validation enforces the structural rules; and the client's
-merge runs on a neutral overlay and lands as a diff — **the default since 2026-12-10**, with
-`-Dvellum.mergeOverlay=false` merging in place as before. Step 3 was withdrawn (§8); step 4 is not built. It answers options 2 and 3 of the design review that followed the merge defects of 2026-12-08 to 2026-12-10.
+merge runs on a neutral overlay and lands as a diff — **the only path since 2026-12-10**: the in-place merge, its
+switch and the live-model compensations it needed were removed. Step 3 was withdrawn (§8); step 4 is not built. It answers options 2 and 3 of the design review that followed the merge defects of 2026-12-08 to 2026-12-10.
 
 The short version: of the fifteen merge defects found in those three days, every one that reached head did so because
 the merge or the server could not see the metamodel, or because the merge ran on the user's live EMF model. Most of
@@ -225,8 +225,8 @@ result.
 2. **Should a containment cycle become a refusal everywhere**, overturning the 2026-09-17 decision, once the merge can
    avoid composing one on every client?
 3. **Should the merge move to an overlay**, accepting a new live-model writer (the diff applier) in exchange for
-   removing the merge's live compensations and gaining failure atomicity? *Decided 2026-12-10: yes, as the default.
-   Removing the in-place path and its compensations is a separate decision, not yet taken (§8).*
+   removing the merge's live compensations and gaining failure atomicity? *Decided 2026-12-10: yes — first as the
+   default, then as the only path, with the compensations removed (§8).*
 4. **Does a package record the schema version it was recorded under**, so a merge across a metamodel change knows which
    rules applied to each side?
 
@@ -498,4 +498,40 @@ derived behaviour; that is why the evidence above missed it.
 and still run under the off-switch. The note's own plan was to remove the switch once the overlay had run green through
 a release; that is now the remaining step, and it is the one that delivers the simplification. The overlay is still
 not validated against a schema before it is written in (step 2's "not built").
+
+### Step 2, completed — the in-place merge removed (2026-12-10)
+
+The same day the overlay became the default, the in-place path went, without waiting a release: the user's call, on
+the evidence that the overlay had passed every suite including the generated-model sample that found its two derived
+feature defects.
+
+**What changed.** `Merger.merge` itself runs on an `OverlayProject` of whatever workspace it is given and writes in
+only a finished merge, so every caller gets it — the desktop's controller, the browser's engine (whose `Merger` is the
+same class, transpiled), `ConflictSurface`, the CLI, and any third party. The controller's switch is gone, and so is
+the test that pinned its default.
+
+**What was removed, and why each could go:**
+- *The rewind's neutral shadow and missed-edge restore* (`shadowOfEdgesToDeletedTargets`, `applyToShadow`,
+  `edgeLanded`, `restoreFromShadow`). They existed because a live model drops an edge to an element the batch deleted;
+  the overlay stores ids, so the rewind is a plain reversal again.
+- *`MergeRerecord.Echoes`*. It existed because a live model writes the far end of an opposite pair itself; on the
+  overlay nothing echoes, so it recorded nothing there already.
+- *The live models' `closesContainmentCycle` overrides.* The overlay answers the question from its own state with
+  the base's `containsThrough`, so nothing called them. `Project` keeps its default.
+- *The two off-switch CI runs*, and the workbench poms' forwarding of the switch.
+
+**What stayed, on purpose.** The live models' own guards — a write that would nest an element in itself does
+nothing, a unique list takes no duplicate, an element left uncontained is settled as a root. They are not merge-only:
+the fast-forward update applies the server's span straight to the live model, user edits go through them, and so does
+the diff.
+
+**What proves the removal.** With the compensations gone, merging in place again fails 21 tests across six of the
+live-model harness classes (the cut cases, the journal, the merge-order cases, the pair closure, the referrer index,
+the nesting moves) and `AFailedMergeLeavesTheWorkspaceAsItWasTest`, which shows a merge failing in phase 2 leaving the
+workspace exactly as it was. So the overlay is now load-bearing, not an alternative. The integration module passed
+ungated (1678 tests, 63 skipped) and gated (45 skipped), as did the shared modules, the six parity checks, the browser
+engine's 79 soak scenarios and the golden-paths sample.
+
+**Still open.** The overlay is not validated against a schema before it is written in. The browser now writes each
+merge through `OverlayDiff` too; its cost there was not measured.
 

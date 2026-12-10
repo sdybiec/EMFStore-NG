@@ -46191,3 +46191,28 @@ table read as broader than it was. The default is what found it: the ordinary bu
 runs did not.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 125 ledger entries ago.
+
+## 2026-12-10 — The in-place merge and its compensations removed
+
+Asked for on the same day the overlay became the default, ahead of the release the design note had set as the
+condition. `Merger.merge` now always runs on an overlay of its workspace and writes in only a finished merge, so the
+browser's merges take that path too, through the same transpiled class.
+
+**Removed:** the rewind's neutral shadow and missed-edge restore; `MergeRerecord.Echoes`; the live models'
+`closesContainmentCycle` overrides (the overlay walks its own state); the controller's switch and the test pinning its
+default; the two off-switch CI runs, so `--list` reads **58** — the first time that count has gone down; and the
+workbench poms' forwarding. **Kept:** the live models' guards, because the fast-forward path, user edits and the diff
+all write through them. The published API lost the two overrides, which `Project`'s default still answers.
+
+**Proof that the overlay now carries the weight:** with the compensations gone, merging in place again fails 21 tests
+in six live-model harness classes and the new `AFailedMergeLeavesTheWorkspaceAsItWasTest`. Restored from `HEAD`.
+
+**Run:** the shared modules, all six parity checks, the engine soak (79/79), the golden-paths sample, and the
+integration module ungated (1678, 63 skipped) and gated (1678, 45 skipped); the published-API record was the one
+failure, re-recorded.
+
+**What this cannot say.** The workbench suite has not yet run on this commit; the sweep runs it. The browser's merge
+cost now includes the diff, unmeasured. Removing a path a release earlier than planned means the off-switch is not
+there if a user meets a defect the suites miss; the fallback is a release with the previous code.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 126 ledger entries ago.
