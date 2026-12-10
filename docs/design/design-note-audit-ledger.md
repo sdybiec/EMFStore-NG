@@ -46248,3 +46248,55 @@ Nothing in `src/main` changed, so no tier can be affected; this is a documents-a
 sweep.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 127 ledger entries ago.
+
+## 2026-12-10 — The merge's whole-model walks and the per-character JSON writer, removed
+
+Two changes from the previous entry's attribution, each measured against `c2d48018` in a worktree, alternating.
+
+**`Json.writeString` copies unescaped runs whole** (`bc3db372`). Both sinks define
+`put(String)` as `put(char)` over each character, including the digest's UTF-8 writer, which resolves a surrogate pair
+across calls; that was read before the change, not assumed. `JsonWriteStringTest` holds the output to the old writer,
+kept verbatim, over every character below 0x80, escapes at each position, a surrogate pair, a lone surrogate and 2,000
+random strings. Three injections — the backslash not escaped, the tail after the last escape dropped, the run start
+not advanced — each turned it red. Alone, it moved the browser's 10,000-book update from 678–692 ms to 578–608 ms.
+
+**The merge reads presence and its scrub from the overlay.** `idSet` twice and `DanglingEdges.scrub` were ~70% of the
+merge's own time in the browser profile. `OverlayProject` now logs every id removed while present and snapshots
+presence from what it changed; the merge derives deleted-by-incoming and the replay's live set from those, and scrubs
+`scrubEdgesTo(workspace, everRemovedIds())`. Core 443, client 285, clientkit 512, clientkit-emf 372, all six parity
+checks and both engine-soak modes (29/29, 79/79) pass; the integration module failed only on the published-API record
+(four additions, re-recorded) and one manifest row whose anchor moved.
+
+**The falsifications found two blind spots before they found the code wrong.** With the removal log never written,
+and separately with `goneBy` ignoring later removals, all 440 core tests stayed green. The first is the scrub's whole
+input, so its silence meant nothing exercised the scrub's real case: a kept local edge to a deleted element is
+dropped before it is applied (the earlier fix), so the only edge the scrub repairs is an **incoming** one to an
+element the **local** side deletes and keeps — untested in any direction. The second is dead for the merge (every id
+the merge asks about went through a rewind re-create first) but not for `goneBy` as a method. Two merge tests and a
+presence test were added; both injections are now red, and the third (`goneBy` ignoring earlier creations) was red
+from the start in the parity fixtures and the double-delete tests. The re-pointed manifest row and the four other rows
+anchored in `Merger.java` were replayed: all reproduced.
+
+**One behaviour changed on purpose**: an edge already dangling when a merge begins, to an element neither side removes,
+is no longer repaired by the merge. Recorded in the merging note; no test asserted the old behaviour.
+
+| | before | after |
+| --- | --- | --- |
+| desktop, 628,146 elements | 1,134 ms (1,033–1,490), n=7 | 0 ms (0–0), n=7 |
+| desktop, 100,000 elements | 169 ms (97–301) | 0 ms (0–13) |
+| browser, 10,000 books | 706 / 759 / 730 ms | 615 / 489 / 459 ms |
+| browser, 100,000 books | 8.76 / 8.26 s | 5.90 / 5.54 s |
+
+The desktop benchmark asserts every update `MERGED`, the incoming retitle landed and the replica equals head after the
+commit, so the zeros are merges and not skipped work. One run each, which this file says cannot bound a ratio; a
+thousandfold difference at 628,146 elements does not need bounding. The desktop's unattributed ~1.3 s (2026-12-10,
+earlier) was the two walks.
+
+**Found in passing, not fixed.** The optimized `ADVANCED` engine build does not build (`java.time.Duration` missing from
+the browser JRE, via `SyncLeaseExpiredException`), and with that emulated in a throwaway worktree it compiled to 596
+bytes: no exports, so Closure removed the engine. The module README says the parity gate can load that build; it
+cannot, and nothing builds it. Shipping the browser engine optimized is a project, not a fix, and is left for a
+decision. The browser reply's whole-project `mergedProject` is now nearly all of an update's cost, and is part of the
+published `UpdateOutcome`; changing it is likewise a decision.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 128 ledger entries ago.

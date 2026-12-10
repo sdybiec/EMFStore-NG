@@ -567,3 +567,40 @@ None of this is new with the overlay, and the same core code runs on the desktop
 benchmark's unattributed ~1.3 s is likely the same two walks; that was not profiled. `WorkspaceHost.update` then
 flushes a base snapshot on a merge, a second whole-project encoding that this benchmark does not include. Not
 measured: a real browser rather than Node, models with references and maps, and merges of more than one edit.
+
+### The two fixed costs removed (2026-12-10)
+
+The measurement above named two costs that did not depend on the size of an edit, and both are now gone.
+
+- **The JSON writer copies unescaped text whole.** `Json.writeString` sends each run of characters that needs no
+  escape to its sink as one string instead of one character at a time. The bytes are unchanged, held to the old
+  writer by `JsonWriteStringTest`.
+- **The merge no longer walks the model.** It listed every element id before and after the incoming span, and
+  scrubbed dangling edges by reading every element. The overlay it runs on now keeps a log of every id it removes and
+  can take a snapshot of which ids are present from only what it has changed (`OverlayProject.presence`,
+  `everRemovedIds`). The merge reads both lists from those, and scrubs only the referrers of what it removed, which a
+  live EMF model answers from its index.
+
+One behaviour changed, deliberately: an edge that was already dangling **before** a merge began, to an element neither
+side removed, is no longer repaired by that merge. Such an edge can only come from a head written before the server
+checked structure; the commit scrub already made the same choice, and step 1's validation refuses new ones where a
+project asks it to. The scrub's real case, an incoming edge to an element the local side deletes and keeps, had no test
+until this change and now has two (`MergeScrubsEveryEdgeKindTest`).
+
+| | before | after |
+| --- | --- | --- |
+| desktop, 628,146 elements, one-edit merging update | 1,134 ms (1,033–1,490) | under 1 ms, every round |
+| desktop, 100,000 elements | 169 ms | under 1 ms |
+| browser engine, 10,000 books | 706 / 759 / 730 ms | 615 / 489 / 459 ms |
+| browser engine, 100,000 books | 8.8 / 8.3 s | 5.9 / 5.5 s, heap 1.4 GB against 3.0 GB |
+
+Each pair ran alternating, in one container; the baseline is `c2d48018`, the commit before either change. The desktop's
+unattributed ~1.3 s is therefore accounted for: it was the two walks, and nothing else. What the browser still pays is
+almost all the reply's encoding of the whole merged project, which `WorkspaceHost.update` returns to its caller as
+`mergedProject`; that is part of the published `UpdateOutcome` type, so removing or deferring it is a decision rather
+than a fix.
+
+The engine also ships unoptimized. The browser loads the `BUNDLE_JAR` build, whose transpiler runtime checks are a
+large share of every profile, and the optimized `ADVANCED` build the module README describes does not build today: it
+fails on `java.time.Duration`, which the browser's Java runtime lacks, and with that emulated it compiles to 596 bytes,
+because nothing marks the engine's entry points as exported and Closure removes them. Nothing in CI builds it.

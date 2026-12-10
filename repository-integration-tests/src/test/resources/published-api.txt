@@ -1746,6 +1746,8 @@ public final class com.humanfactor.emf.repository.model.OverlayProject implement
   public com.humanfactor.emf.repository.model.Project base();
   public java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> writtenIds();
   public java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> removedIds();
+  public java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> everRemovedIds();
+  public com.humanfactor.emf.repository.model.OverlayProject$Presence presence();
   public boolean isUntouched();
   public boolean contains(com.humanfactor.emf.repository.model.ModelElementId);
   public com.humanfactor.emf.repository.model.ModelElement element(com.humanfactor.emf.repository.model.ModelElementId);
@@ -1758,6 +1760,10 @@ public final class com.humanfactor.emf.repository.model.OverlayProject implement
   public java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> referrersOf(java.util.Set<com.humanfactor.emf.repository.model.ModelElementId>);
   public boolean containsThrough(java.lang.String, java.lang.String);
   public boolean closesContainmentCycle(com.humanfactor.emf.repository.model.ModelElementId, com.humanfactor.emf.repository.model.ModelElementId);
+}
+public final class com.humanfactor.emf.repository.model.OverlayProject$Presence {
+  public boolean contains(com.humanfactor.emf.repository.model.ModelElementId);
+  public java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> goneBy(com.humanfactor.emf.repository.model.OverlayProject$Presence);
 }
 public interface com.humanfactor.emf.repository.model.Project {
   public abstract boolean contains(com.humanfactor.emf.repository.model.ModelElementId);
