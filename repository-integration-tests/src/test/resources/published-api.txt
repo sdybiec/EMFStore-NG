@@ -1571,6 +1571,9 @@ public final class com.humanfactor.emf.repository.merge.PreferLocalPolicy implem
   public com.humanfactor.emf.repository.merge.PreferLocalPolicy();
   public com.humanfactor.emf.repository.merge.MergeChoice decide(com.humanfactor.emf.repository.merge.Decision);
 }
+public final class com.humanfactor.emf.repository.merge.RecordedOperations {
+  public static com.humanfactor.emf.repository.operation.AbstractOperation correctedAndApplied(com.humanfactor.emf.repository.operation.AbstractOperation, com.humanfactor.emf.repository.model.Project);
+}
 public final class com.humanfactor.emf.repository.merge.SynthesizingMergePolicy implements com.humanfactor.emf.repository.merge.HeadlessMergePolicy {
   public com.humanfactor.emf.repository.merge.SynthesizingMergePolicy(com.humanfactor.emf.repository.merge.FeatureJoins, com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
   public com.humanfactor.emf.repository.merge.SynthesizingMergePolicy(com.humanfactor.emf.repository.merge.FeatureJoins, com.humanfactor.emf.repository.merge.HeadlessMergePolicy, com.humanfactor.emf.repository.merge.JoinMergePolicy$MisfireListener);
