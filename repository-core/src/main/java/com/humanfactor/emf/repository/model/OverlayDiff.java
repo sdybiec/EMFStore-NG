@@ -125,11 +125,27 @@ public final class OverlayDiff {
             }
             ModelElement want = overlay.elementForReading(id);
             ModelElement have = live.elementForReading(id);
-            if (want == null ? have != null : have == null || !want.deepCopy().equals(have.deepCopy())) {
+            if (want == null ? have != null : have == null || !sameContent(want, have)) {
                 out.add(id);
             }
         }
         return out;
+    }
+
+    /** Equal as elements, and with every keyed map's entries in the same order, which element equality ignores. */
+    private static boolean sameContent(ModelElement want, ModelElement have) {
+        ModelElement a = want.deepCopy();
+        ModelElement b = have.deepCopy();
+        if (!a.equals(b)) {
+            return false;
+        }
+        for (Map.Entry<String, Map<Object, MapValue>> map : a.allMaps().entrySet()) {
+            Map<Object, MapValue> other = b.allMaps().getOrDefault(map.getKey(), Map.of());
+            if (!new ArrayList<>(map.getValue().keySet()).equals(new ArrayList<>(other.keySet()))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** The three passes, each over every element before the next begins. */
@@ -178,6 +194,9 @@ public final class OverlayDiff {
             }
             for (String f : keys(want.allFeatureMaps(), have.allFeatureMaps())) {
                 reorder(have.featureMap(f), want.allFeatureMaps().getOrDefault(f, List.of()));
+            }
+            for (String f : keys(want.allMaps(), have.allMaps())) {
+                reorderKeys(have.mapValues(f), want.allMaps().getOrDefault(f, Map.of()));
             }
         }
     }
@@ -276,6 +295,23 @@ public final class OverlayDiff {
             if (!Objects.equals(have.get(e.getKey()), e.getValue()) || !have.containsKey(e.getKey())) {
                 have.put(e.getKey(), e.getValue());
             }
+        }
+    }
+
+    /**
+     * Puts a map's entries in the wanted order. A keyed map is ordered — an EMF {@code EMap} is a list, and the neutral
+     * map keeps insertion order — and a replica's digest reads that order, while {@code Map.equals} does not. A map
+     * view has no move, so each entry, in the wanted order, is taken out and put back at the end; only when the order
+     * differs, since an entry is not an element and has no identity an editor holds.
+     */
+    private static void reorderKeys(Map<Object, MapValue> have, Map<Object, MapValue> want) {
+        List<Object> order = new ArrayList<>(want.keySet());
+        if (new ArrayList<>(have.keySet()).equals(order)) {
+            return;
+        }
+        for (Object key : order) {
+            MapValue value = have.remove(key);
+            have.put(key, value);
         }
     }
 
