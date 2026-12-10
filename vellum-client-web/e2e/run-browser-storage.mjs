@@ -687,26 +687,26 @@ for (const [name, ok] of checks) {
 /**
  * Anti-vacuity floor. This tier reports `${checks.length}/${checks.length}`, so a list that got shorter still
  * prints a green — and the two ways it can get shorter are both silent. A truncated build or an early return
- * drops clauses; and `--soak` failing to take effect drops the thirteen SOAK clauses while the run still says
- * "55/55"-shaped success at 42. Neither is hypothetical now that this runs unattended in CI: nobody reads the
+ * drops clauses; and `--soak` failing to take effect drops the fourteen SOAK clauses while the run still says
+ * "56/56"-shaped success at 42. Neither is hypothetical now that this runs unattended in CI: nobody reads the
  * count.
  *
  * <p>Both numbers moved when the tiers widened from six operation families to eleven, and the floor had gone
- * STALE rather than wrong: base grew 34 -> 40 -> 42 and soak 43 -> 52 -> 55, so the original `43` was satisfied
+ * STALE rather than wrong: base grew 34 -> 40 -> 42 and soak 43 -> 52 -> 55 (56 since the every-version clause), so the original `43` was satisfied
  * by a soak run missing nine of its clauses. A floor that is not moved with the suite degrades into a floor under nothing.
  *
  * A floor rather than an exact match, so adding checks never breaks the guard — removing them has to be
  * deliberate enough to edit this line.
  *
  * The floor is keyed on the **command line**, deliberately not on `SOAK`. Writing `SOAK ? 55 : 42` was the first
- * attempt and it is worthless against the defect it exists for: forcing `SOAK` false drops the thirteen clauses
+ * attempt and it is worthless against the defect it exists for: forcing `SOAK` false drops the fourteen clauses
  * *and* lowers the floor to 42, so the run passes. A guard that reads the same flag the defect corrupts cannot see that
  * defect. Read the request, and compare it against what actually ran.
  */
 const MINIMUM = process.argv.includes("--soak") ? 56 : 42;
 if (checks.length < MINIMUM) {
   console.log(`\nFAILED: only ${checks.length} checks ran, expected at least ${MINIMUM}`
-    + (SOAK ? " for a --soak run (the 13 SOAK clauses may not have been added)" : ""));
+    + (SOAK ? " for a --soak run (the 14 SOAK clauses may not have been added)" : ""));
   exitCode = 1;
 }
 if (exitCode !== 0) {

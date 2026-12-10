@@ -25,7 +25,7 @@ describe("declared-count", () => {
 
   it("separates a flagged run from its base, because --soak changes what runs", () => {
     expect(counts.get("run-browser-storage.mjs")?.count).toBe(42);
-    expect(counts.get("run-browser-storage.mjs --soak")?.count).toBe(55);
+    expect(counts.get("run-browser-storage.mjs --soak")?.count).toBe(56);
     expect(counts.get("run-browser-storage.mjs")?.count).not.toBe(counts.get("run-browser-storage.mjs --soak")?.count);
   });
 
