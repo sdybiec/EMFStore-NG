@@ -45733,3 +45733,77 @@ the bundle and the server dist rebuilt, and `staleArtifacts` printed `[]`.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 114 ledger entries ago.
+
+## 2026-12-10 — Map-key and feature-map uniqueness in the well-formedness checks
+
+The previous entries' checks had no rule for repeated map keys or repeated feature-map entries. Both are added, on
+both sides, and the first run found the browser engine's soak writing a reference member without saying it was unique.
+
+### The rules, and the one that cannot fire in Java
+
+**Feature maps.** A feature map holds a (member, value) entry once when EMF holds that member's values once: a
+reference member, or an attribute member declared unique.
+- `WellFormedness.of` derives the unique members from Ecore (`ExtendedMetaData.getGroup` and `isUnique`);
+- the torture model declares none, because its shared value pools repeat by design;
+- in JS, `featureMapUniqueness(project, members)` in `e2e/model-oracle.mjs` takes the members from the harness, because
+  the wire carries no metamodel.
+
+**Map keys.** The neutral model holds a map as a Java `Map`, so a repeated key cannot be represented, and a Java rule
+could never fire. The `WellFormedness` javadoc says so. On the wire a map is a list of entries, and only a codec
+defect could repeat a key there, so `mapKeyUniqueness` in the JS oracle checks it, in both soaks.
+
+### What the first run found
+
+Declaring `held` unique in the engine soak failed 5 of 79 scenarios with a repeated `held` entry, for example
+`e0.content holds held {"ref":"victim-2"} twice`. **The merge was right and the workload was not:**
+- the generator wrote its `held` operations without `unique`, so the merge's feature-map set-union (2026-12-09) never
+  applied, and two actors adding one entry both kept it;
+- it also added an entry that was already present.
+
+A desktop replica, whose EMF model knows the member is unique, could not hold the duplicate. A browser app has no
+metamodel, so the flag is the only way the merge learns it.
+
+The decision on 2026-12-10 was to write the workload as an app that knows its metamodel: `held` adds and the cascade's
+`held` removals carry `unique: true`, and a present entry is not added. The 79 soak and 29 default scenarios then
+passed.
+
+**This is input to the metamodel design note:** on the browser path, uniqueness depends on the operation's author
+setting a flag.
+
+**A mistake on the way.** I first declared the browser-storage soak's `borrowed` unique too. Its workload names an
+anchor every round, alternating, and its accumulation clause counts exactly R entries, so `borrowed` is a bag there
+by design and the soak failed on its own workload. Declared no unique feature-map members there; corrected in the
+commit after the one that introduced it.
+
+### Falsified
+
+From `HEAD`, with the bundle rebuilt and core reinstalled after each:
+
+| injection | red |
+| --- | --- |
+| `held` written without `unique`, the presence guard kept | 4 soak scenarios: `held` repeated |
+| the merge's feature-map set-union disabled (`MergeRerecord`) | the same 4 soak scenarios; Java: the referrer-index guard on `feature-map-unique` (6 violations, `lib.mixed repeats cite:…`) and `TwoUsersAddingTheSameFeatureMapEntryConvergeTest` twice |
+| the codec writes each map entry twice (`WireCodec`) | 70 of 79 soak scenarios on the map-key rule |
+
+**What the rows show:**
+- The first row: concurrent duplicate adds really happen in the soak, so the presence guard alone does not keep
+  `held` unique; the flag and the set-union do.
+- The second: the new Java rule fires in a randomized harness.
+- The third: the map-key rule fires. Whether other layers would also catch that injection was not checked.
+
+### State
+
+- The integration module's wired harnesses are clean.
+- Both engine-soak modes are green: 79/79 soak, 29/29 default.
+- The browser-storage soak passes 56/56.
+- The torture README and `the-testing-vocabulary.md` describe the new rules.
+
+### What this does not say
+
+- **The storage soak has no unique feature-map member,** so feature-map uniqueness is exercised only by the engine
+  soak and the Java live harnesses.
+- **The live journal test did not go red under the set-union injection.** Its seeds may never cite one item from both
+  users at once, so the rule is proven there only by the referrer-index guard.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 115 ledger entries ago.

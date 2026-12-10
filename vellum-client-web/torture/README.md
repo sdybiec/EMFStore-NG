@@ -62,7 +62,8 @@ WA_DEBUG=1 node vellum-client-web/torture/wa-harness.mjs   # on a divergence, du
     over a seed-fixed prefix of the committed ops (the check is O(n²); the pairwise `FineGrainedConflictStrategy` is the
     detector surface the bundle exposes).
   - **Well formed at every version** — each accepted version, replayed onto the one before, has referential integrity,
-    unique references, a single container per element and at most one target in each single-valued reference (`link`).
+    unique references and map keys, a single container per element, at most one target in each single-valued reference
+    (`link`), and the reference member `held` at most once per feature map (its operations carry `unique`).
     The counterpart of the Java `WellFormedness` check: an oracle that reads only the head cannot see a version that was
     broken and repaired later. Containment cycles stay observed, not asserted, as the head checks record.
 

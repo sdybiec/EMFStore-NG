@@ -105,7 +105,7 @@ The separate judgement about whether a run was correct. `ConvergenceOracle` (Jav
 | INV-1 | the accepted version chain is contiguous, single-parent, strictly increasing |
 | algebra axiom | `(o⁻¹)⁻¹ == o` for every committed operation |
 | detector self-agreement | `conflictSeverity(a,b) == conflictSeverity(b,a)` |
-| well formed at every version | each accepted version, replayed onto the one before, has referential integrity, unique references, one container per element and at most one target in a single-valued reference; the Java side's `WellFormedness` asks the same of every version |
+| well formed at every version | each accepted version, replayed onto the one before, has referential integrity, unique references and map keys, one container per element, at most one target in a single-valued reference, and each unique feature-map member's value at most once; the Java side's `WellFormedness` asks the same of every version |
 
 There is a second sense, worth knowing because it reads oddly at first: the WA harness calls its rejecting
 server a **commit-time oracle**. The server materializes what a package would produce at head and refuses it if
