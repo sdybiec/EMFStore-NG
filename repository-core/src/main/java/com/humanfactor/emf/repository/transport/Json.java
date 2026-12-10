@@ -233,10 +233,27 @@ public final class Json {
         sink.put(']');
     }
 
+    /**
+     * Writes {@code s} as a JSON string. Runs of characters that need no escape go to the sink whole, as one
+     * {@link Sink#put(String)}, and only the characters that do are written one at a time.
+     *
+     * <p>Measured, not tidied: putting every character separately was the largest single cost of the browser
+     * engine's merge reply, because the transpiled {@code StringBuilder.append(char)} converts each character to a
+     * string. The bytes are unchanged, since both sinks define {@code put(String)} as {@code put(char)} over every
+     * character; {@code JsonWriteStringTest} holds the two paths equal over every escape and a surrogate pair.
+     */
     private static void writeString(Sink sink, String s) {
         sink.put('"');
+        int run = 0;
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
+            if (c >= 0x20 && c != '"' && c != '\\') {
+                continue;
+            }
+            if (i > run) {
+                sink.put(s.substring(run, i));
+            }
+            run = i + 1;
             switch (c) {
                 case '"' -> sink.put("\\\"");
                 case '\\' -> sink.put("\\\\");
@@ -246,18 +263,19 @@ public final class Json {
                 case '\b' -> sink.put("\\b");
                 case '\f' -> sink.put("\\f");
                 default -> {
-                    if (c < 0x20) {
-                        String hex = Integer.toHexString(c);
-                        sink.put("\\u");
-                        for (int pad = hex.length(); pad < 4; pad++) {
-                            sink.put('0');
-                        }
-                        sink.put(hex);
-                    } else {
-                        sink.put(c);
+                    String hex = Integer.toHexString(c);
+                    sink.put("\\u");
+                    for (int pad = hex.length(); pad < 4; pad++) {
+                        sink.put('0');
                     }
+                    sink.put(hex);
                 }
             }
+        }
+        if (run == 0) {
+            sink.put(s);
+        } else if (run < s.length()) {
+            sink.put(s.substring(run));
         }
         sink.put('"');
     }
