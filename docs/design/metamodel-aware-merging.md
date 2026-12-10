@@ -4,8 +4,8 @@
 
 **Status:** proposed 2026-12-10; **steps 1 and 2 built** 2026-12-10 (see [§8, As built](#8-as-built)): the schema
 carries containment, opposites and uniqueness, and commit validation enforces the structural rules; and the client's
-merge can run on a neutral overlay and land as a diff, behind `-Dvellum.mergeOverlay=true`, off by default. Steps 3
-and 4 are not built. It answers options 2 and 3 of the design review that followed the merge defects of 2026-12-08 to 2026-12-10.
+merge runs on a neutral overlay and lands as a diff — **the default since 2026-12-10**, with
+`-Dvellum.mergeOverlay=false` merging in place as before. Step 3 was withdrawn (§8); step 4 is not built. It answers options 2 and 3 of the design review that followed the merge defects of 2026-12-08 to 2026-12-10.
 
 The short version: of the fifteen merge defects found in those three days, every one that reached head did so because
 the merge or the server could not see the metamodel, or because the merge ran on the user's live EMF model. Most of
@@ -225,7 +225,8 @@ result.
 2. **Should a containment cycle become a refusal everywhere**, overturning the 2026-09-17 decision, once the merge can
    avoid composing one on every client?
 3. **Should the merge move to an overlay**, accepting a new live-model writer (the diff applier) in exchange for
-   removing the merge's live compensations and gaining failure atomicity?
+   removing the merge's live compensations and gaining failure atomicity? *Decided 2026-12-10: yes, as the default.
+   Removing the in-place path and its compensations is a separate decision, not yet taken (§8).*
 4. **Does a package record the schema version it was recorded under**, so a merge across a metamodel change knows which
    rules applied to each side?
 
@@ -362,7 +363,7 @@ obvious candidate, and unconfirmed.
 
 **CI.** `supply-chain` runs the merging classes of the integration module with the switch on, and `rcp-resolve` the
 whole workbench suite, whose test bundles now forward `vellum.mergeOverlay` to their JVMs as they forward
-`vellum.structuredSpaces`.
+`vellum.structuredSpaces`. *Since the overlay became the default, both runs test the off-switch instead (below).*
 
 **Also run:** the integration module with the torture gate open and the overlay on — 1678 tests, 45 skipped, which is
 the ungated 63 less the gate's 18, so the torture tiers ran; all passed.
@@ -464,3 +465,25 @@ remedy is in `ConflictSurface`, from the live model's own metamodel, and needs n
 Step 3 as planned in §5 is therefore withdrawn: none of the three fields enters the schema. What remains of §3.3 —
 the merge reading facts instead of guessing them — stands for the facts that do change outcomes, which step 1
 already carries.
+
+### Step 2, continued — the overlay made the default (2026-12-10)
+
+Decision 3 was taken: the client's merge now runs on the overlay unless `-Dvellum.mergeOverlay=false`.
+`SynchronizationController.mergesOnAnOverlay` reads the switch as on unless it says `false`; the workbench test bundles'
+poms forward `true` by default, because a forwarded value overrides the product's default and so decides which path
+the ordinary test run takes. The two CI runs that tested the overlay now test the off-switch: `supply-chain` runs the
+merging classes of the integration module with `-Dvellum.mergeOverlay=false`, and `rcp-resolve` the whole workbench
+suite. So every ordinary run — the reactor's `verify`, the workbench suite, the torture tiers when gated — now tests the
+overlay, and the in-place path keeps the two runs it needs to stay working.
+
+**What made it defensible on the evidence:** the overlay path had already passed, before the switch moved, the
+integration module, the ungated and gated stress tests, the live-model harnesses, the workbench suite and the merge
+parity equivalence (step 2 above), and the full sweep on every commit since. The benchmark put its cost inside the
+noise on the 628,146-element model.
+
+**What it does not do.** The in-place path, and the live-model compensations the overlay was meant to retire —
+`Echoes`, the rewind's shadow and missed-edge restore, the live model's merge-only guards — are all still in the code
+and still run under the off-switch. The note's own plan was to remove the switch once the overlay had run green through
+a release; that is now the remaining step, and it is the one that delivers the simplification. The overlay is still
+not validated against a schema before it is written in (step 2's "not built").
+

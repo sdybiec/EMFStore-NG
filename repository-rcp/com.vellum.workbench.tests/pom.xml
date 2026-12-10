@@ -26,10 +26,11 @@
          logged where nobody reads it. -->
     <vellum.structuredSpaces>true</vellum.structuredSpaces>
     <vellum.confinement>strict</vellum.confinement>
-    <!-- Merges run in place unless -Dvellum.mergeOverlay=true, which rcp-resolve also runs
-         (docs/design/metamodel-aware-merging.md, step 2). Forwarded, like the two above, because a -D on the Maven
-         command line does not reach the test JVM by itself. -->
-    <vellum.mergeOverlay>false</vellum.mergeOverlay>
+    <!-- Merges run on the overlay, the product's default, unless -Dvellum.mergeOverlay=false, which rcp-resolve also
+         runs (docs/design/metamodel-aware-merging.md, step 2). Forwarded, like the two above, because a -D on the
+         Maven command line does not reach the test JVM by itself; and true here, because a forwarded value overrides
+         the product's default, so this line decides which path the ordinary run tests. -->
+    <vellum.mergeOverlay>true</vellum.mergeOverlay>
   </properties>
 
   <name>Vellum Workbench (UI tests)</name>

@@ -46138,3 +46138,25 @@ with a test that was described and not written. Writing it was the first thing b
 baseline. The rule held; applying it from reading alone did not.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 123 ledger entries ago.
+
+## 2026-12-10 — The merge overlay made the default
+
+`metamodel-aware-merging.md`'s decision 3, taken: the client's merge runs on the overlay unless
+`-Dvellum.mergeOverlay=false`. `SynchronizationController.mergesOnAnOverlay` now reads the switch as on unless it says
+`false`, and `TheMergeOverlayIsTheDefaultTest` pins that, because no behavioural suite tells the two paths apart — the
+property that made the change safe is also what would let a reverted default go unseen.
+
+**The workbench poms had to change too, and the reason is easy to miss.** Each test bundle forwards
+`vellum.mergeOverlay` to its JVM with a pom default, and a forwarded value overrides the product's default. Left at
+`false`, the ordinary workbench run would have kept testing the in-place path after the product moved, with nothing to
+say so. They now forward `true`.
+
+**CI moved without changing its count.** The two runs that tested the overlay now test the off-switch: `supply-chain`'s
+merging classes and `rcp-resolve`'s workbench suite, each with `-Dvellum.mergeOverlay=false`. `--list` still reads 60;
+CLAUDE.md says why neither half moved.
+
+**What this does not do.** The in-place path and the live-model compensations the overlay was built to retire are still
+there, running under the off-switch. Removing them is the remaining step, and the one that delivers the simplification;
+the note's own condition for it was a release with the overlay green.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 124 ledger entries ago.

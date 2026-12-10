@@ -229,7 +229,7 @@ describe("ci-tiers", () => {
     // skipped on nothing but that reasoning. A flag says what a check WANTS -- it never says what a machine HAS.
     // Five: the resolve, the scans (selected with -pl, so they compile nothing), the SWTBot tier, the same tier with
     // -Dvellum.structuredSpaces=false, which keeps the off-switch tested, and the same tier again with
-    // -Dvellum.mergeOverlay=true, which keeps the merge overlay tested while it is off by default. The count only
+    // -Dvellum.mergeOverlay=false, which keeps merging in place tested now that the overlay is the default. The count only
     // guards the filter against matching nothing; the claim is the line after it, and it holds for all five.
     const tycho = tiers.filter((t) => t.args.includes("-Ptycho"));
     expect(tycho).toHaveLength(5);

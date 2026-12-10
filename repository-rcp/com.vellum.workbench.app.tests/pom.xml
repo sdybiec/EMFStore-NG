@@ -48,8 +48,8 @@
   <packaging>eclipse-test-plugin</packaging>
 
   <properties>
-    <!-- See com.vellum.workbench.tests: merges in place unless -Dvellum.mergeOverlay=true, forwarded to the test JVM. -->
-    <vellum.mergeOverlay>false</vellum.mergeOverlay>
+    <!-- See com.vellum.workbench.tests: merges on the overlay unless -Dvellum.mergeOverlay=false, forwarded to the test JVM. -->
+    <vellum.mergeOverlay>true</vellum.mergeOverlay>
   </properties>
 
   <name>Vellum Workbench (app in-package tests)</name>

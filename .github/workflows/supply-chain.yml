@@ -57,14 +57,16 @@ jobs:
       - name: Build + test
         run: mvn -B -e verify
 
-      # THE MERGE OVERLAY IS OFF BY DEFAULT, SO THE STEP ABOVE TESTS MERGING IN PLACE; THIS ONE TESTS THE OVERLAY.
-      # -Dvellum.mergeOverlay=true makes the client merge on a neutral copy-on-write overlay and write the result into
-      # the working copy as a diff (docs/design/metamodel-aware-merging.md, step 2). A switch nothing runs stops
-      # working, so the classes that merge through the controller -- the live-model harnesses, the stress tests that
-      # run without the torture gate, and the convergence tests -- run again with it on. Reuses the compiled output.
-      - name: Merges on the overlay (-Dvellum.mergeOverlay=true)
+      # THE MERGE OVERLAY IS THE DEFAULT, SO THE STEP ABOVE TESTS IT; THIS ONE TESTS THE WAY BACK.
+      # The client merges on a neutral copy-on-write overlay and writes the result into the working copy as a diff
+      # (docs/design/metamodel-aware-merging.md, step 2) unless -Dvellum.mergeOverlay=false, which merges in place as
+      # every merge did before. A switch nothing runs stops working, so the classes that merge through the controller
+      # -- the live-model harnesses, the stress tests that run without the torture gate, and the convergence tests --
+      # run again with it off, until the in-place path is removed. Reuses the compiled output. The test list is
+      # unquoted on purpose: the local runner passes a step's words without a shell, so quotes would reach Surefire.
+      - name: Merges in place (-Dvellum.mergeOverlay=false, the off-switch)
         if: ${{ !cancelled() }}
-        run: mvn -B -e -ntp -pl repository-integration-tests -am test -Dvellum.mergeOverlay=true -Dsurefire.failIfNoSpecifiedTests=false -Dtest=*Torture*Test,*ConvergenceTest,ALiveJournaledReplicaReopensAsItWasTest,TheReferrerIndexStaysCurrentTest,ThePairClosureRejectsWholeEditsTest,MergesKeepALiveReplicasOrderTest,ACutItemLeavesNoDanglingReferenceAtHeadTest,TheRecorderHandlesOppositeReferencesTest,TwoMovesThatNestEachOtherDoNotHangALiveClientTest,AKeptReferenceToADeletedElementDoesNotStrandACommitTest
+        run: mvn -B -e -ntp -pl repository-integration-tests -am test -Dvellum.mergeOverlay=false -Dsurefire.failIfNoSpecifiedTests=false -Dtest=*Torture*Test,*ConvergenceTest,ALiveJournaledReplicaReopensAsItWasTest,TheReferrerIndexStaysCurrentTest,ThePairClosureRejectsWholeEditsTest,MergesKeepALiveReplicasOrderTest,ACutItemLeavesNoDanglingReferenceAtHeadTest,TheRecorderHandlesOppositeReferencesTest,TwoMovesThatNestEachOtherDoNotHangALiveClientTest,AKeptReferenceToADeletedElementDoesNotStrandACommitTest
 
       # --- SBOM per build (CycloneDX, via the CI-only Maven profile) ---
       - name: Generate SBOM

@@ -216,9 +216,10 @@ for the MkDocs it provisions under `~/.cache/vellum`, and nothing after. Both ha
 `run-project-settings.mjs`, the reserved settings model in a real browser against the live server, a step in
 `browser-e2e` beside the live loop it is shaped like. Both halves moved again. The 59th and 60th came in one commit:
 the merging classes of the integration module, and the whole workbench suite, each run again with
-`-Dvellum.mergeOverlay=true`, the switch that puts the client's merge on a neutral overlay while it is proven — for
+`-Dvellum.mergeOverlay=true`, the switch that put the client's merge on a neutral overlay while it was proven — for
 the 55th's reason, and with the 55th's catch: the workbench's test JVM receives a `-D` only if its pom forwards it.
-Both halves moved. The
+Both halves moved. When the overlay became the default the two runs turned into its off-switch's,
+`-Dvellum.mergeOverlay=false`, which replaced two checks rather than adding any, so neither half moved. The
 anchor is a commit reference rather than a hash because the count changes *in* the commit that adds a
 tier, so a hash written here would always name the state before the change it describes. The workflow count is the stable half
 — a new *workflow* is a change to what the gate is, a new check inside one is Tuesday.

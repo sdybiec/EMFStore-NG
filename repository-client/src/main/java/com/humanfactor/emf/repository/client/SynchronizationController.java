@@ -1254,12 +1254,12 @@ public final class SynchronizationController {
      * where it cannot.
      */
     /**
-     * The merge, on the model's thread. By default it runs on the working copy itself, as it always has. With
-     * {@code -Dvellum.mergeOverlay=true} it runs on a neutral {@link OverlayProject} over the working copy, and only a
-     * merge that finished is written into the working copy, as a diff ({@link OverlayDiff}): so an aborted or failed
-     * merge leaves the user's model exactly as it was, and on a live EMF model the merge sees neutral semantics
-     * throughout (design note {@code metamodel-aware-merging.md}, step 2). The switch is read per merge, so a test
-     * can run both paths in one JVM.
+     * The merge, on the model's thread. By default it runs on a neutral {@link OverlayProject} over the working copy,
+     * and only a merge that finished is written into the working copy, as a diff ({@link OverlayDiff}): so an aborted
+     * or failed merge leaves the user's model exactly as it was, and on a live EMF model the merge sees neutral
+     * semantics throughout (design note {@code metamodel-aware-merging.md}, step 2). {@code -Dvellum.mergeOverlay=false}
+     * merges on the working copy itself, as every merge did until the overlay became the default; it stays while the
+     * in-place path is kept, and CI runs it. The switch is read per merge, so a test can run both paths in one JVM.
      */
     private MergeResult mergeInto(List<AbstractOperation> pending, List<AbstractOperation> incoming,
                                   List<AbstractOperation> raw, HeadlessMergePolicy policy) {
@@ -1282,9 +1282,9 @@ public final class SynchronizationController {
         return result;
     }
 
-    /** Whether merges run on an overlay: {@code -Dvellum.mergeOverlay=true}, off by default while it is proven. */
+    /** Whether merges run on an overlay: yes unless {@code -Dvellum.mergeOverlay=false}. */
     static boolean mergesOnAnOverlay() {
-        return Boolean.getBoolean("vellum.mergeOverlay");
+        return !"false".equalsIgnoreCase(System.getProperty("vellum.mergeOverlay"));
     }
 
     private void rebaseOnto(VersionId head, MergeResult result, List<AbstractOperation> incoming) {
