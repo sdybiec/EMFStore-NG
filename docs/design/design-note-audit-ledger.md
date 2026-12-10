@@ -46104,3 +46104,37 @@ that, and `orderSignificant` where a project has an Ecore schema, are what step 
 often a browser user meets a spurious ordering conflict today is unmeasured.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 122 ledger entries ago.
+
+## 2026-12-10 — Step 3 built, found to change nothing, and reverted
+
+Asked to build step 3 — `orderSignificant`, plus "the browser settings wiring" — I first checked the code the
+previous entry's judgement rested on, and found **three wrong premises**, the third only once the build was running.
+
+1. **The browser already applies project settings.** The previous entry said the browser engine's detector runs with
+   no policy, citing `MergeCoreBundle`. The line it cited is `conflictSeverity`, a test oracle for the engine soak.
+   The browser's merges run through `WorkspaceSession`'s `Merger`, which overlays the settings as the desktop's does.
+   There was no wiring to build.
+2. **No client uses metamodel-derived order.** Every sync controller uses `FeatureConflictPolicy.defaults()`;
+   `EmfMetamodelBinding.conflictPolicy` is never wired into a merge. The browser was not behind the desktop.
+
+On those two, the user was asked whether to build order from the metamodel anyway, as the first use of it on any
+client, and chose to build it on by default. Built across the schema, codec, projector, `Project`, `Merger`, the live
+models, the browser session and the browser host; it compiled and typechecked.
+
+3. **Then the first test showed it changes nothing.** Its baseline case — two users appending different elements to
+   one list, with every list ordered — produced **zero** decisions, the same as the relaxed case. The fine-grained
+   tables grade an order-only conflict `SOFT`; `Merger.buildDecisions` keeps only `HARD`; the fine-grained gate blocks
+   only on `HARD`. So relaxing order changes no decision, no merged state and no blocked update anywhere. Its only
+   visible effect would be the workbench merge wizard's soft warnings, which `ConflictSurface` builds with its own
+   default detector, untouched by the change.
+
+The user chose to revert. Nothing was committed; the tree was restored from `HEAD` and the local Maven repository
+reinstalled from it, since the build had installed the discarded code. The merging note's §8 now carries a
+correction, and ADR 0021's table records that none of step 3's fields was admitted.
+
+**What this says about the earlier judgement, plainly:** it read the callers of `FeatureConflictPolicy` and not what
+the policy's answer changes. The question ADR 0021 §4.1 asks — would a test fail without the field — was answered
+with a test that was described and not written. Writing it was the first thing building did, and it failed on the
+baseline. The rule held; applying it from reading alone did not.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 123 ledger entries ago.

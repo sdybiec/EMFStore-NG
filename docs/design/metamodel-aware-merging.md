@@ -83,8 +83,9 @@ containment on one class and a cross reference on another (the ADR 0018 collisio
 | `key` | the conflict-policy derivation | keyed detection |
 
 *Revised by ADR 0021's rule before any of the three rows below `unique` was built: see
-[§8, Step 3 under ADR 0021](#step-3-under-adr-0021--the-three-fields-judged-2026-12-10). `ordered` enters under
-another name and with conditions, `key` does not enter, and `group` waits for a consumer.*
+[§8, Step 3 under ADR 0021](#step-3-under-adr-0021--the-three-fields-judged-2026-12-10). None of the three enters:
+`ordered` was first judged to enter, and building it showed it has no consumer that changes an outcome (see the
+correction at the end of that section); `key` does not enter, and `group` waits for a consumer.*
 
 The existing projector (`EcoreModelValidator`'s schema) fills them; `ConformanceSchemaCodec` carries them, as additive
 fields an older reader ignores. `ContainmentPolicy` and `FeatureConflictPolicy` become *views* of the schema rather than
@@ -436,3 +437,30 @@ project settings overlay, and the schema-derived order where the project has an 
 **What this judgement cannot say.** No fixture was written, so the two "would fail" tests are claims about tests not
 yet run. How often a browser user meets a spurious ordering conflict today is unknown. And whether `orderSignificant`
 should also feed a merge on the server waits on that note's decision 5.
+
+#### Correction, the same day: `ordered` fails the rule too, and two claims above were wrong
+
+Building `orderSignificant` was started on the verdict above and stopped before anything was committed, because it
+turned out to change nothing. Three things in the judgement were wrong, each found by reading code the judgement had
+not read.
+
+1. **The browser does apply the project's settings.** `MergeCoreBundle.conflictSeverity`, which builds
+   `FineGrainedConflictStrategy` with no policy, is a test oracle for the engine soak. The browser's merges run
+   through `WorkspaceSession`, whose `Merger` lays the settings' order and key rules over its detector exactly as the
+   desktop's does. The "wiring gap" above does not exist.
+2. **No client uses metamodel-derived order, the desktop included.** Every sync controller is built on
+   `FeatureConflictPolicy.defaults()`; `EmfMetamodelBinding.conflictPolicy` is defined and is not wired into any
+   merge. So the browser was never behind the desktop here.
+3. **An order-only conflict cannot change an outcome.** The fine-grained tables grade it `SOFT`. The merge turns only
+   `HARD` conflicts into decisions (`Merger.buildDecisions`), and the fine-grained update gate blocks only on `HARD`
+   (`FineGrainedConflictDetection.hasConflict`). Relaxing it to `NONE` changes no decision, no merged result and no
+   blocked update, on any client. Its one visible effect would be the soft-warning list in the workbench's merge
+   wizard, which `ConflictSurface` builds with its own default detector, and which the browser does not show.
+
+So under ADR 0021 §4.1 `ordered` has **no consumer whose test could fail**: a test of a merge outcome passes with or
+without it. It is not admitted. If a soft warning about order on an unordered list becomes worth removing, the
+remedy is in `ConflictSurface`, from the live model's own metamodel, and needs no schema field.
+
+Step 3 as planned in §5 is therefore withdrawn: none of the three fields enters the schema. What remains of §3.3 —
+the merge reading facts instead of guessing them — stands for the facts that do change outcomes, which step 1
+already carries.
