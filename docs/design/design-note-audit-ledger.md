@@ -45980,7 +45980,12 @@ place against 115 ms on the overlay; 628,146 books, 1,387 ms against 1,319 ms. I
 spend about 1.3 s on the model thread at the large size for a one-retitle merge, a cost they share; the full-model
 dangling scrub is the obvious suspect and this run did not attribute it.
 
-**What this cannot say.** The torture tiers behind `vellum.torture` have not run on the overlay. The overlay is not
+**Then measured, after this entry's first draft:** the integration module ungated, 1678 tests with **63** skipped, as
+the restated skip table says; and with the torture gate open and the overlay on, 1678 with **45** skipped — the gate's
+18 ran — all passing. The one failure in both was the published-API record, which gained the space's three base-moved
+methods and was re-recorded.
+
+**What this cannot say.** The overlay is not
 validated before it is applied, because the desktop client has no schema to validate with; the server's step-1 check is
 what stands behind it. The browser engine carries the transpiled overlay classes and does not use them. Two CI runs were
 added, so `--list` reads 60. Nothing ran on Windows.

@@ -359,5 +359,8 @@ obvious candidate, and unconfirmed.
 whole workbench suite, whose test bundles now forward `vellum.mergeOverlay` to their JVMs as they forward
 `vellum.structuredSpaces`.
 
-**Not covered.** The torture tiers behind `vellum.torture` have not run on the overlay; nothing ran on Windows; the
-browser engine merges in place as before — it carries the transpiled overlay classes and does not use them.
+**Also run:** the integration module with the torture gate open and the overlay on — 1678 tests, 45 skipped, which is
+the ungated 63 less the gate's 18, so the torture tiers ran; all passed.
+
+**Not covered.** Nothing ran on Windows; the browser engine merges in place as before — it carries the transpiled
+overlay classes and does not use them.

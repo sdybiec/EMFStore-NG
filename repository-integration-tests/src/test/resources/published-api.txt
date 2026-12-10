@@ -2850,6 +2850,9 @@ public final class com.humanfactor.emf.repository.client.ProjectSpace implements
   public void useModelThread(java.util.function.Consumer<java.lang.Runnable>);
   public <T> T onModelThread(java.util.function.Supplier<T>);
   public boolean isInModelWork();
+  public void addBaseMovedListener(java.lang.Runnable);
+  public void removeBaseMovedListener(java.lang.Runnable);
+  public void announceBaseMoved();
   public void runOnModelThread(java.lang.Runnable);
   public com.humanfactor.emf.repository.version.VersionId baseVersion();
   public java.lang.String historyChain();
