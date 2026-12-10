@@ -239,7 +239,19 @@ class ConformanceParityFixturesTest {
                 new Case("required-under-reports",
                         "the two deliberate under-reports: a required feature whose type has a default, and a "
                                 + "required unsettable one. Both must report NOTHING",
-                        ConformanceParityFixturesTest::underReportCases, ConformanceParityFixturesTest::underReportSchema));
+                        ConformanceParityFixturesTest::underReportCases, ConformanceParityFixturesTest::underReportSchema),
+                new Case("structural-clean",
+                        "whole pairs, a unique list and a unique feature-map member each holding a value once, a "
+                                + "bag member holding one twice, and one container per element: the control for the "
+                                + "structural rules, which fails a validator that reports them on everything",
+                        ConformanceParityFixturesTest::structuralClean, ConformanceParityFixturesTest::structuralSchema),
+                new Case("structural-violations",
+                        "a half pair, a unique list naming a target twice, a unique feature-map member holding a "
+                                + "value twice, a feature-map entry, a map key and a map value naming absent "
+                                + "elements, and an element in two containers -- the rules that came with "
+                                + "containment, opposites and uniqueness in the schema",
+                        ConformanceParityFixturesTest::structuralViolations,
+                        ConformanceParityFixturesTest::structuralSchema));
     }
 
     private static Object fixture(Case c) {
@@ -338,6 +350,32 @@ class ConformanceParityFixturesTest {
                 // Required with neither excuse: this one IS reported, so the fixture is not vacuous.
                 new ConformanceSchema.Feature("plainlyRequired", ConformanceSchema.FeatureKind.ATTRIBUTE,
                         1, 1, false, "EString", ConformanceSchema.ValueKind.STRING, List.of(), false, false, null)));
+    }
+
+    /** A Person with a single-with-single pair, a unique list, containment, a feature map and a map. */
+    private static ConformanceSchema structuralSchema() {
+        return one("Person", false, List.of(
+                structuralReference("left", 1, false, "right", false),
+                structuralReference("right", 1, false, "left", false),
+                structuralReference("refs", -1, false, null, true),
+                structuralReference("parts", -1, true, null, false),
+                new ConformanceSchema.Feature("mixed", ConformanceSchema.FeatureKind.FEATURE_MAP_GROUP, 0, -1, true,
+                        "EFeatureMapEntry", ConformanceSchema.ValueKind.UNCHECKED, List.of(), false, false, null,
+                        false, null, false, Set.of("cite")),
+                new ConformanceSchema.Feature("links", ConformanceSchema.FeatureKind.MAP_GROUP, 0, -1, true,
+                        "Link", ConformanceSchema.ValueKind.UNCHECKED, List.of(), false, false, null),
+                // The feature map's members: declared, so an entry under them is not an undeclared feature.
+                new ConformanceSchema.Feature("cite", ConformanceSchema.FeatureKind.REFERENCE, 0, -1, true,
+                        "Person", ConformanceSchema.ValueKind.UNCHECKED, List.of(), false, false, "Person"),
+                new ConformanceSchema.Feature("note", ConformanceSchema.FeatureKind.REFERENCE, 0, -1, true,
+                        "Person", ConformanceSchema.ValueKind.UNCHECKED, List.of(), false, false, "Person")));
+    }
+
+    private static ConformanceSchema.Feature structuralReference(String name, int upper, boolean containment,
+                                                                 String opposite, boolean unique) {
+        return new ConformanceSchema.Feature(name, ConformanceSchema.FeatureKind.REFERENCE, 0, upper, upper != 1,
+                "Person", ConformanceSchema.ValueKind.UNCHECKED, List.of(), false, false, "Person",
+                containment, opposite, unique, Set.of());
     }
 
     private static ConformanceSchema.Feature scalar(String name, ConformanceSchema.ValueKind kind, String type) {
@@ -458,6 +496,45 @@ class ConformanceParityFixturesTest {
         book.references("author").add(ModelElementId.fromString("pub"));   // wrong class
         book.references("author").add(ModelElementId.fromString("gone"));  // not in the project
         p.addElement(book);
+        return p;
+    }
+
+    private static InMemoryProject people(int n) {
+        InMemoryProject p = new InMemoryProject();
+        for (int i = 0; i < n; i++) {
+            p.addElement(ModelElement.create(ModelElementId.fromString("p" + i), "Person"));
+        }
+        return p;
+    }
+
+    private static ModelElementId pid(String id) {
+        return ModelElementId.fromString(id);
+    }
+
+    private static Project structuralClean() {
+        InMemoryProject p = people(4);
+        p.element(pid("p0")).references("left").add(pid("p1"));
+        p.element(pid("p1")).references("right").add(pid("p0"));
+        p.element(pid("p0")).references("refs").addAll(List.of(pid("p1"), pid("p2")));
+        p.element(pid("p0")).references("parts").add(pid("p3"));
+        p.element(pid("p0")).featureMap("mixed").add(com.humanfactor.emf.repository.model.FeatureMapEntry.ref("cite", pid("p1")));
+        p.element(pid("p0")).featureMap("mixed").add(com.humanfactor.emf.repository.model.FeatureMapEntry.ref("note", pid("p2")));
+        p.element(pid("p0")).featureMap("mixed").add(com.humanfactor.emf.repository.model.FeatureMapEntry.ref("note", pid("p2")));
+        p.element(pid("p0")).mapValues("links").put("k", com.humanfactor.emf.repository.model.MapValue.ref(pid("p1")));
+        return p;
+    }
+
+    private static Project structuralViolations() {
+        InMemoryProject p = people(4);
+        p.element(pid("p0")).references("left").add(pid("p1"));                  // p1.right is empty: half pair
+        p.element(pid("p0")).references("refs").addAll(List.of(pid("p2"), pid("p2")));   // unique, twice
+        p.element(pid("p0")).references("parts").add(pid("p3"));
+        p.element(pid("p1")).references("parts").add(pid("p3"));                 // a second container
+        p.element(pid("p2")).featureMap("mixed").add(com.humanfactor.emf.repository.model.FeatureMapEntry.ref("cite", pid("p1")));
+        p.element(pid("p2")).featureMap("mixed").add(com.humanfactor.emf.repository.model.FeatureMapEntry.ref("cite", pid("p1")));  // unique member, twice
+        p.element(pid("p2")).featureMap("mixed").add(com.humanfactor.emf.repository.model.FeatureMapEntry.ref("note", pid("gone")));
+        p.element(pid("p2")).mapValues("links").put("k", com.humanfactor.emf.repository.model.MapValue.ref(pid("gone")));
+        p.element(pid("p2")).mapValues("links").put(pid("gone2"), com.humanfactor.emf.repository.model.MapValue.datatype("v"));
         return p;
     }
 
