@@ -401,6 +401,22 @@ atomically renamed. A crash never yields a half-open workspace.
 >   journal costs little at that size: against an open of about 3 s, 4,096 single-edit syncs added
 >   nothing measurable, a 27 MB journal of 200,000 edits added 0.1–0.8 s, and the fold that
 >   follows a long session adds 0.15–1.2 s once.
+>
+> **As built (2026-12-10): the browser keeps its base the same way.** The browser host re-encoded
+> and wrote the whole base project at every sync, twice, staged and then in place. It now keeps a
+> labelled checkpoint in the snapshot slot and one IndexedDB entry per sync beside it (`#j1`,
+> `#j2`, …), holding the operations that moved the base: the update's or resolve's incoming span,
+> or the committed batch. Each entry is written before the pending log's `replace`, which stays
+> the only commit point. On open the host replays entries from the checkpoint's version to the
+> one the log names through the engine's `advanceBase`, deletes the rest, refuses a chain that
+> cannot reach that version, and folds the journal on the desktop's thresholds. Unlike the
+> desktop's, entries carry no checksum: an IndexedDB write lands whole or not at all, which is
+> what the power-loss model assumes of it. An engine without `advanceBase`, or a sync whose
+> operations the host does not hold, saves the whole base as before. A merging update with
+> 100,000 books went from 6.2 s to 3 ms in Node, and reopening was unchanged at about 5.8 s.
+> Replaying the server's operations exposed a defect in the engine: the base it derives by undoing
+> pending edits went wrong when an app recorded an operation with a wrong old value, so
+> `recordAll` now records operations as the model holds them.
 
 ---
 

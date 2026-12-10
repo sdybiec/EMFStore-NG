@@ -46337,3 +46337,57 @@ snapshot. What remains is `flush`: the new base snapshot, encoded whole and writ
 the browser's equivalent of the desktop cost the delta journal removed, and it is untouched.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 129 ledger entries ago.
+
+## 2026-12-10 — The browser's base snapshot becomes a checkpoint and a journal
+
+After the merged project became opt-in, a browser update's remaining cost was `WorkspaceHost.flush` encoding the whole
+base and writing it twice. This is the desktop delta journal's browser form.
+
+**Built.** `snapshot-journal.ts`: the slot holds a labelled checkpoint (`{"journalCheckpoint":v,"project":…}`, the
+project embedded as encoded, so writing one costs a concatenation); entries at `<slot>#j<n>` hold `{from, to, ops}`.
+`flush(version, delta)` writes the entry, then the log's `replace` (the commit point, unchanged). A revert, whose base
+does not move, writes only the log. No delta, or an engine without the new optional `advanceBase`, saves the whole
+base as before, now as a labelled checkpoint, and drops the journal. Open replays entries from the checkpoint's
+version to the log's through `advanceBase`, deletes entries off that chain, refuses a chain that stops short
+(`SnapshotJournalError`), and folds on the desktop's thresholds (256 entries, or a quarter of the checkpoint). A bare
+slot from before the journal, and a `#staged` copy a 1.0.0 host left mid-flush, both open; a promoted staged copy is
+written labelled, so entries beside it read as stale.
+
+**The store-loop gate found an engine defect within minutes.** `map-element-keyed-disjoint-keys` reopened with its map
+in a different order from the live session. The fixture's local put said the key was empty (`oldValue: null`) while
+the base held `b1 → "seed"`. The engine derives its base by undoing pending edits, so undoing that put deleted `b1`:
+the engine's base was not the server's. The old snapshot was that same wrong base, so reopening agreed with the live
+session and nobody saw it; the journal rebuilds the server's base, and the two parted. A browser app can do the same,
+since `record` takes app-written operations as given. Decided (asked): fix the fixture **and** correct old values at
+record time. `RecordedOperations.correctedAndApplied` applies the merge's re-record rules (`MergeRerecord.wellFormed`)
+without the merge's absent-target drop, which at record time would silently rewrite an app's operation; `recordAll`
+uses it. The fixture's old value is now `"seed"`, its golden regenerated (one line), and the store-loop gate gained the
+original shape as a deliberate case: an app-written put with a wrong old value, merged and reopened.
+
+**The Node mirrors.** `run-parity-store.mjs` and the engine soak each carried a hand copy of the host's flush. Both now
+import one `journal-mirror.mjs`, pinned against the TypeScript layout by `snapshot-journal.test.ts`. The soak's crash
+check compared only pending edits across a rebuild; it now compares the base version and the whole model, which is
+what makes it a test of replay through the real engine.
+
+**Falsified.** Entry written after the commit point: three power-loss sweeps red. Stale entries kept: the
+never-committed-entry test red. Replay not stopping at the logged version: two replay tests and three power-loss
+sweeps red. Fold deleting entries before writing the checkpoint: the fold crash sweep red. `advanceBase` applying
+nothing: 25 store-loop fixtures and the soak's crash checks red. `recordAll` recording as written: the app-written
+case red. One injection stayed green and is left unguarded on purpose: a whole-base save that does not delete the old
+entries. The new checkpoint carries the logged version, so a reopen reads them as stale and deletes them; the deletion
+is housekeeping, and recovery does not depend on it. The first double-update crash scenario was vacuous — the test
+endpoint's head never moved, so the second update was a no-op — and was rebuilt with the first update as setup and a
+head that advances.
+
+| `WorkspaceHost.update`, real engine, Node, in-memory stores | whole base saved | journal |
+| --- | --- | --- |
+| 10,000 books | 519 / 525 ms | 3 / 4 ms |
+| 100,000 books | 6.18 s | 3 ms |
+| reopen, 10,000 / 100,000 | 529–566 ms / 5.85 s | 513–539 ms / 5.85 s |
+
+The two modes are the same build, with `advanceBase` hidden for the first. In-memory stores understate what the whole
+save cost in a browser, where it was an IndexedDB write of the whole model; no real browser ran. Reopen is decoding
+the checkpoint in both, and the journal's replay at these lengths does not show. Not measured: a long journal at
+reopen, and the fold's cost.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 130 ledger entries ago.
