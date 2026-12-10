@@ -127,6 +127,7 @@ export type {
   ChangePackageBody,
   WireLog,
   UpdateOutcome,
+  UpdateOptions,
   PreviewOutcome,
   CommitOutcome,
   CommitRebaseOutcome,

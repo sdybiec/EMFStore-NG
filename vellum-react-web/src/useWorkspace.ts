@@ -4,6 +4,7 @@ import type {
   CommitOutcome,
   CommitRebaseOutcome,
   UpdateOutcome,
+  UpdateOptions,
   SyncOutcome,
   MergeBranchOutcome,
 } from "@vellum/client";
@@ -24,7 +25,7 @@ export interface UseWorkspaceResult<P = unknown> {
   /** Records local edits into the pending log, then refreshes the reactive reads. */
   edit: (ops: unknown[]) => Promise<void>;
   /** Pulls + reconciles the server's changes, then refreshes. */
-  update: (policy?: string) => Promise<UpdateOutcome>;
+  update: (policy?: string, options?: UpdateOptions) => Promise<UpdateOutcome>;
   /** Sends the pending edits to the server, then refreshes. */
   commit: (message: string) => Promise<CommitOutcome>;
   /** Commit-first optimistic push (rebases on a stale base), then refreshes — the exactly-once-safe way to push. */
@@ -32,7 +33,7 @@ export interface UseWorkspaceResult<P = unknown> {
   /** Update-then-commit, then refreshes. */
   sync: (message: string, policy?: string) => Promise<SyncOutcome>;
   /** Resolves the conflicts an aborted update left by re-merging under `policy`, then refreshes. */
-  resolve: (policy?: string) => Promise<UpdateOutcome>;
+  resolve: (policy?: string, options?: UpdateOptions) => Promise<UpdateOutcome>;
   /** Merges another branch into this one as a merge commit and pulls it into the workspace, then refreshes. */
   mergeFrom: (branch: string, policy?: string, message?: string) => Promise<MergeBranchOutcome>;
   /** Discards the uncommitted local edits, keeping the checkout at its base version, then refreshes. */
@@ -127,14 +128,20 @@ export function useWorkspace<P = unknown>(facade: WorkspaceFacade | null): UseWo
   );
 
   const edit = useCallback((ops: unknown[]) => run(() => facade!.edit(ops)), [run, facade]);
-  const update = useCallback((policy?: string) => run(() => facade!.update(policy)), [run, facade]);
+  const update = useCallback(
+    (policy?: string, options?: UpdateOptions) => run(() => facade!.update(policy, options)),
+    [run, facade],
+  );
   const commit = useCallback((message: string) => run(() => facade!.commit(message)), [run, facade]);
   const commitWithRebase = useCallback(
     (message: string, policy?: string) => run(() => facade!.commitWithRebase(message, policy)),
     [run, facade],
   );
   const sync = useCallback((message: string, policy?: string) => run(() => facade!.sync(message, policy)), [run, facade]);
-  const resolve = useCallback((policy?: string) => run(() => facade!.resolve(policy)), [run, facade]);
+  const resolve = useCallback(
+    (policy?: string, options?: UpdateOptions) => run(() => facade!.resolve(policy, options)),
+    [run, facade],
+  );
   const mergeFrom = useCallback(
     (branch: string, policy?: string, message?: string) => run(() => facade!.mergeFrom(branch, policy, message)),
     [run, facade],

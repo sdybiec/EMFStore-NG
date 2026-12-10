@@ -1,5 +1,6 @@
 import type {
   UpdateOutcome,
+  UpdateOptions,
   CommitOutcome,
   CommitRebaseOutcome,
   MergeBranchOutcome,
@@ -137,9 +138,14 @@ export class WorkspaceFacade {
     return this.rpc.call<void>("record", ops);
   }
 
-  /** Pulls and reconciles the server's changes into the local workspace (`WorkspaceSdk.update`). */
-  update(policy = "PreferLocal"): Promise<UpdateOutcome> {
-    return this.rpc.call<UpdateOutcome>("update", policy);
+  /**
+   * Pulls and reconciles the server's changes into the local workspace (`WorkspaceSdk.update`). The result carries the
+   * whole merged project only with `{ withProject: true }`, which costs a full encoding of the model.
+   */
+  update(policy = "PreferLocal", options?: UpdateOptions): Promise<UpdateOutcome> {
+    return options === undefined
+      ? this.rpc.call<UpdateOutcome>("update", policy)
+      : this.rpc.call<UpdateOutcome>("update", policy, options);
   }
 
   /**
@@ -212,8 +218,10 @@ export class WorkspaceFacade {
    * local side, `PreferIncoming` the server side. On success the workspace rebases; returns the same shape as
    * {@link update}.
    */
-  resolve(policy = "PreferLocal"): Promise<UpdateOutcome> {
-    return this.rpc.call<UpdateOutcome>("resolve", policy);
+  resolve(policy = "PreferLocal", options?: UpdateOptions): Promise<UpdateOutcome> {
+    return options === undefined
+      ? this.rpc.call<UpdateOutcome>("resolve", policy)
+      : this.rpc.call<UpdateOutcome>("resolve", policy, options);
   }
 
   /** The current working project (base snapshot + pending applied). */

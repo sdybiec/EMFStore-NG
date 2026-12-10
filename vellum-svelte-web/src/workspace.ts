@@ -4,6 +4,7 @@ import type {
   CommitOutcome,
   CommitRebaseOutcome,
   UpdateOutcome,
+  UpdateOptions,
   SyncOutcome,
   MergeBranchOutcome,
 } from "@vellum/client";
@@ -29,7 +30,7 @@ export interface WorkspaceStore<P = unknown> extends Readable<WorkspaceState<P>>
   /** Records local edits into the pending log, then refreshes the reactive reads. */
   edit(ops: unknown[]): Promise<void>;
   /** Pulls + reconciles the server's changes, then refreshes. */
-  update(policy?: string): Promise<UpdateOutcome>;
+  update(policy?: string, options?: UpdateOptions): Promise<UpdateOutcome>;
   /** Sends the pending edits to the server, then refreshes. */
   commit(message: string): Promise<CommitOutcome>;
   /** Commit-first optimistic push (rebases on a stale base), then refreshes — the exactly-once-safe way to push. */
@@ -37,7 +38,7 @@ export interface WorkspaceStore<P = unknown> extends Readable<WorkspaceState<P>>
   /** Update-then-commit, then refreshes. */
   sync(message: string, policy?: string): Promise<SyncOutcome>;
   /** Resolves the conflicts an aborted update left by re-merging under `policy`, then refreshes. */
-  resolve(policy?: string): Promise<UpdateOutcome>;
+  resolve(policy?: string, options?: UpdateOptions): Promise<UpdateOutcome>;
   /** Merges another branch into this one as a merge commit and pulls it into the workspace, then refreshes. */
   mergeFrom(branch: string, policy?: string, message?: string): Promise<MergeBranchOutcome>;
   /** Discards the uncommitted local edits, keeping the checkout at its base version, then refreshes. */
@@ -152,11 +153,11 @@ export function workspaceStore<P = unknown>(facade: WorkspaceFacade | null): Wor
     subscribe,
     refresh,
     edit: (ops) => run((f) => f.edit(ops)),
-    update: (policy) => run((f) => f.update(policy)),
+    update: (policy, options) => run((f) => f.update(policy, options)),
     commit: (message) => run((f) => f.commit(message)),
     commitWithRebase: (message, policy) => run((f) => f.commitWithRebase(message, policy)),
     sync: (message, policy) => run((f) => f.sync(message, policy)),
-    resolve: (policy) => run((f) => f.resolve(policy)),
+    resolve: (policy, options) => run((f) => f.resolve(policy, options)),
     mergeFrom: (branch, policy, message) => run((f) => f.mergeFrom(branch, policy, message)),
     revert: () => run((f) => f.revert()),
     checkoutVersion: (version) => run((f) => f.checkoutVersion(version)),

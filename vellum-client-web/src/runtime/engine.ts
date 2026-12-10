@@ -68,6 +68,12 @@ export interface WorkspaceSession {
   recordAll(opsJson: string): void;
   /** Reconcile a server-fetched incoming span against local pending edits; returns the merge-result JSON. */
   applyIncoming(incomingJson: string, policy: string, headVersion: string): string;
+  /**
+   * Leave `mergedProject` out of every later `applyIncoming` / `resolve` reply. Encoding the whole project was nearly
+   * all of an update's cost, and the host returns it only when a caller asks (`{ withProject: true }`). Optional, so
+   * an engine without it still works: the host then drops the field itself.
+   */
+  omitProjectFromReplies?(): void;
   /** Dry-run reconcile on a copy (no mutation): returns the would-be merge result JSON (`{status, conflicts, …}`). */
   previewIncoming(incomingJson: string, policy: string): string;
   /** The unresolved-conflict inbox from the last aborted reconcile, as JSON (`[{ local, incoming }]`); empty otherwise. */

@@ -154,10 +154,22 @@ export type DriftCheck = {
   remote: string | null;
 };
 
-/** The result of an {@link WorkspaceHost.update}. */
+/**
+ * The result of an {@link WorkspaceHost.update} or {@link WorkspaceHost.resolve}.
+ *
+ * `mergedProject`, the whole merged project, is present only when the call passed `{ withProject: true }`. It used to
+ * be on every result; encoding it was nearly all of an update's cost on a large model (design ledger, 2026-12-10), and
+ * nothing that called `update` read it. Ask for it, or read `project()`, when you need the state.
+ */
 export type UpdateOutcome =
-  | { status: "UP_TO_DATE"; version: string }
-  | ({ version: string } & MergeOutput);
+  | { status: "UP_TO_DATE"; version: string; mergedProject?: unknown }
+  | ({ version: string } & Omit<MergeOutput, "mergedProject"> & { mergedProject?: unknown });
+
+/** What an {@link WorkspaceHost.update} or {@link WorkspaceHost.resolve} returns besides its outcome. */
+export interface UpdateOptions {
+  /** Include the whole merged project as `mergedProject`. Off by default: it costs a full encoding of the model. */
+  withProject?: boolean;
+}
 
 /** The result of an {@link WorkspaceHost.previewUpdate} — a dry run; the workspace is untouched. */
 export type PreviewOutcome =
@@ -316,11 +328,13 @@ export class WorkspaceHost {
       // batch would have that batch deduped to the already-committed version (mirrors the desktop `ProjectSpace.restore`).
       this.commitToken = records.length === 0 ? null : (header?.commitToken ?? null);
       this.session = session;
+      session.omitProjectFromReplies?.();
     } else {
       if (initialBase === undefined) {
         throw new Error(`no snapshot for project ${this.deps.projectId} and no initialBase to open from`);
       }
       this.session = this.deps.bundle.openSession(JSON.stringify(initialBase), this.deps.projectId, initialVersion);
+      this.session.omitProjectFromReplies?.();
       await this.deps.store.writeSnapshot(this.slot, encoder.encode(JSON.stringify(initialBase)));
       this.deps.pendingLog.writeHeader(this.header(initialVersion));
     }
@@ -416,7 +430,7 @@ export class WorkspaceHost {
    * incoming span in one request, reconciles in the session under `policy`, and — on a successful merge — flushes the new base-state
    * snapshot and rewrites the pending log to the rebased edits. An abort leaves the persisted state untouched.
    */
-  async update(policy: string): Promise<UpdateOutcome> {
+  async update(policy: string, options: UpdateOptions = {}): Promise<UpdateOutcome> {
     const session = this.require();
     const base = session.baseVersion();
     const span = await this.fetchUpdate(base);
@@ -428,7 +442,7 @@ export class WorkspaceHost {
     if (out.status === "MERGED") {
       await this.flush(head);
     }
-    return { version: head, ...out };
+    return { version: head, ...this.withProjectIfAsked(session, out, options) };
   }
 
   /**
@@ -618,13 +632,27 @@ export class WorkspaceHost {
    * the new base snapshot + rebased log are flushed; otherwise the inbox stands. Returns the same outcome as
    * {@link update}.
    */
-  async resolve(policy: string): Promise<UpdateOutcome> {
+  async resolve(policy: string, options: UpdateOptions = {}): Promise<UpdateOutcome> {
     const session = this.require();
     const out = JSON.parse(session.resolve(policy)) as MergeOutput;
     if (out.status === "MERGED") {
       await this.flush(session.baseVersion());
     }
-    return { version: session.baseVersion(), ...out };
+    return { version: session.baseVersion(), ...this.withProjectIfAsked(session, out, options) };
+  }
+
+  /**
+   * A reconcile reply as a caller sees it: `mergedProject` only when asked for, read from the session then. An engine
+   * that cannot omit it from its reply ({@link WorkspaceSession.omitProjectFromReplies} is optional) has it dropped
+   * here, so a caller sees the same shape whichever engine it runs on.
+   */
+  private withProjectIfAsked(
+    session: WorkspaceSession,
+    out: MergeOutput,
+    options: UpdateOptions,
+  ): Omit<MergeOutput, "mergedProject"> & { mergedProject?: unknown } {
+    const { mergedProject: _encoded, ...rest } = out;
+    return options.withProject ? { ...rest, mergedProject: JSON.parse(session.project()) } : rest;
   }
 
   /**
@@ -1015,10 +1043,12 @@ export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
     revert: (): Promise<void> => host.revert(),
     forget: (): Promise<void> => host.forget(),
     record: (ops: unknown): Promise<void> => host.record(ops as unknown[]),
-    update: (policy: unknown): Promise<UpdateOutcome> => host.update(String(policy)),
+    update: (policy: unknown, options?: unknown): Promise<UpdateOutcome> =>
+      host.update(String(policy), (options ?? {}) as UpdateOptions),
     previewUpdate: (policy: unknown): Promise<PreviewOutcome> => host.previewUpdate(String(policy)),
     conflicts: (): unknown => host.conflicts(),
-    resolve: (policy: unknown): Promise<UpdateOutcome> => host.resolve(String(policy)),
+    resolve: (policy: unknown, options?: unknown): Promise<UpdateOutcome> =>
+      host.resolve(String(policy), (options ?? {}) as UpdateOptions),
     commit: (message: unknown): Promise<CommitOutcome> => host.commit(String(message)),
     commitWithRebase: (message: unknown, policy?: unknown): Promise<CommitRebaseOutcome> =>
       host.commitWithRebase(String(message), policy === undefined ? undefined : String(policy)),

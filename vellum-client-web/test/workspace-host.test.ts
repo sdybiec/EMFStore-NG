@@ -433,6 +433,35 @@ describe("WorkspaceHost — async stores around the session", () => {
     expect(log.readHeader()?.baseVersion).toBe("v1");
   });
 
+  it("update and resolve leave the whole project out unless asked, and read it fresh when asked", async () => {
+    // Encoding the whole merged project was nearly all of an update's cost on a large model (design ledger,
+    // 2026-12-10), and nothing that called update read it; so it is opt-in. The fake engine still puts it in every
+    // reply, as an engine without omitProjectFromReplies would, so this also holds the host to dropping it itself.
+    const { host, endpoint } = makeHost();
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "local" }]);
+    endpoint.head = "v1";
+    endpoint.incoming = [{ op: "remote" }];
+    const plain = await host.update("PreferLocal");
+    expect(plain).toMatchObject({ status: "MERGED", version: "v1" });
+    expect("mergedProject" in plain).toBe(false);
+
+    endpoint.head = "v2";
+    endpoint.incoming = [{ op: "remote2" }];
+    const asked = await host.update("PreferLocal", { withProject: true });
+    expect(asked).toMatchObject({ status: "MERGED", version: "v2" });
+    expect((asked as { mergedProject?: unknown }).mergedProject).toEqual(host.project());
+
+    endpoint.head = "v3";
+    endpoint.incoming = [{ op: "remote3" }];
+    expect(await host.update("AbortOnHardConflict")).toMatchObject({ status: "ABORTED" });
+    const resolved = await host.resolve("PreferLocal");
+    expect(resolved).toMatchObject({ status: "MERGED", version: "v3" });
+    expect("mergedProject" in resolved).toBe(false);
+    const again = await host.resolve("PreferLocal", { withProject: true });
+    expect((again as { mergedProject?: unknown }).mergedProject).toEqual(host.project());
+  });
+
   it("previewUpdate is a dry run: reports the outcome without mutating the workspace", async () => {
     const { host, store, log, endpoint } = makeHost();
     await host.open({ elements: [] }, "v0");

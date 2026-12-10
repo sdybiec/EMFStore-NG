@@ -15,6 +15,7 @@ import com.humanfactor.emf.repository.version.VersionId;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import jsinterop.annotations.JsType;
 
@@ -43,6 +44,8 @@ public final class WorkspaceSession {
   private List<AbstractOperation> pendingIncoming = null;
   private String pendingHead = null;
   private List<Decision> lastDecisions = new ArrayList<>();
+  /** Whether a reconcile's reply carries the whole merged project; see {@link #omitProjectFromReplies}. */
+  private boolean projectInReplies = true;
 
   WorkspaceSession(ProjectSpace projectSpace) {
     this.projectSpace = projectSpace;
@@ -128,11 +131,7 @@ public final class WorkspaceSession {
    */
   public String resolve(String policy) {
     if (pendingIncoming == null) {
-      return Json.write(Json.obj(
-          "status", "UP_TO_DATE",
-          "decisionCount", 0,
-          "mergedProject", WireCodec.encodeProject(projectSpace.project()),
-          "mergedPending", WireCodec.encodeOps(projectSpace.pendingOperations())));
+      return reply("UP_TO_DATE", 0, projectSpace.pendingOperations());
     }
     return reconcile(pendingIncoming, policy, pendingHead);
   }
@@ -146,11 +145,7 @@ public final class WorkspaceSession {
     Project workspace = projectSpace.project();
     List<AbstractOperation> local = projectSpace.pendingOperations();
     MergeResult result = merger.merge(workspace, local, incoming, MergeCoreBundle.policyFor(policy));
-    String out = Json.write(Json.obj(
-        "status", result.status().name(),
-        "decisionCount", result.decisions().size(),
-        "mergedProject", WireCodec.encodeProject(workspace),
-        "mergedPending", WireCodec.encodeOps(result.mergedPending())));
+    String out = reply(result.status().name(), result.decisions().size(), result.mergedPending());
     if (result.isMerged()) {
       projectSpace.clearPending();
       for (AbstractOperation op : result.mergedPending()) {
@@ -166,6 +161,26 @@ public final class WorkspaceSession {
       lastDecisions = result.decisions(); // the unresolved conflict inbox
     }
     return out;
+  }
+
+  /**
+   * Leaves {@code mergedProject} out of every later {@link #applyIncoming} and {@link #resolve} reply. Encoding the
+   * whole project was nearly all of a browser update's cost (design ledger, 2026-12-10), and the host returns it to its
+   * caller only when asked, reading {@link #project} then. Without this call the replies keep the field, which is what
+   * the parity gates compare against the goldens.
+   */
+  public void omitProjectFromReplies() {
+    projectInReplies = false;
+  }
+
+  /** A reconcile reply: status, decision count, the pending batch and, unless omitted, the whole merged project. */
+  private String reply(String status, int decisionCount, List<AbstractOperation> pending) {
+    Map<String, Object> out = Json.obj("status", status, "decisionCount", decisionCount);
+    if (projectInReplies) {
+      out.put("mergedProject", WireCodec.encodeProject(projectSpace.project()));
+    }
+    out.put("mergedPending", WireCodec.encodeOps(pending));
+    return Json.write(out);
   }
 
   /** The current workspace project, in WireCodec JSON. */
