@@ -51,6 +51,32 @@ class OverlayProjectTest {
         assertEquals(List.of(id("lib"), id("i0"), id("i2"), id("i3")), list(overlay.elementIds()));
     }
 
+    /**
+     * A presence snapshot answers for the moment it was taken, and {@code goneBy} finds every id present then and absent
+     * later, whichever way it went: a base element removed later, one created earlier and removed later, and not one
+     * removed and then added back. The removal log keeps every id removed while present, including one added back.
+     */
+    @Test
+    void presenceIsFrozenAndGoneByFindsEveryWayOut() {
+        OverlayProject overlay = new OverlayProject(base());
+        overlay.addElement(ModelElement.create(id("fresh"), "Item"));
+        overlay.removeElement(id("i2"));
+        OverlayProject.Presence before = overlay.presence();
+        overlay.removeElement(id("i0"));                         // a base element, removed after the snapshot
+        overlay.removeElement(id("fresh"));                      // created before the snapshot, removed after
+        overlay.removeElement(id("i1"));                         // removed, then back
+        overlay.addElement(ModelElement.create(id("i1"), "Item"));
+        overlay.addElement(ModelElement.create(id("late"), "Item"));
+        OverlayProject.Presence after = overlay.presence();
+
+        assertTrue(before.contains(id("i0")), "the snapshot does not see later removals");
+        assertTrue(before.contains(id("fresh")));
+        assertFalse(before.contains(id("i2")));
+        assertFalse(before.contains(id("late")), "nor later creations");
+        assertEquals(Set.of(id("i0"), id("fresh")), before.goneBy(after));
+        assertEquals(Set.of(id("i2"), id("i0"), id("fresh"), id("i1")), overlay.everRemovedIds());
+    }
+
     @Test
     void referrersAreTheOverlaysNotTheBases() {
         OverlayProject overlay = new OverlayProject(base());

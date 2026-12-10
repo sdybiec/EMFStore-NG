@@ -10,6 +10,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
+import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -73,6 +74,43 @@ class MergeScrubsEveryEdgeKindTest {
         }
         assertEquals(ws, replay, "committing mergedPending onto head must reproduce the local workspace");
         return ws;
+    }
+
+    /**
+     * The other direction: the <b>incoming</b> span adds the edge and the <b>local</b> side deletes its target, kept
+     * under prefer-local. The incoming edge is applied as head has it, so after the local delete replays it dangles,
+     * and only the merge's scrub removes it. In the opposite direction a kept local edge to a deleted element is
+     * dropped before it is applied, so that case never reaches the scrub; this one is what the scrub is for, and
+     * until the merge began scrubbing from the overlay's removal log nothing tested it (design ledger, 2026-12-10).
+     */
+    private void incomingEdgeToALocallyDeletedTarget(AbstractOperation incomingEdge, String what) {
+        List<AbstractOperation> local = new ArrayList<>(deleteAuthor());
+        List<AbstractOperation> incoming = List.of(incomingEdge);
+        InMemoryProject ws = base();
+        for (AbstractOperation op : local) {
+            op.apply(ws);
+        }
+
+        MergeResult r = merger.merge(ws, local, incoming, new PreferLocalPolicy());
+
+        assertTrue(r.isMerged(), "the merge resolves");
+        assertFalse(ws.contains(author), "the kept local delete wins existence");
+        assertTrue(new ReferentialIntegrityConstraint().check(ws).isEmpty(), "no " + what + " is left dangling");
+        InMemoryProject replay = base();
+        incomingEdge.apply(replay);
+        for (AbstractOperation op : r.mergedPending()) {
+            op.apply(replay);
+        }
+        assertEquals(ws, replay, "the scrub of the incoming " + what + " is carried in mergedPending");
+    }
+
+    @Test void anIncomingReferenceToALocallyDeletedElementIsScrubbed() {
+        incomingEdgeToALocallyDeletedTarget(new MultiReferenceOperation(book, "tags", true, 0, List.of(author)), "reference");
+    }
+
+    @Test void anIncomingFeatureMapEntryToALocallyDeletedElementIsScrubbed() {
+        incomingEdgeToALocallyDeletedTarget(
+            new FeatureMapOperation(book, "content", true, 0, FeatureMapEntry.ref("held", author)), "feature-map entry");
     }
 
     @Test void deleteVsFeatureMapEntryScrubsTheDanglingEntry() {
