@@ -177,6 +177,32 @@ public final class ProjectSpace implements EditSessionSpace {
         return modelWork > 0;
     }
 
+    private final List<Runnable> baseMovedListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /**
+     * Registers {@code listener} to be told, on the model's thread, each time the space's own work has moved the
+     * base its pending edits sit on — a merge. A recorder keeping an undo history needs it: an edit whose base moved
+     * cannot be undone by popping it. It used to learn this only from seeing the merge write the model, which a
+     * merge that nets to no change on a live model — keeping one's own side of a conflict, on an overlay — does not.
+     */
+    public void addBaseMovedListener(Runnable listener) {
+        if (listener != null) {
+            baseMovedListeners.add(listener);
+        }
+    }
+
+    /** Removes a listener added with {@link #addBaseMovedListener} (no-op if it was never added). */
+    public void removeBaseMovedListener(Runnable listener) {
+        baseMovedListeners.remove(listener);
+    }
+
+    /** Tells the base-moved listeners; called by the controller, on the model's thread, after a merge that finished. */
+    public void announceBaseMoved() {
+        for (Runnable listener : baseMovedListeners) {
+            listener.run();
+        }
+    }
+
     /** {@link #onModelThread} for work with no result; a name of its own so no lambda is ambiguous between the two. */
     public void runOnModelThread(Runnable work) {
         onModelThread(() -> {

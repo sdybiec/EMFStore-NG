@@ -26,6 +26,10 @@
          logged where nobody reads it. -->
     <vellum.structuredSpaces>true</vellum.structuredSpaces>
     <vellum.confinement>strict</vellum.confinement>
+    <!-- Merges run in place unless -Dvellum.mergeOverlay=true, which rcp-resolve also runs
+         (docs/design/metamodel-aware-merging.md, step 2). Forwarded, like the two above, because a -D on the Maven
+         command line does not reach the test JVM by itself. -->
+    <vellum.mergeOverlay>false</vellum.mergeOverlay>
   </properties>
 
   <name>Vellum Workbench (UI tests)</name>
@@ -91,7 +95,7 @@
             <include>**/*Test.java</include>
           </includes>
           <!-- SWT/GTK needs a windowing system; on headless CI wrap the build in xvfb-run. -->
-          <argLine>-Xmx1024m -Dvellum.structuredSpaces=${vellum.structuredSpaces} -Dvellum.confinement=${vellum.confinement}</argLine>
+          <argLine>-Xmx1024m -Dvellum.structuredSpaces=${vellum.structuredSpaces} -Dvellum.confinement=${vellum.confinement} -Dvellum.mergeOverlay=${vellum.mergeOverlay}</argLine>
         </configuration>
       </plugin>
     </plugins>

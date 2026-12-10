@@ -1264,13 +1264,20 @@ public final class SynchronizationController {
     private MergeResult mergeInto(List<AbstractOperation> pending, List<AbstractOperation> incoming,
                                   List<AbstractOperation> raw, HeadlessMergePolicy policy) {
         Project workspace = projectSpace.project();
+        MergeResult result;
         if (!mergesOnAnOverlay()) {
-            return merger.merge(workspace, pending, incoming, raw, policy, null, null);
+            result = merger.merge(workspace, pending, incoming, raw, policy, null, null);
+        } else {
+            OverlayProject overlay = new OverlayProject(workspace);
+            result = merger.merge(overlay, pending, incoming, raw, policy, null, null);
+            if (!result.isAborted()) {
+                OverlayDiff.apply(overlay);
+            }
         }
-        OverlayProject overlay = new OverlayProject(workspace);
-        MergeResult result = merger.merge(overlay, pending, incoming, raw, policy, null, null);
         if (!result.isAborted()) {
-            OverlayDiff.apply(overlay);
+            // Said outright, not left to be inferred from the model being written: a merge that keeps one's own side
+            // of a conflict can leave a live model exactly as it was, and an undo history must still be dropped.
+            projectSpace.announceBaseMoved();
         }
         return result;
     }

@@ -238,3 +238,10 @@ jobs:
       - name: Workbench UI tests with live models off (the off-switch)
         if: ${{ !cancelled() }}
         run: xvfb-run -a mvn -B -e -ntp -Ptycho -f repository-rcp/pom.xml verify -Dvellum.structuredSpaces=false
+
+      # AND THE MERGE OVERLAY. Off by default while it is proven (docs/design/metamodel-aware-merging.md, step 2); with
+      # -Dvellum.mergeOverlay=true the workbench's merges run on a neutral overlay and land on its live models as a
+      # diff. The workbench is where a live model meets a merge, so the suite runs both paths until the switch goes.
+      - name: Workbench UI tests with merges on the overlay
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a mvn -B -e -ntp -Ptycho -f repository-rcp/pom.xml verify -Dvellum.mergeOverlay=true

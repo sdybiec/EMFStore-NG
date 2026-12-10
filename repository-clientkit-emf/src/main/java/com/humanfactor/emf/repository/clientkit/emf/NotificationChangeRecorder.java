@@ -38,9 +38,22 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
         this.translator = new NotificationTranslator(EmfElementIds.forResource(resource));
     }
 
+    /** Told when the space moved its base under the pending edits; see {@link ProjectSpace#addBaseMovedListener}. */
+    private final Runnable baseMoved = () -> {
+        if (this.ownWorkDropped != null && !isSuspended()) {
+            this.ownWorkDropped.run(); // the same discard a dropped notification of the space's own work triggers
+        }
+    };
+    private ProjectSpace listeningTo;
+
     @Override
     public void install(Supplier<ProjectSpace> projectSpace) {
         this.projectSpace = projectSpace;
+        ProjectSpace space = projectSpace.get();
+        if (space != null) {
+            space.addBaseMovedListener(baseMoved);
+            listeningTo = space;
+        }
         this.adapter = new EContentAdapter() {
             @Override
             public void notifyChanged(Notification notification) {
@@ -55,6 +68,10 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
 
     @Override
     public void uninstall() {
+        if (listeningTo != null) {
+            listeningTo.removeBaseMovedListener(baseMoved);
+            listeningTo = null;
+        }
         if (adapter != null) {
             resource.eAdapters().remove(adapter);
             adapter = null;
