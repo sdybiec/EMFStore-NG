@@ -533,5 +533,37 @@ ungated (1678 tests, 63 skipped) and gated (45 skipped), as did the shared modul
 engine's 79 soak scenarios and the golden-paths sample.
 
 **Still open.** The overlay is not validated against a schema before it is written in. The browser now writes each
-merge through `OverlayDiff` too; its cost there was not measured.
+merge through `OverlayDiff` too; its cost there is measured in the section below.
 
+
+### The browser's merge cost on the overlay, measured (2026-12-10)
+
+The removal above left one cost unmeasured: the browser engine now writes every merge through `OverlayDiff` as well.
+`vellum-engine-mergecore/parity/bench-merge-cost.mjs` times `WorkspaceSession.applyIncoming` on a flat library of N
+books, with one local retitle pending and one incoming retitle, loading the transpiled bundle from a directory so two
+builds can be compared. The baseline is the bundle built from `29d99dec`, the last commit whose browser merge ran in
+place. Each arm ran in its own process, alternating, three times; medians of 20 rounds (8 at 100,000), in Node.
+
+| books | case | in place | overlay | of which: encoding the reply |
+| ---: | --- | --- | --- | --- |
+| 10,000 | different books | 672 / 778 / 816 ms | 687 / 830 / 757 ms | 510–660 ms |
+| 10,000 | same book (one decision) | 692 / 744 / 799 ms | 739 / 714 / 922 ms | 540–700 ms |
+| 100,000 | different books | 9.4 / 10.2 / 10.6 s | 9.5 / 8.9 / 10.4 s | 6.5–7.9 s |
+
+**The overlay costs nothing measurable in the browser.** The arms' ranges overlap at every size, and the larger of the
+two medians changes sides between repeats. That is the same answer the desktop benchmark gave.
+
+**What a merging update costs there is not the merge.** About 80% of each call is `reconcile` encoding the whole
+merged project into its reply (`mergedProject`), which `WorkspaceHost.update` hands back to its caller. A CPU profile
+at 30,000 books splits the rest of the call:
+
+- **Writing JSON** is the largest single part, and most of it is `Json.writeString` appending one character at a
+  time, which the transpiled `StringBuilder` turns into a string conversion per character.
+- **The merge itself**, about 0.54 s a call at 30,000 books, is almost all whole-model walks rather than work on the
+  edit: two snapshots of every element id (`Merger.idSet`, before and after the incoming span, 34%) and the
+  dangling-reference scrub over every element (`DanglingEdges.scrub`, 36%).
+
+None of this is new with the overlay, and the same core code runs on the desktop, where the 628,146-element
+benchmark's unattributed ~1.3 s is likely the same two walks; that was not profiled. `WorkspaceHost.update` then
+flushes a base snapshot on a merge, a second whole-project encoding that this benchmark does not include. Not
+measured: a real browser rather than Node, models with references and maps, and merges of more than one edit.

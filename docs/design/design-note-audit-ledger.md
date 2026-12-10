@@ -46216,3 +46216,35 @@ cost now includes the diff, unmeasured. Removing a path a release earlier than p
 there if a user meets a defect the suites miss; the fallback is a release with the previous code.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 126 ledger entries ago.
+
+## 2026-12-10 — The browser's merge cost on the overlay, measured
+
+The removal of the in-place merge left the browser's cost through `OverlayDiff` unmeasured; this measures it. The
+baseline bundle was built from `29d99dec` in a worktree, and its build was checked to be the old one by name: it
+holds `Echoes` and `restoreFromShadow`, the current one neither. `bench-merge-cost.mjs` is new and is a tool, not a
+tier: it is not in any workflow and nothing runs it.
+
+| books | case | in place | overlay |
+| ---: | --- | --- | --- |
+| 10,000 | different books | 672 / 778 / 816 ms | 687 / 830 / 757 ms |
+| 10,000 | same book | 692 / 744 / 799 ms | 739 / 714 / 922 ms |
+| 100,000 | different books | 9.4 / 10.2 / 10.6 s | 9.5 / 8.9 / 10.4 s |
+
+**No difference the series can see.** Three alternating repeats per cell, and the higher median changes arms between
+repeats. Under this file's own rule that is all a series like this can say; it does not bound the difference below
+the ~10–20% spread the repeats show.
+
+**Where the time goes, from one profile at 30,000 books (overlay arm only).** The reply's whole-project encoding is
+about 80% of each call, in both arms: `encodeProject` plus `Json.write`, and inside the writer
+`Json.writeString`'s per-character `sink.put(char)` dominates. The merge is ~0.54 s a call, and 70% of that is two
+whole-model walks, `Merger.idSet` twice and `DanglingEdges.scrub`, which do not depend on the size of the edit.
+That is attribution from one profile, not a measurement of a fix; no fix was tried. The desktop's unattributed
+~1.3 s on the large model plausibly has the same cause and was not profiled.
+
+**What this cannot say.** It ran in Node, not a browser; the model is flat, one attribute per book; every merge
+carries one edit each way; and `WorkspaceHost.update`'s snapshot flush after a merge is outside the timing.
+
+Nothing in `src/main` changed, so no tier can be affected; this is a documents-and-tool commit and waits for the next
+sweep.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 127 ledger entries ago.
