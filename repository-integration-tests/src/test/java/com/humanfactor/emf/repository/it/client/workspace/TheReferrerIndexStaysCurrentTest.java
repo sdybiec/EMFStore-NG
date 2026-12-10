@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.client.workspace;
 
+import com.humanfactor.emf.repository.it.integrity.GovernedServers;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
@@ -16,7 +17,6 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.model.Referrers;
 import com.humanfactor.emf.repository.server.RepositoryService;
-import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -228,8 +228,7 @@ class TheReferrerIndexStaysCurrentTest {
     /** Runs one seed; returns how many (target, round) pairs were compared. */
     private int run(long seed, int rounds) {
         Random rnd = new Random(seed);
-        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
-        service.share(PROJECT, seedProject(), LOG);
+        RepositoryService service = GovernedServers.rejecting(PROJECT, seedProject(), LOG, PKG);
         LiveUser a = new LiveUser("a", service);
         LiveUser b = new LiveUser("b", service);
         Set<ModelElementId> everCut = new LinkedHashSet<>();

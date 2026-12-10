@@ -130,7 +130,7 @@ public final class EcoreSchemas {
             if (feature.isTransient() || EmfFeatureMaps.isFeatureMapMember(feature)) {
                 continue; // not persisted by the mapper: a computed view, or a member the group carries
             }
-            ConformanceSchema.Feature projected = featureOf(feature);
+            ConformanceSchema.Feature projected = featureOf(eClass, feature);
             if (projected != null) {
                 checked.add(projected);
             }
@@ -139,7 +139,7 @@ public final class EcoreSchemas {
                 eClass.getName(), eClass.isAbstract(), conformsTo, declaredNames, checked);
     }
 
-    private static ConformanceSchema.Feature featureOf(EStructuralFeature feature) {
+    private static ConformanceSchema.Feature featureOf(EClass eClass, EStructuralFeature feature) {
         String name = feature.getName();
         int lower = feature.getLowerBound();
         int upper = feature.getUpperBound();
@@ -149,7 +149,8 @@ public final class EcoreSchemas {
                 // The group's storage holds entries, not datatype values, so only the count is checkable.
                 return new ConformanceSchema.Feature(name, ConformanceSchema.FeatureKind.FEATURE_MAP_GROUP,
                         lower, upper, many, typeName(attribute), ConformanceSchema.ValueKind.UNCHECKED,
-                        List.of(), attribute.getDefaultValue() != null, attribute.isUnsettable(), null);
+                        List.of(), attribute.getDefaultValue() != null, attribute.isUnsettable(), null,
+                        false, null, false, uniqueMembersOf(eClass, attribute));
             }
             ConformanceSchema.ValueKind kind = valueKindOf(attribute);
             List<String> literals = literalsOf(attribute);
@@ -169,14 +170,37 @@ public final class EcoreSchemas {
             // travel. Recorded as absent so the rules skip the type check rather than compare against a proxy,
             // which would pass for everything.
             String targetName = target == null || target.eIsProxy() ? null : target.getName();
+            // The structural facts commit validation checks (design note metamodel-aware-merging.md, step 1). An
+            // opposite is recorded for a cross-reference pair only: a containment's opposite is its container end,
+            // which the neutral model does not store.
+            EReference opposite = reference.getEOpposite();
+            String oppositeName = opposite == null || reference.isContainment() || reference.isContainer()
+                    ? null : opposite.getName();
             return new ConformanceSchema.Feature(name, ConformanceSchema.FeatureKind.REFERENCE,
                     lower, upper, many, typeName(reference), ConformanceSchema.ValueKind.UNCHECKED,
-                    List.of(), false, reference.isUnsettable(), targetName);
+                    List.of(), false, reference.isUnsettable(), targetName,
+                    reference.isContainment(), oppositeName, many && reference.isUnique(), Set.of());
         }
         return null;
     }
 
     /** The literal names of an enum-typed attribute, in declaration order; empty for anything else. */
+    /**
+     * The members of {@code group} on {@code eClass} that hold each value at most once — every reference member, and
+     * every attribute member declared unique, as EMF's own feature maps enforce.
+     */
+    private static Set<String> uniqueMembersOf(EClass eClass, EAttribute group) {
+        Set<String> members = new java.util.TreeSet<>();
+        for (EStructuralFeature member : eClass.getEAllStructuralFeatures()) {
+            if (member.getName() != null && EmfFeatureMaps.isFeatureMapMember(member)
+                    && org.eclipse.emf.ecore.util.ExtendedMetaData.INSTANCE.getGroup(member) == group
+                    && (member instanceof EReference || member.isUnique())) {
+                members.add(member.getName());
+            }
+        }
+        return members;
+    }
+
     private static List<String> literalsOf(EAttribute attribute) {
         if (!(attribute.getEType() instanceof EEnum eEnum)) {
             return List.of();

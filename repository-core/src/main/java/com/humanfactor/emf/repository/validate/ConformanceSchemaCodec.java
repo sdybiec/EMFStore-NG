@@ -96,7 +96,7 @@ public final class ConformanceSchemaCodec {
 
     private static Map<String, Object> encodeFeature(ConformanceSchema.Feature feature) {
         // Bounds are written as longs because that is what Json reads a number back as; the decode narrows.
-        return Json.obj(
+        Map<String, Object> encoded = Json.obj(
                 "n", feature.name(),
                 "k", feature.kind().name(),
                 "lo", (long) feature.lowerBound(),
@@ -108,6 +108,21 @@ public final class ConformanceSchemaCodec {
                 "hd", feature.hasDefaultValue(),
                 "un", feature.unsettable(),
                 "rt", feature.referenceType());
+        // The structural facts are written only when known, so a schema without them encodes exactly as it did
+        // before they existed, and an older reader, which ignores keys it does not know, reads the rest unchanged.
+        if (feature.containment()) {
+            encoded.put("cn", true);
+        }
+        if (feature.opposite() != null) {
+            encoded.put("op", feature.opposite());
+        }
+        if (feature.unique()) {
+            encoded.put("uq", true);
+        }
+        if (!feature.uniqueMembers().isEmpty()) {
+            encoded.put("um", new ArrayList<>(new java.util.TreeSet<>(feature.uniqueMembers())));
+        }
+        return encoded;
     }
 
     /** Parses a schema from the JSON {@link #encode} wrote. */
@@ -159,7 +174,11 @@ public final class ConformanceSchemaCodec {
                 new ArrayList<>(strings(f.get("el"))),
                 Boolean.TRUE.equals(f.get("hd")),
                 Boolean.TRUE.equals(f.get("un")),
-                f.get("rt") == null ? null : text(f.get("rt")));
+                f.get("rt") == null ? null : text(f.get("rt")),
+                Boolean.TRUE.equals(f.get("cn")),
+                f.get("op") == null ? null : text(f.get("op")),
+                Boolean.TRUE.equals(f.get("uq")),
+                strings(f.get("um")));
     }
 
     /**

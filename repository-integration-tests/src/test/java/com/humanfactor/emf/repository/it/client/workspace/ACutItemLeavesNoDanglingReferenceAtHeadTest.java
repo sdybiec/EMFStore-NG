@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.client.workspace;
 
+import com.humanfactor.emf.repository.it.integrity.GovernedServers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -22,7 +23,6 @@ import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.RepositoryService;
-import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -149,8 +149,7 @@ class ACutItemLeavesNoDanglingReferenceAtHeadTest {
     @Test
     @SuppressWarnings("unchecked")
     void aCutWithoutAPasteLeavesNoReferenceToTheItemAtHead() {
-        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
-        service.share(PROJECT, seed(), LOG);
+        RepositoryService service = GovernedServers.rejecting(PROJECT, seed(), LOG, PKG);
         LiveUser cutter = new LiveUser(service);
         LiveUser watcher = new LiveUser(service);
 
@@ -184,8 +183,7 @@ class ACutItemLeavesNoDanglingReferenceAtHeadTest {
     @CsvSource({"retitles, local", "retitles, incoming", "links, local", "links, incoming"})
     @SuppressWarnings("unchecked")
     void aCutCommittedAcrossAMergeLeavesNoReferenceToAnAbsentItem(String otherEdit, String winner) {
-        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
-        service.share(PROJECT, seed(), LOG);
+        RepositoryService service = GovernedServers.rejecting(PROJECT, seed(), LOG, PKG);
         LiveUser cutter = new LiveUser(service);
         LiveUser other = new LiveUser(service);
         LiveUser watcher = new LiveUser(service);
@@ -227,8 +225,7 @@ class ACutItemLeavesNoDanglingReferenceAtHeadTest {
     @CsvSource({"local", "incoming"})
     @SuppressWarnings("unchecked")
     void aHeldItemCutWhileTheOtherUserCitesItLeavesNoReferenceToAnAbsentItem(String winner) {
-        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
-        service.share(PROJECT, seedHolding(), LOG);
+        RepositoryService service = GovernedServers.rejecting(PROJECT, seedHolding(), LOG, PKG);
         LiveUser cutter = new LiveUser(service);
         LiveUser other = new LiveUser(service);
         LiveUser watcher = new LiveUser(service);
@@ -268,8 +265,7 @@ class ACutItemLeavesNoDanglingReferenceAtHeadTest {
     @CsvSource({"after, ", "first, "})
     @SuppressWarnings("unchecked")
     void aHeldItemCutFromAFeatureMapThatAlsoCitesItKeepsTheFeatureMapsOrder(String citation, String unused) {
-        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
-        service.share(PROJECT, seedHoldingAndCiting(citation.equals("first")), LOG);
+        RepositoryService service = GovernedServers.rejecting(PROJECT, seedHoldingAndCiting(citation.equals("first")), LOG, PKG);
         LiveUser cutter = new LiveUser(service);
         LiveUser other = new LiveUser(service);
         LiveUser watcher = new LiveUser(service);
@@ -337,8 +333,7 @@ class ACutItemLeavesNoDanglingReferenceAtHeadTest {
     @Test
     @SuppressWarnings("unchecked")
     void aCutAndPasteBeforeTheCommitKeepsEveryReference() {
-        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
-        service.share(PROJECT, seed(), LOG);
+        RepositoryService service = GovernedServers.rejecting(PROJECT, seed(), LOG, PKG);
         LiveUser user = new LiveUser(service);
         List<String> before = edgesTo(service.checkout(PROJECT).project(), CUT);
 

@@ -102,16 +102,40 @@ public final class ConformanceSchema {
      *     required feature is not reported either
      * @param referenceType the target class's simple name for a reference, or null when the artifact did not carry
      *     it (a cross-metamodel href that did not travel) — in which case the target's type is not checked
+     * @param containment whether a reference owns its targets ({@code EReference.isContainment()}); {@code false}
+     *     for anything else, and for a schema projected before this field existed
+     * @param opposite the name of a reference's {@code eOpposite} on the target's class, for a cross-reference pair;
+     *     {@code null} when it has none, for a containment or container end, and for an older schema
+     * @param unique whether a many-valued reference holds each target at most once ({@code isUnique()});
+     *     {@code false} — unchecked — for an older schema
+     * @param uniqueMembers for a {@link FeatureKind#FEATURE_MAP_GROUP}, the members that hold each value at most once:
+     *     every reference member and every attribute member declared unique; empty otherwise, and for an older schema
+     *
+     * <h2>The last four are structural, and absent means unknown</h2>
+     * They were added on 2026-12-10 (design note {@code metamodel-aware-merging.md}, step 1) so commit validation can
+     * check a model's structure as well as its values. Each one's default says "not known", never "known to be
+     * false": a schema projected before them, or decoded from bytes that do not carry them, checks exactly what it
+     * checked before. The eleven-argument constructor is that default.
      */
     public record Feature(String name, FeatureKind kind, int lowerBound, int upperBound, boolean many,
                           String typeName, ValueKind valueKind, List<String> enumLiterals,
-                          boolean hasDefaultValue, boolean unsettable, String referenceType) {
+                          boolean hasDefaultValue, boolean unsettable, String referenceType,
+                          boolean containment, String opposite, boolean unique, Set<String> uniqueMembers) {
 
         public Feature {
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(valueKind, "valueKind");
             enumLiterals = List.copyOf(enumLiterals == null ? List.of() : enumLiterals);
+            uniqueMembers = Set.copyOf(uniqueMembers == null ? Set.of() : uniqueMembers);
+        }
+
+        /** A feature with no structural facts: what every schema carried before 2026-12-10. */
+        public Feature(String name, FeatureKind kind, int lowerBound, int upperBound, boolean many,
+                       String typeName, ValueKind valueKind, List<String> enumLiterals,
+                       boolean hasDefaultValue, boolean unsettable, String referenceType) {
+            this(name, kind, lowerBound, upperBound, many, typeName, valueKind, enumLiterals, hasDefaultValue,
+                    unsettable, referenceType, false, null, false, Set.of());
         }
     }
 

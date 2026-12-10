@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.client.workspace;
 
+import com.humanfactor.emf.repository.it.integrity.GovernedServers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -23,7 +24,6 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.server.RepositoryService;
-import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.nio.file.Files;
@@ -277,8 +277,7 @@ class ALiveJournaledReplicaReopensAsItWasTest {
     /** Runs one seed; returns the longest journal chain any reopen replayed. */
     private int run(long seed, int rounds) throws Exception {
         Random rnd = new Random(seed);
-        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
-        service.share(PROJECT, seedProject(), LOG);
+        RepositoryService service = GovernedServers.rejecting(PROJECT, seedProject(), LOG, PKG);
 
         Path dir = Files.createDirectories(root.resolve("seed" + seed));
         FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(dir);

@@ -8,12 +8,20 @@ import com.humanfactor.emf.repository.model.settings.Settings;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.operation.FeatureOperation;
+import com.humanfactor.emf.repository.operation.IntroducedEdges;
+import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.ReferenceOperation;
+import com.humanfactor.emf.repository.operation.ReparentOperation;
+import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -109,6 +117,7 @@ public final class SchemaModelValidator implements ConformanceSchemaSource {
                 validateElement(project, element, out);
             }
         }
+        singleContainer(project, null, reserved, out);
         return out;
     }
 
@@ -136,7 +145,9 @@ public final class SchemaModelValidator implements ConformanceSchemaSource {
         }
         Set<ModelElementId> touched = new LinkedHashSet<>();
         Set<ModelElementId> structural = new LinkedHashSet<>();
+        Set<ModelElementId> reowned = new LinkedHashSet<>();
         collectAffected(change.operations(), touched, structural);
+        collectReowned(resulting, change.operations(), reowned);
 
         Set<ModelElementId> affected = new LinkedHashSet<>();
         for (ModelElementId id : touched) {
@@ -163,6 +174,9 @@ public final class SchemaModelValidator implements ConformanceSchemaSource {
                 validateElement(resulting, element, out);
             }
         }
+        if (!reowned.isEmpty()) {
+            singleContainer(resulting, reowned, reservedStructure(resulting), out);
+        }
         return out;
     }
 
@@ -176,6 +190,12 @@ public final class SchemaModelValidator implements ConformanceSchemaSource {
                 collectAffected(composite.subOperations(), touched, structural);
             } else if (op instanceof FeatureOperation feature) {
                 touched.add(feature.modelElementId());
+                if (op instanceof ReferenceOperation) {
+                    // Every element a reference edit names, old value included: the partner a set takes a target from
+                    // is where a half pair shows when the package did not release it, and the package never touched
+                    // that element (design ledger, 2026-12-09: head held p4.left = p3 after p3.right was rewritten).
+                    touched.addAll(op.involvedModelElements());
+                }
             } else if (op instanceof CreateDeleteOperation cd) {
                 for (ModelElement e : cd.elements()) {
                     touched.add(e.id());
@@ -185,16 +205,94 @@ public final class SchemaModelValidator implements ConformanceSchemaSource {
         }
     }
 
-    /** Whether this element points at any of {@code targets} — read through the view, never get-or-create. */
+    /**
+     * Whether this element points at any of {@code targets}, through any of the four edge-bearing structures — read
+     * through the view, never get-or-create. References alone missed a map key, a map value and a feature-map entry
+     * naming a deleted element, so those referrers were never re-checked.
+     */
     private static boolean referencesAny(ModelElement element, Set<ModelElementId> targets) {
-        for (List<ModelElementId> refs : element.allReferences().values()) {
-            for (ModelElementId ref : refs) {
-                if (targets.contains(ref)) {
-                    return true;
-                }
+        for (IntroducedEdges.Edge edge : IntroducedEdges.of(element)) {
+            if (targets.contains(edge.target())) {
+                return true;
             }
         }
         return false;
+    }
+
+    /**
+     * The children a change could have given a second container: the targets of every edit to a feature that is
+     * containment on its owner's class, and every reparented child. Empty when the change edits no containment, so
+     * the scan {@link #singleContainer} needs is paid only by a change that could need it.
+     */
+    private void collectReowned(Project resulting, List<AbstractOperation> operations, Set<ModelElementId> into) {
+        if (operations == null) {
+            return;
+        }
+        for (AbstractOperation op : operations) {
+            if (op instanceof CompositeOperation composite) {
+                collectReowned(resulting, composite.subOperations(), into);
+            } else if (op instanceof ReparentOperation reparent) {
+                into.add(reparent.child());
+            } else if (op instanceof ReferenceOperation ref && isContainment(resulting, ref)) {
+                if (op instanceof MultiReferenceOperation m && m.isAdd()) {
+                    into.addAll(m.values());
+                } else if (op instanceof SingleReferenceOperation sr && sr.newValue() != null) {
+                    into.add(sr.newValue());
+                }
+            }
+        }
+    }
+
+    private boolean isContainment(Project project, ReferenceOperation op) {
+        ModelElement owner = project.elementForReading(op.modelElementId());
+        ConformanceSchema.SchemaClass declared = owner == null ? null : schema.classNamed(owner.type());
+        if (declared == null) {
+            return false;
+        }
+        for (ConformanceSchema.Feature feature : declared.checkedFeatures()) {
+            if (feature.name().equals(op.featureName())) {
+                return feature.containment();
+            }
+        }
+        return false;
+    }
+
+    /**
+     * An element is contained at most once: one pass over every element's containment references, counting the
+     * edges to each child — to every child, or to {@code children} only. A scan, because "who else contains this"
+     * has no other answer on a project without an index; {@link #validate(Project, ChangePackage)} asks it only
+     * when the change edited containment. Feature-map containment members are not counted: the schema does not
+     * record which members are containment.
+     */
+    private void singleContainer(Project project, Set<ModelElementId> children, Set<ModelElementId> reserved,
+                                 List<Violation> out) {
+        Map<ModelElementId, List<String>> owners = new HashMap<>();
+        for (ModelElementId id : project.elementIds()) {
+            if (reserved.contains(id) || Settings.isSettingsId(id)) {
+                continue;
+            }
+            ModelElement element = project.elementForReading(id);
+            ConformanceSchema.SchemaClass declared = element == null ? null : schema.classNamed(element.type());
+            if (declared == null || schema.isAmbiguous(element.type())) {
+                continue;
+            }
+            for (ConformanceSchema.Feature feature : declared.checkedFeatures()) {
+                if (!feature.containment()) {
+                    continue;
+                }
+                for (ModelElementId child : element.allReferences().getOrDefault(feature.name(), List.of())) {
+                    if (children == null || children.contains(child)) {
+                        owners.computeIfAbsent(child, c -> new ArrayList<>()).add(id.value() + "." + feature.name());
+                    }
+                }
+            }
+        }
+        for (Map.Entry<ModelElementId, List<String>> e : owners.entrySet()) {
+            if (e.getValue().size() > 1) {
+                out.add(Violation.element("multiple-containers", e.getKey().value(),
+                        "is contained " + e.getValue().size() + " times: " + String.join(", ", e.getValue())));
+            }
+        }
     }
 
     // ---- reserved structure ---------------------------------------------------------------------------------
@@ -278,10 +376,16 @@ public final class SchemaModelValidator implements ConformanceSchemaSource {
         }
         for (ConformanceSchema.Feature feature : declared.checkedFeatures()) {
             switch (feature.kind()) {
-                case FEATURE_MAP_GROUP -> checkMultiplicity(elementId, feature,
-                        element.allFeatureMaps().getOrDefault(feature.name(), List.of()).size(), out);
-                case MAP_GROUP -> checkMultiplicity(elementId, feature,
-                        element.allMaps().getOrDefault(feature.name(), Map.of()).size(), out);
+                case FEATURE_MAP_GROUP -> {
+                    List<FeatureMapEntry> entries = element.allFeatureMaps().getOrDefault(feature.name(), List.of());
+                    checkMultiplicity(elementId, feature, entries.size(), out);
+                    checkFeatureMapEntries(project, elementId, feature, entries, out);
+                }
+                case MAP_GROUP -> {
+                    checkMultiplicity(elementId, feature,
+                            element.allMaps().getOrDefault(feature.name(), Map.of()).size(), out);
+                    checkMapEdges(project, element, elementId, feature.name(), out);
+                }
                 case ATTRIBUTE -> checkAttribute(element, elementId, feature, out);
                 case REFERENCE -> checkReference(project, element, elementId, feature, out);
                 default -> { }
@@ -431,11 +535,30 @@ public final class SchemaModelValidator implements ConformanceSchemaSource {
         String name = feature.name();
         List<ModelElementId> targets = element.allReferences().getOrDefault(name, List.of());
         checkMultiplicity(elementId, feature, targets.size(), out);
+        if (feature.unique() && new HashSet<>(targets).size() < targets.size()) {
+            Set<ModelElementId> seen = new HashSet<>();
+            for (ModelElementId target : targets) {
+                if (!seen.add(target)) {
+                    out.add(Violation.feature("duplicate-reference", elementId, name,
+                            "names '" + target.value() + "' twice, and '" + name + "' holds each target at most once"));
+                    break;
+                }
+            }
+        }
         for (ModelElementId target : targets) {
             if (!project.contains(target)) {
                 out.add(Violation.feature("dangling-reference", elementId, name,
                         "references '" + target.value() + "', which is not in the project"));
                 continue;
+            }
+            if (feature.opposite() != null) {
+                ModelElement partner = project.elementForReading(target);
+                if (partner != null && !partner.allReferences().getOrDefault(feature.opposite(), List.of())
+                        .contains(element.id())) {
+                    out.add(Violation.feature("half-pair", elementId, name,
+                            "references '" + target.value() + "', but '" + target.value() + "." + feature.opposite()
+                                    + "' does not name '" + elementId + "' back"));
+                }
             }
             if (feature.referenceType() == null || schema.classNamed(feature.referenceType()) == null) {
                 // The schema does not carry the target's class (a cross-metamodel href that did not travel), so
@@ -455,6 +578,40 @@ public final class SchemaModelValidator implements ConformanceSchemaSource {
                 out.add(Violation.feature("type-mismatch", elementId, name,
                         "references '" + target.value() + "' of type '" + actual.name() + "', but '" + name
                                 + "' accepts '" + feature.referenceType() + "'"));
+            }
+        }
+    }
+
+    /** A feature map's entries: none names an absent element, and no unique member holds one value twice. */
+    private static void checkFeatureMapEntries(Project project, String elementId, ConformanceSchema.Feature feature,
+                                               List<FeatureMapEntry> entries, List<Violation> out) {
+        Set<FeatureMapEntry> seen = new HashSet<>();
+        for (FeatureMapEntry entry : entries) {
+            if (entry.isReference() && !project.contains(entry.value().reference())) {
+                out.add(Violation.feature("dangling-reference", elementId, feature.name(),
+                        "a feature-map entry (" + entry.feature() + ") references '"
+                                + entry.value().reference().value() + "', which is not in the project"));
+            }
+            if (feature.uniqueMembers().contains(entry.feature()) && !seen.add(entry)) {
+                out.add(Violation.feature("duplicate-feature-map-entry", elementId, feature.name(),
+                        "holds the " + entry.feature() + " entry " + describe(entry) + " twice, and '"
+                                + entry.feature() + "' holds each value at most once"));
+            }
+        }
+    }
+
+    private static String describe(FeatureMapEntry entry) {
+        return entry.isReference() ? "'" + entry.value().reference().value() + "'"
+                : String.valueOf(entry.value().datatype());
+    }
+
+    /** A map's keys and values name only elements that are present. */
+    private static void checkMapEdges(Project project, ModelElement element, String elementId, String feature,
+                                      List<Violation> out) {
+        for (IntroducedEdges.Edge edge : IntroducedEdges.of(element)) {
+            if (edge.feature().equals(feature) && edge.via().startsWith("map") && !project.contains(edge.target())) {
+                out.add(Violation.feature("dangling-reference", elementId, feature,
+                        "a " + edge.via() + " references '" + edge.target().value() + "', which is not in the project"));
             }
         }
     }

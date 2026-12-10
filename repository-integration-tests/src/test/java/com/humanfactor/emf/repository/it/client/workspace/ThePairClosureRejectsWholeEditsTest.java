@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.client.workspace;
 
+import com.humanfactor.emf.repository.it.integrity.GovernedServers;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
@@ -24,7 +25,6 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.Canonization;
 import com.humanfactor.emf.repository.operation.FeatureOperation;
 import com.humanfactor.emf.repository.server.RepositoryService;
-import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 
 import java.lang.reflect.Method;
 import java.time.Instant;
@@ -158,8 +158,7 @@ class ThePairClosureRejectsWholeEditsTest {
 
     private static void run(long seed, int people, int edits, Tally t) throws Exception {
         Random rnd = new Random(seed);
-        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
-        service.share(PROJECT, seed(people, rnd), LOG);
+        RepositoryService service = GovernedServers.rejecting(PROJECT, seed(people, rnd), LOG, PKG);
         LiveUser replica = new LiveUser(service);
         LiveUser other = new LiveUser(service);
         LiveUser reader = new LiveUser(service);

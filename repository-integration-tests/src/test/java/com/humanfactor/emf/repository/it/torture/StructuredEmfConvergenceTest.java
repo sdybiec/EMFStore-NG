@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.torture;
 
+import com.humanfactor.emf.repository.it.integrity.GovernedServers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -18,7 +19,6 @@ import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.RepositoryService;
-import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.version.Version;
 import java.time.Instant;
 import java.util.List;
@@ -176,8 +176,8 @@ class StructuredEmfConvergenceTest {
 
     @Test
     void clientsOnAStructuredWriteThroughProjectConvergeAndTheirLiveModelsShowEachOther() {
-        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
-        Version base = service.share(PROJECT, seed(), LOG);
+        RepositoryService service = GovernedServers.rejecting();
+        Version base = GovernedServers.share(service, PROJECT, seed(), LOG, LIBRARY);
 
         Client a = new Client("a", service);
         Client b = new Client("b", service);

@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.client.workspace;
 
+import com.humanfactor.emf.repository.it.integrity.GovernedServers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,7 +21,6 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.server.RepositoryService;
-import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 
 import java.time.Instant;
 import java.util.List;
@@ -458,8 +458,7 @@ class MergesKeepALiveReplicasOrderTest {
     }
 
     private static RepositoryService shared() {
-        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
-        service.share(PROJECT, seed(), LOG);
+        RepositoryService service = GovernedServers.rejecting(PROJECT, seed(), LOG, PKG);
         return service;
     }
 
