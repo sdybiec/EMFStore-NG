@@ -5974,7 +5974,6 @@ public final class com.humanfactor.emf.repository.clientkit.emf.EmfProject imple
   public com.humanfactor.emf.repository.model.Project copy();
   public java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> referrersOf(java.util.Set<com.humanfactor.emf.repository.model.ModelElementId>);
   public boolean containsThrough(java.lang.String, java.lang.String);
-  public boolean closesContainmentCycle(com.humanfactor.emf.repository.model.ModelElementId, com.humanfactor.emf.repository.model.ModelElementId);
 }
 public final class com.humanfactor.emf.repository.clientkit.emf.EmfSettings {
   public static final java.lang.String RESOURCE;
@@ -6172,7 +6171,6 @@ public final class com.humanfactor.emf.repository.clientkit.emf.StructuredEmfPro
   public com.humanfactor.emf.repository.model.ModelElement element(com.humanfactor.emf.repository.model.ModelElementId);
   public java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> referrersOf(java.util.Set<com.humanfactor.emf.repository.model.ModelElementId>);
   public boolean containsThrough(java.lang.String, java.lang.String);
-  public boolean closesContainmentCycle(com.humanfactor.emf.repository.model.ModelElementId, com.humanfactor.emf.repository.model.ModelElementId);
   public com.humanfactor.emf.repository.model.ModelElement elementForReading(com.humanfactor.emf.repository.model.ModelElementId);
   public void addElement(com.humanfactor.emf.repository.model.ModelElement);
   public void removeElement(com.humanfactor.emf.repository.model.ModelElementId);
