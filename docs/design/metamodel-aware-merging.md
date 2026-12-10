@@ -82,6 +82,10 @@ containment on one class and a cross reference on another (the ADR 0018 collisio
 | `group` | `ExtendedMetaData.getGroup(f)` | feature-map member uniqueness and validation |
 | `key` | the conflict-policy derivation | keyed detection |
 
+*Revised by ADR 0021's rule before any of the three rows below `unique` was built: see
+[§8, Step 3 under ADR 0021](#step-3-under-adr-0021--the-three-fields-judged-2026-12-10). `ordered` enters under
+another name and with conditions, `key` does not enter, and `group` waits for a consumer.*
+
 The existing projector (`EcoreModelValidator`'s schema) fills them; `ConformanceSchemaCodec` carries them, as additive
 fields an older reader ignores. `ContainmentPolicy` and `FeatureConflictPolicy` become *views* of the schema rather than
 separate derivations, so the three cannot disagree. A project with no schema — a raw neutral or JSON-LD project — keeps
@@ -364,3 +368,71 @@ the ungated 63 less the gate's 18, so the torture tiers ran; all passed.
 
 **Not covered.** Nothing ran on Windows; the browser engine merges in place as before — it carries the transpiled
 overlay classes and does not use them.
+
+### Step 3 under ADR 0021 — the three fields, judged (2026-12-10)
+
+Nothing here is built. [ADR 0021](../adr/0021-the-boundary-of-the-conformance-schema.md) (proposed) admits a field to
+`ConformanceSchema` only when a named consumer reads it and a test fails without it, carries data and never
+behaviour, gives an Ecore concept Ecore's meaning, and asks whether a non-EMF family could state the same fact. Its
+phase 3 is to apply that to §3.1's three remaining rows before they are built. The code was read for each; the
+verdicts follow.
+
+**What the reading found first, and it changes §3.1.** Order and keys already reach the conflict detector through a
+family-neutral seam, not only through EMF: `MetamodelBinding.conflictPolicy` is implemented by the EMF binding (from
+Ecore, `EmfModelMapper.conflictPolicy`), by the JSON-LD binding, and by Rubric (`RubricConflictPolicy`), and
+`ProjectSettings.overlay` lays the project's stored order and key rules over whichever one applies. So §3.1's plan that
+`FeatureConflictPolicy` "becomes a view of the schema" would have replaced one family's derivation and left two
+others beside it. It is withdrawn. The schema can serve only where no binding exists — and one such place does: the
+browser engine constructs `FineGrainedConflictStrategy` with no policy at all (`MergeCoreBundle`), so in the browser
+every list is ordered and nothing is keyed, whatever the metamodel says.
+
+| field | consumer | test that would fail without it | non-EMF family could state it | verdict |
+| --- | --- | --- | --- | --- |
+| `ordered` | `FineGrainedConflictStrategy` and `ReservationContributors`, through `FeatureConflictPolicy.isOrdered` | a transpiled-engine fixture: two users reorder an unordered list concurrently; no conflict with the field, a conflict without | yes (JSON-LD and Rubric already do) | **admit, renamed and with two conditions** |
+| `key` | `FineGrainedConflictStrategy`, through `FeatureConflictPolicy.uniqueKey` | the same shape: two users add different elements sharing a key; a hard conflict with the field, none without | yes (Rubric's `keyed:<attr>`) | **do not admit as specified** |
+| `group` | none today | none can be written: no consumer reads a feature's group | yes | **not admitted; waits for a consumer** |
+
+**`ordered` — admit as `orderSignificant`, under two conditions.** It passes the rule: a consumer, a writable failing
+test, data, and family-neutral. Its distinct value is the browser engine, which today has no source for it, and a
+server that merges (`server-metamodel-understanding.md` §3.5), which would have none either.
+
+- *The name.* What the detector needs is not Ecore's `isOrdered()` alone. `EmfModelMapper.isOrdered` lets the
+  metamodel's own conflict annotation override it in both directions (`order=ignore`, `order=significant`), and a
+  schema that said "unordered" where the annotation says "significant" would relax a conflict the desktop raises —
+  the unsafe direction (`FeatureConflictPolicy`'s correctness note). ADR 0021 §4.3 allows a field that means
+  something other than Ecore's concept only under its own name, so the field is `orderSignificant`, projected by the
+  same rule as `EmfModelMapper.isOrdered`, and documented as such.
+- *Condition 1, one derivation.* The projector and `EmfModelMapper.isOrdered` must share one implementation, so the
+  browser and the desktop cannot disagree about one Ecore feature. The cheapest form is for `EcoreSchemas` to call
+  the same method.
+- *Condition 2, the conservative collapse.* `FeatureConflictPolicy` is looked up by feature name, and the EMF
+  derivation calls a name unordered only when every homonym is. The schema is per class, so the browser's view must
+  collapse the same way until lookups carry the owner's type.
+
+**`key` — do not admit as specified.** It passes the consumer and test halves, and fails ADR 0021 §4.3 and the
+one-description goal of this note:
+
+- *Its meaning is not Ecore's.* Ecore's own key concept is `EReference.getEKeys()`. The derivation here uses the
+  target class's `isID()` attribute, which in EMF is unique across a resource, not within one list, or an annotation.
+  Projecting it under the name `key` would put a Vellum policy under an Ecore name.
+- *A neutral channel already exists.* Project settings carry key rules to every client, the server enforces them at
+  commit (`KeyedUniquenessConstraint`, through `ProjectSettings.declaresKeys`), and they override any derivation. A
+  schema `key` would be a third source of the same fact.
+
+  So keys stay in project settings. The open question is the browser, which does not apply settings to its conflict
+  detector today; that is a wiring gap in `MergeCoreBundle`, closed by passing it the settings overlay, not by a schema
+  field.
+
+**`group` — not admitted.** Step 1's `uniqueMembers` already serves the only consumers a feature-map group has: the
+`duplicate-feature-map-entry` rule, and the merge's set-union, which reads a `unique` flag on the operation. Nothing
+reads which group a member belongs to. A rule that would — an entry's member must belong to its group, and its value
+must fit the member's type — is a candidate, but no defect has called for it. If one does, `group` enters with that
+rule and its test.
+
+**What this changes in the order of work.** Step 3 shrinks to one field, `orderSignificant`, built with its two
+conditions. Beside it is the browser's wiring gap, which needs no schema change: give `MergeCoreBundle`'s detector the
+project settings overlay, and the schema-derived order where the project has an Ecore schema.
+
+**What this judgement cannot say.** No fixture was written, so the two "would fail" tests are claims about tests not
+yet run. How often a browser user meets a spurious ordering conflict today is unknown. And whether `orderSignificant`
+should also feed a merge on the server waits on that note's decision 5.

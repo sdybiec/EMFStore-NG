@@ -46077,3 +46077,30 @@ with Ecore itself, in a record of its own, never by extending the schema.
 not assessed, and no mechanical guard for the membership rule exists yet; the ADR lists one as an open phase.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 121 ledger entries ago.
+
+## 2026-12-10 — ADR 0021's rule applied to step 3's three fields
+
+Phase 3 of ADR 0021 (proposed): judge `metamodel-aware-merging.md` §3.1's three unbuilt rows — `ordered`, `group`,
+`key` — before any is built. Recorded in that note's §8, "Step 3 under ADR 0021"; nothing was built or run.
+
+**The finding that mattered came before any verdict.** §3.1 planned for `FeatureConflictPolicy` to become a view of the
+schema. Reading the callers showed that order and keys already reach the detector through `MetamodelBinding
+.conflictPolicy`, implemented three times — EMF, JSON-LD and Rubric — with `ProjectSettings.overlay` over each. The
+plan would have replaced one family's derivation and left two beside it, so it is withdrawn. The one place with no
+source at all is the browser engine, whose detector `MergeCoreBundle` builds with no policy: every list ordered,
+nothing keyed.
+
+**Verdicts.** `ordered` passes and is admitted as `orderSignificant`, because the desktop's derivation lets the
+metamodel's conflict annotation override Ecore's `isOrdered()` and a schema that ignored it could relax a conflict the
+desktop raises; two conditions — one shared derivation, and the same conservative collapse by name. `key` passes the
+consumer test and is not admitted: its derivation uses a target's `isID()`, which is not Ecore's `getEKeys()`, and
+project settings already carry keys to every client with the server enforcing them. `group` has no consumer, since
+step 1's `uniqueMembers` already serves the only ones a group has.
+
+**The browser's gap is wiring, not schema.** Its detector can take the settings overlay without any schema change;
+that, and `orderSignificant` where a project has an Ecore schema, are what step 3 now consists of.
+
+**What this cannot say.** The two "a test would fail without it" claims are about tests not yet written, and how
+often a browser user meets a spurious ordering conflict today is unmeasured.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 122 ledger entries ago.
