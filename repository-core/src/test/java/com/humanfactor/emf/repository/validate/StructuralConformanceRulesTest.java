@@ -12,6 +12,7 @@ import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
@@ -135,6 +136,21 @@ class StructuralConformanceRulesTest {
         p.element(id("p0")).mapValues("links").put(id("gone2"), MapValue.datatype("v"));
         assertEquals(List.of("dangling-reference", "dangling-reference", "dangling-reference"),
                 codes(validator(true).validate(p)));
+    }
+
+    @Test
+    void incrementallyADeleteRechecksWhatNamedItThroughAMapOrAFeatureMap() {
+        // The commit touches only p2, by deleting it. Its referrers are re-checked because they name it, and two of
+        // the three name it through structures a plain-reference scan never reads.
+        InMemoryProject p = people(3);
+        p.element(id("p0")).featureMap("mixed").add(FeatureMapEntry.ref("cite", id("p2")));
+        p.element(id("p1")).mapValues("links").put("k", MapValue.ref(id("p2")));
+        p.element(id("p1")).mapValues("links").put(id("p2"), MapValue.datatype("v"));
+        ModelElement deleted = p.element(id("p2"));
+        p.removeElement(id("p2"));
+        ChangePackage delete = change(new CreateDeleteOperation(deleted, true));
+        assertEquals(List.of("dangling-reference", "dangling-reference", "dangling-reference"),
+                codes(validator(true).validate(p, delete)));
     }
 
     // ---- containment ----------------------------------------------------------------------------------------------
