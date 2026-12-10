@@ -12,6 +12,8 @@ import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.OverlayDiff;
+import com.humanfactor.emf.repository.model.OverlayProject;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
@@ -653,6 +655,38 @@ class MergeParityFixturesTest {
                 // rather than merely existing. Added once ProjectDigest could run in the browser at all; before
                 // that the transpiled engine had no SHA-256 and this field would have had nothing to compare to.
                 "mergedDigest", ProjectDigest.of(workspace)));
+    }
+
+    /**
+     * Every scenario merged on an {@link OverlayProject} over the workspace, then written in by {@link OverlayDiff},
+     * leaves the workspace and the merged pending exactly as merging in place does, digest included (design note
+     * {@code metamodel-aware-merging.md}, step 2). On a neutral workspace the two must agree to the byte: anything
+     * else is the overlay or the diff changing what a merge means.
+     */
+    @Test void everyScenarioMergesOnAnOverlayAsItDoesInPlace() {
+        for (Scenario scenario : scenarios()) {
+            Project inPlace = scenario.base().get().copy();
+            Project overlaid = scenario.base().get().copy();
+            List<AbstractOperation> local = new ArrayList<>(scenario.local().get());
+            for (AbstractOperation op : local) {
+                op.apply(inPlace);
+            }
+            for (AbstractOperation op : scenario.local().get()) {
+                op.apply(overlaid);
+            }
+            MergeResult expected = new Merger().merge(inPlace, local, new ArrayList<>(scenario.incoming().get()),
+                    policyFor(scenario.policy()));
+            OverlayProject overlay = new OverlayProject(overlaid);
+            MergeResult actual = new Merger().merge(overlay, new ArrayList<>(scenario.local().get()),
+                    new ArrayList<>(scenario.incoming().get()), policyFor(scenario.policy()));
+            if (!actual.isAborted()) {
+                OverlayDiff.apply(overlay);
+            }
+            assertEquals(expected.status(), actual.status(), scenario.name() + ": status");
+            assertEquals(Json.write(WireCodec.encodeOps(expected.mergedPending())),
+                    Json.write(WireCodec.encodeOps(actual.mergedPending())), scenario.name() + ": merged pending");
+            assertEquals(ProjectDigest.of(inPlace), ProjectDigest.of(overlaid), scenario.name() + ": merged project");
+        }
     }
 
     // ---- the gate: the fixtures are deterministic, round-trip, and match the committed goldens ----------------------
