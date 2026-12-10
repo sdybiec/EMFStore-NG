@@ -10,6 +10,8 @@ import java.time.Duration;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.OverlayDiff;
+import com.humanfactor.emf.repository.model.OverlayProject;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.model.settings.ProjectSettings;
 import com.humanfactor.emf.repository.drift.ProjectDigest;
@@ -992,8 +994,7 @@ public final class SynchronizationController {
         VersionId head = span.head();
         MergeResult result = projectSpace.onModelThread(() -> {
             applyListener.accept(raw); // the merger applies this span itself, so applyRaw does not see it
-            return merger.merge(projectSpace.project(), pending, Canonization.canonize(raw), raw,
-                    new AbortOnHardConflictPolicy(), null, null);
+            return mergeInto(pending, Canonization.canonize(raw), raw, new AbortOnHardConflictPolicy());
         });
         if (result.isAborted()) {
             return unapplied(base, raw, head); // the merger graded a conflict the gate did not: nothing was touched
@@ -1143,7 +1144,7 @@ public final class SynchronizationController {
         // the model's thread (ProjectSpace#useModelThread). An interactive policy's prompt is answered there too.
         MergeResult result = projectSpace.onModelThread(() -> {
             applyListener.accept(raw); // the merger applies this span itself, so applyRaw does not see it
-            return merger.merge(projectSpace.project(), pending, Canonization.canonize(raw), raw, policy, null, null);
+            return mergeInto(pending, Canonization.canonize(raw), raw, policy);
         });
         if (result.isAborted()) {
             return unapplied(base, raw, head); // workspace left untouched
@@ -1191,7 +1192,7 @@ public final class SynchronizationController {
         List<AbstractOperation> incoming = Canonization.canonize(raw);
         MergeResult result = projectSpace.onModelThread(() -> { // as in update(policy): only the merge hops
             applyListener.accept(raw); // as above: applied inside the merger, not through applyRaw
-            return merger.merge(projectSpace.project(), pending, incoming, raw, policy, null, null);
+            return mergeInto(pending, incoming, raw, policy);
         });
         if (result.isAborted() && !upToDate) {
             unapplied(base, raw, head); // the span was fetched and not applied: see committedSettings()
@@ -1252,6 +1253,33 @@ public final class SynchronizationController {
      * the source would have taken at its word. The defect is closed where the store can make it one write, and open
      * where it cannot.
      */
+    /**
+     * The merge, on the model's thread. By default it runs on the working copy itself, as it always has. With
+     * {@code -Dvellum.mergeOverlay=true} it runs on a neutral {@link OverlayProject} over the working copy, and only a
+     * merge that finished is written into the working copy, as a diff ({@link OverlayDiff}): so an aborted or failed
+     * merge leaves the user's model exactly as it was, and on a live EMF model the merge sees neutral semantics
+     * throughout (design note {@code metamodel-aware-merging.md}, step 2). The switch is read per merge, so a test
+     * can run both paths in one JVM.
+     */
+    private MergeResult mergeInto(List<AbstractOperation> pending, List<AbstractOperation> incoming,
+                                  List<AbstractOperation> raw, HeadlessMergePolicy policy) {
+        Project workspace = projectSpace.project();
+        if (!mergesOnAnOverlay()) {
+            return merger.merge(workspace, pending, incoming, raw, policy, null, null);
+        }
+        OverlayProject overlay = new OverlayProject(workspace);
+        MergeResult result = merger.merge(overlay, pending, incoming, raw, policy, null, null);
+        if (!result.isAborted()) {
+            OverlayDiff.apply(overlay);
+        }
+        return result;
+    }
+
+    /** Whether merges run on an overlay: {@code -Dvellum.mergeOverlay=true}, off by default while it is proven. */
+    static boolean mergesOnAnOverlay() {
+        return Boolean.getBoolean("vellum.mergeOverlay");
+    }
+
     private void rebaseOnto(VersionId head, MergeResult result, List<AbstractOperation> incoming) {
         // The merge applied the raw span to the rewound base, so that span is what took the base to head.
         projectSpace.rebaseTo(head, result.mergedPending(), incoming);

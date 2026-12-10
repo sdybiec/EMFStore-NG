@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.it.client.workspace;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -81,6 +82,8 @@ class AKeptReferenceToADeletedElementDoesNotStrandACommitTest {
     private static final ModelElementId LIB = ModelElementId.fromString("lib");
     private static final ModelElementId KEEPER = ModelElementId.fromString("keeper");
     private static final ModelElementId DOOMED = ModelElementId.fromString("doomed");
+    /** An item the stale user gives an edge to the doomed one and then deletes, in the same batch. */
+    private static final ModelElementId SPARE = ModelElementId.fromString("spare");
 
     private static final EPackage PKG;
     private static final EClass LIBRARY;
@@ -173,6 +176,38 @@ class AKeptReferenceToADeletedElementDoesNotStrandACommitTest {
         run(edge, Model.NEUTRAL);
     }
 
+    /**
+     * The edge's owner is deleted later in the same batch. Nothing dangles at the end, so a scan of the merged
+     * workspace finds nothing to remove and nothing pairs with the add; the server checks each operation as it replays,
+     * reaches the add, and refuses it. A live model never kept the add, having nothing to point at; the neutral model
+     * did, and so did a merge on a neutral overlay over a live model, which is how it was found (design note
+     * {@code metamodel-aware-merging.md}, step 2). Only edges an item owns: the feature-map citation is the library's.
+     */
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = Edge.class, names = {"LIST_ENTRY", "SINGLE_REFERENCE", "MAP_VALUE"})
+    void whenTheSameBatchDeletesTheEdgesOwner(Edge edge) {
+        for (Model model : Model.values()) {
+            RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
+            service.share(PROJECT, seed(), LOG);
+            User stale = new User(service, model);
+            User deleter = new User(service, model);
+            deleter.deleteDoomed();
+            assertEquals(CommitResult.Status.COMMITTED, deleter.controller.commit(LOG).status());
+
+            stale.retitleKeeper("mine");
+            stale.addEdgeToDoomed(edge, SPARE);
+            stale.deleteItem(SPARE);
+            assertEquals(CommitResult.Status.REJECTED, stale.controller.commit(LOG).status(), "refused as stale");
+            stale.suspended(() -> stale.controller.update(new PreferLocalPolicy()));
+            CommitResult again = stale.controller.commit(LOG);
+            assertTrue(again.status() == CommitResult.Status.COMMITTED, model + ": re-commit " + again.status());
+            assertEquals(List.of(), stale.space.pendingOperations(), model + ": nothing left pending");
+            Project head = service.checkout(PROJECT).project();
+            assertEquals("mine", head.element(KEEPER).getAttribute("title"), model + ": the other edit landed");
+            assertFalse(head.contains(SPARE), model + ": the spare item's delete landed");
+        }
+    }
+
     private void run(Edge edge, Model model) {
         RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
         service.share(PROJECT, seed(), LOG);
@@ -238,14 +273,18 @@ class AKeptReferenceToADeletedElementDoesNotStrandACommitTest {
         }
 
         void deleteDoomed() {
+            deleteItem(DOOMED);
+        }
+
+        void deleteItem(ModelElementId item) {
             if (library != null) {
-                EcoreUtil.delete(library.getEObject(DOOMED.toString()), true);
+                EcoreUtil.delete(library.getEObject(item.toString()), true);
                 return;
             }
             Project p = space.project();
-            apply(new MultiReferenceOperation(LIB, "items", false, p.element(LIB).references("items").indexOf(DOOMED),
-                    List.of(DOOMED)));
-            apply(new CreateDeleteOperation(List.of(p.element(DOOMED).deepCopy()), true));
+            apply(new MultiReferenceOperation(LIB, "items", false, p.element(LIB).references("items").indexOf(item),
+                    List.of(item)));
+            apply(new CreateDeleteOperation(List.of(p.element(item).deepCopy()), true));
         }
 
         void retitleKeeper(String title) {
@@ -259,8 +298,13 @@ class AKeptReferenceToADeletedElementDoesNotStrandACommitTest {
 
         @SuppressWarnings("unchecked")
         void addEdgeToDoomed(Edge edge) {
+            addEdgeToDoomed(edge, KEEPER);
+        }
+
+        @SuppressWarnings("unchecked")
+        void addEdgeToDoomed(Edge edge, ModelElementId owner) {
             if (library != null) {
-                EObject keeper = library.getEObject(KEEPER.toString());
+                EObject keeper = library.getEObject(owner.toString());
                 EObject doomed = library.getEObject(DOOMED.toString());
                 switch (edge) {
                     case LIST_ENTRY -> ((EList<EObject>) keeper.eGet(REFS)).add(doomed);
@@ -271,12 +315,12 @@ class AKeptReferenceToADeletedElementDoesNotStrandACommitTest {
                 }
                 return;
             }
-            ModelElement keeper = space.project().element(KEEPER);
+            ModelElement keeper = space.project().element(owner);
             switch (edge) {
-                case LIST_ENTRY -> apply(new MultiReferenceOperation(KEEPER, "refs", true,
+                case LIST_ENTRY -> apply(new MultiReferenceOperation(owner, "refs", true,
                         keeper.references("refs").size(), List.of(DOOMED)));
-                case SINGLE_REFERENCE -> apply(new SingleReferenceOperation(KEEPER, "favourite", null, DOOMED));
-                case MAP_VALUE -> apply(new MapOperation(KEEPER, "links", "best", null, MapValue.ref(DOOMED)));
+                case SINGLE_REFERENCE -> apply(new SingleReferenceOperation(owner, "favourite", null, DOOMED));
+                case MAP_VALUE -> apply(new MapOperation(owner, "links", "best", null, MapValue.ref(DOOMED)));
                 case FEATURE_MAP_CITATION -> apply(new FeatureMapOperation(LIB, "mixed", true,
                         space.project().element(LIB).featureMap("mixed").size(), FeatureMapEntry.ref("cite", DOOMED)));
             }
@@ -296,7 +340,7 @@ class AKeptReferenceToADeletedElementDoesNotStrandACommitTest {
         EObject lib = EcoreUtil.create(LIBRARY);
         resource.setID(lib, LIB.toString());
         resource.getContents().add(lib);
-        for (ModelElementId id : List.of(KEEPER, DOOMED)) {
+        for (ModelElementId id : List.of(KEEPER, DOOMED, SPARE)) {
             EObject item = EcoreUtil.create(ITEM);
             resource.setID(item, id.toString());
             item.eSet(TITLE, id.toString());

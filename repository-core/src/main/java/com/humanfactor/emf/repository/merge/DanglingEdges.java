@@ -76,7 +76,11 @@ public final class DanglingEdges {
         List<AbstractOperation> scrubs = new ArrayList<>();
         Predicate<ModelElementId> dangling = target -> !present.contains(target);
         for (ModelElementId id : new ArrayList<>(present)) {
-            scrubElement(workspace, id, dangling, scrubs);
+            // Read first, and ask for the element to write only when it holds something to remove: an overlay copies
+            // what it is asked for, and a walk that asked for everything would copy the whole model into it.
+            if (namesAny(workspace.elementForReading(id), dangling)) {
+                scrubElement(workspace, id, dangling, scrubs);
+            }
         }
         return scrubs;
     }
@@ -113,6 +117,37 @@ public final class DanglingEdges {
             }
         }
         return scrubs;
+    }
+
+    private static boolean namesAny(ModelElement element, Predicate<ModelElementId> dangling) {
+        if (element == null) {
+            return false;
+        }
+        for (List<ModelElementId> refs : element.allReferences().values()) {
+            for (ModelElementId ref : refs) {
+                if (dangling.test(ref)) {
+                    return true;
+                }
+            }
+        }
+        for (List<FeatureMapEntry> entries : element.allFeatureMaps().values()) {
+            for (FeatureMapEntry entry : entries) {
+                if (entry.isReference() && dangling.test(entry.value().reference())) {
+                    return true;
+                }
+            }
+        }
+        for (Map<Object, MapValue> map : element.allMaps().values()) {
+            for (Map.Entry<Object, MapValue> e : map.entrySet()) {
+                if (e.getKey() instanceof ModelElementId key && dangling.test(key)) {
+                    return true;
+                }
+                if (e.getValue() != null && e.getValue().isReference() && dangling.test(e.getValue().reference())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Every element id that a batch's deletes name, at any depth: what a commit that carries it deletes. */

@@ -64,6 +64,15 @@ public interface Project {
     Project copy();
 
     /**
+     * Whether an element of {@code type} holds what {@code feature} names as its contents. A neutral project carries
+     * no metamodel and answers no for everything; a live model answers from its EClass. Asked by an
+     * {@link OverlayProject}, which must answer {@link #closesContainmentCycle} on its own state as its base would.
+     */
+    default boolean containsThrough(String type, String feature) {
+        return false;
+    }
+
+    /**
      * Whether moving {@code child} under {@code newParent} would put it inside itself — the parent is the child or
      * lies in its subtree — in a model that <b>cannot hold a containment cycle</b>.
      *

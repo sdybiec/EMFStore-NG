@@ -266,6 +266,18 @@ public final class StructuredEmfProject implements Project {
         return referrers;
     }
 
+    /** Whether any part's metamodel contains through it: a type name is one part's, so at most one answers yes. */
+    @Override
+    public boolean containsThrough(String type, String feature) {
+        owned("containsThrough");
+        for (EmfProject model : models.values()) {
+            if (model.containsThrough(type, feature)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Asked of the part holding both: a move across parts is not supported (see the class note), so it cannot. */
     @Override
     public boolean closesContainmentCycle(ModelElementId child, ModelElementId newParent) {

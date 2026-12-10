@@ -186,51 +186,52 @@ final class MergeRerecord {
         if (wellFormed == null) {
             return null; // a no-op remove of an absent value: drop it (do not apply)
         }
-        Object before = edgeToAnAbsentElement(wellFormed, ws) ? featureState(wellFormed, ws) : null;
+        if (edgeToAnAbsentElement(wellFormed, ws)) {
+            wellFormed = withoutAbsentTargets(wellFormed, ws);
+            if (wellFormed == null) {
+                return null; // it named nothing the workspace holds: dropped, not applied
+            }
+        }
         Map<String, List<ModelElementId>> ends = echoes.snapshot(wellFormed, ws);
         wellFormed.apply(ws);
         echoes.record(ends, ws);
-        return before == null ? wellFormed : whatTheAddDid(wellFormed, before, ws);
+        return wellFormed;
     }
 
     /**
-     * An add of an edge to an element this workspace does not hold, judged by what applying it actually did.
+     * An add of an edge to an element this workspace does not hold, taken back to what it can mean here: a list add
+     * keeps the values the workspace holds, and anything else that names an absent element is dropped.
      *
-     * <h2>Why a model decides this, and not the merge</h2>
-     * The incoming span can delete an element a kept local operation adds an edge to. What applying that add does
-     * depends on the model. The <b>neutral</b> model stores ids, so it takes the dangling edge, and the merge's dangling
-     * scrub then pairs it with a removal, so the package nets to nothing. A <b>live EMF model</b> stores pointers to
-     * objects, and there is no object to point to, so the add changes nothing; the scrub, which walks the workspace,
-     * then finds nothing to remove, and the package kept an add naming a deleted element. The server refused the next
-     * commit with <i>reference to unknown element</i> — and every one after, because the add stayed pending — which
-     * stranded the user's other edits with it.
-     *
-     * <p>So an add that changed nothing is dropped, for the reason this class drops a no-op remove: it contributed
-     * nothing to the workspace, and a package should not carry an operation that has stopped meaning anything. A list
-     * add that took some of its values is kept with just those. An add that took effect is returned unchanged, so the
-     * neutral model's merges are exactly what they were.
+     * <h2>Why before applying, on every model</h2>
+     * The incoming span can delete an element a kept local operation adds an edge to. This used to be decided by what
+     * applying the add did, which depended on the model. A <b>live EMF model</b> stores pointers, had no object to
+     * point to, changed nothing, and the add was dropped. The <b>neutral</b> model stores ids and took the dangling
+     * edge, relying on the merge's dangling scrub to pair it with a removal at the end of the package — which the
+     * server accepts, since its commit validator excuses an added edge the same package removes. That held only while
+     * something still dangled at the end. When the same batch later deletes the edge's <em>owner</em>, nothing does:
+     * the scrub finds nothing, the add goes unpaired, and the server refuses it as a reference to an unknown element,
+     * on every commit after, stranding the batch. A merge on a neutral overlay over a live model (design note
+     * {@code metamodel-aware-merging.md}, step 2) found it; any neutral client, the browser included, could reach it.
+     * So the live model's outcome is now every model's, decided without applying anything: a single-valued set keeps
+     * the value it would have replaced, as it did live.
      *
      * <p>Decided here, as each operation applies, and not by a pass over the finished package: the first version of
-     * this fix did the latter, and dropped an add the same batch later removed, keeping the remove — which reversed
-     * into an edge head never had, and broke the torture harnesses' reverse-cancellation oracle. Judged in order, the
-     * later remove finds no edge and is dropped as the no-op it is.
+     * the live fix did the latter, and dropped an add the same batch later removed, keeping the remove — which
+     * reversed into an edge head never had, and broke the torture harnesses' reverse-cancellation oracle. Judged in
+     * order, the later remove finds no edge and is dropped as the no-op it is.
      */
-    private static AbstractOperation whatTheAddDid(AbstractOperation op, Object before, Project ws) {
+    private static AbstractOperation withoutAbsentTargets(AbstractOperation op, Project ws) {
         if (op instanceof MultiReferenceOperation m) {
-            List<ModelElementId> now = ws.element(m.modelElementId()).references(m.featureName());
-            List<ModelElementId> took = new ArrayList<>();
+            List<ModelElementId> held = new ArrayList<>();
             for (ModelElementId value : m.values()) {
-                if (ws.contains(value) || now.contains(value)) {
-                    took.add(value);
+                if (ws.contains(value)) {
+                    held.add(value);
                 }
             }
-            if (took.size() == m.values().size()) {
-                return op;
-            }
-            return took.isEmpty() ? null : new MultiReferenceOperation(m.modelElementId(), m.featureName(),
-                    m.bidirectional(), m.oppositeFeature(), true, m.index(), took, m.unique());
+            return held.isEmpty() ? null : new MultiReferenceOperation(m.modelElementId(), m.featureName(),
+                    m.bidirectional(), m.oppositeFeature(), true, m.index(), held, m.unique());
         }
-        return before.equals(featureState(op, ws)) ? null : op;
+        return null;
     }
 
     /** Whether {@code op} adds an edge, from an element the workspace holds, to one it does not. */
@@ -258,7 +259,7 @@ final class MergeRerecord {
         } else {
             return false;
         }
-        if (ws.element(owner) == null) {
+        if (ws.elementForReading(owner) == null) {
             return false; // an edit of an absent owner: the merge's absent-owner pass deals with it
         }
         for (ModelElementId target : targets) {
@@ -267,20 +268,6 @@ final class MergeRerecord {
             }
         }
         return false;
-    }
-
-    /** A copy of the feature {@code op} writes, as it stands — what an add that did nothing leaves unchanged. */
-    private static Object featureState(AbstractOperation op, Project ws) {
-        com.humanfactor.emf.repository.operation.FeatureOperation feature =
-                (com.humanfactor.emf.repository.operation.FeatureOperation) op;
-        ModelElement owner = ws.element(feature.modelElementId());
-        if (op instanceof FeatureMapOperation) {
-            return new ArrayList<>(owner.featureMap(feature.featureName()));
-        }
-        if (op instanceof MapOperation) {
-            return new java.util.LinkedHashMap<>(owner.mapValues(feature.featureName()));
-        }
-        return new ArrayList<>(owner.references(feature.featureName()));
     }
 
     /**

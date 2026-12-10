@@ -604,6 +604,18 @@ public final class EmfProject implements Project {
 
     /** EMF containment is real here, so the answer is: is the new parent the child, or inside it. */
     @Override
+    public boolean containsThrough(String type, String feature) {
+        EClass eClass;
+        try {
+            eClass = EmfTypes.resolve(resource.getResourceSet(), metamodel, type);
+        } catch (IllegalArgumentException ambiguous) {
+            return false; // a name two packages declare cannot be an element of this model; reserve refuses it too
+        }
+        EStructuralFeature f = eClass == null ? null : eClass.getEStructuralFeature(feature);
+        return f instanceof EReference reference && reference.isContainment();
+    }
+
+    @Override
     public boolean closesContainmentCycle(ModelElementId child, ModelElementId newParent) {
         return nests(byId.get(newParent), byId.get(child));
     }
