@@ -132,7 +132,7 @@ public final class Merger {
         return result;
     }
 
-    private MergeResult mergeOn(Project workspace, List<AbstractOperation> local,
+    private MergeResult mergeOn(OverlayProject workspace, List<AbstractOperation> local,
                                 List<AbstractOperation> incoming, List<AbstractOperation> incomingApply,
                                 HeadlessMergePolicy policy, Instant localCommitTime, Instant incomingCommitTime) {
         // The project's settings, as committed at the head being merged in -- never the local pending edits, so an
@@ -185,14 +185,17 @@ public final class Merger {
 
         // Phase 2: rerecord — rewind local, apply the raw incoming span (reproduces head), re-apply kept local, then
         // any synthesized (Tier C) ops. The applied span is incomingApply, not the canonized detection view.
+        //
+        // Which elements exist before and after the incoming span is read from the overlay, which knows what it has
+        // changed, rather than by listing every element twice: on a large model those two lists were a third of the
+        // merge's own time and did not depend on the size of the edit (design ledger, 2026-12-10).
         rewind(local, workspace);
-        Set<ModelElementId> beforeIncoming = idSet(workspace);
+        OverlayProject.Presence beforeIncoming = workspace.presence();
         for (AbstractOperation op : incomingApply) {
             op.apply(workspace);
         }
-        Set<ModelElementId> afterIncoming = idSet(workspace); // exactly the state the kept local ops replay onto
-        Set<ModelElementId> deletedByIncoming = new LinkedHashSet<>(beforeIncoming);
-        deletedByIncoming.removeAll(afterIncoming); // ids the incoming span removed (net of any it re-created)
+        OverlayProject.Presence afterIncoming = workspace.presence(); // the state the kept local ops replay onto
+        Set<ModelElementId> deletedByIncoming = beforeIncoming.goneBy(afterIncoming); // net of any it re-created
         // Re-record the kept local ops well-formed against the rebased state (spec §9.3): the same forward effect,
         // but with old values / indices corrected to what the workspace now holds, so the committed merge package is
         // cleanly invertible (design note finding #3). Uncontended ops rebuild to themselves.
@@ -217,7 +220,12 @@ public final class Merger {
         // incoming span already applied (concurrent double-delete: otherwise the server's commit validator rejects the
         // whole package with "delete of unknown element"). Both keep workspace == head-after-mergedPending: a dropped
         // redundant delete is a no-op on head too, and each scrub is applied to the workspace and carried in pending.
-        List<AbstractOperation> reconciliation = DanglingEdges.scrub(workspace);
+        //
+        // Only an element this merge removed can be the target of an edge it left dangling, and the overlay has
+        // logged every one, so the scrub looks only at what referred to those (on a live model, an index lookup).
+        // An edge already dangling before the merge began, to an element neither side removed, is not this merge's
+        // to resolve, as it is not a commit's (DanglingEdges.scrubEdgesTo).
+        List<AbstractOperation> reconciliation = DanglingEdges.scrubEdgesTo(workspace, workspace.everRemovedIds());
         List<AbstractOperation> mergedPending =
                 new ArrayList<>(rerecorded.size() + synthesized.size() + reconciliation.size());
         // "Is this operation's owner still there?" has to be asked about the state the operation REPLAYS ONTO, not
@@ -230,7 +238,7 @@ public final class Merger {
         // effect to a container the delete does not touch. Found by the torture harness: an actor put a child in a
         // parent, moved it out, then deleted the parent; the add was dropped as "an edit of a deleted element", the
         // reparent it fed was kept, and on replay the reparent had nothing to move.
-        Set<ModelElementId> live = new LinkedHashSet<>(afterIncoming);
+        Live live = new Live(afterIncoming);
         for (AbstractOperation op : rerecorded) {
             AbstractOperation stripped = stripRedundantDeletes(op, deletedByIncoming);
             if (stripped != null) {
@@ -343,7 +351,7 @@ public final class Merger {
      * edits <em>stable seed</em> elements, which are never deleted, so no run ever produced an edit whose owner a
      * concurrent actor could remove. Giving a deletable element children was the first workload that did.
      */
-    private static AbstractOperation dropEditsOfAbsentOwners(AbstractOperation op, Set<ModelElementId> live) {
+    private static AbstractOperation dropEditsOfAbsentOwners(AbstractOperation op, Live live) {
         if (op instanceof CompositeOperation composite) {
             List<AbstractOperation> kept = new ArrayList<>();
             for (AbstractOperation sub : composite.subOperations()) {
@@ -370,12 +378,32 @@ public final class Merger {
         return op;
     }
 
-    private static Set<ModelElementId> idSet(Project project) {
-        Set<ModelElementId> ids = new LinkedHashSet<>();
-        for (ModelElementId id : project.elementIds()) {
-            ids.add(id);
+    /**
+     * The elements present as the kept local operations replay: the state after the incoming span, then each create
+     * and delete in the order the replay meets it. Held as the changes on top of that state, not as a list of it.
+     */
+    private static final class Live {
+        private final OverlayProject.Presence start;
+        private final Set<ModelElementId> added = new LinkedHashSet<>();
+        private final Set<ModelElementId> removed = new LinkedHashSet<>();
+
+        Live(OverlayProject.Presence start) {
+            this.start = start;
         }
-        return ids;
+
+        void add(ModelElementId id) {
+            removed.remove(id);
+            added.add(id);
+        }
+
+        void remove(ModelElementId id) {
+            added.remove(id);
+            removed.add(id);
+        }
+
+        boolean contains(ModelElementId id) {
+            return added.contains(id) || (!removed.contains(id) && start.contains(id));
+        }
     }
 
     /**

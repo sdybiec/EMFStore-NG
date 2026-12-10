@@ -30,6 +30,8 @@ public final class OverlayProject implements Project {
     private final Map<ModelElementId, ModelElement> written = new LinkedHashMap<>();
     /** Base elements removed here. */
     private final Set<ModelElementId> removed = new LinkedHashSet<>();
+    /** Every id removed here while present, base or created, in first-removal order; never shrinks. */
+    private final Set<ModelElementId> everRemoved = new LinkedHashSet<>();
     private long structuralVersion;
 
     public OverlayProject(Project base) {
@@ -49,6 +51,65 @@ public final class OverlayProject implements Project {
     /** Base ids the overlay removed. */
     public Set<ModelElementId> removedIds() {
         return new LinkedHashSet<>(removed);
+    }
+
+    /**
+     * Every id this overlay has removed while it was present, whether it came from the base or was created here, and
+     * whether or not it has been added back since. An edge the overlay's operations left dangling points at one of
+     * these, so a scrub of what they broke can start here instead of at every element; the merge's does.
+     */
+    public Set<ModelElementId> everRemovedIds() {
+        return new LinkedHashSet<>(everRemoved);
+    }
+
+    /**
+     * Which ids are present, frozen now, without listing them: what the overlay has changed is copied and the base,
+     * which it never writes, is read through. Costs what the overlay has touched, not the size of the base.
+     */
+    public Presence presence() {
+        Set<ModelElementId> created = new LinkedHashSet<>();
+        for (ModelElementId id : written.keySet()) {
+            if (!base.contains(id)) {
+                created.add(id);
+            }
+        }
+        return new Presence(base, created, new LinkedHashSet<>(removed));
+    }
+
+    /**
+     * The ids an overlay held at one moment: its base's, less those it had removed, plus those it had created. The
+     * two sets are disjoint, as the overlay keeps them.
+     */
+    public static final class Presence {
+        private final Project base;
+        private final Set<ModelElementId> created;
+        private final Set<ModelElementId> removed;
+
+        private Presence(Project base, Set<ModelElementId> created, Set<ModelElementId> removed) {
+            this.base = base;
+            this.created = created;
+            this.removed = removed;
+        }
+
+        public boolean contains(ModelElementId id) {
+            return !removed.contains(id) && (created.contains(id) || base.contains(id));
+        }
+
+        /**
+         * The ids present in {@code this} and absent from {@code later}: only those either moment had changed can
+         * differ, so only they are looked at.
+         */
+        public Set<ModelElementId> goneBy(Presence later) {
+            Set<ModelElementId> candidates = new LinkedHashSet<>(created);
+            candidates.addAll(later.removed);
+            Set<ModelElementId> gone = new LinkedHashSet<>();
+            for (ModelElementId id : candidates) {
+                if (contains(id) && !later.contains(id)) {
+                    gone.add(id);
+                }
+            }
+            return gone;
+        }
     }
 
     /** Whether the overlay changed nothing, so applying it would write nothing. */
@@ -105,6 +166,7 @@ public final class OverlayProject implements Project {
     public void removeElement(ModelElementId id) {
         if (contains(id)) {
             structuralVersion++;
+            everRemoved.add(id);
         }
         written.remove(id);
         if (base.contains(id)) {
