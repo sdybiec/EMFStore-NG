@@ -650,12 +650,13 @@ if (S) {
     && JSON.stringify(listOf(head, "multiAttributes", `ctags${i}`).map((x) => x?.v ?? x))
       === JSON.stringify(Array.from({ length: R }, (_, r) => `c${i}-r${r + 1}`)));
 
-  // Referential integrity, unique references and map keys, the users' single references (`ref0`…) and the reference
-  // member `borrowed` held once in each feature map, at every accepted version.
+  // Referential integrity, unique references and map keys, and the users' single references (`ref0`…), at every
+  // accepted version. No feature-map member is held once here: `borrowed` names an anchor every round, alternating, so
+  // it repeats by design — its operations carry no `unique`, and the accumulation clause counts exactly R entries.
   const singleValuedFeatures = new Set(Array.from({ length: S.users }, (_, i) => `ref${i}`));
   const firstIllFormed = S.versions
     .map((v) => {
-      const problem = wellFormed(v.project, { singleValuedFeatures, uniqueFeatureMapMembers: new Set(["borrowed"]) });
+      const problem = wellFormed(v.project, { singleValuedFeatures });
       return problem && `${v.id}: ${problem}`;
     })
     .find((p) => p) ?? null;
