@@ -604,3 +604,21 @@ The engine also ships unoptimized. The browser loads the `BUNDLE_JAR` build, who
 large share of every profile, and the optimized `ADVANCED` build the module README describes does not build today: it
 fails on `java.time.Duration`, which the browser's Java runtime lacks, and with that emulated it compiles to 596 bytes,
 because nothing marks the engine's entry points as exported and Closure removes them. Nothing in CI builds it.
+
+### The merged project made opt-in (2026-12-10)
+
+With the merge's walks gone, a browser update's engine call was almost entirely the reply's encoding of the whole
+merged project, returned to the caller as `mergedProject`, which nothing in the repository read. It is now returned
+only on request: `update(policy, { withProject: true })`, and the same for `resolve`. The host tells each session it
+opens to leave the field out of its replies (`WorkspaceSession.omitProjectFromReplies`) and drops it from an engine
+that cannot; when asked, it reads the project fresh. This is a breaking change to the published `UpdateOutcome`, whose
+`mergedProject` is now optional, made deliberately.
+
+| | engine call, 10,000 books | `WorkspaceHost.update`, 10,000 books | `WorkspaceHost.update`, 100,000 books |
+| --- | --- | --- | --- |
+| project in the reply / asked for | 429–459 ms | 938 ms (920–998) | 11.6 s (10.6–11.8) |
+| left out | 0.9–1.1 ms | 504 ms (475–577) | 6.4 s (5.2–6.9) |
+
+What a browser update still pays is saving the new base snapshot after a merge (`WorkspaceHost.flush`), which encodes
+the whole base project and writes it twice, staged and then in place. That is the browser's form of the cost the
+desktop's delta journal removed; it is not addressed here.

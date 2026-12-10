@@ -4,13 +4,15 @@
 // retitle, merges one incoming retitle (of another book, or of the same one for `conflict`), then marks the batch
 // committed, so every round merges one pending edit. `encode` times session.project() straight after, which is
 // the same whole-project encoding applyIncoming's reply carries; the difference is the merge's own share.
-//   node bench-merge-cost.mjs <bundleDir> <books> <rounds> <disjoint|conflict> [label]
+// With `lean` as the sixth argument the session is told to leave the project out of its replies, as WorkspaceHost
+// does since update() returns it only on request; `encode` then times the read a caller asking for it would pay.
+//   node bench-merge-cost.mjs <bundleDir> <books> <rounds> <disjoint|conflict> [label] [lean]
 import vm from "node:vm";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { selectBundles } from "./load-bundle.mjs";
 
-const [dir, booksArg, roundsArg, kase, label = dir] = process.argv.slice(2);
+const [dir, booksArg, roundsArg, kase, label = dir, mode = "full"] = process.argv.slice(2);
 const N = Number(booksArg), ROUNDS = Number(roundsArg), WARM = 5;
 
 const sandbox = {
@@ -31,6 +33,7 @@ const ids = Array.from({ length: N }, (_, i) => `b${i}`);
 const base = { elements: [el("lib", "Library", { name: s("lib") }, { books: ids }), ...ids.map((id) => el(id, "Book", { title: s("t0") }))] };
 
 const session = bundle.openSession(JSON.stringify(base), "bench", "v0");
+if (mode === "lean") session.omitProjectFromReplies();
 const title = new Map();
 const retitle = (id, v) => {
   const op = { op: "attribute", element: id, feature: "title", oldValue: s(title.get(id) ?? "t0"), newValue: s(v) };

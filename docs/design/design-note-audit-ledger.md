@@ -46300,3 +46300,40 @@ decision. The browser reply's whole-project `mergedProject` is now nearly all of
 published `UpdateOutcome`; changing it is likewise a decision.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 128 ledger entries ago.
+
+## 2026-12-10 — An update's merged project made opt-in
+
+Asked and decided: `mergedProject` on `UpdateOutcome` becomes opt-in everywhere (`{ withProject: true }`), a breaking
+change for a caller that read it unasked. Nothing in the repository did; the facade and the three adapters passed it
+through and the host's own sync paths discarded it.
+
+**How.** `WorkspaceSession.omitProjectFromReplies()` in the engine leaves the field out of `applyIncoming` and
+`resolve` replies; `WorkspaceHost` calls it, optionally, on both sessions it opens (fresh and recovered), drops the
+field from an engine without the method, and reads `project()` when asked. The parity gates never call it, so they
+still compare `mergedProject` against the goldens, and `run-parity-session.mjs` now also runs every fixture on a
+session told to omit it: no field, the golden pending batch, the golden `project()`, 32/32.
+
+**Falsified, six ways.** The engine ignoring the switch: the session gate's new check fails 32/32. The host returning
+the engine's reply unasked: the host test fails on the engine that cannot omit. The host returning the reply's field
+when asked instead of reading `project()`: passed at first, because the fake engine's reply always holds the current
+project; the test now runs against a second fake that omits, as the real one does, and fails there. The host
+forgetting to ask on a fresh open, and separately on a recovered one: both passed while only the outcome's shape was
+checked, since the host drops the field either way; the test now asks the fake engine whether each session was told,
+and covers a reopen. All six red.
+
+**A measurement nearly went wrong, the way this file says it does.** The first lean timing showed no saving at all,
+~470 ms both ways. A profile showed the reply still encoding the project: the engine bundle was the one built for the
+first injection, never rebuilt after its source was restored. `bench-merge-cost.mjs` loads a bundle from a directory
+without the freshness check, because its whole use is loading a baseline build from elsewhere, so nothing refused.
+Rebuilt, the session gate passed and the engine call went from 429–459 ms to 0.9–1.1 ms at 10,000 books.
+
+| `WorkspaceHost.update`, real engine, in-memory stores | asked for the project | left out |
+| --- | --- | --- |
+| 10,000 books | 938 ms (920–998) | 504 ms (475–577) |
+| 100,000 books | 11.6 s (10.6–11.8) | 6.4 s (5.2–6.9) |
+
+Alternating in one process. "Asked for" approximates the old cost, which also encoded the project once more than the
+snapshot. What remains is `flush`: the new base snapshot, encoded whole and written staged and then in place. That is
+the browser's equivalent of the desktop cost the delta journal removed, and it is untouched.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 129 ledger entries ago.
