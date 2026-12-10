@@ -45673,3 +45673,63 @@ bundle and the server dist were rebuilt, and `staleArtifacts` printed `[]`.
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 113 ledger entries ago.
+
+## 2026-12-10 — The browser-storage soak checks every accepted version
+
+The previous entry left the browser-storage soak outside the well-formedness check: real browsers, OPFS pending logs
+and the live server. The sweep on `21c5c0b0` passed all 58 checks and `main` moved to it first.
+
+### What changed
+
+**A new clause.** `run-browser-storage.mjs --soak` now fetches every accepted version from the live server after the
+drain (`GET /history`, then `GET /checkoutVersion` for each) and asserts each is well formed:
+- referential integrity, across references, feature-map entries, map values and map keys;
+- unique references;
+- at most one target in each user's single reference, `ref0` onwards.
+
+The clause also requires more versions than rounds, so an empty history cannot pass it. The soak's model has no
+containment and no opposite pairs, so those rules do not apply.
+
+**One edge reader.** The engine soak's `referentialIntegrity` and `referenceUniqueness` moved, verbatim with their
+comments, into the shared `e2e/model-oracle.mjs`, beside a new `singleValued` and a combining `wellFormed`. Both soaks
+import them, so the four edge shapes have one reader. Two readers of one wire shape is how the map-key clause spent its
+life unable to fire.
+
+**The count.** The soak publishes 56 checks, not 55. Three places moved with it:
+- the runner's floor and the verification map's row, which `assertDeclaredCount` compared on the run below;
+- the map's total for the live browser tiers, from `299 + 77 torture = 376` to `299 + 78 torture = 377`, which
+  `BrowserTierCountsTest` caught first;
+- the manifest row `browser-total-is-what-ci-runs`, which falsifies that addition. It was re-pointed to inject
+  `299 + 79 torture = 378` and replayed red, naming the injected defect.
+
+### Results
+
+- `run-browser-storage.mjs --soak`: 56 of 56; the new clause checked 13 accepted versions, 4 users.
+- The eight `transpiled-engine` checks: all green, 79 of 79 soak scenarios, on the shared oracle.
+
+### Falsified, and what it showed
+
+The same injection as for the engine soak: a single-reference set appends. It was built into both the engine bundle and
+the server dist, since both compile it from one source, so the stack runs it end to end.
+
+| run | failing clauses |
+| --- | --- |
+| with the new clause | the new clause (`v5: n.ref0 holds 2 targets`), replica value-equality, single reference settled on the last round's target |
+| the new clause disabled | replica value-equality, single reference settled on the last round's target |
+
+So the clause fires on real server versions and reads them correctly. **It is not shown catching anything this soak
+would otherwise miss.** Its per-family clauses already catch this defect, because the replicas rebase differently and
+stop agreeing. The engine soak was different: there, nine scenarios failed only on the new layer.
+
+A defect visible only at an intermediate version, broken and repaired before the end, is what this clause adds over the
+others. None was injected, because I found no honest way to produce one through the full stack. Reverted from `HEAD`,
+the bundle and the server dist rebuilt, and `staleArtifacts` printed `[]`.
+
+### What this does not say
+
+- **The other browser tiers** (live loop, multi-process, SPA tiers) do not check versions. They are scripted rather
+  than randomized, and each asserts specific end states.
+- **No map-key or feature-map uniqueness rule,** matching the Java and engine checks.
+- Nothing here ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 114 ledger entries ago.
