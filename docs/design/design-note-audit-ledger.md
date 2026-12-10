@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 108 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 105 design notes that leaves, **all 105 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
+what is still owed · **Coverage:** `docs/design/` holds 109 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 106 design notes that leaves, **all 106 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
 OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
@@ -45807,3 +45807,58 @@ From `HEAD`, with the bundle rebuilt and core reinstalled after each:
 - Nothing here ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 115 ledger entries ago.
+
+## 2026-12-10 — A design note for options 2 and 3: the metamodel in the merge, and merging off the live model
+
+The design review that followed this branch's merge defects named five options. The first, one well-formedness check on
+every committed version, is built and failing by default in every randomized harness. This entry records the note for
+the next two, `metamodel-aware-merging.md`, written as a proposal; nothing in it is built.
+
+### What the note rests on
+
+**It sorts the fifteen merge defects recorded from 2026-12-08 to 2026-12-10 by cause:**
+- a metamodel fact the merge or the server lacked;
+- the merge running on the live EMF model;
+- a broken head the server accepted.
+
+Every defect that reached head falls under the third, and none of the live-model ones can happen on the neutral model.
+
+**It checks what already exists before proposing anything.** The facts are all present, derived three separate ways
+and handed to neither the merge nor the server's commit check:
+- containment, as a per-type `ContainmentPolicy`;
+- order and keys, through `EmfModelMapper.conflictPolicy`;
+- bounds and types, through `ConformanceSchema`, which is already transpiled, fetched by the browser from
+  `/conformanceSchema` and interpreted by one validator on both sides;
+- opposites, as opt-in reservations.
+
+So option 2 extends an existing pipe rather than building one. The server's EMF independence (ADR 0001, ADR 0008
+Option B) is why `ConformanceSchema` is the right carrier: it already crosses that boundary.
+
+**Its costs come from the ledger, not new measurements.**
+- A full neutral copy of the 628,146-element model costs about a second, most of it on the display thread.
+- The delta journal removed that cost from staging by touching only what changed.
+
+That is the case for an overlay that copies on write rather than a merge on a full copy, and the note says the
+overlay's own costs are unmeasured and names the benchmark that would measure them.
+
+### What the note leaves open
+
+- Four decisions:
+  - whether the server refuses a broken head for projects that publish a schema;
+  - whether containment cycles become a refusal, overturning 2026-09-17;
+  - whether the merge moves to an overlay;
+  - whether a package records the schema version it was recorded under.
+- Edit boundaries (option 4) and the generated test matrix (option 5), which it does not address.
+
+### Checked against the tree
+
+The note's claims about current code were checked as it was written. Three of them:
+- the browser's schema fetch, in `vellum-client-web/src/conformance.ts`;
+- the projector, `EcoreModelValidator` as `ConformanceSchemaSource`;
+- the in-place merge call in `SynchronizationController`.
+
+The note is indexed in `docs/design/README.md` under conflict detection and merge with the status **not built**, has a
+card in the rendered index twin (its lock re-pointed to the README's new hash), and moves the ledger header's counts to
+109 files and 106 design notes.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 116 ledger entries ago.

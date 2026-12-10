@@ -297,6 +297,13 @@ same six-point structural contract (identity, type, features, containment, order
   (`settings.ecore` shipped, `project.settings`), and a Workbench offer to share an installation's settings. Not
   built: a Workbench editor for individual rules. Its "As built" section records where the build departs from the
   design and what each verification step showed, including what an older EMF client does with such a project.
+- **[metamodel-aware-merging.md](metamodel-aware-merging.md)** — *Giving the merge the metamodel, and merging off the
+  live model.* (**not built**) **A proposal, nothing built.** Sorts the fifteen merge defects of 2026-12-08 to 2026-12-10 by cause — a metamodel fact
+  the merge or server lacked, the merge running on the live EMF model, or a broken head the server accepted — and
+  proposes two remedies: one structural description (`ConformanceSchema` extended with containment, opposites,
+  uniqueness, order and feature-map groups, per type) handed to the merge and to commit validation, and a merge that
+  runs on a copy-on-write neutral overlay whose validated result is applied to the live model as a diff. Proposes an
+  order, the evidence each step needs, and four decisions it cannot make for itself.
 - **[join-merge-policy-seam.md](join-merge-policy-seam.md)** — *The `JoinMergePolicy` seam
   (CvRDT-on-selected-features).* (**partly built**) An opt-in, per-feature convergent-merge policy that resolves selected features by a
   join (CvRDT semilattice) instead of flagging a conflict — the auto-resolution complement to the detection engines
