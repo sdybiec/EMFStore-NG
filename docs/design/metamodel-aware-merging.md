@@ -481,6 +481,18 @@ integration module, the ungated and gated stress tests, the live-model harnesses
 parity equivalence (step 2 above), and the full sweep on every commit since. The benchmark put its cost inside the
 noise on the 628,146-element model.
 
+**What the first ordinary run found.** The sweep on the commit that made it the default failed one check, the
+reactor's `verify`, in a module none of the overlay runs had covered: `ExtendedLibraryGoldenPathsTourTest`, on the
+Extended Library's *generated* model. The diff compared against the live element's views, which show **derived**
+features the neutral content does not carry. It wrote null into `Writer.name`, whose generated setter splits a name
+into first and last, erasing the writer's names. It also read an empty `books` list on the library — a list the merge
+had only looked up, which the neutral model creates on demand — as "`Library.books` should be empty", and
+`Library.books` is a view of `stock`, so the library lost every book. The landing check caught both. The diff now
+compares against the element's neutral content (`deepCopy`), and skips an empty target feature the content does not
+hold. `OverlayDiffLeavesDerivedFeaturesAloneTest` reproduces both with a stand-in live element, and removing either
+fix fails it and the tour. Every model the earlier overlay runs used was built in code with dynamic EMF, which has no
+derived behaviour; that is why the evidence above missed it.
+
 **What it does not do.** The in-place path, and the live-model compensations the overlay was meant to retire —
 `Echoes`, the rewind's shadow and missed-edge restore, the live model's merge-only guards — are all still in the code
 and still run under the off-switch. The note's own plan was to remove the switch once the overlay had run green through

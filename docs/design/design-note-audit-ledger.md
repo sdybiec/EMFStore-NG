@@ -46160,3 +46160,34 @@ there, running under the off-switch. Removing them is the remaining step, and th
 the note's own condition for it was a release with the overlay green.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 124 ledger entries ago.
+
+## 2026-12-10 — The overlay default's first sweep failed, on a generated model
+
+The sweep on `9fad3676`, the commit that made the merge overlay the default, ran 60 checks and failed one —
+`supply-chain`'s `mvn -B -e verify`, at 78 s — so `main` stayed at `420504e4`.
+
+**The failure was in a module the overlay had never run in:** `vellum-sdk-emf-goldenpaths-sample`, whose tour merges
+on the Extended Library's **generated** model. The diff's landing check refused: writer `w0` had lost its first and
+last names, and the library its stock. The message printed the live element as only its id, so the first change was to
+print both sides' content.
+
+**Two defects, both from derived features**, which a live element's views show and its neutral content does not:
+- *`Writer.name`.* The diff compared attributes against the live view's `attributes()`, which includes the derived
+  `name`. Absent from the merge result, it read as "set to null", and the generated setter splits a name into first
+  and last, so both were erased.
+- *`Library.books`.* The merge had looked up `books` on its neutral copy of the library, and the neutral model creates
+  a list on lookup, so the target carried an empty `books`. The diff read that as "empty it", and `Library.books` is a
+  view of `stock`.
+
+Fixed by comparing against the element's neutral content, and by skipping an empty target feature that content does
+not hold. Each fix, removed, fails `OverlayDiffLeavesDerivedFeaturesAloneTest` (through the landing check) and the tour.
+The whole reactor's `verify` then passed on the overlay default.
+
+**Why the earlier evidence missed it, and what that says.** Every model in the overlay's evidence — the live-model
+harnesses, the stress tests, the workbench suite's test models apart from EXTLibrary's editor tests — was dynamic EMF
+or neutral, and dynamic EMF has no derived behaviour. The workbench suite does use EXTLibrary, and passed on the
+overlay twice; its merges evidently never touched a writer or a library's derived list. The step-2 entry's evidence
+table read as broader than it was. The default is what found it: the ordinary build runs a module the switch's own
+runs did not.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 125 ledger entries ago.
