@@ -69,9 +69,14 @@ public final class OverlayDiff {
         if (!left.isEmpty()) {
             ModelElementId first = left.get(0);
             throw new IllegalStateException("the merged result did not land: " + left.size()
-                    + " element(s) differ, first " + first.value() + " — reads " + live.elementForReading(first)
-                    + ", should read " + overlay.elementForReading(first));
+                    + " element(s) differ, first " + first.value() + " — reads " + contentOf(live.elementForReading(first))
+                    + ", should read " + contentOf(overlay.elementForReading(first)) + "; all: " + left);
         }
+    }
+
+    /** An element as its neutral content, so a live one prints what it holds rather than only its id; "absent" for none. */
+    private static String contentOf(ModelElement element) {
+        return element == null ? "absent" : String.valueOf(element.deepCopy());
     }
 
     /** The touched elements, and every element they or a removed element named, before or after: what a write reaches. */
@@ -156,14 +161,15 @@ public final class OverlayDiff {
             if (want == null || have == null) {
                 continue;
             }
-            attributes(want, have);
-            for (String f : keys(want.allReferences(), have.allReferences())) {
+            ModelElement now = have.deepCopy(); // what to compare against: the neutral content, never the live view's
+            attributes(want, have, now);
+            for (String f : keys(want.allReferences(), now.allReferences())) {
                 insertMissing(have.references(f), want.allReferences().getOrDefault(f, List.of()));
             }
-            for (String f : keys(want.allFeatureMaps(), have.allFeatureMaps())) {
+            for (String f : keys(want.allFeatureMaps(), now.allFeatureMaps())) {
                 insertMissing(have.featureMap(f), want.allFeatureMaps().getOrDefault(f, List.of()));
             }
-            for (String f : keys(want.allMaps(), have.allMaps())) {
+            for (String f : keys(want.allMaps(), now.allMaps())) {
                 putMissing(have.mapValues(f), want.allMaps().getOrDefault(f, Map.of()));
             }
         }
@@ -173,13 +179,14 @@ public final class OverlayDiff {
             if (want == null || have == null) {
                 continue;
             }
-            for (String f : keys(want.allReferences(), have.allReferences())) {
+            ModelElement now = have.deepCopy(); // what to compare against: the neutral content, never the live view's
+            for (String f : keys(want.allReferences(), now.allReferences())) {
                 removeSurplus(have.references(f), want.allReferences().getOrDefault(f, List.of()));
             }
-            for (String f : keys(want.allFeatureMaps(), have.allFeatureMaps())) {
+            for (String f : keys(want.allFeatureMaps(), now.allFeatureMaps())) {
                 removeSurplus(have.featureMap(f), want.allFeatureMaps().getOrDefault(f, List.of()));
             }
-            for (String f : keys(want.allMaps(), have.allMaps())) {
+            for (String f : keys(want.allMaps(), now.allMaps())) {
                 removeKeys(have.mapValues(f), want.allMaps().getOrDefault(f, Map.of()));
             }
         }
@@ -189,21 +196,29 @@ public final class OverlayDiff {
             if (want == null || have == null) {
                 continue;
             }
-            for (String f : keys(want.allReferences(), have.allReferences())) {
+            ModelElement now = have.deepCopy(); // what to compare against: the neutral content, never the live view's
+            for (String f : keys(want.allReferences(), now.allReferences())) {
                 reorder(have.references(f), want.allReferences().getOrDefault(f, List.of()));
             }
-            for (String f : keys(want.allFeatureMaps(), have.allFeatureMaps())) {
+            for (String f : keys(want.allFeatureMaps(), now.allFeatureMaps())) {
                 reorder(have.featureMap(f), want.allFeatureMaps().getOrDefault(f, List.of()));
             }
-            for (String f : keys(want.allMaps(), have.allMaps())) {
+            for (String f : keys(want.allMaps(), now.allMaps())) {
                 reorderKeys(have.mapValues(f), want.allMaps().getOrDefault(f, Map.of()));
             }
         }
     }
 
-    private static void attributes(ModelElement want, ModelElement have) {
+    /**
+     * Brings {@code have}'s attributes to {@code want}'s, comparing against {@code now}, its neutral content. Never
+     * against the live view's own maps: a live element's {@code attributes()} includes derived features the neutral
+     * model does not carry, and "missing from the target" then reads as "set it to null". The Extended Library's
+     * {@code Writer.name} is one, and its setter splits a name into first and last, so writing null to it erased both
+     * (`ExtendedLibraryGoldenPathsTourTest`, the first ordinary run on the overlay).
+     */
+    private static void attributes(ModelElement want, ModelElement have, ModelElement now) {
         Map<String, Object> wanted = want.attributes();
-        Map<String, Object> had = have.attributes();
+        Map<String, Object> had = now.attributes();
         for (String f : keys(wanted, had)) {
             Object value = wanted.get(f);
             if (!Objects.equals(value, had.get(f))) {
@@ -211,7 +226,7 @@ public final class OverlayDiff {
             }
         }
         Map<String, List<Object>> wantedMany = want.allMultiAttributes();
-        Map<String, List<Object>> hadMany = have.allMultiAttributes();
+        Map<String, List<Object>> hadMany = now.allMultiAttributes();
         for (String f : keys(wantedMany, hadMany)) {
             List<Object> target = wantedMany.getOrDefault(f, List.of());
             if (!target.equals(hadMany.getOrDefault(f, List.of()))) {
@@ -222,10 +237,28 @@ public final class OverlayDiff {
         }
     }
 
-    private static Set<String> keys(Map<String, ?> a, Map<String, ?> b) {
-        Set<String> out = new LinkedHashSet<>(a.keySet());
-        out.addAll(b.keySet());
+    /**
+     * The features to bring into line: every one the live element's neutral content holds, and every one the target
+     * holds a value for. A target feature whose list or map is <b>empty</b> and which the neutral content does not hold
+     * is skipped. Such an entry is only a lookup the merge made — the neutral model creates a list when asked for one —
+     * and on a live model the same name can be a <em>derived</em> feature: the Extended Library's {@code Library.books}
+     * is a view of {@code stock}, so emptying it removed every book from the library
+     * (`ExtendedLibraryGoldenPathsTourTest`, the first ordinary run on the overlay).
+     */
+    private static Set<String> keys(Map<String, ?> want, Map<String, ?> now) {
+        Set<String> out = new LinkedHashSet<>();
+        for (Map.Entry<String, ?> e : want.entrySet()) {
+            if (!isEmptyValue(e.getValue()) || now.containsKey(e.getKey())) {
+                out.add(e.getKey());
+            }
+        }
+        out.addAll(now.keySet());
         return out;
+    }
+
+    private static boolean isEmptyValue(Object value) {
+        return value instanceof java.util.Collection<?> c ? c.isEmpty()
+                : value instanceof Map<?, ?> m && m.isEmpty();
     }
 
     private static <T> Map<T, Integer> counts(List<T> values) {
