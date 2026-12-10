@@ -154,6 +154,29 @@ for (const fixture of fixtures) {
   console.log(`${ok ? "PASS" : "FAIL"}  ${fixture.name}${ok ? "" : "  (" + mismatches.join(", ") + ")"}`);
 }
 
+// The host asks the engine to leave the whole project out of its replies (update() returns it only on request). That
+// must change nothing else: the same fixtures, on a session told to omit it, give no mergedProject, the golden
+// pending batch, and the golden project from project() — read directly, so the omission is the engine's, not a
+// host dropping the field.
+let omitFailures = 0;
+for (const fixture of fixtures) {
+  const lean = bundle.openSession(JSON.stringify(fixture.base), "parity-lean", "v0");
+  lean.omitProjectFromReplies();
+  lean.recordAll(JSON.stringify(fixture.local));
+  const reply = JSON.parse(lean.applyIncoming(JSON.stringify(fixture.incoming), fixture.policy, "v1"));
+  const wrong = [];
+  if ("mergedProject" in reply) wrong.push("mergedProject present");
+  if (reply.status !== fixture.expected.status) wrong.push("status");
+  if (!jsonEqual(reply.mergedPending, fixture.expected.mergedPending)) wrong.push("mergedPending");
+  if (!jsonEqual(JSON.parse(lean.project()), fixture.expected.mergedProject)) wrong.push("project()");
+  if (wrong.length > 0) {
+    omitFailures++;
+    console.log(`FAIL  ${fixture.name} with the project omitted  (${wrong.join(", ")})`);
+  }
+}
+console.log(`project omitted: ${fixtures.length - omitFailures}/${fixtures.length} fixtures unchanged ${omitFailures === 0 ? "✓" : "✗"}`);
+failures += omitFailures;
+
 const expectedLocks = fixtures.length * 2; // recordAll + applyIncoming per fixture
 const lockOk = totalMutationLocks === expectedLocks;
 console.log(`\nwrite lock: ${totalMutationLocks}/${expectedLocks} session mutations ran under vellum:writer:parity ${lockOk ? "✓" : "✗"}`);
