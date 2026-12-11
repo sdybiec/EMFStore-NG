@@ -24,7 +24,11 @@
 name: web-ci
 
 on:
+  # Draft pull requests run nothing (2026-12-11, by decision, to save Actions minutes): changes are checked by the
+  # local sweep on a branch, then go up as a draft. Marking the pull request ready for review runs this workflow;
+  # converting it back to a draft stops later pushes from running it.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -41,6 +45,7 @@ env:
 
 jobs:
   web:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

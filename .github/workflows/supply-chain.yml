@@ -22,7 +22,11 @@ name: supply-chain
 on:
   push:
     tags: ["v*"]
+  # Draft pull requests run nothing (2026-12-11, by decision, to save Actions minutes): changes are checked by the
+  # local sweep on a branch, then go up as a draft. Marking the pull request ready for review runs this workflow;
+  # converting it back to a draft stops later pushes from running it.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -40,6 +44,7 @@ concurrency:
 
 jobs:
   sbom-scan-sign:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # About ten minutes in practice, nearly all of it `mvn verify`. The bound exists so a hang cannot spend
     # GitHub's 360-minute default out of a 2,000-minute monthly allowance.
@@ -185,6 +190,7 @@ jobs:
   # JdbcAclStorePersistenceTest passing 6/6, and fails here with `PSQLException: syntax error`. Nothing else in
   # the repository can see that class of defect.
   postgres-dialect:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 15   # ~50s in practice, most of it waiting for the postgres service to report healthy
     services:
@@ -241,6 +247,7 @@ jobs:
   # fetch-depth: 0 because the recorded-decay case reads two historical commits; it degrades to a reported skip
   # rather than a failure when the history is not there, which a shallow checkout would silently turn into.
   replay-skip-rule:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 10   # ~8s in practice; it runs no Maven and no tests
     steps:
@@ -276,6 +283,7 @@ jobs:
   # runner sees it at all: run-ci-tiers.mjs recognises `python3 <script>.py`, and a bare `mkdocs` step would run
   # here and never there. build.py provisions its pinned MkDocs itself, outside the tree; see its docstring.
   docs-site:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 10   # ~40s in practice, most of it the first pip install
     steps:
@@ -289,6 +297,7 @@ jobs:
         run: python3 docs-site/build.py
 
   release-gate:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 10   # ~9s in practice; two python scripts over the tree
     steps:

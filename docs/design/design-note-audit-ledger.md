@@ -46958,3 +46958,20 @@ and no JDK on PATH, `test:no-artifacts` passed 592 of 592: no other suite in it 
 with `test:artifacts` moved before the e2e install, reverted from `HEAD`.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 142 ledger entries ago.
+
+## 2026-12-11 — Draft pull requests run nothing; the sweep is the check
+
+Asked, about how changes land: "branch plus local sweep, draft PRs". The heavy workflows spend the owner's Actions
+minutes on every push to a pull request, and pull request 20 spent them on six rounds.
+
+**Changed.** The six pull-request workflows (`web-ci`, `browser-e2e`, `rcp-resolve`, `starter-template`,
+`transpiled-engine`, `supply-chain`) fire on `opened`, `synchronize`, `reopened` and `ready_for_review`, and every
+job skips while the pull request is a draft. Dispatch and `supply-chain`'s release-tag push still run everything,
+because the condition only stops a draft pull request. `tycho-resolve`'s existing `if` keeps its push exclusion.
+`CLAUDE.md` now says how a change lands: sweep, push the branch, open a draft pull request naming the swept commit,
+and fast-forward `main` only when the owner says so.
+
+**What this cannot say.** Whether GitHub skips the jobs as intended is only known once a draft pull request is
+pushed to; the conditions were read, and the workflows parse, but no run has shown them.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 143 ledger entries ago.

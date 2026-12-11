@@ -342,6 +342,12 @@ was a single wait in `run-spa-server-ui.mjs`, which three reruns passed, so the 
 been broken, and it is recorded in the ledger as broken. The summary line is the runner's own verdict: gate the push on it,
 every time.
 
+**Review comes before the fast-forward (2026-12-11, by decision).** Once the sweep passes, push the branch and open
+a **draft** pull request from it, saying which commit the sweep ran on and its summary line. Draft pull requests run
+no workflow, so this costs no Actions minutes; the sweep is the check. `main` moves only when the owner says so,
+by merging the pull request or by asking for the fast-forward above. Mark a pull request ready for review only when
+the owner asks: that runs every pull-request workflow, which is what the minutes are spent on.
+
 **Then publish the docs from it.** The `docs-pages` workflow publishes `docs-site/` to
 https://sdybiec.github.io/EMFStore-NG/, on dispatch only and from `main` only, so the site shows only swept commits.
 Dispatch it on `main` after each fast-forward. It is not push-triggered, because no workflow here is: see the

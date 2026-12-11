@@ -33,7 +33,11 @@
 name: browser-e2e
 
 on:
+  # Draft pull requests run nothing (2026-12-11, by decision, to save Actions minutes): changes are checked by the
+  # local sweep on a branch, then go up as a draft. Marking the pull request ready for review runs this workflow;
+  # converting it back to a draft stops later pushes from running it.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -45,6 +49,7 @@ concurrency:
 
 jobs:
   live:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # Generous against the measured ~2-4 minutes: a cold Maven cache pays for dependency downloads on the first
     # run, and a hung browser tier should fail here rather than sit until the org-wide limit.
