@@ -46975,3 +46975,14 @@ and fast-forward `main` only when the owner says so.
 pushed to; the conditions were read, and the workflows parse, but no run has shown them.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 143 ledger entries ago.
+
+## 2026-12-11 — The inventory exempts the whole suite CI runs as halves
+
+The local sweep's `mvn verify` caught what the split two entries back did to `InvocationInventoryTest`:
+`vellum-client-web:test` was no longer invoked by any workflow, because `web-ci` and `browser-e2e` now run its two
+halves. The plain `test` stays for developers. It is exempted by package and name, with the reason in
+`InvocationInventoryTest#exempt`; the halves are inventoried like any other script, and `freshness.test.ts` checks
+they make up the whole suite and run where their prerequisites are. Red in that sweep without the exemption, green
+with it.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 144 ledger entries ago.

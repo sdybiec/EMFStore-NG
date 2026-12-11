@@ -65,8 +65,9 @@ class InvocationInventoryTest {
     }
 
     /**
-     * Entry points that no workflow should be expected to invoke, each with the reason it is exempt. Both are
-     * about the script's nature, not its importance — neither can be a CI step at all.
+     * Entry points that no workflow should be expected to invoke, each with the reason it is exempt. The first two
+     * are about the script's nature, not its importance — neither can be a CI step at all. The third is a whole that
+     * CI runs as its parts.
      */
     private static boolean exempt(String pkg, String name) {
         // A watch loop never terminates, so it cannot be a step; it is a developer convenience.
@@ -75,7 +76,14 @@ class InvocationInventoryTest {
         }
         // Template sources are scaffolded into a throwaway project by vellum-create-app's `verify`, which runs
         // `vitest run` inside the *generated* app. The in-place package is never executed, by design.
-        return pkg.startsWith("vellum-create-app/templates/");
+        if (pkg.startsWith("vellum-create-app/templates/")) {
+            return true;
+        }
+        // vellum-client-web's `test` is the whole suite, for a developer. CI runs it as its two halves: web-ci runs
+        // `test:no-artifacts` and browser-e2e runs `test:artifacts`, the files that need the built server dist,
+        // engine bundle and a JDK. Both halves are checked here like any other script, and freshness.test.ts checks
+        // that together they are the whole suite and that each runs where its prerequisites are.
+        return pkg.equals("vellum-client-web") && name.equals("test");
     }
 
     private record Script(String pkg, String name, String body) {
