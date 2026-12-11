@@ -46429,3 +46429,31 @@ that build does not currently produce a usable engine (2026-12-10); the second w
 `JSON.parse` bridged into the engine. Both are decisions, not fixes.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 131 ledger entries ago.
+
+## 2026-12-11 — Failing tests first: derived-feature writes and step 4's three items
+
+Asked for before any fix, after step 3 built a field whose effect a test would have shown to be nil. Six tests,
+gated on a new `vellum.knownGaps` (declared in the verification map; skip table 69/51/26 in the integration module),
+all against a server with the metamodel uploaded and `REJECT_EVERY_WRITER`.
+
+**Derived features, on the generated Extended Library** (the integration module gains a test-scope dependency on
+`vellum-sdk-emf-sample-model`, because dynamic EMF has no derived implementations). All three accepted, all three
+leave a workbench replica unequal to head. `Writer.name`: head stores `name=Ada Lovelace` beside `firstName=Isaac,
+lastName=Asimov`; the workbench's generated `setName` makes them `Ada`/`Lovelace`. `writers`: head gains a plain
+`writers=[w1]`; the workbench files w1 under `people`. `books`: removing b0 from the view is a no-op on the plain
+model, where the view is not stored, and empties `stock` on the workbench. The first draft of the `writers` case was
+refused for an unrelated reason — the new writer lacked its required names — and passed for that reason; it now sets
+them, so the test is about the view.
+
+**Step 4.** Loop: head holds `i1 -> i2 -> i1`. Uniqueness: the second sync refused, `lib.mixed holds i0 twice`. Opposite:
+refused, `half-pair`. Each was then run with what its fix would produce written by hand, to show the test can pass:
+the `unique` mark passes item 2 — after the test was corrected to accept `NOTHING_TO_COMMIT` when the merge absorbs
+the edit, which is landing. Naming the other end (`bidirectional`, `mentees`) did **not** pass item 3: the plain
+model's `SingleReferenceOperation.apply` writes one end, by design, because a live model's recorder records both.
+Writing both ends passes. That corrects what I told the user an hour earlier — that items 2 and 3 were one change,
+marking operations from the schema. Item 2 is; item 3 is a recorder that writes inverse ends. Item 1 cannot be faked
+from outside the merge; its oracle is the well-formedness check the randomized tests already use.
+
+Nothing in `src/main` changed.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 132 ledger entries ago.

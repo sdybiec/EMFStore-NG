@@ -622,3 +622,28 @@ that cannot; when asked, it reads the project fresh. This is a breaking change t
 What a browser update still pays is saving the new base snapshot after a merge (`WorkspaceHost.flush`), which encodes
 the whole base project and writes it twice, staged and then in place. That is the browser's form of the cost the
 desktop's delta journal removed; it is not addressed here.
+
+### Step 4, before it is built: the failing tests (2026-12-11)
+
+Each item of step 4 now has a test that fails today (`PlainModelClientsNeedTheSchemaTest`, gated on
+`vellum.knownGaps`), on a plain-model client recording as the browser engine records and syncing against a server at
+its strictest:
+
+- **Containment loops.** Two users each move one item under the other; the plain-model merge keeps both and head
+  holds `i1 -> i2 -> i1`. The server reports it and accepts it. Only the merge can refuse it, and only with the
+  containment facts the schema already carries.
+- **Uniqueness.** Two users add the same item to a unique feature-map member without the `unique` mark, which a
+  feature-map add defaults to off. The strict server refuses the second user's commit for the repeat, so that sync
+  can never land. With the mark written by hand the merge absorbs the second add: this item is the recorder marking
+  operations from the schema.
+- **Opposite ends.** An app writes one end of a two-way reference; the strict server refuses half a pair. Naming the
+  other end on the operation does **not** fix it: the plain model writes only the end an operation names, where a
+  live EMF model writes both and its recorder records both. Writing both ends by hand passes. So this item is a
+  recorder that writes the other end, and releases a previous partner's, as EMF's inverse handling does — more than
+  the marking the earlier summary of this step assumed.
+
+A fourth gap sits beside them (`AWriteToADerivedFeatureKeepsReplicasEqualTest`): a plain-model write to a derived
+feature of the generated Extended Library is accepted and leaves a workbench replica unequal to head. For
+`Library.books` the same edit is a no-op on the plain model and empties `stock` on the workbench. Under ADR 0021 that
+is a consumer and a failing test for a schema fact about which features can be written, and the decision of what to
+do with it — refuse such writes at the server, or translate them — is still open.
