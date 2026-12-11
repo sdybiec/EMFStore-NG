@@ -49,6 +49,9 @@ export { ENDPOINT_CONTRACT, REQUIRED_ENDPOINT_MEMBERS, REQUIRED_CONTENDER_MEMBER
 export { GATEWAY_CONTRACT, REQUIRED_GATEWAY_MEMBERS } from "./gateway-checks.js";
 export { BLOB_CONTRACT, REQUIRED_BLOB_MEMBERS } from "./blob-checks.js";
 export { REALTIME_CONTRACT, REQUIRED_REALTIME_MEMBERS } from "./realtime-checks.js";
+// A convergence run for an app's own edits: seeded users, real workspaces, every version checked.
+export { expectConvergence, planConvergence, runConvergence, shrinkConvergence } from "./convergence.js";
+export type { ConvergenceEditContext, ConvergenceOptions, ConvergenceRun, ConvergenceStep } from "./convergence.js";
 // The power-cut contract for custom stores: the checks, the disk model, and the adapter for stores with no fault hooks.
 export { POWER_CUT_CONTRACT } from "./power-cut-checks.js";
 export type { PowerCutCheck, PowerCutSubject } from "./power-cut-checks.js";

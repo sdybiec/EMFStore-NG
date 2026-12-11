@@ -1,7 +1,7 @@
 // The testkit on the REAL engine (design ledger, 2026-12-11): runs `vellum-testkit-web`'s engine-backed suite — a
 // testkit workspace merging with the transpiled engine, the in-memory server judging commits with the server's own
-// rules, the power-cut contract with the real engine rebuilding the base from its journal, and the engine loader —
-// and reports each test as a check.
+// rules, the power-cut contract with the real engine rebuilding the base from its journal, a convergence run of an
+// app that tags and deletes, and the engine loader — and reports each test as a check.
 //
 // It lives in this workflow because this is the only one that has both halves the suite needs: the Maven-built
 // engine bundle and the npm-installed testkit. The npm-only workflow that runs the testkit's ordinary suite has no

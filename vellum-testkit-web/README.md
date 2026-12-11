@@ -152,6 +152,57 @@ check catches each, and what the message says:
 The last one is the reason the contract carries `serverState()` at all. An offline client whose UI goes clean while
 nothing left the device is the worst failure shape there is, and only an assertion on the server catches it.
 
+## Do my app's edits converge?
+
+Scripted two-user tests check the collisions you thought of. This runs the ones you did not: several users, each a
+real workspace, make **your app's own edits** in a seeded random order, stay offline for a while, reload, and sync.
+
+```ts
+import { expectConvergence } from "@vellum/testkit";
+import { loadEngineBundle } from "@vellum/testkit/engine";
+
+await expectConvergence({
+  seeds: [1, 2, 3, 4, 5, 6],
+  initial: myStartingProject,
+  engine: loadEngineBundle(),         // the real merge; without it only attribute edits are reconciled
+  schema: mySavedConformanceSchema,   // optional: every version is then held to the server's validator too
+  edit: ({ project, pick, random, user }) => myApp.randomAction(project, { pick, random, user }),
+});
+```
+
+`edit` is the only part you write: given what one user sees, return the operations one action of your app produces.
+Use the `random` and `pick` it is handed, never `Math.random`, or a failure will not reproduce. After the run every
+user must have drained to the head with nothing pending and hold exactly the head's model; no edit or sync may have
+been refused; a reload must have changed nothing; and **every committed version** — not only the last — must be
+well-formed. A failure names the seed and is shrunk to the smallest plan that still fails:
+
+```
+seed 1 did not converge (47 steps, 11 versions):
+  - version v11, committed by user-2, is not well-formed: lib references absent i5; [dangling-reference] lib.items: …
+the smallest plan that still fails has 1 step(s):
+  - version v2, committed by user-2, is not well-formed: lib references absent i5; …
+rerun it with { seed: 1, steps: [{"kind":"edit","user":2,"salt":651238387}] }
+```
+
+That report is real: it is this package's own test of an app whose delete does not first remove the references to the
+item. It is also the case for running many seeds, because **a merge repairs that delete and a plain commit does
+not**. When someone else has committed first, the merge removes the leftover references on the way; only a delete
+committed from an up-to-date workspace breaks head. A scripted test of "delete an item" passes or fails by accident
+of which of those it happens to be, and this package's tests pin both.
+
+The real server does not refuse that commit either. Its commit check stops a package that *adds* a reference to a
+missing element, not one that deletes an element something still points at. On a project with a metamodel the result
+is recorded as a violation, and refused only where the project is set to refuse. So the references are yours to
+remove: `@vellum/client` has no delete helper that does it for you.
+
+`runConvergence` returns the run instead of throwing, `shrinkConvergence` minimizes a failing plan, and
+`planConvergence` shows what a seed will do. Options: `users` (3), `rounds` (6), `editsPerRound` (3), `syncChance`
+(0.6), `reloadChance` (0.15), `policy`.
+
+What it cannot say: that a merge kept the edit a person would have wanted — two users agreeing on a model in which one
+of their edits lost is convergence. And it runs only policies that decide by themselves; one that asks the user is
+reported as a problem, since the run cannot answer.
+
 ## Power cuts, for a custom store
 
 A workspace keeps three things on the device: the base snapshot, the pending log, and the log's header naming the base
