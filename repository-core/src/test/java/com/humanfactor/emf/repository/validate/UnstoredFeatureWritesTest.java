@@ -79,6 +79,7 @@ class UnstoredFeatureWritesTest {
     @Test
     void aMoveIsJudgedAtBothEndsAndACompositeAllTheWayDown() {
         assertEquals(List.of("lib.writers"), report(new ReparentOperation(W0, LIB, "people", 0, LIB, "writers", 0)));
+        assertEquals(List.of("lib.writers"), report(new ReparentOperation(W0, LIB, "writers", 0, LIB, "people", 0)));
         assertEquals(List.of("w0.name"), report(new CompositeOperation(List.of(
                 new AttributeOperation(W0, "firstName", "Isaac", "Ada"),
                 new AttributeOperation(W0, "name", "Isaac Asimov", "Ada Lovelace")))));

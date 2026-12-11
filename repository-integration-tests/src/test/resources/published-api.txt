@@ -2694,6 +2694,10 @@ public final class com.humanfactor.emf.repository.validate.SchemaModelValidator 
   public java.util.List<com.humanfactor.emf.repository.validate.Violation> validate(com.humanfactor.emf.repository.model.Project);
   public java.util.List<com.humanfactor.emf.repository.validate.Violation> validate(com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.change.ChangePackage);
 }
+public final class com.humanfactor.emf.repository.validate.UnstoredFeatureWrites {
+  public static final java.lang.String CODE;
+  public static java.util.List<com.humanfactor.emf.repository.validate.Violation> in(com.humanfactor.emf.repository.validate.ConformanceSchema, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.util.function.Function<com.humanfactor.emf.repository.model.ModelElementId, java.lang.String>);
+}
 public final class com.humanfactor.emf.repository.validate.Violation extends java.lang.Record {
   public com.humanfactor.emf.repository.validate.Violation(java.lang.String, java.lang.String, java.lang.String, java.lang.String);
   public static com.humanfactor.emf.repository.validate.Violation element(java.lang.String, java.lang.String, java.lang.String);
