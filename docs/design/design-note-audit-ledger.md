@@ -46835,3 +46835,52 @@ in the batch treated as gone (1, an injection into `DanglingEdges` itself).
 rows and the manifest row moved. 59 checks.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 138 ledger entries ago.
+
+## 2026-12-11 — An EMF handle resumes with the edits it had not committed
+
+Asked, from Bindery: "Fix the engine so an EMF client can reopen a document that has saved but uncommitted edits."
+Bindery's Vellum engine saves offline by keeping the model locally without committing it, and a saved document has to
+open again after Close with those edits still pending.
+
+**The gap.** `EmfWorkspaceProject.keep()` refuses a dirty handle, so the only copy the EMF tier could keep was one
+with nothing pending. The client tier already had what was missing: a durable pending log with a header naming the
+project, the base version and the commit token. Nothing in the EMF tier wrote one beside a kept copy or read it back.
+
+**Built.**
+- `keepWithPending(Path)`: a clean handle keeps as `keep()` does. A dirty one writes the model as it stands (the base
+  plus the pending edits), and beside it the pending batch, at the base version, in a log directory named after the
+  model file's SHA-256: `<file>.pending-<digest>`. Then the model is moved into place and every other batch beside it
+  is deleted. A later clean `keep()` deletes them all.
+- `resume` looks for the batch named after the copy it was given. If one is there, its header must name the project
+  and the copy's version; the edits go back pending through the new `ProjectSpace.restorePending`, which applies
+  nothing (the copy already holds them), keeps the commit token of a commit in flight, and refuses a space that already
+  has something pending. The handle then stays at the copy's version, without updating: an update that met a conflict
+  there would have to be resolved before the user had seen the model. `push` or `update` brings in the rest.
+- Saving must not need the server, but a kept copy records its lineage, which needs the root digest and the history
+  chain at the base. Neither commits nor updates recorded the chain on an EMF handle. The handle now asks for both
+  after each verb that can move the base, while the server is answering, and keeps them. Best effort: if the server
+  cannot say, `lineageAt` asks again at keep time, as before.
+
+**Tests.** `AHandleResumesWithWhatItHadNotCommittedTest`, eight cases over the in-process server: the edits come back
+pending and the push sends them; what the server gained meanwhile waits for an update; a commit in flight keeps its
+token; a later save replaces the batch and a clean keep removes it; a copy is never paired with a batch kept for
+another copy; a clean handle keeps as `keep` does; a save while the server is down; a save after a push while the
+server is down. Two in `ProjectSpaceTest` for `restorePending`. `published-api.txt` gains the two new public methods;
+no removals.
+
+**Falsified, two ways, each red**, reverted from `HEAD` and rebuilt: pairing the copy with any batch beside it rather
+than the one named after its digest (1); not remembering the history after a verb (1). The second stayed green against
+the first seven cases, because the history a handle learns when it opens covers a save before any push. That is why
+the eighth case exists.
+
+**What this cannot say.**
+- Resuming still needs the server: `resume` checks the copy's lineage against it. Opening a saved document offline is
+  the next change Bindery needs here.
+- A crash between moving the model into place and deleting the older batches leaves an extra batch beside the copy.
+  It is never paired, since its name is another model's digest, and the next keep deletes it. No power-loss sweep
+  covers that point.
+- The sweep (`run-ci-tiers.mjs --all`) has not run on this branch. The Maven suites of `repository-client`,
+  `repository-clientkit-emf` and `repository-integration-tests` passed after a full `install`.
+- Nothing ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 139 ledger entries ago.
