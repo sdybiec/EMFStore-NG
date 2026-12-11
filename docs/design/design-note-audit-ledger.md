@@ -46633,3 +46633,73 @@ The check count stays 59.
 - No store outside this repository has been run against it, and nothing ran in a browser or on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 135 ledger entries ago.
+
+## 2026-12-11 — The testkit gets a convergence run for an app's own edits
+
+Asked: "Keep going", after item 4 of the harvest list. This is item 5. The sweep on `62a1000e` passed all 59 checks
+first, and `main` moved there with the power-cut contract.
+
+**The gap.** This repository's soaks torture the merge with operations of their own invention over a model of their
+own. They cannot say whether the references *an app* writes survive someone else's delete, or whether an edit its
+code builds from what one user sees is still valid when it reaches the server. Every merge defect this session found
+came from a randomized run, never from the scripted case written first, and an app developer had no randomized run.
+
+**Built**, in `@vellum/testkit`: `runConvergence`, `expectConvergence`, `shrinkConvergence`, `planConvergence`.
+Several users, each a real testkit workspace, take seeded steps: edit, sync, reload. The app supplies one function —
+given what a user sees and a seeded random, the operations one action produces. After the plan the users drain, and:
+nothing was refused; a reload changed nothing; everyone is at the head with nothing pending and holds exactly its
+model (key order ignored, list order not, as the soak compares); and every committed version is well-formed, by the
+structural rules and, given the real engine and a schema, by the server's validator. A failure names the seed and is
+shrunk by the soak's delta debugger to the smallest plan that still fails, printed ready to paste back as `steps`.
+Each edit step carries its own salt, so it draws the same numbers whatever is dropped around it.
+
+**On the real engine**, with an app that retitles, tags and deletes over a library of eight items: with a delete that
+first removes the references it can see, six seeds converge. Without, seed 1 is reported — `version v11, committed by
+user-2, is not well-formed: lib references absent i5`, twice over, once in the soaks' words and once in the
+validator's — and shrinks from 47 steps to one.
+
+**What that run found about the product, which I had not gone looking for.** The careless delete broke head at
+version 11, not at the first delete. A scripted pair pins why: **a merge repairs that delete and a plain commit does
+not.** Committed after someone else, the merge's scrub removes the leftover references; committed from an up-to-date
+workspace, they reach head. My first version of the test used the three-item library and all six seeds converged
+with the careless app — two deletes and there was nothing left to delete, and both happened to go through a merge. I
+read that, briefly, as the harness missing the defect. It was the model being too small to meet it.
+
+And the README's first draft said the real server refuses that commit. It does not. `CommitValidator`'s own javadoc
+says so: it refuses a package that *adds* an edge to a missing element, not one that creates a dangling edge by
+deleting what something still points at. On a governed project the result is a recorded violation, refused only
+under the refusing policy. The desktop closes this itself — its commit scrubs references to what the batch deletes,
+decided earlier in this ledger — and the browser host has no such step and `@vellum/client` no delete helper. **So a
+browser app's delete leaves dangling references at head unless the app removes them, or a merge happens to.** That
+is the same defect the workbench had, on the client where the app writes its own operations. Not fixed here: whether
+the browser host should scrub at commit as the desktop does is a decision, and it is raised rather than taken. Not
+reproduced against a live server either; the claim rests on the validator's documentation and the in-memory server.
+
+**Watched failing.** On the stand-in: an app that points at nothing one action in five (reported, attributed,
+shrunk to one edit, and rerun from the pasted plan); a version broken and repaired before head; a policy that asks;
+an edit function that throws. Three faults planted in the stand-in engine through a new `bundle` option, each caught
+by the check that should catch it — a base that moves without applying what came in, a sync lost when the base is
+rebuilt, a workspace that always has something pending. On the real engine: a governed server refusing a write to a
+derived feature, and the engine refusing an operation it cannot read.
+
+**Falsified.** Fourteen injections into the harness, reverted from `HEAD`. Twelve of the first thirteen went red.
+The thirteenth — the shrinker counting "the edit function threw" as "still fails" — stayed green, and writing the
+test for it found a second defect in the harness: **a user with nothing to commit was never updated during a run.**
+`commitWithRebase` returns `NOTHING_TO_COMMIT` before it looks at the server, so a reader saw nobody's edits until
+the final drain, and the dependency the new test needed (user 1 acting on what user 0 committed) could not be set
+up. A sync step now updates in that case. All fourteen are red.
+
+**Counts.** The testkit's ordinary suite is 240 tests. Its engine suite went 22 → 25 → 27, and the map's row, the
+browser total (326 + 78 = 404) and the manifest row moved with it each time. 59 checks.
+
+**What this cannot say.**
+- That a merge kept the edit a person would have wanted. Two users agreeing on a model in which one edit lost is
+  convergence, and nothing here counts what was lost.
+- Anything under a policy that asks the user: the run reports the question as a problem and stops.
+- On the stand-in engine, anything about references or lists.
+- The in-memory server is not the real one: it does not apply `CommitValidator`'s id rules, so an app can be told a
+  version is malformed that the real server would have refused outright, or the reverse.
+- No app outside this repository has used it. Its one user so far is a forty-line library app in a test file.
+- Nothing ran in a browser or on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 136 ledger entries ago.
