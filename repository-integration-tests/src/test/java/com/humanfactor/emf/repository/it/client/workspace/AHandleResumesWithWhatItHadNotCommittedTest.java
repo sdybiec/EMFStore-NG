@@ -190,6 +190,29 @@ class AHandleResumesWithWhatItHadNotCommittedTest {
         assertTrue(resumed.project().dirty());
     }
 
+    @Test void aSaveAfterAPushStillKnowsItsHistory() {
+        // The push moves the base past what the handle learned when it opened; the save after the server stops
+        // answering must still record the history at the new base.
+        boolean[] down = {false};
+        EmfWorkspaceProject ada = EmfWorkspace.of(unless(down, InProcessServerConnection.of(service)), "ada",
+                Clock.systemUTC()).share(PROJECT, seed(), metamodel, "seed");
+        retitle(ada, "b0", "pushed");
+        ada.push("first");
+        retitle(ada, "b1", "written offline");
+        down[0] = true;
+
+        KeptCopy kept = ada.keepWithPending(dir.resolve("library.xmi"));
+        ada.close();
+        down[0] = false;
+
+        assertNotNull(kept.lineage(), "the copy still records which history it belongs to");
+        Resumed resumed = workspace("ada").resume(PROJECT, metamodel, kept);
+        assertTrue(resumed.fromTheKeptCopy(), () -> "fell back: " + resumed.fullCheckoutBecause());
+        assertEquals("pushed", titleOf(resumed.project(), "b0"));
+        assertEquals("written offline", titleOf(resumed.project(), "b1"));
+        assertTrue(resumed.project().dirty());
+    }
+
     // ---- fixtures ----------------------------------------------------------------------------------------
 
     /** {@code inner}, except that its endpoint refuses every call while {@code down[0]} is set. */
