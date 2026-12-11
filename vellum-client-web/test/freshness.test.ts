@@ -296,32 +296,6 @@ describe("serverDistStaleness, over a built dist", () => {
   });
 });
 
-describe("serverDistSourceDirs, against this checkout", () => {
-  /**
-   * **A population floor, and the reason it is the important assertion in this file.** Every test above would
-   * pass with `moduleOfJar` returning the filename unchanged: the mapping would then match no directory, the
-   * filter would drop every jar, `newestOf([])` would answer `at: 0`, and `serverDistStaleness` would return
-   * null for every tree. A freshness guard that cannot fire is indistinguishable from a fresh dist, and
-   * fifteen browser tiers would start trusting a dist nobody had checked.
-   */
-  it("resolves the modules the dist is actually built from, with no silent shrink to zero", () => {
-    const dirs: string[] = serverDistSourceDirs();
-    expect(dirs.length).toBeGreaterThanOrEqual(3);
-    expect(dirs.some((d) => d.includes(`repository-core${sep}src${sep}main`))).toBe(true);
-    expect(dirs.some((d) => d.includes(`repository-server${sep}src${sep}main`))).toBe(true);
-  });
-
-  /**
-   * `repository-client` is *not* packaged into the dist, which is why editing it leaves this surface fresh and
-   * the engine bundle stale — the two rules watch different trees, and that distinction is what `CLAUDE.md`
-   * records as the reason a screen of red over one edited Java file names one guard and not the other.
-   */
-  it("does not reach repository-client, which the dist does not package", () => {
-    const dirs: string[] = serverDistSourceDirs();
-    expect(dirs.some((d) => d.includes(`repository-client${sep}src${sep}main`))).toBe(false);
-  });
-});
-
 /**
  * **The first freshness surface, and the last of the three to get a test.**
  *
@@ -477,5 +451,35 @@ describe("engineBundleStaleness, over a built bundle", () => {
   /** The documented convention, shared with the server dist's rule: a missing artifact is the caller's to report. */
   it("reports nothing for a bundle that was never built", () => {
     expect(engineBundleStaleness(join(tmpdir(), "vellum-no-such-bundle"), [])).toBeNull();
+  });
+});
+
+/**
+ * **The server dist's population floor runs in `browser-e2e`, and this checks that it still does.**
+ * `serverDistSourceDirs, against this checkout` reads the built server dist, so it lives in
+ * `server-dist-checkout.test.ts`: `web-ci` builds no Java and runs `test:no-dist`, which excludes that file, and
+ * `browser-e2e` runs `test:server-dist` after building the dist. Either half could go without the other noticing —
+ * an exclusion nobody else runs, or a run before the build — and the floor would stop running anywhere while every
+ * job stayed green. This file runs in `web-ci`, so it is the side that can see both.
+ */
+describe("the server dist's floor, split between two workflows", () => {
+  const workflow = (name: string): string => readFileSync(join(REPO_ROOT, ".github", "workflows", name), "utf8");
+  const scripts = JSON.parse(readFileSync(join(REPO_ROOT, "vellum-client-web", "package.json"), "utf8")).scripts;
+  const moved = "test/server-dist-checkout.test.ts";
+
+  it("is excluded by name from what web-ci runs, and only that file is", () => {
+    expect(existsSync(join(REPO_ROOT, "vellum-client-web", moved)), `${moved} is gone`).toBe(true);
+    expect(scripts["test:no-dist"]).toBe(`vitest run --exclude ${moved}`);
+    expect(workflow("web-ci.yml")).toContain("npm --prefix vellum-client-web run test:no-dist");
+    expect(workflow("web-ci.yml")).not.toMatch(/npm --prefix vellum-client-web (run )?test\s*$/m);
+  });
+
+  it("runs in browser-e2e, after that workflow builds the dist", () => {
+    expect(scripts["test:server-dist"]).toBe(`vitest run ${moved}`);
+    const e2e = workflow("browser-e2e.yml");
+    const built = e2e.indexOf("mvn -B -ntp -DskipTests -pl repository-dist -am package");
+    const runs = e2e.indexOf("npm --prefix vellum-client-web run test:server-dist");
+    expect(built, "browser-e2e no longer builds the server dist").toBeGreaterThanOrEqual(0);
+    expect(runs, "browser-e2e no longer runs the server dist's floor").toBeGreaterThan(built);
   });
 });

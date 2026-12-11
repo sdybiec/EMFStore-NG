@@ -53,6 +53,7 @@ jobs:
           cache: npm
           cache-dependency-path: |
             vellum-client-web/package-lock.json
+            vellum-client-web/e2e/package-lock.json
             vellum-react-web/package-lock.json
             vellum-svelte-web/package-lock.json
             vellum-vue-web/package-lock.json
@@ -65,12 +66,20 @@ jobs:
 
       # @vellum/client is the base package every other one links to via a `file:` dependency, and its exports
       # resolve to dist/ — so it must be installed AND built before any consumer installs or tests.
+      #
+      # The e2e package is installed because several suites import `e2e/harness.mjs`, which loads `playwright`
+      # from e2e/node_modules. That installs the package only; no browser is downloaded.
+      #
+      # `test:no-dist` is the whole suite except test/server-dist-checkout.test.ts, which reads the built server
+      # dist this Node-only job does not build. browser-e2e runs that file after building the dist, and
+      # freshness.test.ts checks that both halves stay in place.
       - name: '@vellum/client — install, build, typecheck, test'
         run: |
           npm --prefix vellum-client-web ci
+          npm --prefix vellum-client-web/e2e ci
           npm --prefix vellum-client-web run build
           npm --prefix vellum-client-web run typecheck
-          npm --prefix vellum-client-web test
+          npm --prefix vellum-client-web run test:no-dist
 
       # The testkit links @vellum/client's dist, so it installs after it. Its own suite is the conformance contract
       # plus the drift self-test that shows the contract can fail.

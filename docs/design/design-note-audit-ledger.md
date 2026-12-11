@@ -46910,3 +46910,33 @@ server dist that their jobs never set up; those two are not changed here and wai
 - The platform-specific defects only `windows-build` could see now go unseen until someone dispatches it.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 140 ledger entries ago.
+
+## 2026-12-11 — web-ci and browser-e2e set up what their tests now need
+
+Asked: "make those recommended changes to web-ci and browser-e2e on #20". Pull request 20 found both red on setup
+main had outgrown: `web-ci` ran suites that import `e2e/harness.mjs` without installing the e2e package, and one
+suite that reads the built server dist in a job that builds no Java; `browser-e2e`'s SPA runners go through three
+example apps and the workflow installed one.
+
+**Changed.**
+- `web-ci` installs `vellum-client-web/e2e` (the `playwright` package only; no browser is downloaded) and runs
+  `test:no-dist`: the whole `vellum-client-web` suite except `test/server-dist-checkout.test.ts`.
+- That file is the `serverDistSourceDirs, against this checkout` block, moved out of `freshness.test.ts` unchanged.
+  `browser-e2e`, the one pull-request workflow that builds the server dist, runs it as `test:server-dist` after
+  "Build the server dist". It must never skip on a missing dist: an empty result is what its floor exists to catch.
+- `freshness.test.ts`, which `web-ci` runs, checks both halves: the exclusion names that file and only it, `web-ci`
+  runs `test:no-dist` and not the whole suite, and `browser-e2e` runs `test:server-dist` after the dist build.
+- `ci-tiers.mjs` counts the two new scripts as checks, so the local sweep mirrors CI: 60 checks, from 59.
+- `ci-tiers.test.ts` assumed every `browser-e2e` check is a browser tier with a published count and every `web-ci`
+  check is `typecheck` or `test`. Each assumption now names its one exception, `test:server-dist` and
+  `test:no-dist`, and still fails on anything else. `BrowserTierCountsTest` reads only the e2e package's scripts
+  and is unchanged.
+- `browser-e2e` installs `vellum-example-spa-svelte` and `vellum-example-spa-vue` beside `vellum-example-spa`.
+
+**Falsified, two ways, each red**, reverted from `HEAD`: `web-ci` running the whole suite again; `browser-e2e`
+running the floor before building the dist.
+
+**What this cannot say.** Locally the browser tiers that failed earlier in this session passed once those packages
+were installed, but nothing here ran in GitHub's runners until this is pushed.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 141 ledger entries ago.
