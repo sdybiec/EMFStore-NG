@@ -122,7 +122,9 @@ class MergeParityFixturesTest {
                 () -> List.of(new CreateDeleteOperation(ModelElement.create(AUTHOR, "Author"), true))),
 
             new Scenario("delete-vs-reference-prefer-local",
-                "Local sets a reference to an element the incoming side deletes; PreferLocal keeps the local intent.",
+                "Local sets a reference to an element the incoming side deletes, under PreferLocal. The policy decides for "
+                    + "local, but a reference cannot bring a deleted element back: the delete stands and the local "
+                    + "reference is dropped, exactly as under PreferIncoming.",
                 "PreferLocal",
                 () -> bookAndAuthor(),
                 () -> List.of(new SingleReferenceOperation(BOOK, "writtenBy", null, AUTHOR)),

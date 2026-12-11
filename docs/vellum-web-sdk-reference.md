@@ -335,6 +335,8 @@ Two persisted, main-thread client-config stores (ADR 0016 phase 3), backed by a 
   project's resolved policy actually moved — or `null` when the default moved, matching the Java store). Policies are
   strings (`MERGE_POLICIES` = `PreferLocal` / `PreferIncoming` / `AbortOnHardConflict`, or any custom engine policy);
   `DEFAULT_MERGE_POLICY` is `PreferLocal`.
+  What each policy does to two colliding edits, case by case, is in [merge-cases.md](merge-cases.md): every merge
+  fixture in words, generated from the fixtures.
 
 The usage pattern mirrors the desktop sync engine: resolve `const policy = await policies.policyFor(projectId)` once,
 then pass it to `ws.update(policy)` / `ws.sync(msg, policy)` / `ws.resolve(policy)` — a per-project or workspace default

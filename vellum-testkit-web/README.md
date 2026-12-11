@@ -195,6 +195,9 @@ missing element, not one that deletes an element something still points at. On a
 is recorded as a violation, and refused only where the project is set to refuse. So the references are yours to
 remove: `@vellum/client` has no delete helper that does it for you.
 
+For the collisions that are already settled, `docs/merge-cases.md` lists every merge fixture in words: what each
+person did, the policy, and the outcome your users will get.
+
 `runConvergence` returns the run instead of throwing, `shrinkConvergence` minimizes a failing plan, and
 `planConvergence` shows what a seed will do. Options: `users` (3), `rounds` (6), `editsPerRound` (3), `syncChance`
 (0.6), `reloadChance` (0.15), `policy`.

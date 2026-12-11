@@ -23,6 +23,7 @@ extra:
   # Documents served as pages from where they live in the repository, one copy: site path -> repository path.
   pages_from:
     guides/generated-editors.md: docs/vellum-generated-editor-guide.md
+    concepts/merge-cases.md: docs/merge-cases.md
     operate/deployment.md: docs/deployment.md
     operate/config-reference.md: docs/config-reference.md
     operate/authentication-and-access-control.md: docs/authentication-and-access-control.md
@@ -133,6 +134,7 @@ nav:
   - Concepts:
       - How sync works: concepts/how-sync-works.md
       - Conflicts and merging: concepts/conflicts-and-merging.md
+      - What two edits become, case by case: concepts/merge-cases.md
       - Working offline: concepts/working-offline.md
   - Operate:
       - operate/index.md

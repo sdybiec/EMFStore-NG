@@ -123,6 +123,9 @@ settings.addRule("books", null, "isbn", null); // no two books may share an isbn
 - **The project's settings beat your own.** Where they name a policy, it is the one every automatic resolution
   uses. Your own choice still applies to projects that name none.
 
+To see the rules applied, [What happens when two people edit the same model](merge-cases.md) lists every case the
+merge is tested against: what each person did, the policy, and what the model was afterwards.
+
 !!! contributors "For contributors"
 
     This page is drawn from §8 and §9 of the [specification](../../../docs/EMFStore-NG-Specification.md) and from
