@@ -240,6 +240,17 @@ export class MemoryWorkspaceSession implements WorkspaceSession {
     this.version = newVersion;
   }
 
+  /**
+   * Moves the base by `opsJson` to `newVersion` with nothing pending — how the host rebuilds the base on a reopen
+   * from its checkpoint and the journal of syncs since. Having it is what makes a testkit workspace save a sync the
+   * way a real one does, as one small journal entry, rather than fall back to rewriting the whole base.
+   */
+  advanceBase(opsJson: string, newVersion: string): void {
+    if (this.ops.length > 0) throw new Error("advanceBase with pending edits");
+    this.base = applyAll(this.base, JSON.parse(opsJson) as unknown[]);
+    this.version = newVersion;
+  }
+
   revert(): void {
     this.ops = [];
     this.aborted = null;

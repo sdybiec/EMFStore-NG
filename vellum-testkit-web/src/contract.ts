@@ -4,6 +4,9 @@ import { ENDPOINT_CONTRACT, type EndpointSubject } from "./endpoint-checks.js";
 import { GATEWAY_CONTRACT, type GatewaySubject } from "./gateway-checks.js";
 import { BLOB_CONTRACT, type BlobSubject } from "./blob-checks.js";
 import { REALTIME_CONTRACT, type RealtimeSubject } from "./realtime-checks.js";
+import { POWER_CUT_CONTRACT } from "./power-cut-checks.js";
+import type { PowerCutMachine } from "./power-cut.js";
+import type { EngineBundle } from "./engine.js";
 
 /**
  * Runs the workspace conformance contract as a vitest suite.
@@ -132,6 +135,41 @@ export function realtimeContract(name: string, open: () => Promise<RealtimeSubje
         const subject = await open();
         await check.run(subject as unknown as Parameters<typeof check.run>[0]);
       });
+    }
+  });
+}
+
+/**
+ * Runs the **power-cut** contract as a vitest suite: at every write a workspace's stores make during an edit, a
+ * merging update, a revert, a commit and a reopen, the power is cut, the machine restarted, and the reopened workspace
+ * held to "the state before or the state after". For a custom `WorkspaceStore` or `PendingLogStore`.
+ *
+ * `machine` yields a **fresh** machine each time it is called; the contract calls it once per crash point.
+ *
+ * ```ts
+ * // A pending log built on OPFS-style synchronous access handles, over a disk that tears writes:
+ * powerCutContract("MyLogStore", async () =>
+ *   new PowerCutDisk({ pendingLog: async (directory, projectId) => MyLogStore.open(directory, projectId) }));
+ *
+ * // A workspace store with no way to fail inside a call: the power is cut between its calls only.
+ * powerCutContract("MyWorkspaceStore", async () => {
+ *   const db = await freshDatabase();
+ *   return callBoundaryMachine({
+ *     open: async () => ({ store: await MyWorkspaceStore.open(db), pendingLog: new MemoryPendingLogStore() }),
+ *   });
+ * });
+ * ```
+ *
+ * Each check runs a whole sweep, so give the suite room: `options.timeout` is per check, in milliseconds.
+ */
+export function powerCutContract(
+  name: string,
+  machine: () => Promise<PowerCutMachine>,
+  options: { engine?: EngineBundle; timeout?: number } = {},
+): void {
+  describe(`power-cut contract: ${name}`, () => {
+    for (const check of POWER_CUT_CONTRACT) {
+      it(check.name, () => check.run({ machine, ...(options.engine ? { engine: options.engine } : {}) }), options.timeout ?? 60_000);
     }
   });
 }

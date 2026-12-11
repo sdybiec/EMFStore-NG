@@ -1,6 +1,7 @@
 // The testkit on the REAL engine (design ledger, 2026-12-11): runs `vellum-testkit-web`'s engine-backed suite — a
 // testkit workspace merging with the transpiled engine, the in-memory server judging commits with the server's own
-// rules, and the engine loader — and reports each test as a check.
+// rules, the power-cut contract with the real engine rebuilding the base from its journal, and the engine loader —
+// and reports each test as a check.
 //
 // It lives in this workflow because this is the only one that has both halves the suite needs: the Maven-built
 // engine bundle and the npm-installed testkit. The npm-only workflow that runs the testkit's ordinary suite has no
@@ -51,7 +52,8 @@ const exitCode = failed === 0 && results.length > 0 && report.success === true ?
 console.log(
   exitCode === 0
     ? `\ntestkit on the real engine: ${results.length}/${results.length} checks pass — a testkit workspace merges with\n`
-        + "the transpiled engine, and the in-memory server refuses what a governed server refuses ✓"
+        + "the transpiled engine, the in-memory server refuses what a governed server refuses, and a power cut at\n"
+        + "every store write reopens as the state before or after ✓"
     : `\nFAILED: ${failed} of ${results.length} check(s) failed`,
 );
 assertDeclaredCount(results.length);

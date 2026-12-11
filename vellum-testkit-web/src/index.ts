@@ -49,6 +49,18 @@ export { ENDPOINT_CONTRACT, REQUIRED_ENDPOINT_MEMBERS, REQUIRED_CONTENDER_MEMBER
 export { GATEWAY_CONTRACT, REQUIRED_GATEWAY_MEMBERS } from "./gateway-checks.js";
 export { BLOB_CONTRACT, REQUIRED_BLOB_MEMBERS } from "./blob-checks.js";
 export { REALTIME_CONTRACT, REQUIRED_REALTIME_MEMBERS } from "./realtime-checks.js";
+// The power-cut contract for custom stores: the checks, the disk model, and the adapter for stores with no fault hooks.
+export { POWER_CUT_CONTRACT } from "./power-cut-checks.js";
+export type { PowerCutCheck, PowerCutSubject } from "./power-cut-checks.js";
+export { PowerCut, PowerCutDisk, callBoundaryMachine } from "./power-cut.js";
+export type {
+  DiskSurvival,
+  PowerCutDirectory,
+  PowerCutDiskStores,
+  PowerCutFile,
+  PowerCutMachine,
+  PowerCutStores,
+} from "./power-cut.js";
 export type { RealtimeSubject, EventsHandle, PresenceHandle, SeenEvent, SeenPeer } from "./realtime-checks.js";
 export type { BlobSubject } from "./blob-checks.js";
 export type { GatewaySubject } from "./gateway-checks.js";

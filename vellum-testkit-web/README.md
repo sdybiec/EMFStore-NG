@@ -152,6 +152,80 @@ check catches each, and what the message says:
 The last one is the reason the contract carries `serverState()` at all. An offline client whose UI goes clean while
 nothing left the device is the worst failure shape there is, and only an assertion on the server catches it.
 
+## Power cuts, for a custom store
+
+A workspace keeps three things on the device: the base snapshot, the pending log, and the log's header naming the base
+version the log's edits are written against. They mean something only together, and an offline user's pending edits
+exist nowhere else. If you write your own `WorkspaceStore` or `PendingLogStore`, "it reads back what it wrote" is not
+the test. This is:
+
+```ts
+import { powerCutContract } from "@vellum/testkit/contract";
+import { PowerCutDisk, callBoundaryMachine } from "@vellum/testkit";
+
+// A pending log built on OPFS-style synchronous access handles, on a disk that tears writes.
+powerCutContract("MyLogStore", async () =>
+  new PowerCutDisk({ pendingLog: (directory, projectId) => MyLogStore.open(directory, projectId) }));
+
+// A workspace store with no way to fail inside a call: the power is cut between its calls.
+powerCutContract("MyWorkspaceStore", async () => {
+  const db = await freshDatabase();
+  return callBoundaryMachine({
+    open: async () => ({ store: await MyWorkspaceStore.open(db), pendingLog: new MemoryPendingLogStore() }),
+  });
+});
+```
+
+For each of six operations — an edit, a merging update, a revert, a commit, a second update, and a reopen — the
+contract runs it once to count the writes your stores make, then once per write with the power cut at that write, for
+every way the medium can come back. After each restart it opens your stores and a workspace on them, and holds what it
+finds (base version, project, pending edits) to **exactly the state before the operation or exactly the state after
+it**. Then it records one more edit and reloads, because a workspace that reopens but loses the next edit has not
+survived. A failure names the crash point:
+
+```
+power cut at write 3 of 13, medium came back as "issued": the workspace reopened as neither the state before
+the operation nor the state after it.
+  reopened: {"baseVersion":"v1","project":…,"pending":[]}
+```
+
+`PowerCutDisk` is the disk model the shipped stores were made crash-safe against. It keeps every file as *issued* and
+as *fsynced*, tears the write the power fails during, and comes back three ways: everything issued with that write's
+first half; the same with the write at full length and zeros for its second half (only a checksum refuses that one);
+or only what was fsynced. Hand your log the disk's `directory()` in place of `navigator.storage.getDirectory()`. With
+no options it tests the shipped `OpfsPendingLogStore`.
+
+`callBoundaryMachine` is for a store you cannot interrupt. It counts each mutating call as one crash point, so it
+shows that the workspace is recoverable at every call boundary and that your store reads back, after a reload, what
+its completed calls wrote. **It cannot show that one call is all-or-nothing**, because it never cuts inside one. For
+a `WorkspaceStore` over a transactional database that is the right test. For a pending log it is not enough: use the
+disk, or implement `PowerCutMachine` for your own medium (five methods and a list of survivals).
+
+Pass `{ engine }` as the third argument to merge with the real engine. `POWER_CUT_CONTRACT` is the same checks as
+plain async functions, and `onSweep` reports how many writes each one covered.
+
+### It has been watched failing
+
+`test/power-cut-drift.test.ts` runs the contract against stores that each have one defect, and pins which checks
+refuse each — and which do not:
+
+| Store | Refused by |
+| --- | --- |
+| `replace` done as clear, append, write header | update, commit, second update. **Not** revert: it keeps the base version, so the half-done state is already the state after |
+| appends held in memory until the next `replace` | the edit check, on a plain reload; and every sweep that reloads |
+| a from-scratch log that appends behind a torn record | the edit check alone, on the edit recorded after the restart |
+| the same log with no checksum | the edit check alone, and only when the disk comes back zero-filled |
+| a workspace store one write behind | all six |
+| a `deleteProject` that deletes the whole project | update, commit, second update, and the reopen check one reload later |
+| a machine that counts no writes | all six, told that nothing was counted, instead of passing an empty sweep |
+
+The from-scratch log with neither defect passes all six, so it is the defects the contract refuses and not the store.
+That log took two attempts to get right: its first version folded appended records into a slot and truncated the
+file as two steps, and the edit check refused it at write 4 of 7.
+
+What it does not cover: writes to different files reordered by the device, a medium that corrupts what was already
+durable, a workspace-store write torn inside one transaction, and any host but the one this package ships.
+
 ## Running it
 
 ```sh
