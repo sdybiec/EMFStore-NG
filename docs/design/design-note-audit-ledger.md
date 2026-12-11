@@ -46756,3 +46756,82 @@ The manifest being exactly full is worth knowing before the next guard wants a r
 - It was read as Markdown and built by the docs site's strict build; nobody has looked at it rendered in a browser.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 137 ledger entries ago.
+
+## 2026-12-11 — The browser client removes references to what a commit deletes
+
+Decided by the owner, on the finding two entries up: *"the browser client should remove references to deleted elements
+at commit."* The sweep on `26df79ff` had passed all 59 checks and `main` was there.
+
+**The defect, restated from what is now measured.** An app in the browser writes its own operations. A delete written
+without first removing the references to the element reached head with them dangling, unless a merge happened to run
+first. Two entries up that rested on `CommitValidator`'s javadoc and the in-memory server. It is now shown on a live
+server in Chromium: `run-live-loop.mjs` sends a raw package that deletes a cited element and nothing else, the server
+answers with a version, and head's `book.notes` names an element that is not in the project.
+
+**Built.**
+- `WorkspaceSession.scrubDeleted()` in the engine: `DanglingEdges.deletedBy(pending)` then `scrubEdgesTo`, the two
+  calls the desktop's `SynchronizationController.commit` has made since 2026-12-09, each removal recorded as a pending
+  edit and the lot returned as wire JSON. Only edges to what this batch deletes; an element deleted and created again
+  in the batch is present and left alone; a second call finds nothing.
+- `WorkspaceHost.commit` calls it before building the package and appends what comes back to the durable log. The
+  method is optional on the TypeScript engine interface, so an engine without it commits the batch as written — the
+  testkit's stand-in is one, and a test says so.
+- The two Node harnesses that mirror the host (`engine-soak.mjs`, `run-parity-store.mjs`) take the same step.
+
+**No header write of its own.** The first version wrote the log's header after appending, as `record` does. The
+header already names the base and the commit token rewrites it on the next line, so that write was a crash point that
+bought nothing, and it is gone.
+
+**Shown.**
+- *Fake engine, the host's side* (5 tests): the removals are in the package the server gets; they are in the durable
+  log before the server is asked, under the old base; a refused commit retried asks again and does not log them
+  twice; a clean batch appends nothing; an engine that cannot answer is not asked.
+- *Real engine, in the testkit* (the engine suite, 27 → 31): the careless app that was reported at seed 1 two entries
+  up now converges over six seeds. The scripted pair that pinned "a merge repairs it, a plain commit does not" now
+  pins that both commit clean, with the workspace holding what the server holds — and that the stand-in engine still
+  leaves `lib references absent i5`. A reload between the delete and the commit, and another after it, keep the
+  removal. A reference that was already dangling is left. A cut and paste inside one batch keeps its references.
+- *Live server, in Chromium* (`run-live-loop.mjs`, 19 → 23): the raw delete above; the same delete through the
+  client, from an up-to-date workspace, `COMMITTED` with the reference gone; the workspace equal to head with nothing
+  pending.
+
+The two tests that failed when the fix went in were exactly the two written to pin the defect. Nothing else moved.
+
+**A check of mine that expected the wrong thing.** The fourth live check first asserted that the client left the
+reference the *raw* delete had orphaned, since the commit-time step removes only what its own batch deletes. Head
+cited nothing afterwards. The step did as designed; the `update` that brought the raw delete in ran the merge, the
+merge removed what the incoming delete orphaned and left that removal pending, and the client's next commit carried
+it. So any client that updates repairs a head another writer left dangling — existing behaviour, which I had not
+known and the check now states. It also means an `update` with no local edits can leave something pending. That is
+not new and not changed here.
+
+**The testkit's example moved.** Its README showed the careless delete as the report an app would get. That app now
+passes, so the example and the test are an app that sets one end of a two-way reference: `[half-pair] i5.mentor:
+references 'i2', but 'i2.mentees' does not name 'i5' back`, shrunk to one edit. Nothing in the client repairs that —
+it is item 3 of step 4 in the merging note, and still open.
+
+**Falsified, five ways, each red**, reverted from `HEAD` with the client, the engine bundle or core rebuilt as each
+needed: the host not asking (3 client tests, 4 on the real engine, and **2 on the live server** — head cites the
+missing element again); the removals not appended to the log (2 client tests); the engine returning them without
+recording them (4); the engine removing every dangling reference and not only its own (1); an element created again
+in the batch treated as gone (1, an injection into `DanglingEdges` itself).
+
+**What this cannot say.**
+- The append to the durable log is held by the fake-engine tests only. With it removed the real-engine suite stays
+  green, and I believe the server ends up the same either way: a commit that scrubbed and failed scrubs again on the
+  next attempt, to the same operations. What the append buys is that the log and the pending edits do not disagree
+  across a reload. That is my reading of four cases, not a test.
+- The two harness mirrors' new line is unproven. The soak's generator writes well-formed deletes, so the engine finds
+  nothing there; removing the line would turn nothing red.
+- A crash between the removal and the commit leaves the removal pending with its delete. The power-loss sweeps do not
+  cover that point, because their commit scenarios delete nothing.
+- A project's dangling references from before this change stay until something deletes or edits around them, or a
+  merge meets them.
+- Cost on a large model: `scrubEdgesTo` on the plain model walks every element when a batch deletes something. Not
+  measured in the browser.
+- Nothing ran on Windows.
+
+**Counts.** The engine suite is 31 checks and the live loop 23, so the browser total is 334 + 78 = 412; the map's
+rows and the manifest row moved. 59 checks.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 138 ledger entries ago.
