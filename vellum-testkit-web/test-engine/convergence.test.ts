@@ -162,6 +162,32 @@ describe("a convergence run on the real engine", () => {
     expect(await careless(false, false)).toEqual(["lib references absent i5"]);
   });
 
+  it("removes only what its own batch orphaned: a reference that was already dangling is not this commit's", async () => {
+    // i0 cites `lost`, which this model never had. Deleting i5 carelessly removes the references to i5 and no others:
+    // the commit resolves what it caused, and does not go looking for what it did not.
+    const seed = shelves();
+    (seed.elements.find((e) => e.id === "i0") as unknown as Element).references = { tags: ["lost"] };
+    const ws = await openTestWorkspace({ engine: engine(), initial: seed });
+    const i5 = ((await ws.facade.project()) as { elements: Element[] }).elements.find((e) => e.id === "i5")!;
+    await ws.facade.edit([{ op: "createDelete", isDelete: true, elements: [{ maps: {}, featureMaps: {}, multiAttributes: {}, references: {}, ...i5 }] }]);
+    await ws.facade.commitWithRebase("delete i5");
+    expect(structuralProblems(ws.server.state(ws.projectId))).toEqual(["i0 references absent lost"]);
+  });
+
+  it("leaves the references to an element deleted and created again in one batch: it is there", async () => {
+    // Cut and paste inside one commit. The batch deletes i5, so i5 is on the list of what it deleted; it also
+    // creates it again, so nothing names a missing element and nothing may be removed.
+    const ws = await openTestWorkspace({ engine: engine(), initial: shelves() });
+    const i5 = ((await ws.facade.project()) as { elements: Element[] }).elements.find((e) => e.id === "i5")!;
+    const snapshot = { maps: {}, featureMaps: {}, multiAttributes: {}, references: {}, ...i5 };
+    await ws.facade.edit([{ op: "createDelete", isDelete: true, elements: [snapshot] }]);
+    await ws.facade.edit([{ op: "createDelete", isDelete: false, elements: [snapshot] }]);
+    await ws.facade.commitWithRebase("cut and paste i5");
+    const head = ws.server.state(ws.projectId) as unknown as { elements: Element[] };
+    expect(head.elements.find((e) => e.id === "lib")!.references!.items).toContain("i5");
+    expect(structuralProblems(head)).toEqual([]);
+  });
+
   it("keeps the removal through a reload between the delete and the commit, and after it", async () => {
     const ws = await openTestWorkspace({ engine: engine(), initial: shelves() });
     await ws.facade.edit([addRef("i0", "tags", "i5", 0)]);

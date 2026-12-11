@@ -690,7 +690,7 @@ describe("WorkspaceHost — async stores around the session", () => {
       expect(endpoint.committed!.body.operations).toEqual([{ op: "delete", element: "gone" }, scrub]);
     });
 
-    it("costs a clean batch nothing: no append and no header write when the engine finds none", async () => {
+    it("costs a clean batch nothing: no append when the engine finds none", async () => {
       const log = new MemoryPendingLogStore();
       const { host } = hostOver(new ScrubbingBundle([]), new FakeEndpoint(), log);
       await host.open({ elements: [] }, "v0");
