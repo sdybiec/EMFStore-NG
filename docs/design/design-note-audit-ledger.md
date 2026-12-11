@@ -46703,3 +46703,56 @@ browser total (326 + 78 = 404) and the manifest row moved with it each time. 59 
 - Nothing ran in a browser or on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 136 ledger entries ago.
+
+## 2026-12-11 — The merge fixtures become a page a person can read
+
+Asked: "Keep going". This is item 6 of the harvest list, the last. The sweep on `3d036b78` passed all 59 checks first
+and `main` moved there with the convergence run.
+
+**The gap.** The 32 merge-parity fixtures are the one place where "what happens when two people do this" is settled:
+a base model, one side's operations, the other's, a policy, and the outcome the Java merge produces and the browser's
+engine has to reproduce byte for byte. Somebody deciding how their app should write an edit wants exactly that table.
+It was 32 JSON files with wire-format values in them.
+
+**Built.** `docs/merge-cases.md`, and `MergeCasesPageIsTheFixturesTest` (tagged `docs`), which renders the page from
+the fixture files and compares it with what is on disk. Each case states what you did, what they did, the policy, the
+result, what the model was afterwards (the difference between the base and the merged model) and what was left to
+commit — all computed. Two things only are written by hand, in the test: which family a fixture is filed under, and
+the words for each of the eleven kinds of operation. A fixture with no family, a family with no fixture, an operation
+with no words and a value with no spelling each fail instead of falling back to JSON. Doubles, floats and instants,
+which travel as bit patterns and second:nanosecond pairs, are written as numbers and timestamps. Regenerate with
+`-Dvellum.mergeCases=write`. The page is linked from the docs index, the SDK reference and the testkit README, and
+served on the docs site under Concepts, linked from the page on conflicts.
+
+**What putting outcome beside description found.** One description had gone stale.
+`delete-vs-reference-prefer-local` said *"PreferLocal keeps the local intent"*. The outcome beside it: the element is
+gone, nothing is left to commit, one decision — the same as under `PreferIncoming`. That has been the outcome since
+the merge began dropping a kept local change that references an element absent after the merge (this ledger, the
+live-merge fix); the golden was regenerated then and the sentence was not. Nothing compared the two, because a
+description is prose inside a data file. It is corrected in `MergeParityFixturesTest` and the fixture regenerated;
+its expected output and digest are unchanged. A third test pins that section's rows, so the page keeps saying what
+happened and not what was meant to.
+
+I read all 32 descriptions against their outcomes for others. That one was the only contradiction I found; reading
+is not a check, and nothing now holds a description to its outcome except that they sit in adjacent lines.
+
+**Falsified, eight ways, each red**, reverted from `HEAD`: the page edited by hand; a fixture's decision count
+changed under the page; a fixture left with no family; an operation kind with no words; a deleted element not
+mentioned; the corpus read from a directory that is not there; a family whose prefix no longer matches; a family that
+claims nothing. The second did not apply on the first try — I wrote the needle with a space the fixture's JSON does
+not have — and the script said so instead of reporting a pass.
+
+**Not in the manifest, and why.** I added a row for the page's guard, replayed it red, and the manifest's budget
+guard refused it: capacity at the current cost is 375 rows and that made 376. The row is withdrawn rather than the
+ceiling raised, which is the rule this manifest states for itself, and the eight injections above are the record.
+The manifest being exactly full is worth knowing before the next guard wants a row.
+
+**What this cannot say.**
+- The page describes the 32 cases the corpus has. A collision the corpus lacks is not on it, and the page does not
+  say which those are. Opposite pairs, containment moves and deletes of referenced elements under a merge are the
+  three this session spent longest on, and only the last has a fixture.
+- The families are my filing, by name prefix. A new fixture is forced into one; whether it is the right one is a
+  reader's judgement.
+- It was read as Markdown and built by the docs site's strict build; nobody has looked at it rendered in a browser.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 137 ledger entries ago.
