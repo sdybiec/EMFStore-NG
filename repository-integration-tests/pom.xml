@@ -100,6 +100,14 @@
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-emf</artifactId>
     </dependency>
+    <!-- The generated Extended Library: derived features with real generated implementations (Writer.setName splits
+         a name; Library.writers and Library.books are views), which dynamic EMF does not have. Test scope only. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>vellum-sdk-emf-sample-model</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-cli</artifactId>
