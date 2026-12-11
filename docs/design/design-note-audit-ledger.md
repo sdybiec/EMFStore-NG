@@ -47001,3 +47001,36 @@ the packages declare. Nothing else moved.
 **What this cannot say.** The scan itself has not run on this commit; the next `supply-chain` run will.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 145 ledger entries ago.
+
+## 2026-12-11 — The workbench UI tests failed in the order GitHub ran them
+
+Asked: "look into the workbench input failures on GitHub's runner". `tycho-resolve` failed `ConnectDialogTest`,
+`NativeClicksInTheModelExplorerBindTheHistoryBrowserTest` and `ANativeEnterOpensTheModelEditorTest`; locally they
+passed. The cause was not the runner's display, as first said on the pull request, but test order: Tycho runs the
+classes in filesystem order, which differs between machines. A suite listing the 73 classes in the runner's order,
+taken from its log, failed the same three here, with the same messages. Each had its own cause.
+
+- **`ConnectDialogTest`** failed after any other class. Under xvfb there is no window manager, so when a dialog or
+  shell closes nothing makes the workbench window active again, and SWTBot's menu lookup needs an active shell.
+  `WorkbenchBotTest.openBot()` now makes it active before each class, as `ServerCommitScenarioTest` already did in
+  its own teardown.
+- **`NativeClicks…`** clicked a GTK overlay scrollbar. Earlier classes left enough wide rows for a horizontal bar;
+  it is drawn 6 px tall until the pointer comes near it, then 15 px, and `getClientArea()` counts it as visible.
+  The second row sat at y 376 of a 387 px tree, so its click landed on the bar and the first row stayed selected.
+  The row is now scrolled to the top, and the click kept clear of a 16 px strip at the bottom and right edges.
+- **`ANativeEnter…`** failed whenever `ADraggedReorderSurvivesCommitAndCheckoutTest` ran first; a bisection of the
+  runner's order found that class alone sufficient. On GTK, `Display.post` does not send a key to the X server: it
+  queues a `GdkEvent` for the first top-level window GDK marks as focused. After a real drag, one of GTK's hidden
+  1×1 drag windows still carries that mark, and Enter went to it. Measured: after the drag no posted key reached any
+  SWT filter, while the X server's focus was the workbench, no client held a grab or a passive grab on Return, and
+  a key sent through XTest by another process arrived. `NativeInput.key` now goes through XTest via
+  `java.awt.Robot` on GTK, as `NativeInput.drag`'s button already did; other platforms keep `post`.
+
+The order suite (184 tests) passes with all three changes. It and the pom's temporary `runOrder` were removed
+before this commit.
+
+**What this cannot say.** One local run of a three-class suite ended with the test JVM killed by SIGABRT in
+`Tree.cellDataProc`, inside SWT's native cell rendering; three reruns passed. Nothing here touches that path, but
+it is recorded in case it recurs. The runner's own result is not known until `tycho-resolve` runs again.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 146 ledger entries ago.
