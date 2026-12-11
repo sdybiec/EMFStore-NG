@@ -206,6 +206,11 @@ public final class EmfWorkspace {
      * the commits since its version, instead of the whole project from the server. When the copy cannot be used
      * — another project's, unreadable, or at a version this server cannot continue from — the project is checked
      * out whole and {@link Resumed#fullCheckoutBecause} says why; the handle is at head either way.
+     *
+     * <p>A copy {@linkplain EmfWorkspaceProject#keepWithPending kept with uncommitted operations} resumes with them
+     * pending, at the copy's version rather than head: catching up would merge the server's changes into the user's
+     * uncommitted work before anyone had seen it, so that is left to {@link EmfWorkspaceProject#update()} or
+     * {@link EmfWorkspaceProject#push(String)}, as for any handle with pending work.
      */
     public Resumed resume(String projectId, EPackage metamodel, KeptCopy kept) {
         return resume(projectId, metamodel, kept, projectId + ".xmi");
