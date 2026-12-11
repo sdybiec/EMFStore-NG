@@ -46391,3 +46391,41 @@ the checkpoint in both, and the journal's replay at these lengths does not show.
 reopen, and the fold's cost.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 130 ledger entries ago.
+
+## 2026-12-11 — The journal's reopen and fold, measured; the JSON reader copies runs whole
+
+The previous entry left two costs unmeasured: reopening after a long journal, and the fold. Real engine, Node,
+in-memory stores, one retitle per sync; `entriesAfter` confirms whether the reopen folded.
+
+| books | syncs | entries before → after reopen | first reopen | second reopen |
+| ---: | ---: | --- | --- | --- |
+| 10,000 | 0 | 0 → 0 | 606 ms | 591 ms |
+| 10,000 | 256 | 256 → 256 | 616 ms | 605 ms |
+| 10,000 | 257 | 257 → 0 | 1,218 ms | 611 ms |
+| 100,000 | 0 | 0 → 0 | 6.60 s | 7.44 s |
+| 100,000 | 256 | 256 → 256 | 6.06 s | 6.92 s |
+| 100,000 | 257 | 257 → 0 | 13.30 s | 6.72 s |
+
+**Replaying 256 entries costs nothing these runs can see; a fold costs one more reopen's worth, once.** That is a whole
+encoding and write of the base, which is what the fold is. One sample per cell, so the sub-second differences in the
+first two rows are noise by this file's rule; the fold's doubling is not.
+
+**What a reopen costs is opening the checkpoint.** A profile at 30,000 books put about three quarters of
+`openSession` in the transpiled `Json.parse` and a quarter in `WireCodec.decodeProject`. The reader appended one
+character at a time, the pattern the writer lost on 2026-12-10, and now copies unescaped runs whole (`be913952`).
+`JsonParseStringTest` holds it to the old reader, kept verbatim, over every character below 0x80 written and read
+back, the escapes the writer never emits, 2,000 random strings, and both errors with their positions. Three
+injections — the run not restarted after an escape, the text before an escape dropped, the closing quote kept —
+each turned it red.
+
+| `openSession`, real engine, alternating, median of 5 after 2 warm-ups | before (`b1ba03b5`) | after |
+| --- | --- | --- |
+| 10,000 books, 1.6 MB | 612 / 598 / 638 ms | 468 / 477 / 481 ms |
+| 100,000 books, 16.1 MB | 6.94 s (6.70–7.28) | 5.53 s (5.31–5.93) |
+
+What remains is the transpiled runtime's own overhead (identity checks and class-initialisation assertions lead
+every profile) and the decode. Neither is touched here: the first is what an optimized engine build would remove, and
+that build does not currently produce a usable engine (2026-12-10); the second would need the browser's native
+`JSON.parse` bridged into the engine. Both are decisions, not fixes.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 131 ledger entries ago.
