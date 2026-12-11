@@ -46835,3 +46835,44 @@ in the batch treated as gone (1, an injection into `DanglingEdges` itself).
 rows and the manifest row moved. 59 checks.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 138 ledger entries ago.
+
+## 2026-12-11 — ADR 0022: Sapwood as the browser's live model
+
+Asked: what the options and considerations are for integrating Sapwood into Vellum, then to write it up as an ADR.
+
+**What was read.** Sapwood's repository at `2c53580`: its README, specification, phase-2 status and decisions 0001
+and 0008. It was cloned and read. It was not built and none of its tests were run, and the ADR says so in the section
+that describes it and again in the section on what the record does not establish.
+
+**Why it is an ADR and not a design note.** ADR 0021 drew the conformance schema's boundary at "facts that are read,
+never behaviour that is run", and its stop condition said that when the browser needs EMF's runtime the answer is
+Ecore itself in the browser, decided in its own record, with neither route to that assessed. The browser gaps this
+ledger has recorded since — half pairs, unmarked unique adds, containment loops, writes to derived features, deletes
+that leave references — are each something EMF does by running. So the condition had fired before anyone named a way
+to meet it.
+
+**What it proposes.** Sapwood as an optional live model for browser apps; an adapter in this repository that records
+its notifications as Vellum operations and writes merges back, the counterpart of `repository-clientkit-emf`; Vellum's
+sync, merge, engine and pending log unchanged; nothing before 1.0.0. Five phases, the first a record-only spike whose
+gate is the three gated failing tests in `PlainModelClientsNeedTheSchemaTest` passing with no hand-written operation.
+If the spike fails the record is to be withdrawn, not patched.
+
+**The consideration that is not Vellum's to settle.** Sapwood's specification plans its own sync — server-side
+rejection on a touched object and feature, client-side re-execution of commands — and lists Vellum as a storage
+engine reconciled through the server. That is a different conflict model from Vellum's. Its change and sync packages
+are not written, so the ADR asks for the question to be settled now and lists it, with three others, as requests to
+Sapwood's maintainers.
+
+**Four sentences corrected before commit**, each a claim that went past what was read: that ecore.js was "the most
+established" of the existing implementations (Sapwood's decision says what a review of it found, and no more); that
+the desktop adapter "is two classes"; that project encoding was "nearly all" of an update's cost (it was measured at
+about 80%); and that the server refuses writes to derived features, without "on a project with a metamodel".
+
+**Also changed.** ADR 0021's stop condition and the merging note's step 4 each gained a dated pointer to the new
+record. The ADR index lists it as Proposed.
+
+**What this cannot say.** Whether Sapwood behaves as documented; what the second copy of the model costs; whether
+the adapter is small; whether EMF's own core transpiled would do better. All four are in the ADR's last section.
+Nothing was built or run for this entry beyond the docs guards.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 139 ledger entries ago.

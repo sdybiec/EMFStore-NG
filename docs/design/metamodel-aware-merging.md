@@ -648,6 +648,14 @@ feature of the generated Extended Library is accepted and leaves a workbench rep
 is a consumer and a failing test for a schema fact about which features can be written, and the decision of what to
 do with it — refuse such writes at the server, or translate them — is still open.
 
+### Step 4 has an alternative on record (2026-12-11)
+
+[ADR 0022](../adr/0022-sapwood-as-the-browsers-live-model.md) proposes that a browser app which wants EMF's semantics
+edit a live Ecore model (Sapwood) and have its notifications recorded, as the desktop does, instead of the recorder
+and the merge reading the schema. For such an app the three items above are the model's to keep. Step 4 as drafted
+would then be for plain-model apps only, and whether it is still built for them is left open there. Nothing is
+built; its first phase is a spike against the three failing tests recorded above.
+
 ### Writes to derived features: refused (2026-12-11)
 
 The fourth gap above is closed by a decision: the server refuses a commit that writes a feature its element's class
