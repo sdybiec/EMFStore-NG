@@ -17,6 +17,7 @@ import com.humanfactor.emf.repository.client.progress.Cancellation;
 import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.humanfactor.emf.repository.progress.WorkCounter;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
+import com.humanfactor.emf.repository.client.health.TransportFailures;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.clientkit.emf.EmfMetamodelBinding;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
@@ -98,6 +99,13 @@ public final class EmfWorkspaceProject implements AutoCloseable {
      * {@link #keepWithPending} made while the server cannot be reached still records the copy's history.
      */
     private String rootDigest;
+    /**
+     * The history a copy {@linkplain #resume resumed} while the server could not be reached says it was kept from,
+     * until the server has confirmed it; null once confirmed, and for every other handle. While it is set, every
+     * sync verb asks the server first ({@link #confirmKeptHistory}), because the copy's version alone does not
+     * say it is this server's version (see {@link #historyDiffers}).
+     */
+    private String unconfirmedLineage;
 
     private EmfWorkspaceProject(String projectId, XMIResource resource, EPackage metamodel, EmfModelMapper mapper,
                                 RecorderManagedController managed, ProjectSpace space, String clientId, Clock clock,
@@ -500,6 +508,24 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         return lineageOn(server, projectId, version, chain);
     }
 
+    /**
+     * {@link #lineageOn} with no chain known, except that a server that could not be reached throws, so that a
+     * caller can tell "this server cannot say" from "no server answered".
+     */
+    private static String lineageOrUnreachable(com.humanfactor.emf.repository.api.RepositoryEndpoint server,
+                                               String projectId, VersionId version) {
+        try {
+            String root = server.storedDigest(projectId, ROOT);
+            String chain = server.historyChain(projectId, version);
+            return root == null || chain == null ? null : root + "|" + chain;
+        } catch (RuntimeException failed) {
+            if (TransportFailures.isUnreachable(failed)) {
+                throw failed;
+            }
+            return null;
+        }
+    }
+
     /** {@link #lineageAt}, asked of {@code server}, using {@code knownChain} for the chain when there is one. */
     private static String lineageOn(com.humanfactor.emf.repository.api.RepositoryEndpoint server,
                                     String projectId, VersionId version, String knownChain) {
@@ -544,11 +570,21 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         Objects.requireNonNull(kept, "kept");
         ProgressSink sink = ProgressSink.guarded(progress);
         String because;
+        boolean offline = false;
         if (!kept.projectId().equals(projectId)) {
             because = "the copy was kept for " + kept.projectId() + ", not " + projectId;
         } else {
             // Asked before the copy is read: one call, against a read that is most of a resume.
-            because = historyDiffers(conn, projectId, kept);
+            try {
+                because = historyDiffers(conn, projectId, kept);
+            } catch (RuntimeException unreachable) {
+                if (!TransportFailures.isUnreachable(unreachable) || kept.lineage() == null) {
+                    throw unreachable;
+                }
+                // Offline: open from the copy, and ask at the first sync instead (confirmKeptHistory).
+                offline = true;
+                because = null;
+            }
         }
         if (because == null) {
             EmfWorkspaceProject handle = null;
@@ -569,6 +605,9 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                 handle.space.recordHistoryChain(kept.version(),
                         kept.lineage().substring(kept.lineage().indexOf('|') + 1));
                 handle.rootDigest = kept.lineage().substring(0, kept.lineage().indexOf('|'));
+                if (offline) {
+                    handle.unconfirmedLineage = kept.lineage();
+                }
                 Path batch = pendingBeside(kept.file().toAbsolutePath(), digestOf(kept.file()));
                 if (Files.isDirectory(batch)) {
                     handle.restorePending(batch, kept);
@@ -577,7 +616,10 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                     // version the batch is expressed against, and update() or push() brings in the rest.
                     return new Resumed(handle, Optional.empty());
                 }
-                handle.update();
+                if (!offline) {
+                    // Offline, the handle stays at the copy's version until the server answers.
+                    handle.update();
+                }
                 return new Resumed(handle, Optional.empty());
             } catch (IOException | RuntimeException unusable) {
                 if (handle != null) {
@@ -627,7 +669,7 @@ public final class EmfWorkspaceProject implements AutoCloseable {
             return "the copy carries no record of its history, so it cannot be told from another history's "
                     + version;
         }
-        String theirs = lineageOn(conn.endpoint(), projectId, kept.version(), null);
+        String theirs = lineageOrUnreachable(conn.endpoint(), projectId, kept.version());
         if (theirs == null) {
             return "the server could not say which history its " + version + " belongs to";
         }
@@ -835,9 +877,45 @@ public final class EmfWorkspaceProject implements AutoCloseable {
      * handle has no record for: one call to the server after a verb that has just made several.
      */
     private <T> T remembering(java.util.function.Supplier<T> verb) {
+        confirmKeptHistory();
         T result = verb.get();
         rememberHistory();
         return result;
+    }
+
+    /**
+     * Whether this handle was {@linkplain EmfWorkspace#resume resumed} from a kept copy while the server could not
+     * be reached, and the server has not yet confirmed that the copy's history is its own.
+     *
+     * <p>Such a handle is at the copy's version, with any uncommitted edits the copy was kept with, and can be
+     * edited and {@linkplain #keepWithPending kept} as any other. Its first sync verb ({@link #commit},
+     * {@link #push}, {@link #update}, {@link #resolve}, {@link #sync}) asks the server first, and throws
+     * {@link KeptHistoryDiffersException}, sending nothing, if the server's history at that version is not the
+     * copy's or the server cannot say. Calls made on {@link #sync()}'s controller directly are not checked.
+     */
+    public boolean historyUnconfirmed() {
+        return unconfirmedLineage != null;
+    }
+
+    /**
+     * Confirms the history of a copy resumed offline before anything is sent or applied: the check
+     * {@link #resume} could not make. A server that still cannot be reached throws, as the verb itself would.
+     */
+    private void confirmKeptHistory() {
+        if (unconfirmedLineage == null) {
+            return;
+        }
+        VersionId version = baseVersion();
+        String theirs = lineageOrUnreachable(server, projectId, version);
+        if (theirs == null) {
+            throw new KeptHistoryDiffersException(projectId,
+                    "the server could not say which history its " + version.value() + " belongs to");
+        }
+        if (!theirs.equals(unconfirmedLineage)) {
+            throw new KeptHistoryDiffersException(projectId,
+                    "the server's history at " + version.value() + " is not the one the copy was kept from");
+        }
+        unconfirmedLineage = null;
     }
 
     private void rememberHistory() {

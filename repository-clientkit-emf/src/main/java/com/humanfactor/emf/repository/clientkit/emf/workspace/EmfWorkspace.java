@@ -211,6 +211,13 @@ public final class EmfWorkspace {
      * pending, at the copy's version rather than head: catching up would merge the server's changes into the user's
      * uncommitted work before anyone had seen it, so that is left to {@link EmfWorkspaceProject#update()} or
      * {@link EmfWorkspaceProject#push(String)}, as for any handle with pending work.
+     *
+     * <p>When the server cannot be reached, a copy that records its history opens from the file alone, at its own
+     * version, with any operations kept with it pending: what an offline client's Open is. The check that the
+     * server's history at that version is the copy's is then made by the handle's first sync verb, before anything
+     * is sent, and {@link EmfWorkspaceProject#historyUnconfirmed()} says it is still to be made. A copy that records
+     * no history cannot be told from another history's, so it still needs the server, and the checkout's failure
+     * is thrown.
      */
     public Resumed resume(String projectId, EPackage metamodel, KeptCopy kept) {
         return resume(projectId, metamodel, kept, projectId + ".xmi");
