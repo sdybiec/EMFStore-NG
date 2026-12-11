@@ -111,6 +111,20 @@ describe("a convergence run", () => {
     expect(run.problems[0]).toMatch(/user-\d's merge stopped on a conflict \(ABORTED\) — the run cannot answer one/);
   });
 
+  it("gives an edit step the same random numbers whatever steps are dropped around it", async () => {
+    // What makes a shrunk plan mean anything: the surviving steps ask the edit function the same question.
+    const draws = new Map<string, number[]>();
+    const recording = (label: string) => (context: ConvergenceEditContext) => {
+      draws.set(label, [...(draws.get(label) ?? []), context.random(), context.random()]);
+      return [];
+    };
+    const plan = planConvergence({ seed: 5, initial: SEED_PROJECT(), edit: soundApp }).filter((step) => step.kind === "edit");
+    await runConvergence({ seed: 5, initial: SEED_PROJECT(), edit: recording("all"), steps: plan });
+    await runConvergence({ seed: 5, initial: SEED_PROJECT(), edit: recording("last"), steps: plan.slice(-1) });
+    expect(draws.get("last")).toEqual(draws.get("all")!.slice(-2));
+    expect(new Set(draws.get("all")).size).toBe(draws.get("all")!.length); // and no two steps share a stream
+  });
+
   it("stops at an edit function that throws, naming the step and the user", async () => {
     const boom = () => {
       throw new Error("no element selected");

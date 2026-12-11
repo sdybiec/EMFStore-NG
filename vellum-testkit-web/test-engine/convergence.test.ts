@@ -99,6 +99,26 @@ describe("a convergence run on the real engine", () => {
     expect(rerun.problems[0]).toMatch(/^version v2, committed by user-\d, is not well-formed: lib references absent i\d/);
   }, 120_000);
 
+  it("reports a sync the server refuses, with the server's reason: an app that writes a derived feature", async () => {
+    // `count` is declared on Library and not stored. A governed server refuses a write to it whatever its policy.
+    const run = await runConvergence({
+      seed: 1,
+      initial: shelves(),
+      engine: engine(),
+      schema: LIBRARY_SCHEMA,
+      edit: () => [setAttr("lib", "count", "8")],
+    });
+    expect(run.problems).toHaveLength(1);
+    expect(run.problems[0]).toMatch(/^step \d+ of \d+: user-\d's sync was refused: .*count/);
+    expect(run.versions).toBe(0);
+  });
+
+  it("reports an edit the engine will not record, with the operations the app produced", async () => {
+    const run = await runConvergence({ seed: 1, initial: shelves(), engine: engine(), edit: () => [{ op: "retitle", item: "i0" }] });
+    expect(run.problems).toHaveLength(1);
+    expect(run.problems[0]).toMatch(/^step 1 of \d+: user-\d's edit was not accepted: .* — the operations were \[\{"op":"retitle","item":"i0"\}\]$/);
+  });
+
   it("needs many runs to find it, because a merge repairs that delete and a plain commit does not", async () => {
     // The same careless delete, committed two ways. This is why a scripted test of "delete an item" passes or fails
     // by accident of what else was going on, and why the run above did not report the first delete it made.
