@@ -7,7 +7,7 @@ import {
   cutsNothing,
   deleteProjectDeletesTheProject,
   naiveLog,
-  replaceFailsOnItsOwn,
+  replaceFailsOnItsOwnLater,
   replaceInSteps,
   snapshotsOneWriteBehind,
 } from "./power-cut-broken-stores.js";
@@ -114,10 +114,10 @@ describe("the power-cut contract refuses stores that deserve it", () => {
   });
 
   it("a store's own failure with the power on is passed through, not read as a power cut", async () => {
-    const seen = await verdicts(replaceFailsOnItsOwn);
-    // Swallowing it would turn "your replace threw" into a sweep over a workspace that never ran the operation.
-    expect(seen[UPDATE]).toMatch(/QuotaExceededError: the log is full/);
-    expect(seen[UPDATE]).not.toMatch(/power cut at write/);
+    // The uncut run works and every later one fails, so the failure arrives with a cut armed and not yet reached.
+    // Swallowed there, "your replace threw" would become a workspace that reopens as the state before: a pass.
+    const check = POWER_CUT_CONTRACT.find((c) => c.name === REVERT)!;
+    await expect(check.run({ machine: replaceFailsOnItsOwnLater() })).rejects.toThrow(/QuotaExceededError: the log is full/);
   });
 
   it("every check has refused at least one of those stores", () => {
