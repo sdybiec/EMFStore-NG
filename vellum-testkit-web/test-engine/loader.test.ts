@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadEngineBundle, selectEngineBundles } from "../node/engine.mjs";
+// @ts-expect-error - plain .mjs loader shared by the parity harnesses; its declaration file types only the fixtures.
 import { selectBundles } from "../../vellum-engine-mergecore/parity/load-bundle.mjs";
 import { BUNDLE_DIR, engine } from "./support.js";
 

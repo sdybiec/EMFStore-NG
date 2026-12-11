@@ -1,6 +1,7 @@
 import { loadEngineBundle } from "../node/engine.mjs";
 // This repository's own rule for anything that runs the transpiled engine: refuse a bundle older than its sources.
 // BUNDLE_DIR is what an app's `engine-bundle-dir.mjs` names; taken from there so this file states no version.
+// @ts-expect-error - plain .mjs guard shared by every harness; no types are published for it, on purpose.
 import { BUNDLE_DIR, requireFreshEngineBundle } from "../../vellum-engine-mergecore/parity/freshness.mjs";
 import type { EngineBundle, TestProject } from "../src/index.js";
 
