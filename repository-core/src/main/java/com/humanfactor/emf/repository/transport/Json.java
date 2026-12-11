@@ -362,38 +362,54 @@ public final class Json {
             }
         }
 
+        /**
+         * Reads a JSON string. Runs with no escape are taken as one {@code substring}, and a string with none — almost
+         * every string in a model — needs no builder at all. Appending one character at a time was most of the
+         * browser engine's parse, because the transpiled {@code StringBuilder.append(char)} converts each character to
+         * a string (design ledger, 2026-12-11). {@code JsonParseStringTest} holds the result, and the errors, to what
+         * the per-character reader returned.
+         */
         String readString() {
             skipWs();
             expect('"');
-            StringBuilder sb = new StringBuilder();
+            int run = pos;
+            StringBuilder sb = null;
             while (true) {
                 if (atEnd()) {
                     throw err("unterminated string");
                 }
-                char c = s.charAt(pos++);
+                char c = s.charAt(pos);
                 if (c == '"') {
-                    return sb.toString();
+                    String tail = s.substring(run, pos);
+                    pos++;
+                    return sb == null ? tail : sb.append(tail).toString();
                 }
-                if (c == '\\') {
-                    char e = s.charAt(pos++);
-                    switch (e) {
-                        case '"' -> sb.append('"');
-                        case '\\' -> sb.append('\\');
-                        case '/' -> sb.append('/');
-                        case 'n' -> sb.append('\n');
-                        case 'r' -> sb.append('\r');
-                        case 't' -> sb.append('\t');
-                        case 'b' -> sb.append('\b');
-                        case 'f' -> sb.append('\f');
-                        case 'u' -> {
-                            sb.append((char) Integer.parseInt(s.substring(pos, pos + 4), 16));
-                            pos += 4;
-                        }
-                        default -> throw err("bad escape \\" + e);
+                if (c != '\\') {
+                    pos++;
+                    continue;
+                }
+                if (sb == null) {
+                    sb = new StringBuilder();
+                }
+                sb.append(s.substring(run, pos));
+                pos++;
+                char e = s.charAt(pos++);
+                switch (e) {
+                    case '"' -> sb.append('"');
+                    case '\\' -> sb.append('\\');
+                    case '/' -> sb.append('/');
+                    case 'n' -> sb.append('\n');
+                    case 'r' -> sb.append('\r');
+                    case 't' -> sb.append('\t');
+                    case 'b' -> sb.append('\b');
+                    case 'f' -> sb.append('\f');
+                    case 'u' -> {
+                        sb.append((char) Integer.parseInt(s.substring(pos, pos + 4), 16));
+                        pos += 4;
                     }
-                } else {
-                    sb.append(c);
+                    default -> throw err("bad escape \\" + e);
                 }
+                run = pos;
             }
         }
 
