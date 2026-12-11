@@ -99,11 +99,6 @@ jobs:
           npm --prefix vellum-client-web ci
           npm --prefix vellum-client-web run build
 
-      # The one vellum-client-web suite that needs the built server dist; web-ci, which builds no Java, excludes
-      # it. It has to come after "Build the server dist" above (freshness.test.ts checks the order).
-      - name: '@vellum/client — the server dist freshness floor'
-        run: npm --prefix vellum-client-web run test:server-dist
-
       # The testkit holds the contract lists themselves. Each contract runner rebuilds it (`tsc`) before running,
       # deliberately — a stale testkit dist carrying a shorter list is one of the ways these tiers can report a
       # smaller green — so this step only has to supply its node_modules.
@@ -114,6 +109,12 @@ jobs:
         run: |
           npm --prefix vellum-client-web/e2e ci
           npm --prefix vellum-client-web/e2e exec -- playwright install --with-deps chromium
+
+      # The two vellum-client-web suites that need the built server dist, the engine bundle and a JDK; web-ci, which
+      # has none of them, excludes them. They come after both builds and the e2e install above (freshness.test.ts
+      # checks the order).
+      - name: '@vellum/client — the suites that need built artifacts'
+        run: npm --prefix vellum-client-web run test:artifacts
 
       # The adapter exercises check for these trees and exit 2 (a CI failure) if any is absent, so the install and
       # the check are a pair that has to be kept together — the rcp-resolve defect in this repository's ledger was

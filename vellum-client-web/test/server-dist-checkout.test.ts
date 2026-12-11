@@ -5,8 +5,8 @@ import { serverDistSourceDirs } from "../../vellum-engine-mergecore/parity/fresh
 
 /**
  * **Moved here from `freshness.test.ts` because it reads the built server dist**, which only a job that builds the
- * dist can supply. `web-ci` is a Node-only gate and builds no Java, so it runs `test:no-dist`, which excludes this
- * file by name; `browser-e2e` runs it as `test:server-dist` straight after its "Build the server dist" step.
+ * dist can supply. `web-ci` is a Node-only gate and builds no Java, so it runs `test:no-artifacts`, which excludes
+ * this file by name; `browser-e2e` runs it in `test:artifacts`, after building the dist.
  * `freshness.test.ts` checks that both halves of that arrangement are still in the workflows.
  *
  * Do not make this file skip when the dist is absent: an empty result is the case it exists to catch.

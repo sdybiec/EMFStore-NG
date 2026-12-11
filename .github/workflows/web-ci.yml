@@ -70,8 +70,8 @@ jobs:
       # The e2e package is installed because several suites import `e2e/harness.mjs`, which loads `playwright`
       # from e2e/node_modules. That installs the package only; no browser is downloaded.
       #
-      # `test:no-dist` is the whole suite except test/server-dist-checkout.test.ts, which reads the built server
-      # dist this Node-only job does not build. browser-e2e runs that file after building the dist, and
+      # `test:no-artifacts` is the whole suite except the two files that need the built server dist, the engine
+      # bundle and a JDK, none of which this Node-only job has. browser-e2e runs them after building both, and
       # freshness.test.ts checks that both halves stay in place.
       - name: '@vellum/client — install, build, typecheck, test'
         run: |
@@ -79,7 +79,7 @@ jobs:
           npm --prefix vellum-client-web/e2e ci
           npm --prefix vellum-client-web run build
           npm --prefix vellum-client-web run typecheck
-          npm --prefix vellum-client-web run test:no-dist
+          npm --prefix vellum-client-web run test:no-artifacts
 
       # The testkit links @vellum/client's dist, so it installs after it. Its own suite is the conformance contract
       # plus the drift self-test that shows the contract can fail.

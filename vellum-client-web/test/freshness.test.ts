@@ -455,31 +455,39 @@ describe("engineBundleStaleness, over a built bundle", () => {
 });
 
 /**
- * **The server dist's population floor runs in `browser-e2e`, and this checks that it still does.**
- * `serverDistSourceDirs, against this checkout` reads the built server dist, so it lives in
- * `server-dist-checkout.test.ts`: `web-ci` builds no Java and runs `test:no-dist`, which excludes that file, and
- * `browser-e2e` runs `test:server-dist` after building the dist. Either half could go without the other noticing —
- * an exclusion nobody else runs, or a run before the build — and the floor would stop running anywhere while every
- * job stayed green. This file runs in `web-ci`, so it is the side that can see both.
+ * **Two suites need built artifacts, so they run in `browser-e2e`, and this checks that they still do.**
+ * `server-dist-checkout.test.ts` reads the built server dist; `require-prereqs.test.ts` fakes a missing artifact but
+ * needs the real server dist, engine bundle and `java` for its "ready" cases. `web-ci` builds no Java and runs
+ * `test:no-artifacts`, which excludes exactly those two; `browser-e2e` runs `test:artifacts` after building both
+ * artifacts and installing the e2e package. Either half could go without the other noticing — an exclusion nobody
+ * else runs, or a run before the builds — and the suites would stop running anywhere while every job stayed green.
+ * This file runs in `web-ci`, so it is the side that can see both.
  */
-describe("the server dist's floor, split between two workflows", () => {
+describe("the suites that need built artifacts, split between two workflows", () => {
   const workflow = (name: string): string => readFileSync(join(REPO_ROOT, ".github", "workflows", name), "utf8");
   const scripts = JSON.parse(readFileSync(join(REPO_ROOT, "vellum-client-web", "package.json"), "utf8")).scripts;
-  const moved = "test/server-dist-checkout.test.ts";
+  const moved = ["test/server-dist-checkout.test.ts", "test/require-prereqs.test.ts"];
 
-  it("is excluded by name from what web-ci runs, and only that file is", () => {
-    expect(existsSync(join(REPO_ROOT, "vellum-client-web", moved)), `${moved} is gone`).toBe(true);
-    expect(scripts["test:no-dist"]).toBe(`vitest run --exclude ${moved}`);
-    expect(workflow("web-ci.yml")).toContain("npm --prefix vellum-client-web run test:no-dist");
+  it("excludes exactly those suites from what web-ci runs", () => {
+    for (const file of moved) expect(existsSync(join(REPO_ROOT, "vellum-client-web", file)), `${file} is gone`).toBe(true);
+    expect(scripts["test:no-artifacts"]).toBe(`vitest run ${moved.map((f) => `--exclude ${f}`).join(" ")}`);
+    expect(workflow("web-ci.yml")).toContain("npm --prefix vellum-client-web run test:no-artifacts");
     expect(workflow("web-ci.yml")).not.toMatch(/npm --prefix vellum-client-web (run )?test\s*$/m);
   });
 
-  it("runs in browser-e2e, after that workflow builds the dist", () => {
-    expect(scripts["test:server-dist"]).toBe(`vitest run ${moved}`);
+  it("runs them in browser-e2e, after the builds and the e2e install they need", () => {
+    expect(scripts["test:artifacts"]).toBe(`vitest run ${moved.join(" ")}`);
     const e2e = workflow("browser-e2e.yml");
-    const built = e2e.indexOf("mvn -B -ntp -DskipTests -pl repository-dist -am package");
-    const runs = e2e.indexOf("npm --prefix vellum-client-web run test:server-dist");
-    expect(built, "browser-e2e no longer builds the server dist").toBeGreaterThanOrEqual(0);
-    expect(runs, "browser-e2e no longer runs the server dist's floor").toBeGreaterThan(built);
+    const runs = e2e.indexOf("npm --prefix vellum-client-web run test:artifacts");
+    expect(runs, "browser-e2e no longer runs them").toBeGreaterThanOrEqual(0);
+    for (const prerequisite of [
+      "mvn -B -ntp -DskipTests -pl repository-dist -am package",
+      "mvn -B -ntp -Pweb-engine-mergecore -pl vellum-engine-mergecore package",
+      "npm --prefix vellum-client-web/e2e ci",
+    ]) {
+      const at = e2e.indexOf(prerequisite);
+      expect(at, `browser-e2e no longer runs ${prerequisite}`).toBeGreaterThanOrEqual(0);
+      expect(runs, `browser-e2e runs them before ${prerequisite}`).toBeGreaterThan(at);
+    }
   });
 });

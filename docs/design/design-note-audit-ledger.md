@@ -46940,3 +46940,21 @@ running the floor before building the dist.
 were installed, but nothing here ran in GitHub's runners until this is pushed.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 141 ledger entries ago.
+
+## 2026-12-11 — The split widens to the suites that need built artifacts
+
+The previous entry moved one suite out of `web-ci`. Its first run there showed a second: `require-prereqs.test.ts`
+fakes a *missing* artifact by mocking `existsSync`, but its "ready" cases fall through to the real server dist, the
+real engine bundle and `java` on PATH. A container that has them passes; `web-ci` has none, so six of its cases met
+`SKIP: missing …` (exit 2). Locally nothing showed it, because this container has all three.
+
+**Changed.** The split is now by what a suite needs rather than by one file. `test:no-dist` and `test:server-dist`
+become `test:no-artifacts` and `test:artifacts`, over both files. `browser-e2e` runs `test:artifacts` after both
+Maven builds and the e2e install, and the guard in `freshness.test.ts` checks all three come first. `ci-tiers.mjs`
+and `ci-tiers.test.ts` follow the rename.
+
+**Checked the other way this time.** With `repository-dist/target` and `vellum-engine-mergecore/target` moved aside
+and no JDK on PATH, `test:no-artifacts` passed 592 of 592: no other suite in it reads a build. The guard went red
+with `test:artifacts` moved before the e2e install, reverted from `HEAD`.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 142 ledger entries ago.

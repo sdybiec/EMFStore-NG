@@ -23,8 +23,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.check.json",
     "test": "vitest run",
-    "test:no-dist": "vitest run --exclude test/server-dist-checkout.test.ts",
-    "test:server-dist": "vitest run test/server-dist-checkout.test.ts",
+    "test:no-artifacts": "vitest run --exclude test/server-dist-checkout.test.ts --exclude test/require-prereqs.test.ts",
+    "test:artifacts": "vitest run test/server-dist-checkout.test.ts test/require-prereqs.test.ts",
     "test:watch": "vitest",
     "tiers": "node run-ci-tiers.mjs",
     "tiers:list": "node run-ci-tiers.mjs --list"
