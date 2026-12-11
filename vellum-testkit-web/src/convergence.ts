@@ -203,9 +203,17 @@ export async function runConvergence(options: ConvergenceOptions): Promise<Conve
       pending: await ws.facade.pending(),
     });
 
-  /** Commits what the user has, merging first if the server moved; a refusal or an unanswered conflict is a problem. */
+  /**
+   * Brings the user up to date and pushes what they have: a commit that merges first if the server moved, or, with
+   * nothing to commit, an update — otherwise a user who only reads would never see anyone else's edits until the
+   * drain. A refusal or an unanswered conflict is a problem.
+   */
   const sync = async (user: number, at: string): Promise<boolean> => {
     try {
+      if (!(await workspaces[user]!.facade.hasPending())) {
+        await workspaces[user]!.facade.update(policy);
+        return true;
+      }
       const outcome = await workspaces[user]!.facade.commitWithRebase(`user-${user}`, policy);
       if (outcome.phase === "update") {
         problems.push(`${at}: user-${user}'s merge stopped on a conflict (${outcome.update.status}) — the run cannot answer one; use a policy that decides`);

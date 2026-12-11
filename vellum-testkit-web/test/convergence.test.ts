@@ -9,6 +9,7 @@ import {
   runConvergence,
   shrinkConvergence,
   type ConvergenceEditContext,
+  type ConvergenceStep,
   type TestProject,
 } from "../src/index.js";
 
@@ -82,6 +83,49 @@ describe("a convergence run", () => {
     // The smallest plan fails by itself, and shrinking is deterministic.
     expect((await runConvergence({ ...options, steps: smallest })).problems).toHaveLength(1);
     expect(await shrinkConvergence(options, full.steps)).toEqual(smallest);
+  });
+
+  it("brings a user with nothing to commit up to date when they sync, so a reader sees what others wrote", async () => {
+    const seen: string[] = [];
+    const run = await runConvergence({
+      seed: 1,
+      users: 2,
+      initial: SEED_PROJECT(),
+      edit: ({ project: view, user }) => {
+        if (user === 0) return [edit(view, "desk", "owner", "user-0")];
+        seen.push((view as TestProject).elements.find((e) => e.id === "desk")!.attributes.owner!.v as string);
+        return [];
+      },
+      steps: [{ kind: "edit", user: 0, salt: 1 }, { kind: "sync", user: 0 }, { kind: "sync", user: 1 }, { kind: "edit", user: 1, salt: 2 }],
+    });
+    expect(run.problems).toEqual([]);
+    expect(seen).toEqual(["user-0"]);
+  });
+
+  it("never shrinks to a plan the edit function cannot run: a throw is not the failure being minimized", async () => {
+    // User 0 marks the desk ready. User 1's action needs that — it throws without it, as an app's code would on a
+    // missing selection — and has the bug. User 2 is noise. Dropping anything user 1 depends on makes the plan
+    // throw rather than fail, and a shrinker that took a throw for a failure would hand back that plan.
+    const app = (context: ConvergenceEditContext) => {
+      const desk = (context.project as TestProject).elements.find((e) => e.id === "desk")!;
+      if (context.user === 0) return desk.attributes.owner!.v === "ready" ? [] : [edit(context.project, "desk", "owner", "ready")];
+      if (context.user === 2) return soundApp({ ...context, project: project({ shelf: { label: "A" } }) });
+      if (desk.attributes.owner!.v !== "ready") throw new Error("the desk is not ready");
+      return [{ op: "singleRef", element: "book", feature: "shelvedOn", bidirectional: false, opposite: null, oldValue: null, newValue: "ghost" }];
+    };
+    const needed: ConvergenceStep[] = [
+      { kind: "edit", user: 0, salt: 1 },
+      { kind: "sync", user: 0 },
+      { kind: "sync", user: 1 },
+      { kind: "edit", user: 1, salt: 2 },
+    ];
+    const noise = (salt: number): ConvergenceStep[] => [{ kind: "edit", user: 2, salt }, { kind: "sync", user: 2 }, { kind: "reload", user: 2 }];
+    const steps = [...noise(10), needed[0]!, ...noise(11), needed[1]!, needed[2]!, ...noise(12), needed[3]!, ...noise(13)];
+    const options = { seed: 1, initial: SEED_PROJECT(), edit: app };
+    expect((await runConvergence({ ...options, steps })).problems.join("\n")).toMatch(/book references absent ghost/);
+    const smallest = await shrinkConvergence(options, steps);
+    expect(smallest).toEqual(needed);
+    expect((await runConvergence({ ...options, steps: smallest })).problems.join("\n")).toMatch(/book references absent ghost/);
   });
 
   it("fails an expectation with the seed, the problem, and a plan to paste back", async () => {
