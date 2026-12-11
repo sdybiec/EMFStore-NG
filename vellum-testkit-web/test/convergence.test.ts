@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { MergeCoreBundle, WorkspaceSession } from "@vellum/client";
 import {
+  MemoryMergeCoreBundle,
   edit,
   expectConvergence,
   planConvergence,
@@ -121,5 +123,75 @@ describe("a convergence run", () => {
   it("treats an edit function with nothing to do as nothing, not as a problem", async () => {
     const run = await runConvergence({ seed: 1, initial: SEED_PROJECT(), edit: () => [] });
     expect(run).toMatchObject({ problems: [], versions: 0, operations: 0 });
+  });
+});
+
+/** The stand-in engine with one method of its sessions replaced: correct about everything else. */
+function standInWith(fault: (inner: WorkspaceSession) => Partial<WorkspaceSession>): MergeCoreBundle {
+  const real = new MemoryMergeCoreBundle();
+  const wrap = (inner: WorkspaceSession): WorkspaceSession => {
+    const overrides = fault(inner);
+    return new Proxy(inner, {
+      get(target, prop) {
+        if (prop in overrides) return (overrides as Record<PropertyKey, unknown>)[prop];
+        const value = Reflect.get(target, prop);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  };
+  return new Proxy(real, {
+    get(target, prop) {
+      if (prop === "openSession") return (...args: Parameters<MergeCoreBundle["openSession"]>) => wrap(target.openSession(...args));
+      const value = Reflect.get(target, prop);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+describe("a convergence run is watched finding what it claims to check", () => {
+  const options = { initial: SEED_PROJECT(), edit: soundApp };
+
+  it("a version that was broken and later repaired is still reported: head alone would have hidden it", async () => {
+    // One user points the book at nothing and syncs, then takes it back and syncs. Head is clean; v2 was served.
+    const pointThenRepent = ({ project: seen }: ConvergenceEditContext) => {
+      const book = (seen as { elements: Array<{ id: string; references?: Record<string, string[] | string> }> }).elements.find((e) => e.id === "book")!;
+      const pointing = JSON.stringify(book.references ?? {}).includes("ghost");
+      return [{ op: "singleRef", element: "book", feature: "shelvedOn", bidirectional: false, opposite: null, oldValue: pointing ? "ghost" : null, newValue: pointing ? null : "ghost" }];
+    };
+    const steps = [
+      { kind: "edit", user: 0, salt: 1 },
+      { kind: "sync", user: 0 },
+      { kind: "edit", user: 0, salt: 2 },
+      { kind: "sync", user: 0 },
+    ] as const;
+    const run = await runConvergence({ seed: 1, users: 1, initial: SEED_PROJECT(), edit: pointThenRepent, steps });
+    expect(run.versions).toBe(2);
+    expect(run.problems).toEqual(["version v2, committed by user-0, is not well-formed: book references absent ghost"]);
+  });
+
+  it("an engine that moves to the head without applying what came in: the user does not hold the head", async () => {
+    const bundle = standInWith((inner) => ({
+      applyIncoming: (_incoming: string, policy: string, head: string) => inner.applyIncoming("[]", policy, head),
+    }));
+    // With reloads the run notices sooner and differently: a reload rebuilds the base properly, and no longer matches.
+    const withReloads = await runConvergence({ ...options, seed: 2, bundle });
+    expect(withReloads.problems.join("\n")).toMatch(/workspace was not the same after a reload/);
+    const run = await runConvergence({ ...options, seed: 2, reloadChance: 0, bundle });
+    expect(run.problems.join("\n")).toMatch(/user-\d does not hold the head: \w+: has \{.*\}, head has \{.*\}/);
+  });
+
+  it("an engine that loses a sync when the base is rebuilt: a reload is not the same workspace", async () => {
+    const bundle = standInWith((inner) => ({
+      advanceBase: (_ops: string, version: string) => inner.advanceBase!("[]", version),
+    }));
+    const failing = [1, 2, 3, 4, 5, 6].map((seed) => runConvergence({ ...options, seed, reloadChance: 0.5, bundle }));
+    const problems = (await Promise.all(failing)).flatMap((run) => run.problems);
+    expect(problems.join("\n")).toMatch(/user-\d's workspace was not the same after a reload/);
+  });
+
+  it("an engine that always has something pending: the users never drain, and the run says so and stops", async () => {
+    const bundle = standInWith(() => ({ hasPending: () => true }));
+    const run = await runConvergence({ ...options, seed: 1, bundle });
+    expect(run.problems.join("\n")).toMatch(/did not drain to one head with nothing pending in 20 passes/);
   });
 });

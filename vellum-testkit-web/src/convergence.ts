@@ -1,3 +1,4 @@
+import type { MergeCoreBundle } from "@vellum/client";
 import type { EngineBundle } from "./engine.js";
 import { MemoryVellumServer } from "./memory-server.js";
 import type { TestProject } from "./model.js";
@@ -75,6 +76,11 @@ export interface ConvergenceOptions {
   policy?: string;
   /** The real engine (`loadEngineBundle`). Without it the stand-in merges, which reconciles attribute edits only. */
   engine?: EngineBundle;
+  /**
+   * An engine of your own in place of both — how this package's tests plant a fault in the stand-in to watch a check
+   * fail. Not with `engine`. The server still applies commits with the stand-in model.
+   */
+  bundle?: MergeCoreBundle;
   /** The project's conformance schema; needs `engine`. Every version is then held to the server's validator too. */
   schema?: unknown;
   /** With a schema: whether the server refuses a commit that breaks it, or records it. Default `record`. */
@@ -184,6 +190,7 @@ export async function runConvergence(options: ConvergenceOptions): Promise<Conve
         server,
         author: `user-${i}`, // so a broken version names who committed it
         ...(options.engine ? { engine: options.engine } : {}),
+        ...(options.bundle ? { bundle: options.bundle } : {}),
       }),
     );
   }
