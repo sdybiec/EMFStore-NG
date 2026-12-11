@@ -68,7 +68,8 @@ class TheIdIndexAgreesWithAResolveTest {
                 for (int k = 0; k < 4; k++) {
                     ModelElementId fresh = id("b" + commit + "-" + k);
                     live.add(fresh);
-                    ops.add(new CreateDeleteOperation(List.of(ModelElement.create(fresh, "Book")), false));
+                    // Two types, so an index that recorded the wrong one, or none, is caught by the types check.
+                    ops.add(new CreateDeleteOperation(List.of(ModelElement.create(fresh, k % 2 == 0 ? "Book" : "Writer")), false));
                 }
             }
             head = service.commit("lib", "trunk", head, new ChangePackage(ops, LOG), LOG).id();
@@ -76,6 +77,9 @@ class TheIdIndexAgreesWithAResolveTest {
             assertEquals(idsByResolving(engine, head), engine.elementIdsAt("lib", head),
                 "after commit " + commit + " the index and a full resolve disagree about which ids exist, so "
                     + "§14.1 is being decided on ids that are not the state's");
+            assertEquals(typesByResolving(engine, head), engine.elementTypesAt("lib", head),
+                "after commit " + commit + " the index and a full resolve disagree about an element's type, so a "
+                    + "write to a feature its class does not store is judged against the wrong class");
         }
 
         assertEquals(new HashSet<>(live), engine.elementIdsAt("lib", head),
@@ -146,6 +150,15 @@ class TheIdIndexAgreesWithAResolveTest {
                         new SingleReferenceOperation(id("b1"), "author", null, id("nobody"))), LOG), LOG),
             "a reference to an element that does not exist was accepted, so the index is reporting ids the "
                 + "state does not have or §14.1 is no longer consulting it");
+    }
+
+    private static java.util.Map<ModelElementId, String> typesByResolving(VersioningEngine engine, VersionId at) {
+        java.util.Map<ModelElementId, String> types = new java.util.HashMap<>();
+        var project = engine.resolve("lib", at);
+        for (ModelElementId id : project.elementIds()) {
+            types.put(id, project.elementForReading(id).type());
+        }
+        return types;
     }
 
     private static Set<ModelElementId> idsByResolving(VersioningEngine engine, VersionId at) {

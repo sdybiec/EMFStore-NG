@@ -29,7 +29,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -456,17 +456,32 @@ public final class VersioningEngine {
      * {@code SnapshotCache} makes, so it is stated here rather than discovered from a heap dump.
      */
     public Set<ModelElementId> elementIdsAt(String projectId, VersionId version) {
+        return indexAt(projectId, version).types.keySet();
+    }
+
+    /**
+     * Each element's type at {@code version}, from the same index as {@link #elementIdsAt} and at the same cost:
+     * what a commit needs to judge an operation by the class of the element it writes, without materialising the
+     * project. A {@code HashSet} is a {@code HashMap} underneath, so carrying the type in the value costs a reference
+     * per element, and the type names themselves are shared, one string per class. Read-only.
+     */
+    public Map<ModelElementId, String> elementTypesAt(String projectId, VersionId version) {
+        return Collections.unmodifiableMap(indexAt(projectId, version).types);
+    }
+
+    private IdIndex indexAt(String projectId, VersionId version) {
         IdIndex entry = idIndex.get(projectId);
         if (entry != null && version.equals(entry.at)) {
-            return entry.ids;
+            return entry;
         }
         elementIdIndexMisses.incrementAndGet();
-        Set<ModelElementId> ids = new HashSet<>();
-        for (ModelElementId id : resolve(projectId, version).elementIds()) {
-            ids.add(id);
+        Project resolved = resolve(projectId, version);
+        IdIndex built = new IdIndex(version);
+        for (ModelElementId id : resolved.elementIds()) {
+            built.put(id, resolved.elementForReading(id).type());
         }
-        idIndex.put(projectId, new IdIndex(version, ids));
-        return ids;
+        idIndex.put(projectId, built);
+        return built;
     }
 
     /**
@@ -530,7 +545,7 @@ public final class VersioningEngine {
             idIndex.remove(projectId);
             return;
         }
-        applyIdDelta(changePackage.operations(), entry.ids);
+        applyIdDelta(changePackage.operations(), entry);
         entry.at = to;
     }
 
@@ -543,30 +558,38 @@ public final class VersioningEngine {
      * what says so — it compares the index against a full resolve after every commit of a long run rather than
      * trusting this method to have kept up.
      */
-    private static void applyIdDelta(List<AbstractOperation> ops, Set<ModelElementId> ids) {
+    private static void applyIdDelta(List<AbstractOperation> ops, IdIndex index) {
         for (AbstractOperation op : ops) {
             if (op instanceof CompositeOperation composite) {
-                applyIdDelta(composite.subOperations(), ids);
+                applyIdDelta(composite.subOperations(), index);
             } else if (op instanceof CreateDeleteOperation cd) {
                 for (ModelElement element : cd.elements()) {
                     if (cd.isDelete()) {
-                        ids.remove(element.id());
+                        index.types.remove(element.id());
                     } else {
-                        ids.add(element.id());
+                        index.put(element.id(), element.type());
                     }
                 }
             }
         }
     }
 
-    /** The ids at one version, mutated in place as the head advances. See {@link #elementIdsAt}. */
+    /**
+     * The ids at one version and each one's type, mutated in place as the head advances. See {@link #elementIdsAt}
+     * and {@link #elementTypesAt}.
+     */
     private static final class IdIndex {
         private VersionId at;
-        private final Set<ModelElementId> ids;
+        private final Map<ModelElementId, String> types = new HashMap<>();
+        /** One string per type name, so the map's values cost a reference each rather than a string each. */
+        private final Map<String, String> names = new HashMap<>();
 
-        IdIndex(VersionId at, Set<ModelElementId> ids) {
+        IdIndex(VersionId at) {
             this.at = at;
-            this.ids = ids;
+        }
+
+        void put(ModelElementId id, String type) {
+            types.put(id, type == null ? null : names.computeIfAbsent(type, t -> t));
         }
     }
 

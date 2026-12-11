@@ -33,6 +33,7 @@ import com.humanfactor.emf.repository.validate.ConformanceDryRun;
 import com.humanfactor.emf.repository.validate.ConformanceSchema;
 import com.humanfactor.emf.repository.validate.ConformanceSchemaSource;
 import com.humanfactor.emf.repository.validate.ModelValidator;
+import com.humanfactor.emf.repository.validate.UnstoredFeatureWrites;
 import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.validation.CommitValidator;
 import com.humanfactor.emf.repository.validation.ConformanceRegistry;
@@ -810,6 +811,9 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                         // VersioningEngine.elementIdsAt for why an index can answer this exactly.
                         validator.validate(engine.elementIdsAt(projectId, expectedBase), cp);
                         schema = conformanceValidator(projectId);
+                        // Refused on every governed project, whatever its policy: unlike other violations, a write
+                        // to a feature the class does not store makes replicas disagree, not just head wrong.
+                        refuseUnstoredFeatureWrites(schema, cp, projectId, branchName, expectedBase);
                         // Asked before anything is resolved, so OFF costs a map lookup rather than a materialised
                         // project. A policy that returns null is a programming error and is treated as OFF rather
                         // than as a NullPointerException inside somebody's commit.
@@ -1076,6 +1080,32 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
      *
      * @param resulting the state at the base with this commit's change package already applied
      */
+    /**
+     * Refuses a commit that writes a feature its element's class does not store — a derived or transient view, or a
+     * feature-map member outside its group ({@link UnstoredFeatureWrites}) — on every project with a schema, whatever
+     * its conformance policy (decided 2026-12-11). Judged from the operations and the engine's id-to-type index, so
+     * it never materialises the project, and so asking it on every commit costs a walk of the change package.
+     */
+    private void refuseUnstoredFeatureWrites(Optional<ModelValidator> schema, ChangePackage cp, String projectId,
+                                             String branchName, VersionId expectedBase) {
+        List<Violation> unstored = unstoredFeatureWrites(schema, cp, projectId, expectedBase);
+        if (!unstored.isEmpty()) {
+            LOG.warn("commit rejected project={} branch={} reason=unstored-feature violations={}",
+                    projectId, branchName, unstored.size());
+            throw new ValidationException("commit rejected: the change writes a feature the metamodel does not store ("
+                    + unstored.size() + " violation(s)): " + summarize(unstored));
+        }
+    }
+
+    private List<Violation> unstoredFeatureWrites(Optional<ModelValidator> schema, ChangePackage cp,
+                                                  String projectId, VersionId expectedBase) {
+        if (schema.isEmpty() || !(schema.get() instanceof ConformanceSchemaSource source)) {
+            return List.of();
+        }
+        Map<ModelElementId, String> types = engine.elementTypesAt(projectId, expectedBase);
+        return UnstoredFeatureWrites.in(source.conformanceSchema(), cp.operations(), types::get);
+    }
+
     private void enforceConformance(ModelValidator schema, Project resulting, ChangePackage cp,
                                     String projectId, String branchName, boolean baseConformant) {
         List<Violation> violations = baseConformant ? schema.validate(resulting, cp) : schema.validate(resulting);
@@ -1212,6 +1242,11 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         // "would MY commit be accepted" and the posture is per writer. The declared metamodel id is not part of
         // the question: the skew check is a separate refusal with its own counter, and a dry run that folded it
         // in would answer "no" for a reason this method is not about.
+        // Refused at commit whatever the posture, so reported as enforced whatever the posture.
+        List<Violation> unstored = unstoredFeatureWrites(schema, changePackage, projectId, expectedBase);
+        if (!unstored.isEmpty()) {
+            return new ConformanceDryRun(true, true, unstored);
+        }
         ConformancePosture chosen = conformancePolicy.postureFor(new WriterIdentity(owner, null), projectId);
         ConformancePosture posture = chosen == null ? ConformancePosture.OFF : chosen;
         if (posture == ConformancePosture.OFF) {

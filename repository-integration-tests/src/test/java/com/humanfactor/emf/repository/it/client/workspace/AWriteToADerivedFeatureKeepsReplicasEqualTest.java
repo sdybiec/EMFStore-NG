@@ -1,6 +1,8 @@
 package com.humanfactor.emf.repository.it.client.workspace;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.api.ValidationException;
@@ -22,6 +24,7 @@ import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.validate.UnstoredFeatureWrites;
 import com.humanfactor.emf.repository.validation.ConformancePolicy;
 import java.time.Instant;
 import java.util.List;
@@ -34,7 +37,6 @@ import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
 import org.eclipse.emf.examples.extlibrary.Library;
 import org.eclipse.emf.examples.extlibrary.Writer;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 /**
  * A client that edits the plain model — the browser, the command line — writes to a feature the metamodel derives,
@@ -51,14 +53,16 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
  * the metamodel uploaded, every writer's commit refused on a violation — so a pass here cannot be the policy's
  * leniency.
  *
- * <p><b>All three fail today</b> (design ledger, 2026-12-11). {@code Writer.name}: head stores {@code name} beside the
- * untouched first and last names, and the workbench's generated setter splits it into new ones. {@code writers}: head
- * holds a plain {@code writers} reference the workbench files under {@code people}. {@code books}: removing a book
- * from the derived view changes nothing on the plain model, where the view is not stored, and empties {@code stock}
- * on the workbench, where it is a view of it. Gated on {@code vellum.knownGaps} until a decision makes them pass; run
- * them with {@code -Dvellum.knownGaps=true}.
+ * <p><b>All three failed before the refusal</b> (design ledger, 2026-12-11). {@code Writer.name}: head stored
+ * {@code name} beside the untouched first and last names, and the workbench's generated setter split it into new ones.
+ * {@code writers}: head held a plain {@code writers} reference the workbench filed under {@code people}. {@code books}:
+ * removing a book from the derived view changed nothing on the plain model, where the view is not stored, and emptied
+ * {@code stock} on the workbench, where it is a view of it.
+ *
+ * <p><b>Decided: refuse, on every governed project</b> ({@link UnstoredFeatureWrites}). So each case now asserts the
+ * refusal itself, under the refusing policy and under the default one, which records other violations and accepts
+ * the commit — and that nothing reached head or the workbench.
  */
-@EnabledIfSystemProperty(named = "vellum.knownGaps", matches = "true")
 class AWriteToADerivedFeatureKeepsReplicasEqualTest {
 
     private static final String PROJECT = "derived";
@@ -89,13 +93,20 @@ class AWriteToADerivedFeatureKeepsReplicasEqualTest {
         writeThenCompare(List.of(new MultiReferenceOperation(LIB, "books", false, 0, List.of(B0))));
     }
 
-    /** The plain-model client commits {@code ops}; then the workbench replica updates, and is compared with head. */
+    /** {@link #writeOnce} under the refusing policy and under the default, which only records other violations. */
     private void writeThenCompare(List<AbstractOperation> ops) {
-        RepositoryService server = new RepositoryService(new InMemoryPersistenceProvider())
-                .withConformanceFactory(new EcoreConformance())
-                .withConformancePolicy(ConformancePolicy.REJECT_EVERY_WRITER);
+        writeOnce(ops, ConformancePolicy.REJECT_EVERY_WRITER);
+        writeOnce(ops, null);
+    }
+
+    /** The plain-model client commits {@code ops}, which must be refused; then the workbench updates and equals head. */
+    private void writeOnce(List<AbstractOperation> ops, ConformancePolicy policy) {
+        RepositoryService unconfigured = new RepositoryService(new InMemoryPersistenceProvider())
+                .withConformanceFactory(new EcoreConformance());
+        RepositoryService server = policy == null ? unconfigured : unconfigured.withConformancePolicy(policy);
         server.share(PROJECT, seed(), LOG, EXTLibraryPackage.eNS_URI);
         server.uploadMetamodel(PROJECT, EmfMetamodels.toEcoreBundle(EXTLibraryPackage.eINSTANCE));
+        String before = ProjectDigest.of(server.checkout(PROJECT).project());
 
         CheckoutResult forWorkbench = server.checkout(PROJECT);
         ResourceSet resources = mapper.newResourceSet(EXTLibraryPackage.eINSTANCE);
@@ -110,18 +121,23 @@ class AWriteToADerivedFeatureKeepsReplicasEqualTest {
             op.apply(browser.project());
             browser.record(op);
         }
-        try {
-            new SynchronizationController(server, browser).commit(new LogMessage("browser", Instant.EPOCH, "edit"));
-        } catch (ValidationException refused) {
-            return; // refused: a correct outcome, and nothing reached any replica
-        }
+        String which = policy == null ? "the default policy" : "the refusing policy";
+        // Asked first, the dry run says what the commit will meet: refused, whatever the policy.
+        com.humanfactor.emf.repository.validate.ConformanceDryRun dryRun = server.dryRunConformance(PROJECT, "trunk",
+                forBrowser.version(), new com.humanfactor.emf.repository.change.ChangePackage(ops, LOG), "browser");
+        assertTrue(dryRun.enforced() && dryRun.violations().stream().anyMatch(v -> UnstoredFeatureWrites.CODE.equals(v.code())),
+                () -> "under " + which + " the dry run did not report the refusal: " + dryRun);
+        ValidationException refused = assertThrows(ValidationException.class,
+                () -> new SynchronizationController(server, browser)
+                        .commit(new LogMessage("browser", Instant.EPOCH, "edit")),
+                () -> "under " + which + " the server accepted a write to a feature the class does not store");
+        assertTrue(refused.getMessage().contains(UnstoredFeatureWrites.CODE), refused::getMessage);
 
         new SynchronizationController(server, workbench).update(new PreferLocalPolicy());
         Project head = server.checkout(PROJECT).project();
+        assertEquals(before, ProjectDigest.of(head), "a refused commit changed head");
         assertEquals(ProjectDigest.of(head), ProjectDigest.of(workbench.project().copy()),
-                "the server accepted the write, and the workbench replica now holds a model head does not: "
-                        + "head " + head.element(W0) + " " + head.element(LIB) + " / workbench "
-                        + workbench.project().copy().element(W0) + " " + workbench.project().copy().element(LIB));
+                "the workbench replica does not equal head");
     }
 
     /** The golden-paths tour's seed: a library, one writer, one book in stock. */
