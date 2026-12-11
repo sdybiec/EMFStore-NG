@@ -46493,3 +46493,54 @@ outside its group, is now refused on any project with a metamodel. The workbench
 repository's own clients did.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 133 ledger entries ago.
+
+## 2026-12-11 — The testkit gets the real engine, a governed server and the soaks' checks
+
+Asked: harvest what this session's merge testing built, for app developers. Items 1–3 of the list given.
+
+**What an app's tests ran on.** `@vellum/testkit`'s `openTestWorkspace` is production code from the facade down to
+two substitutions: a stand-in engine that reconciles attribute edits only, and an in-memory server that judged
+nothing. Both are deliberate and documented. Their cost is that none of this session's findings — dangling references,
+half pairs, repeated entries — could appear in an app's own tests.
+
+**Built.**
+- `@vellum/testkit/engine` (`node/engine.mjs`, a plain Node module so the browser-safe sources see no Node type):
+  `loadEngineBundle(dir)` loads the transpiled engine. `openTestWorkspace({ engine })` merges with it. It refuses a
+  missing, incomplete, doubled or too-old bundle directory with the build command rather than falling back.
+- `MemoryVellumServer({ engine })` applies every operation through the engine. Governed by a project's conformance
+  schema it judges each commit through a new engine entry point, `MergeCoreBundle.judgeCommitJson`: the state rules
+  (`SchemaModelValidator`) and `UnstoredFeatureWrites`, returned apart because the server treats them apart. Unstored
+  writes are refused always; state violations are refused or listed in `server.flagged` by policy, `record` being
+  the default as on the real server. `commitAs` is judged too. Not reproduced: `CommitValidator`'s id boundary, which
+  is in the server module and not transpiled.
+- `structuralProblems`, `conformanceProblems`, `expectWellFormed`. The first is a TypeScript port of
+  `e2e/model-oracle.mjs`'s five rules, held to it rule by rule in the same words, and over every base and merged state
+  of the 32 parity fixtures. It reports every problem; the oracle stops at the first, which the test states.
+
+**A defect in the testkit, found by the first two-user test.** Default commit tokens were minted by a counter per
+workspace, each from `token-1`. The in-memory server de-duplicates on the token, as the real one does, so a second
+workspace's first commit — or a reloaded workspace's next — was answered with the earlier receipt and dropped while
+the facade reported `COMMITTED`. Reproduced on the stand-in engine before the fix, both ways. The counter is now
+shared by every workspace in the process. No existing test asserted a token value, and no existing test committed
+from two workspaces or after a reload, which is how it stood.
+
+**Where it runs.** The engine suite needs the Maven-built bundle and the npm-installed testkit; only `browser-e2e` has
+both. `e2e/run-testkit-engine.mjs` runs the vitest suite there and checks its count (15) against the verification
+map, as every tier in that workflow does. 59 checks; the browser total is 314 + 78 = 392, its manifest row re-pointed
+and replayed red. The suite's support file asks `requireFreshEngineBundle`, so in this checkout it cannot run on a
+stale bundle. The runner was run once with a fault planted and exited 1.
+
+**The contrast test** runs one scenario twice — a reference to an element another user deletes — and asserts the real
+engine reconciles it and the stand-in leaves `i0 references absent loose` in the workspace and at head. Its first
+version used a list edit, which the stand-in does not apply at all, and so compared the wrong thing.
+
+**Falsified, eight ways, each red:** the server applying with the stand-in model despite an engine; unstored writes
+not refused; the refuse policy ignored; recorded violations not listed; the workspace ignoring `engine`; a real-engine
+workspace allowed over an engine-less server; tokens per workspace again; map keys not checked for dangling.
+
+**What this cannot say.** No app outside this repository has used it. The schema has to be saved from a running
+server; nothing here produces one from an `.ecore`. The engine runs in Node's `vm`, not a browser. Items 4–6 of the
+list — a power-cut contract for custom stores, a convergence harness, the parity cases as documentation — are not
+started.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 134 ledger entries ago.

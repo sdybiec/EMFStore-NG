@@ -30,7 +30,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.check.json",
     "test": "vitest run",
-    "test:engine": "vitest run --config vitest.engine.config.mjs"
+    "test:engine": "node ../vellum-client-web/e2e/run-testkit-engine.mjs"
   },
   "dependencies": {
     "@vellum/client": "file:../vellum-client-web"
