@@ -52,9 +52,11 @@
 # point is a windows-latest runner), and this repository's default branch IS the working branch, so "on PR"
 # is not the usual safety net. Until a pull request exists this does not run. Dispatch it by hand before a
 # release, which is when the platform-specific class actually matters.
+#
+# OFF PULL REQUESTS, 2026-12-11, by decision: Windows is not tested for now, on Linux only. The pull_request
+# trigger is removed; dispatch it by hand when Windows is wanted again, and restore the trigger then.
 name: windows-build
 on:
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -78,11 +80,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      # JDK 17 stays the default, so the reactor still proves it runs on 17. JDK 21 is listed too, so setup-java
+      # writes a toolchain for it: com.vellum.rcp.ui compiles with a JDK 21 toolchain. setup-java makes the LAST
+      # version listed the default, which is why 17 comes second.
+      - name: Set up JDK 17, with a JDK 21 toolchain
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: |
+            21
+            17
           cache: maven
 
       # The same command a developer runs, and the same one `supply-chain` runs on Linux. Deliberately not

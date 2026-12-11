@@ -47,11 +47,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      # JDK 17 stays the default, so the reactor still proves it runs on 17. JDK 21 is listed too, so setup-java
+      # writes a toolchain for it: com.vellum.rcp.ui compiles with a JDK 21 toolchain. setup-java makes the LAST
+      # version listed the default, which is why 17 comes second.
+      - name: Set up JDK 17, with a JDK 21 toolchain
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: |
+            21
+            17
           cache: maven
 
       - name: Build + test
@@ -196,11 +201,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      # JDK 17 stays the default, so the reactor still proves it runs on 17. JDK 21 is listed too, so setup-java
+      # writes a toolchain for it: com.vellum.rcp.ui compiles with a JDK 21 toolchain. setup-java makes the LAST
+      # version listed the default, which is why 17 comes second.
+      - name: Set up JDK 17, with a JDK 21 toolchain
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: |
+            21
+            17
           cache: maven
 
       # -Ppostgres-it supplies the PostgreSQL JDBC driver, which is not a default dependency (the offline local

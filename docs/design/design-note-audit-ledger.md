@@ -46884,3 +46884,29 @@ the eighth case exists.
 - Nothing ran on Windows.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 139 ledger entries ago.
+
+## 2026-12-11 — Windows off pull requests; a JDK 21 toolchain where the reactor builds
+
+Asked: "Remove the Windows build from the CI for now and test only on Linux" and "Push the JDK 21 fixes", on pull
+request 20, the first pull request since 2026-10-01.
+
+**What that pull request found.** Four workflows went red on setup that main had outgrown while nothing ran them:
+the gate workflows run only on pull requests or tags, and main had taken every change since October directly.
+`supply-chain`'s `sbom-scan-sign` and `windows-build` both stopped at `com.vellum.rcp.ui`, which asks for a JDK 21
+toolchain, while both workflows installed JDK 17 alone. `browser-e2e` and `web-ci` need packages and a built
+server dist that their jobs never set up; those two are not changed here and wait on a decision.
+
+**Changed.**
+- `supply-chain.yml` (both jobs) and `windows-build.yml` install JDK 21 and JDK 17, in that order. setup-java
+  writes a toolchain for each and makes the last listed the default, so the reactor still runs on 17 and keeps
+  proving 17 compatibility, which the other three workflows' comments rely on.
+- `windows-build.yml` loses its `pull_request` trigger and is dispatch only. Windows is not tested for now.
+  `verification-map.md` and the note in `GateWorkflowTriggersTest` say so; that test checks push triggers and
+  is unaffected.
+
+**What this cannot say.**
+- Whether the JDK 21 toolchain is all `sbom-scan-sign` lacked: the run stopped there, so nothing after the RCP
+  module has run in that job since October.
+- The platform-specific defects only `windows-build` could see now go unseen until someone dispatches it.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 140 ledger entries ago.
