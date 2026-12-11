@@ -177,6 +177,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm --prefix vellum-client-web/e2e run test:cors-exposure
 
+      # The testkit's engine-backed suite: an app's test workspace merging with the transpiled engine, and the
+      # in-memory server judging commits with the server's own rules. Here because this workflow is the only one with
+      # both the Maven-built bundle and the npm-installed testkit; no browser and no server involved.
+      - name: 'Testkit: a test workspace on the real engine'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:testkit-engine
+
       # The four below were in no workflow at all until the tier-3 probe went looking for them. They are not new
       # and not gated on anything — `npm test`, `test:tags`, `test:adapters`, `test:adapters:online` simply had no
       # step, so they ran when a person remembered. Timed here: 4s, 21s, 5s, 4s. The two adapter exercises are the

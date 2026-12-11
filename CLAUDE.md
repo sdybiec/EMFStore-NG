@@ -191,13 +191,14 @@ not `verify`.**
 ## Running the checks
 
 CI is **6 gate workflows** (`release.yml` is a seventh file and is not a gate), and the number of checks in them
-is whatever `--list` says — **58 at the commit that removed the in-place merge and its two off-switch runs**, from 60
+is whatever `--list` says — **59 at the commit that added the testkit's real-engine suite to `browser-e2e`**, from 58 at
+the commit that removed the in-place merge and its two off-switch runs, from 60
 at the commit that added the merge-overlay runs to `supply-chain` and `rcp-resolve`, from 58 at the commit that added
 the project-settings browser tier to `browser-e2e`, from 57 at the commit that added
 the docs site's build to `supply-chain`, from 56 at the
 commit that gave `repository-rcp/emf-codegen` its own job in `rcp-resolve`, from 55 at the commit that made live models the default and added their off-switch run to it, from 54 at the commit that added `DisplayThreadTransportCallsTest` to it, from 53, from 52 at
 `6a5c2490`, from 51, from 50 for most of this branch's life. Do not maintain a
-list of them by hand; it was wrong in both directions when it was hand-maintained. Treat the 58 as a dated
+list of them by hand; it was wrong in both directions when it was hand-maintained. Treat the 59 as a dated
 observation and `--list` as the authority, for the same reason the torture totals below are dated: this
 paragraph said 50 while the tree held 51, because a tier was added (`run-parity-conformance.mjs`, in `8d9fe69`)
 and the sentence warning against hand-maintained lists was itself a hand-maintained count. **It then did it
@@ -222,7 +223,9 @@ the 55th's reason, and with the 55th's catch: the workbench's test JVM receives 
 Both halves moved. When the overlay became the default the two runs turned into its off-switch's,
 `-Dvellum.mergeOverlay=false`, which replaced two checks rather than adding any, so neither half moved. When the
 in-place merge was removed the switch went with it, and so did both runs: the first time this count went down, and
-both halves moved. The
+both halves moved. The 59th is `run-testkit-engine.mjs`: the testkit's
+engine-backed vitest suite, run by a small runner so it has a published count like every other tier in `browser-e2e`,
+which is the only workflow with both the Maven-built engine bundle and the npm-installed testkit. Both halves moved. The
 anchor is a commit reference rather than a hash because the count changes *in* the commit that adds a
 tier, so a hash written here would always name the state before the change it describes. The workflow count is the stable half
 — a new *workflow* is a change to what the gate is, a new check inside one is Tuesday.

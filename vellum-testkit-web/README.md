@@ -25,17 +25,67 @@ things are substituted, and they are exactly the two a unit test cannot have:
 
 | Substituted | Why | What is lost |
 | --- | --- | --- |
-| The J2CL engine bundle | It is a Maven build artifact loaded by a classic Web Worker. | The **merge algebra** — no operation normalization, no reference reconciliation, no delete handling. |
+| The J2CL engine bundle | It is a Maven build artifact loaded by a classic Web Worker. | The **merge algebra** — no operation normalization, no reference reconciliation, no delete handling. Get it back with [the real engine](#merging-for-real). |
 | The network | There is no server in a vitest process. | Nothing about the client; `MemoryVellumServer` implements the same `SyncEndpoint`. |
 
 Everything between those two is production code, which is why the behaviours that matter most offline are the real
 ones rather than approximations of them: the durable pending log, the base snapshot, the write lock, the commit
 token, and `checkout`-recover.
 
-**The merge algebra is not tested here, and this kit is not where to test it.** Vellum proves it against the Java
-goldens in `vellum-engine-mergecore/parity` (19 fixtures through four runtime layers) and in real Chromium against a
-live server in the [WA/WB/WC torture tiers](../docs/design/spa-offline-torture-test-harness.md). A second
-implementation of it here would be a thing to keep in step, not a proof.
+**The stand-in engine does not merge like the product, and it is not meant to.** It reconciles attribute edits and
+nothing else. Vellum proves the real algebra against the Java goldens in `vellum-engine-mergecore/parity` and in real
+Chromium against a live server in the [torture tiers](../docs/design/spa-offline-torture-test-harness.md); a second
+implementation of it here would be a thing to keep in step, not a proof. So when *how your edits merge* is what a
+test is about, do not approximate it: run the real engine.
+
+## Merging for real
+
+```ts
+import { loadEngineBundle } from "@vellum/testkit/engine";   // Node only
+import { openTestWorkspace, expectWellFormed } from "@vellum/testkit";
+
+const engine = loadEngineBundle(BUNDLE_DIR);   // the directory your app's engine-bundle-dir.mjs names
+const ws = await openTestWorkspace({ engine, initial });
+```
+
+`loadEngineBundle` loads the transpiled engine — the same `Merger` the browser, the desktop and the server run — into
+the test process. With it:
+
+- **The workspace merges with the real algebra**: operation normalization, delete-versus-reference reconciliation,
+  lists, maps, feature maps, moves. `test-engine/real-merges.test.ts` runs one scenario both ways: on the real engine
+  a reference to an element someone else deleted is reconciled away, and on the stand-in the same app code leaves it
+  dangling.
+- **The server applies commits the same way**, so its head is what a real server's would be. A server you build
+  yourself needs the same engine: `new MemoryVellumServer({ engine })`.
+- **The server can refuse what production refuses.** Give a project its conformance schema — the JSON your server
+  returns from `GET /projects/{id}/conformanceSchema`, saved as a fixture — and every commit is judged by the
+  server's own validator, run through the engine:
+
+  ```ts
+  const ws = await openTestWorkspace({ engine, initial, schema, conformance: "refuse" });
+  await ws.facade.edit([setOneEndOfATwoWayReference]);
+  await expect(ws.facade.commit("…")).rejects.toThrow(ValidationError);   // [half-pair] …
+  ```
+
+  Under `"record"`, the default and the real server's default, a violating commit is accepted and listed in
+  `ws.server.flagged`; assert that it is empty at the end of a scenario. A write to a feature the metamodel does not
+  store — a derived view, or a feature-map member outside its group — is refused under both, as on the real server.
+
+It refuses rather than falls back: a missing, incomplete or out-of-date bundle directory is an error naming the build
+command, because a test that quietly ran on the stand-in would pass for the wrong reason.
+
+### Is the model still sound?
+
+```ts
+expectWellFormed(ws.server.state(ws.projectId), { what: "head", engine, schema });
+expectWellFormed(await ws.facade.project(), { what: "my workspace", engine, schema });
+```
+
+`expectWellFormed` throws listing every problem. Without a schema it checks what holds for any model — nothing
+dangles, no reference list or map repeats — plus the single-valued references and unique feature-map members you
+name (`structuralProblems`). With an engine and a schema it also runs the server's own validator
+(`conformanceProblems`): types, bounds, containment, both ends of two-way references, uniqueness. These are the
+checks Vellum's own randomized tests assert after every sync; each has been broken by a real merge defect.
 
 ## The three scenarios worth having a kit for
 
@@ -105,6 +155,7 @@ nothing left the device is the worst failure shape there is, and only an asserti
 ## Running it
 
 ```sh
-npm install && npm test     # 32 tests: 16 contract + 6 drift + 9 doubles + 1 cookbook recipe
+npm install && npm test     # the contract, its drift tests, the doubles, the cookbook recipe
+npm run test:engine         # the same kit on the real engine; needs the Maven-built engine bundle
 npm run build               # dist/, for consumers
 ```
