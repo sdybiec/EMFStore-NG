@@ -17,9 +17,13 @@ import {
   type WorkspaceFacade,
   type WorkspaceStore,
 } from "@vellum/client";
+import type { EngineBundle } from "./engine.js";
 import { MemoryMergeCoreBundle } from "./memory-engine.js";
 import { MemoryVellumServer } from "./memory-server.js";
 import type { TestProject } from "./model.js";
+
+/** Tokens minted by default so far, across every workspace: see {@link TestWorkspaceOptions.newCommitToken}. */
+let tokensMinted = 0;
 
 export interface TestWorkspaceOptions {
   /** The project to open. Defaults to `"proj"`. */
@@ -34,13 +38,31 @@ export interface TestWorkspaceOptions {
   storage?: TestWorkspaceStorage;
   /** Commit-log author. Defaults to `"testkit"`. */
   author?: string;
-  /** Mints idempotency tokens; defaults to a deterministic counter so a failure message is reproducible. */
+  /**
+   * Mints idempotency tokens. Defaults to one deterministic counter shared by every workspace in the process, so a
+   * failure message is reproducible **and** no two workspaces mint the same token. It was a counter per workspace,
+   * each starting at `token-1`: a second workspace's first commit, or a reloaded workspace's next one, then carried
+   * a token the server had already answered, was taken for a retry of that earlier commit, and was dropped while
+   * reporting `COMMITTED`.
+   */
   newCommitToken?: () => string;
   /**
    * The engine to run. Defaults to {@link MemoryMergeCoreBundle}; override it to drive the workspace with a
    * deliberately broken engine, which is how the testkit's own drift test proves the contract can fail.
    */
   bundle?: MergeCoreBundle;
+  /**
+   * The **real** merge engine (`loadEngineBundle` from `@vellum/testkit/engine`), in place of the stand-in: the
+   * workspace then merges with the same algebra the browser, the desktop and the server run — operation
+   * normalization, delete-versus-reference reconciliation, lists, maps, feature maps, moves. A server this call
+   * creates gets the same engine, so its head is computed the same way; an existing `server` must have been built
+   * with one (`new MemoryVellumServer({ engine })`), or the two would apply the same commit differently.
+   */
+  engine?: EngineBundle;
+  /** With `engine` and `initial`: the conformance schema the new project is governed by. See `MemoryVellumServer`. */
+  schema?: unknown;
+  /** With `engine`, for a server this call creates: `"refuse"` or `"record"` (the default). See `MemoryVellumServer`. */
+  conformance?: "record" | "refuse";
 }
 
 /** The durable side of a workspace — what survives a reload, and so what {@link TestWorkspace.reopen} carries over. */
@@ -100,9 +122,22 @@ export interface TestWorkspace {
 export async function openTestWorkspace(options: TestWorkspaceOptions = {}): Promise<TestWorkspace> {
   const projectId = options.projectId ?? "proj";
   const branch = options.branch ?? DEFAULT_BRANCH;
-  const server = options.server ?? new MemoryVellumServer();
+  if (options.engine && options.bundle) {
+    throw new Error("pass `engine` (the real engine) or `bundle` (a custom one), not both");
+  }
+  if (options.engine && options.server && !options.server.hasEngine) {
+    throw new Error(
+      "this workspace runs the real engine and its server does not: they would apply the same commit differently. " +
+        "Build the server with the same engine — new MemoryVellumServer({ engine }).",
+    );
+  }
+  if (options.schema !== undefined && !options.engine) {
+    throw new Error("a conformance `schema` needs the real `engine` to judge commits against it");
+  }
+  const server = options.server
+    ?? new MemoryVellumServer(options.engine ? { engine: options.engine, conformance: options.conformance ?? "record" } : {});
   if (options.initial && !server.has(projectId)) {
-    server.seedProject(projectId, options.initial);
+    server.seedProject(projectId, options.initial, options.schema !== undefined ? { schema: options.schema } : {});
   }
   if (!server.has(projectId)) {
     throw new Error(`no project ${projectId} on the server — pass \`initial\`, or seed it before opening`);
@@ -124,16 +159,15 @@ export async function openTestWorkspace(options: TestWorkspaceOptions = {}): Pro
     durable: TestWorkspaceStorage,
     opts: TestWorkspaceOptions,
   ): TestWorkspace {
-    let tokens = 0;
     const host = new WorkspaceHost({
-      bundle: opts.bundle ?? new MemoryMergeCoreBundle(),
+      bundle: opts.engine ?? opts.bundle ?? new MemoryMergeCoreBundle(),
       store: durable.store,
       pendingLog: durable.pendingLog,
       endpoint: backend,
       projectId: id,
       branch: onBranch,
       author: opts.author ?? "testkit",
-      newCommitToken: opts.newCommitToken ?? (() => `token-${++tokens}`),
+      newCommitToken: opts.newCommitToken ?? (() => `token-${++tokensMinted}`),
     });
     const [main, worker] = loopback();
     serveEngine(worker, createWorkspaceHostEngine(host), {

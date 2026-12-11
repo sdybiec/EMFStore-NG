@@ -15,16 +15,22 @@
     "./contract": {
       "types": "./dist/contract.d.ts",
       "default": "./dist/contract.js"
+    },
+    "./engine": {
+      "types": "./node/engine.d.mts",
+      "default": "./node/engine.mjs"
     }
   },
   "files": [
     "dist",
-    "src"
+    "src",
+    "node"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.check.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:engine": "vitest run --config vitest.engine.config.mjs"
   },
   "dependencies": {
     "@vellum/client": "file:../vellum-client-web"

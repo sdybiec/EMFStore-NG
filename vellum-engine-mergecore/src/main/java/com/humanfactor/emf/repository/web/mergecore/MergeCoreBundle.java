@@ -96,12 +96,7 @@ public final class MergeCoreBundle {
     // structured checkout. Passing one that is not there would make every element look reserved.
     com.humanfactor.emf.repository.validate.SchemaModelValidator rules =
         new com.humanfactor.emf.repository.validate.SchemaModelValidator(schema);
-    java.util.List<Object> encoded = new java.util.ArrayList<>();
-    for (com.humanfactor.emf.repository.validate.Violation violation : rules.validate(project)) {
-      encoded.add(Json.obj("code", violation.code(), "element", violation.elementId(),
-          "feature", violation.feature(), "message", violation.message()));
-    }
-    return Json.write(Json.obj("violations", encoded));
+    return Json.write(Json.obj("violations", encodeViolations(rules.validate(project))));
   }
 
   /** The stronger of two conflict severities — a pure merge-core primitive, callable from JS. */
@@ -157,6 +152,54 @@ public final class MergeCoreBundle {
   public static WorkspaceSession openSession(String baseJson, String projectId, String baseVersion) {
     Project base = WireCodec.decodeProject(Json.parse(baseJson));
     return new WorkspaceSession(new ProjectSpace(projectId, base, VersionId.of(baseVersion)));
+  }
+
+  /**
+   * <b>What a governed server would say to a commit</b>: applies {@code opsJson} to {@code baseJson} and judges the
+   * result against the schema, with the same two rule sets the server runs — {@code SchemaModelValidator} over the
+   * state the commit would produce, and {@code UnstoredFeatureWrites} over the operations themselves. For a test
+   * server that should refuse what production refuses (the testkit's {@code MemoryVellumServer}), and for an app
+   * that wants to know before it sends.
+   *
+   * <p>The two sets are returned apart because the server treats them apart: a write to a feature the class does
+   * not store is refused on every governed project, while a state violation is refused or only recorded by the
+   * project's conformance policy.
+   *
+   * <p>Not reproduced: the server's structural trust boundary on ids ({@code CommitValidator}, which lives in the
+   * server module and is not transpiled). On a governed project the state rules report a dangling reference in the
+   * result all the same.
+   *
+   * @return {@code {"project": <the resulting project>, "violations": [...], "unstoredWrites": [...]}}, each
+   *     violation {@code {code, element, feature, message}}
+   */
+  public static String judgeCommitJson(String baseJson, String opsJson, String schemaJson) {
+    Project resulting = WireCodec.decodeProject(Json.parse(baseJson));
+    java.util.Map<com.humanfactor.emf.repository.model.ModelElementId, String> types = new java.util.HashMap<>();
+    for (com.humanfactor.emf.repository.model.ModelElementId id : resulting.elementIds()) {
+      types.put(id, resulting.elementForReading(id).type()); // as of the base: what the operations are judged on
+    }
+    List<AbstractOperation> ops = WireCodec.decodeOps(Json.parse(opsJson));
+    for (AbstractOperation op : ops) {
+      op.apply(resulting);
+    }
+    com.humanfactor.emf.repository.validate.ConformanceSchema schema =
+        com.humanfactor.emf.repository.validate.ConformanceSchemaCodec.decode(schemaJson);
+    return Json.write(Json.obj(
+        "project", WireCodec.encodeProject(resulting),
+        "violations", encodeViolations(
+            new com.humanfactor.emf.repository.validate.SchemaModelValidator(schema).validate(resulting)),
+        "unstoredWrites", encodeViolations(
+            com.humanfactor.emf.repository.validate.UnstoredFeatureWrites.in(schema, ops, types::get))));
+  }
+
+  private static java.util.List<Object> encodeViolations(
+      java.util.List<com.humanfactor.emf.repository.validate.Violation> violations) {
+    java.util.List<Object> encoded = new java.util.ArrayList<>();
+    for (com.humanfactor.emf.repository.validate.Violation violation : violations) {
+      encoded.add(Json.obj("code", violation.code(), "element", violation.elementId(),
+          "feature", violation.feature(), "message", violation.message()));
+    }
+    return encoded;
   }
 
   /**

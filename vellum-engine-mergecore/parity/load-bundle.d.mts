@@ -17,3 +17,6 @@
  * corpus, which is the point of importing it rather than re-reading the directory.
  */
 export function loadFixtures(): unknown[];
+
+/** The three bundle files of the build directory in evaluation order; refuses anything but exactly one per role. */
+export function selectBundles(files: string[]): string[];

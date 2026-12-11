@@ -1,8 +1,9 @@
-import { ConflictError, DEFAULT_BRANCH, LockUnavailableError, VellumError, sha256Hex, type CommitReceipt } from "@vellum/client";
+import { ConflictError, DEFAULT_BRANCH, LockUnavailableError, ValidationError, VellumError, sha256Hex, type CommitReceipt } from "@vellum/client";
 import type { Grants, RemoteRole, VersionSummary } from "@vellum/client";
 import type { ChangePackageBody, SyncEndpoint, WireLog } from "@vellum/client";
 import { MemoryBlobStore } from "./blobs.js";
 import { applyAll, copy, project as buildProject, type TestProject } from "./model.js";
+import { describeViolation, type EngineBundle, type EngineViolation } from "./engine.js";
 
 /** One committed version: the state it produced, and the operations that got there from its predecessor. */
 export interface MemoryVersion {
@@ -22,6 +23,11 @@ export interface MemoryVersion {
 export interface ShareMetadata {
   metamodel?: string;
   contentType?: string;
+  /**
+   * The project's conformance schema — the JSON a real server returns from `GET /projects/{id}/conformanceSchema`.
+   * With it the server judges every commit as a governed server does; see {@link MemoryServerOptions.engine}.
+   */
+  schema?: unknown;
 }
 
 export interface MemoryServerOptions {
@@ -32,6 +38,20 @@ export interface MemoryServerOptions {
    * server derives an owner from. Only contention cares: {@link MemoryVellumServer.asClient} makes a second one.
    */
   identity?: string;
+  /**
+   * The real merge engine (`loadEngineBundle` from `@vellum/testkit/engine`). With it the server applies every
+   * operation through the engine's own operations — references, lists, maps, feature maps and moves, none of which
+   * the built-in attribute model applies — so its head is what a real server's would be. It is also what lets the
+   * server judge commits against a project's {@link ShareMetadata.schema}. Give a workspace the same engine.
+   */
+  engine?: EngineBundle;
+  /**
+   * What happens to a commit that leaves a governed project violating its metamodel. `"record"` (the default, and
+   * the real server's default) accepts it and lists it in {@link MemoryVellumServer.flagged}; `"refuse"` throws the
+   * `ValidationError` (422) a refusing server answers with. A write to a feature the class does not store — a
+   * derived view, or a feature-map member outside its group — is refused under both, as on the real server.
+   */
+  conformance?: "record" | "refuse";
 }
 
 /**
@@ -107,6 +127,15 @@ export class MemoryVellumServer implements SyncEndpoint {
   /** nsURI → catalog metamodel content (ADR 0008 Option B(ii)). Server-wide, so not keyed by project. */
   private readonly catalog = new Map<string, Uint8Array>();
   private lockCounter = 0;
+  /** Each governed project's conformance schema, as JSON text. */
+  private readonly schemas = new Map<string, string>();
+  private readonly engine: EngineBundle | null;
+  private readonly conformance: "record" | "refuse";
+  /**
+   * Commits accepted although they left a governed project violating its metamodel — what `"record"` records. The
+   * assertion surface for "my app's edits are conformant": after a scenario, this should be empty.
+   */
+  readonly flagged: Array<{ projectId: string; version: string; violations: EngineViolation[] }> = [];
   private readonly versionFor: (sequence: number) => string;
   /** The identity this handle acts under. See {@link MemoryServerOptions.identity}. */
   private readonly identity: string;
@@ -122,6 +151,69 @@ export class MemoryVellumServer implements SyncEndpoint {
   constructor(options: MemoryServerOptions = {}) {
     this.versionFor = options.versionFor ?? ((sequence) => `v${sequence}`);
     this.identity = options.identity ?? "testkit";
+    this.engine = options.engine ?? null;
+    this.conformance = options.conformance ?? "record";
+  }
+
+  /** Whether this server applies and judges commits with the real engine. */
+  get hasEngine(): boolean {
+    return this.engine !== null;
+  }
+
+  /**
+   * Governs `projectId` by `schema` from now on — the JSON a real server returns from
+   * `GET /projects/{id}/conformanceSchema`. Every later commit, {@link commitAs} included, is judged against it.
+   * Needs the real engine: the rules are the server's own validator, and nothing here re-implements them.
+   */
+  govern(projectId: string, schema: unknown): void {
+    if (!this.engine) {
+      throw new Error(
+        "a conformance schema needs the real engine to judge commits against it — construct the server with " +
+          "{ engine: loadEngineBundle(dir) } from @vellum/testkit/engine",
+      );
+    }
+    this.versionsOf(projectId); // refuses an unknown project
+    this.schemas.set(projectId, JSON.stringify(schema));
+  }
+
+  /** The conformance schema `projectId` is governed by, or null. */
+  conformanceSchemaOf(projectId: string): unknown {
+    const schema = this.schemas.get(projectId);
+    return schema === undefined ? null : JSON.parse(schema);
+  }
+
+  /**
+   * The state `operations` produce on `base`, judged as a governed server judges a commit. Throws the transport's
+   * `ValidationError` for what a real server refuses; returns the violations it would only record.
+   */
+  private judged(projectId: string, base: TestProject, operations: readonly unknown[]): { state: TestProject; recorded: EngineViolation[] } {
+    if (!this.engine) {
+      return { state: applyAll(base, operations), recorded: [] };
+    }
+    const schema = this.schemas.get(projectId);
+    if (schema === undefined) {
+      return { state: JSON.parse(this.engine.applyOps(JSON.stringify(base), JSON.stringify(operations))) as TestProject, recorded: [] };
+    }
+    const verdict = JSON.parse(this.engine.judgeCommitJson(JSON.stringify(base), JSON.stringify(operations), schema)) as {
+      project: TestProject;
+      violations: EngineViolation[];
+      unstoredWrites: EngineViolation[];
+    };
+    if (verdict.unstoredWrites.length > 0) {
+      throw new ValidationError(
+        `commit rejected: the change writes a feature the metamodel does not store (${verdict.unstoredWrites.length} ` +
+          `violation(s)): ${verdict.unstoredWrites.map(describeViolation).join("; ")}`,
+        422,
+      );
+    }
+    if (verdict.violations.length > 0 && this.conformance === "refuse") {
+      throw new ValidationError(
+        `commit rejected: the change would violate the project metamodel (${verdict.violations.length} ` +
+          `violation(s)): ${verdict.violations.map(describeViolation).join("; ")}`,
+        422,
+      );
+    }
+    return { state: verdict.project, recorded: verdict.violations };
   }
 
   /**
@@ -147,13 +239,16 @@ export class MemoryVellumServer implements SyncEndpoint {
   seedProject(projectId: string, state: TestProject, options: ShareMetadata = {}): string {
     if (this.projects.has(projectId)) throw new ConflictError(`project already shared: ${projectId}`, 409);
     const version = this.versionFor(1);
+    // Through the engine when there is one, so the seed has the shape every later state will have.
+    const seeded = this.engine ? (JSON.parse(this.engine.applyOps(JSON.stringify(state), "[]")) as TestProject) : copy(state);
     this.projects.set(projectId, [
-      { version, state: copy(state), operations: [], log: log("seed"), branch: DEFAULT_BRANCH, previous: null, mergedFrom: null },
+      { version, state: seeded, operations: [], log: log("seed"), branch: DEFAULT_BRANCH, previous: null, mergedFrom: null },
     ]);
     this.branchHeads.set(projectId, new Map([[DEFAULT_BRANCH, version]]));
     this.metadata.set(projectId, { metamodel: options.metamodel ?? null, contentType: options.contentType ?? null });
     this.grants.set(projectId, new Map([[this.identity, "ADMIN"]]));
     this.tags.set(projectId, new Map());
+    if (options.schema !== undefined) this.govern(projectId, options.schema);
     return version;
   }
 
@@ -251,9 +346,11 @@ export class MemoryVellumServer implements SyncEndpoint {
   ): MemoryVersion {
     const history = this.versionsOf(projectId);
     const previous = this.head(projectId, branch);
+    // Judged before anything is stored: a refused commit leaves no version behind.
+    const { state, recorded } = this.judged(projectId, this.version(projectId, previous).state, operations);
     const entry: MemoryVersion = {
       version: this.versionFor(history.length + 1),
-      state: applyAll(this.version(projectId, previous).state, operations),
+      state,
       operations: copy([...operations]),
       log: logMessage,
       branch,
@@ -263,6 +360,7 @@ export class MemoryVellumServer implements SyncEndpoint {
     history.push(entry);
     this.headsOf(projectId).set(branch, entry.version);
     this.commits.push({ projectId, version: entry.version, operations: entry.operations, log: entry.log });
+    if (recorded.length > 0) this.flagged.push({ projectId, version: entry.version, violations: recorded });
     return entry;
   }
 
