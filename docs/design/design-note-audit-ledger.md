@@ -46986,3 +46986,18 @@ they make up the whole suite and run where their prerequisites are. Red in that 
 with it.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 144 ledger entries ago.
+
+## 2026-12-11 — source-map-js past CVE-2026-93749
+
+Asked: "fix source-map-js". `supply-chain`'s Trivy scan, which fails on fixed HIGH or CRITICAL findings, reported
+CVE-2026-93749 (HIGH; fixed in 1.2.2) in `source-map-js` 1.2.1 in the Svelte and Vue example apps' lockfiles. It
+arrives through build and test tooling: PostCSS under Vite, and `@vue/compiler-sfc`.
+
+All ten web lockfiles held 1.2.1, not only the two the scan named; the other eight most likely hold it as a dev
+dependency, which the scan does not report. `npm update source-map-js` in each took them to 1.3.0, within every
+range that asks for it. npm also rewrote the lockfiles' cached `license` fields from `UNLICENSED` to the `EPL-2.0`
+the packages declare. Nothing else moved.
+
+**What this cannot say.** The scan itself has not run on this commit; the next `supply-chain` run will.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 145 ledger entries ago.
