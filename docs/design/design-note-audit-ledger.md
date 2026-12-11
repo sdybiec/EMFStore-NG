@@ -46457,3 +46457,39 @@ from outside the merge; its oracle is the well-formedness check the randomized t
 Nothing in `src/main` changed.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 132 ledger entries ago.
+
+## 2026-12-11 — Writes to features a class does not store: refused on every governed project
+
+Decided (asked): refuse, and on every project with a metamodel rather than only where the policy refuses, because
+this violation makes replicas disagree rather than head wrong, and under the default policy the write was still
+accepted and the workbench still diverged.
+
+**Built.** `UnstoredFeatureWrites` (core, so the browser's transpiled validator carries it): a name the class declares
+but does not store — `declaredFeatureNames` minus `checkedFeatures`, both already in the schema — written by an
+attribute, reference, map or feature-map operation, carried by a created element, or entered or left by a move. It
+needs each element's class, because a name is not enough: `name` is stored on `Library` and derived on `Writer`. So
+the engine's id index became an id-to-type index; a `HashSet` is a `HashMap` underneath, and type names are shared
+one string per class, so the index costs a reference per element more, not a string. The server runs the rule right
+after the structural trust boundary, on every commit to a governed project, with no materialised state; the dry run
+reports it as enforced. No schema field was added, so ADR 0021's rule is met by a consumer for a fact already held;
+its table now says so.
+
+**Evidence.** The three derived-feature tests are ungated and assert the refusal under `REJECT_EVERY_WRITER` and the
+default policy, the dry run's report, and that head and the workbench replica are unchanged and equal. Six unit
+tests cover the rule's cases, including the same name stored on one class and derived on another, a created
+element's own values, both ends of a move, and unknown types and classes left to the other rules.
+`TheIdIndexAgreesWithAResolveTest` now compares types as well as ids after every commit of its long run, with two
+types created. Core 454, client 285, server 1,153, clientkit-emf 372, clientkit-jsonld 255, the golden-paths tour and
+the sample editor all pass; the integration module failed only on the published-API record (one new class).
+
+**Falsified, six ways, each red.** The commit path not asking: the derived tests fail — and under the refusing policy
+too, so the existing conformance validation would not have caught any of these writes. The dry run not asking. The
+index dropping types on advance: the agreement test fails at commit 0. The rule ignoring the class: four of six unit
+tests. A move's old end unchecked: one, after the case was added — it had no test until the injection list was
+written. Created elements typed only through the index: one.
+
+**For the release notes.** A browser or command-line app that writes a derived feature, or a feature-map member
+outside its group, is now refused on any project with a metamodel. The workbench never wrote them; nothing in this
+repository's own clients did.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 133 ledger entries ago.

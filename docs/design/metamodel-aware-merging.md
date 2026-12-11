@@ -647,3 +647,16 @@ feature of the generated Extended Library is accepted and leaves a workbench rep
 `Library.books` the same edit is a no-op on the plain model and empties `stock` on the workbench. Under ADR 0021 that
 is a consumer and a failing test for a schema fact about which features can be written, and the decision of what to
 do with it — refuse such writes at the server, or translate them — is still open.
+
+### Writes to derived features: refused (2026-12-11)
+
+The fourth gap above is closed by a decision: the server refuses a commit that writes a feature its element's class
+does not store — a transient or derived feature, or a feature-map member outside its group — on every project with a
+metamodel, whatever its conformance policy. Other violations make head wrong and a project may choose to record them;
+this one makes replicas disagree, so it is not a project's to choose. `UnstoredFeatureWrites` judges the change
+package from its operations and each element's type, which the engine's id index now carries, so the server asks it
+on every commit without materialising the project; the conformance dry run reports it as enforced. No schema field
+was added: the schema already declared these names and checked only the stored ones, and the rule reads the
+difference. The three derived-feature tests left the `knownGaps` gate and assert the refusal under the refusing and
+the default policy. A browser or command-line app that writes such a feature now gets a refusal it did not get
+before.
