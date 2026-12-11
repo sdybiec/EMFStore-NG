@@ -695,6 +695,16 @@ export class WorkspaceHost {
     if (!session.hasPending()) {
       return { status: "NOTHING_TO_COMMIT", version: base };
     }
+    // A delete the app recorded without removing the references to the element leaves them naming nothing. The server
+    // does not refuse that — its check is on edges a package adds — so it is resolved here, as the desktop resolves
+    // it at commit: the engine removes those references as recorded edits, and they join the durable log before the
+    // commit goes out, because the batch the server applies and the base a reopen rebuilds from it must both hold
+    // them. A crash after this and before the commit leaves the removals pending with the delete they belong to.
+    const scrubs = session.scrubDeleted ? (JSON.parse(session.scrubDeleted()) as unknown[]) : [];
+    if (scrubs.length > 0) {
+      for (const op of scrubs) this.deps.pendingLog.append(encoder.encode(JSON.stringify(op)));
+      this.deps.pendingLog.writeHeader(this.header(base));
+    }
     // The engine builds the exact WireCodec envelope (canonized ops + log); the top-level `log` mirrors its logMessage.
     const changePackage = JSON.parse(session.changePackageJson(this.author, message)) as ChangePackageBody;
     // A durable idempotency token for this batch (spec §14.3), created write-ahead (persisted before the RPC) and reused

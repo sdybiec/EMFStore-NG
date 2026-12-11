@@ -164,6 +164,35 @@ async function get(url: string, session: string): Promise<any> {
   const rebaseBaseAfter = await ws3.baseVersion();
   const rebasePending = await ws3.pending(); // committed → empty
   const headAfterRebase = await get(cfg.serverUrl + `/projects/${cfg.projectId}/head?branch=${cfg.branch}`, sessionId);
+
+  // 8. A delete written without first removing the references to the element — what an app's first version of
+  //    "delete" looks like — committed from an UP-TO-DATE workspace, so no merge is there to repair it. Two notes are
+  //    created and cited from the book. One is then deleted by a raw package sent past the client, which shows what
+  //    this server does with such a delete on its own; the other is deleted through the client.
+  const note = (id: string) => ({ id, type: "Note", attributes: {}, references: {}, maps: {}, featureMaps: {}, multiAttributes: {} });
+  const create = (id: string) => ({ op: "createDelete", isDelete: false, elements: [note(id)] });
+  const remove = (id: string) => ({ op: "createDelete", isDelete: true, elements: [note(id)] });
+  const cite = (target: string) => ({
+    op: "multiRef", element: "book", feature: "notes", bidirectional: false, opposite: null,
+    isAdd: true, index: 0, values: [target], unique: true,
+  });
+  const notesOf = (project: unknown) => {
+    const elements = (project as { elements: Array<{ id: string; references?: Record<string, string[]> }> }).elements;
+    return { ids: elements.map((e) => e.id), cited: elements.find((e) => e.id === "book")?.references?.notes ?? [] };
+  };
+  await ws3.edit([create("note-raw"), create("note-client"), cite("note-raw"), cite("note-client")]);
+  const notesCommit = await ws3.commit("two notes, both cited");
+  const rawLog = { author: "e2e", timestamp: null, message: "a careless delete, sent past the client" };
+  const rawDelete = await endpoint.commit(
+    cfg.projectId, cfg.branch, notesCommit.version, { operations: [remove("note-raw")], logMessage: rawLog }, rawLog,
+  );
+  const afterRawDelete = notesOf((await endpoint.checkout(cfg.projectId, cfg.branch)).project);
+  await ws3.update("PreferLocal"); // nothing pending: a fast-forward, so the workspace is up to date and no merge runs
+  await ws3.edit([remove("note-client")]);
+  const clientDelete = await ws3.commit("the same careless delete, through the client");
+  const afterClientDelete = notesOf((await endpoint.checkout(cfg.projectId, cfg.branch)).project);
+  const workspaceAfterClientDelete = notesOf(await ws3.project());
+  const pendingAfterClientDelete = await ws3.pending();
   worker3.terminate();
 
   return {
@@ -171,5 +200,6 @@ async function get(url: string, session: string): Promise<any> {
     pendingBefore, pendingAfter, baseAfter, projectAfter, streamCommit, headAfterStream,
     idem1, idem2, headAfterIdem1, headAfterIdem2,
     rebaseBaseBefore, rebase, rebaseBaseAfter, rebasePending, headAfterRebase, headAfterIdem2Version: headAfterIdem2.version,
+    rawDelete, afterRawDelete, clientDelete, afterClientDelete, workspaceAfterClientDelete, pendingAfterClientDelete,
   };
 };

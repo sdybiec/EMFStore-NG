@@ -177,23 +177,23 @@ been refused; a reload must have changed nothing; and **every committed version*
 well-formed. A failure names the seed and is shrunk to the smallest plan that still fails:
 
 ```
-seed 1 did not converge (47 steps, 11 versions):
-  - version v11, committed by user-2, is not well-formed: lib references absent i5; [dangling-reference] lib.items: …
+seed 1 did not converge (47 steps, 12 versions):
+  - version v2, committed by user-2, is not well-formed: [half-pair] i5.mentor: references 'i2', but 'i2.mentees' does not name 'i5' back
 the smallest plan that still fails has 1 step(s):
-  - version v2, committed by user-2, is not well-formed: lib references absent i5; …
-rerun it with { seed: 1, steps: [{"kind":"edit","user":2,"salt":651238387}] }
+  - version v2, committed by user-1, is not well-formed: [half-pair] i6.mentor: references 'i2', but 'i2.mentees' does not name 'i6' back
+rerun it with { seed: 1, steps: [{"kind":"edit","user":1,"salt":308655969}] }
 ```
 
-That report is real: it is this package's own test of an app whose delete does not first remove the references to the
-item. It is also the case for running many seeds, because **a merge repairs that delete and a plain commit does
-not**. When someone else has committed first, the merge removes the leftover references on the way; only a delete
-committed from an up-to-date workspace breaks head. A scripted test of "delete an item" passes or fails by accident
-of which of those it happens to be, and this package's tests pin both.
+That report is real: it is this package's own test of an app that sets one end of a two-way reference and not the
+other. Nothing in the client repairs that, because only your app knows which feature is the other end.
 
-The real server does not refuse that commit either. Its commit check stops a package that *adds* a reference to a
-missing element, not one that deletes an element something still points at. On a project with a metamodel the result
-is recorded as a violation, and refused only where the project is set to refuse. So the references are yours to
-remove: `@vellum/client` has no delete helper that does it for you.
+**What the client does repair, and how this harness found it.** Its first real finding was an app whose delete did
+not first remove the references to the item. Head was left citing a missing element — but only sometimes: a merge
+removed the leftover references on the way, a plain commit from an up-to-date workspace did not, so a scripted test
+of "delete an item" passed or failed by accident of what else was going on. The server accepts such a delete (its
+check is on references a package *adds*). Since then `@vellum/client` removes, at every commit, the references to
+whatever the batch deletes, as the desktop client does. This package's tests pin it both ways, on the real engine.
+The stand-in engine has no such step.
 
 For the collisions that are already settled, `docs/merge-cases.md` lists every merge fixture in words: what each
 person did, the policy, and the outcome your users will get.

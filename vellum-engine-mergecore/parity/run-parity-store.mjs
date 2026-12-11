@@ -88,6 +88,13 @@ function workspaceHost({ bundle, store, pendingLog, endpoint, projectId }) {
     async commit(message) {
       const base = session.baseVersion();
       if (!session.hasPending()) return { status: "NOTHING_TO_COMMIT", version: base };
+      // As WorkspaceHost.commit does: references left naming what this batch deletes are removed by the engine, as
+      // recorded edits, and join the durable log before the commit goes out.
+      const scrubs = JSON.parse(session.scrubDeleted());
+      if (scrubs.length) {
+        for (const op of scrubs) pendingLog.append(enc.encode(JSON.stringify(op)));
+        pendingLog.writeHeader(header(base));
+      }
       const cp = JSON.parse(session.changePackageJson("browser", message));
       const receipt = await endpoint.commit(base, cp, cp.logMessage);
       session.markCommitted(receipt.version);

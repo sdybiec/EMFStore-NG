@@ -3,10 +3,12 @@ package com.humanfactor.emf.repository.web.mergecore;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.merge.DanglingEdges;
 import com.humanfactor.emf.repository.merge.Decision;
 import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.merge.RecordedOperations;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.Canonization;
@@ -17,6 +19,7 @@ import com.humanfactor.emf.repository.version.VersionId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import jsinterop.annotations.JsType;
 
@@ -211,6 +214,34 @@ public final class WorkspaceSession {
       pending.get(i).reverse().apply(base);
     }
     return Json.write(WireCodec.encodeProject(base));
+  }
+
+  /**
+   * Removes every reference left naming an element the pending edits delete, as recorded edits, and returns them in
+   * WireCodec JSON ({@code []} when there were none) — what the host calls before it commits.
+   *
+   * <p>An app writes its own operations, and a delete written without first removing the references to the element
+   * reached the server whole: the commit check stops a package that <em>adds</em> an edge to a missing element, not one
+   * that leaves an edge behind by deleting its target. A merge repaired it on the way, since the merge scrubs what it
+   * orphans, so the same app code left head sound or not by accident of whether someone else had committed first
+   * (design ledger, 2026-12-11). The desktop has done this at commit since 2026-12-09, with the same helper.
+   *
+   * <p>Each removal is applied to the workspace and logged like any edit, so the caller must also append the returned
+   * operations to its durable log: they are part of the batch the commit carries, and the base a reopen rebuilds after
+   * the commit is the batch applied. Only edges to what <em>this batch</em> deleted: an element deleted and created
+   * again inside it is present and left alone, and an edge to anything else absent is not this commit's to resolve.
+   * Calling it again finds nothing, so a commit retried after a refusal does not scrub twice.
+   */
+  public String scrubDeleted() {
+    Set<ModelElementId> deleted = DanglingEdges.deletedBy(projectSpace.pendingOperations());
+    if (deleted.isEmpty()) {
+      return "[]";
+    }
+    List<AbstractOperation> scrubs = DanglingEdges.scrubEdgesTo(projectSpace.project(), deleted);
+    for (AbstractOperation scrub : scrubs) {
+      projectSpace.record(scrub);
+    }
+    return Json.write(WireCodec.encodeOps(scrubs));
   }
 
   /**

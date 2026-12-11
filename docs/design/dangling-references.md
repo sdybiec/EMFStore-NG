@@ -27,6 +27,7 @@ dangling reference can arise and what a policy would cost; not an implementation
 | Moment | Where | Behaviour | EMF's name for it |
 | --- | --- | --- | --- |
 | a client records a delete | `ApiChangeRecorder` | scrubs every inbound edge first; scrubs + delete as one reversible `CompositeOperation` | `DISCARD`, **recorded** |
+| a client commits a batch that deletes something | `SynchronizationController.commit` (desktop, since 2026-12-09); `WorkspaceHost.commit` through the engine's `scrubDeleted` (browser, since 2026-12-11) | removes each edge still naming an element the batch deletes, from the model and into the batch. This is what catches a delete that did **not** come through `ApiChangeRecorder`: an EMF Cut on the desktop, and in the browser every delete, since an app there writes its own operations | `DISCARD`, **recorded** |
 | a commit reaches the server | `CommitValidator` | rejects an operation naming an element not present or created earlier — both reparent parents included — **and, since 2026-09-18, a package that would leave an edge to an element that will not exist** | `THROW` |
 | a merge | `Merger.scrubDanglingReferences` | removes each edge naming an element the merge deleted, applies it, and **returns the scrubs so the commit carries them** | `DISCARD`, **recorded** |
 | a state, after the fact | `ReferentialIntegrityConstraint` through `SoftConflictService` | advisory, asynchronous, per version: *dangling reference: owner.feature → target* | `RECORD` + report |

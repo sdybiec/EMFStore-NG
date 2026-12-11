@@ -619,6 +619,101 @@ describe("WorkspaceHost — async stores around the session", () => {
     void store;
   });
 
+  describe("references to what the batch deletes", () => {
+    /** The fake engine with a `scrubDeleted`: it finds `leftovers` once, records them, and then finds nothing. */
+    class ScrubbingBundle extends FakeBundle {
+      asked = 0;
+      constructor(private leftovers: unknown[]) {
+        super();
+      }
+      override openSession(baseJson: string, projectId: string, baseVersion: string): WorkspaceSession {
+        const session = super.openSession(baseJson, projectId, baseVersion);
+        (session as WorkspaceSession).scrubDeleted = () => {
+          this.asked++;
+          const found = this.leftovers;
+          this.leftovers = [];
+          session.recordAll(JSON.stringify(found));
+          return JSON.stringify(found);
+        };
+        return session;
+      }
+    }
+    const scrub = { op: "multiRef", element: "lib", feature: "items", isAdd: false, index: 1, values: ["gone"] };
+    const hostOver = (bundle: FakeBundle, endpoint = new FakeEndpoint(), log = new MemoryPendingLogStore()) => ({
+      host: new WorkspaceHost({ bundle, store: new MemoryWorkspaceStore(), pendingLog: log, endpoint, projectId: "proj" }),
+      endpoint,
+      log,
+    });
+    const logged = (log: MemoryPendingLogStore) => log.readAll().map((r) => JSON.parse(decoder.decode(r)) as unknown);
+
+    it("are removed by the engine before the commit, and the removals are in the package the server gets", async () => {
+      const { host, endpoint } = hostOver(new ScrubbingBundle([scrub]));
+      await host.open({ elements: [] }, "v0");
+      await host.record([{ op: "delete", element: "gone" }]);
+      expect((await host.commit("m")).status).toBe("COMMITTED");
+      expect(endpoint.committed!.body.operations).toEqual([{ op: "delete", element: "gone" }, scrub]);
+    });
+
+    it("are in the durable log before the server is asked, so a lost acknowledgement reopens with them", async () => {
+      // The endpoint looks at the log at the moment the commit arrives: the removals have to be there already,
+      // under a header that still names the old base, or a reopen after a lost ack would rebuild the batch short.
+      const log = new MemoryPendingLogStore();
+      const seen: { ops: unknown[]; base: string | null | undefined }[] = [];
+      class Watching extends FakeEndpoint {
+        override async commit(): Promise<never> {
+          seen.push({ ops: logged(log), base: log.readHeader()?.baseVersion });
+          throw new Error("the acknowledgement was lost");
+        }
+      }
+      const bundle = new ScrubbingBundle([scrub]);
+      const { host } = hostOver(bundle, new Watching(), log);
+      await host.open({ elements: [] }, "v0");
+      await host.record([{ op: "delete", element: "gone" }]);
+      await expect(host.commit("m")).rejects.toThrow("the acknowledgement was lost");
+      expect(seen).toEqual([{ ops: [{ op: "delete", element: "gone" }, scrub], base: "v0" }]);
+      // And they stay pending with the delete they belong to: nothing was committed.
+      expect(host.pending()).toEqual([{ op: "delete", element: "gone" }, scrub]);
+      expect(logged(log)).toEqual([{ op: "delete", element: "gone" }, scrub]);
+    });
+
+    it("are asked for on every attempt and appended once: a retried commit does not log them twice", async () => {
+      const bundle = new ScrubbingBundle([scrub]);
+      const endpoint = new FakeEndpoint();
+      endpoint.failNext = 1;
+      const { host, log } = hostOver(bundle, endpoint);
+      await host.open({ elements: [] }, "v0");
+      await host.record([{ op: "delete", element: "gone" }]);
+      await expect(host.commit("m")).rejects.toBeInstanceOf(ConflictError);
+      expect(logged(log)).toEqual([{ op: "delete", element: "gone" }, scrub]);
+      expect((await host.commit("m")).status).toBe("COMMITTED");
+      expect(bundle.asked).toBe(2);
+      expect(endpoint.committed!.body.operations).toEqual([{ op: "delete", element: "gone" }, scrub]);
+    });
+
+    it("costs a clean batch nothing: no append and no header write when the engine finds none", async () => {
+      const log = new MemoryPendingLogStore();
+      const { host } = hostOver(new ScrubbingBundle([]), new FakeEndpoint(), log);
+      await host.open({ elements: [] }, "v0");
+      await host.record([{ op: "local" }]);
+      let appends = 0;
+      const append = log.append.bind(log);
+      log.append = (record) => {
+        appends++;
+        append(record);
+      };
+      await host.commit("m");
+      expect(appends).toBe(0);
+    });
+
+    it("are not asked of an engine that cannot answer: the batch goes as the app wrote it", async () => {
+      const { host, endpoint } = hostOver(new FakeBundle());
+      await host.open({ elements: [] }, "v0");
+      await host.record([{ op: "delete", element: "gone" }]);
+      await host.commit("m");
+      expect(endpoint.committed!.body.operations).toEqual([{ op: "delete", element: "gone" }]);
+    });
+  });
+
   it("commit is a no-op on a clean workspace", async () => {
     const { host, endpoint } = makeHost();
     await host.open({ elements: [] }, "v0");

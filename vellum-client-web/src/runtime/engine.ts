@@ -80,6 +80,14 @@ export interface WorkspaceSession {
    * base at every sync, as it did before the journal.
    */
   advanceBase?(opsJson: string, newVersion: string): void;
+  /**
+   * Remove every reference left naming an element the pending edits delete, as recorded edits, and return them as a
+   * JSON array (`"[]"` when there were none). The host calls it before a commit and appends what comes back to its
+   * durable log, because they are part of the batch the commit carries. An app writes its own operations, and a
+   * delete written without removing the references to the element otherwise reaches the server with them dangling.
+   * Optional: an engine without it commits the batch as the app wrote it.
+   */
+  scrubDeleted?(): string;
   /** Dry-run reconcile on a copy (no mutation): returns the would-be merge result JSON (`{status, conflicts, …}`). */
   previewIncoming(incomingJson: string, policy: string): string;
   /** The unresolved-conflict inbox from the last aborted reconcile, as JSON (`[{ local, incoming }]`); empty otherwise. */

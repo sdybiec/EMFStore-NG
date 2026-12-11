@@ -7,7 +7,7 @@ import {
   type ConvergenceEditContext,
   type ConvergenceStep,
 } from "../src/index.js";
-import { LIBRARY_SCHEMA, addRef, engine, library, removeRef, setAttr } from "./support.js";
+import { LIBRARY_SCHEMA, addRef, engine, library, removeRef, setAttr, setRef } from "./support.js";
 
 /**
  * The convergence harness on the real engine, with an app that does what apps do to a model with references in it:
@@ -85,18 +85,39 @@ describe("a convergence run on the real engine", () => {
     expect(Math.min(...runs.map((r) => r.versions))).toBeGreaterThanOrEqual(3);
   }, 120_000);
 
-  it("finds the delete that leaves references behind, and shrinks it to the one edit", async () => {
-    const options = { initial: shelves(), edit: libraryApp(false), engine: engine(), schema: LIBRARY_SCHEMA, rules: RULES };
+  it("converges an app whose delete leaves references behind: the client removes them at commit", async () => {
+    // This app broke head until 2026-12-11: seed 1 committed a delete from an up-to-date workspace and `lib.items`
+    // went on naming the item. The host now asks the engine to remove such references before every commit.
+    const runs = await expectConvergence({
+      seeds: [1, 2, 3, 4, 5, 6],
+      initial: shelves(),
+      edit: libraryApp(false),
+      engine: engine(),
+      schema: LIBRARY_SCHEMA,
+      rules: RULES,
+    });
+    expect(runs.map((r) => r.problems)).toEqual(runs.map(() => []));
+  }, 120_000);
+
+  it("finds the app that sets one end of a two-way reference, and shrinks it to the one edit", async () => {
+    // `mentor` and `mentees` are opposites. An app that writes only `mentor` leaves half a pair, which no client
+    // step repairs: the engine cannot know the other end unless the operation names it and the app writes both.
+    const halfPairs = (context: ConvergenceEditContext) => {
+      const items = (context.project as { elements: Element[] }).elements.filter((e) => e.type === "Item");
+      const [from, to] = [context.pick(items)!, context.pick(items)!];
+      if (context.random() < 0.7 || from.id === to.id || from.references?.mentor?.length) return libraryApp(true)(context);
+      return [setRef(from.id, "mentor", to.id)];
+    };
+    const options = { initial: shelves(), edit: halfPairs, engine: engine(), schema: LIBRARY_SCHEMA, rules: RULES };
     const failure = await expectConvergence({ ...options, seeds: [1, 2, 3, 4, 5, 6] }).then(() => null, (e: Error) => e.message);
-    // Both checks say it: the structural one in the soaks' words, the server's validator in its own.
-    expect(failure).toMatch(/^seed 1 did not converge \(\d+ steps, \d+ versions\):\n  - version v\d+, committed by user-\d, is not well-formed: lib references absent i\d; \[dangling-reference\] lib\.items/);
+    expect(failure).toMatch(/^seed \d did not converge \(\d+ steps, \d+ versions\):\n  - version v\d+, committed by user-\d, is not well-formed: \[[a-z-]+\] i\d\.mentor/);
     expect(failure).toMatch(/the smallest plan that still fails has 1 step\(s\)/);
     const pasted = /rerun it with \{ seed: (\d+), steps: (\[.*\]) \}/.exec(failure!)!;
     const steps = JSON.parse(pasted[2]!) as ConvergenceStep[];
     expect(steps.map((step) => step.kind)).toEqual(["edit"]);
     const rerun = await runConvergence({ ...options, seed: Number(pasted[1]), steps });
     expect(rerun.problems).toHaveLength(1);
-    expect(rerun.problems[0]).toMatch(/^version v2, committed by user-\d, is not well-formed: lib references absent i\d/);
+    expect(rerun.problems[0]).toMatch(/^version v2, committed by user-\d, is not well-formed: \[[a-z-]+\] i\d\.mentor/);
   }, 120_000);
 
   it("reports a sync the server refuses, with the server's reason: an app that writes a derived feature", async () => {
@@ -119,18 +140,39 @@ describe("a convergence run on the real engine", () => {
     expect(run.problems[0]).toMatch(/^step 1 of \d+: user-\d's edit was not accepted: .* — the operations were \[\{"op":"retitle","item":"i0"\}\]$/);
   });
 
-  it("needs many runs to find it, because a merge repairs that delete and a plain commit does not", async () => {
-    // The same careless delete, committed two ways. This is why a scripted test of "delete an item" passes or fails
-    // by accident of what else was going on, and why the run above did not report the first delete it made.
-    const careless = async (someoneElseCommitsFirst: boolean) => {
-      const ws = await openTestWorkspace({ engine: engine(), initial: shelves() });
+  it("commits a careless delete clean whether or not a merge came first, where the stand-in engine cannot", async () => {
+    // The same delete, written without removing the references to the item, committed two ways. Before the client
+    // scrubbed at commit these differed — a merge repaired it and a plain commit did not — so a scripted test of
+    // "delete an item" passed or failed by accident of what else was going on.
+    const careless = async (real: boolean, someoneElseCommitsFirst: boolean) => {
+      const ws = await openTestWorkspace(real ? { engine: engine(), initial: shelves() } : { initial: shelves() });
       const i5 = ((await ws.facade.project()) as { elements: Element[] }).elements.find((e) => e.id === "i5")!;
       await ws.facade.edit([{ op: "createDelete", isDelete: true, elements: [{ maps: {}, featureMaps: {}, multiAttributes: {}, references: {}, ...i5 }] }]);
       if (someoneElseCommitsFirst) ws.server.commitAs(ws.projectId, [setAttr("i0", "title", "theirs", "zero")]);
       await ws.facade.commitWithRebase("delete i5");
-      return structuralProblems(ws.server.state(ws.projectId));
+      const head = ws.server.state(ws.projectId);
+      // What the workspace holds is what the server holds: the removal was recorded, not only sent.
+      expect(JSON.stringify(await ws.facade.project())).toBe(JSON.stringify(head));
+      expect(await ws.facade.hasPending()).toBe(false);
+      return structuralProblems(head);
     };
-    expect(await careless(false)).toEqual(["lib references absent i5"]);
-    expect(await careless(true)).toEqual([]);
+    expect(await careless(true, false)).toEqual([]);
+    expect(await careless(true, true)).toEqual([]);
+    // The stand-in engine has no such step, and says so by leaving the reference: it reconciles attribute edits only.
+    expect(await careless(false, false)).toEqual(["lib references absent i5"]);
+  });
+
+  it("keeps the removal through a reload between the delete and the commit, and after it", async () => {
+    const ws = await openTestWorkspace({ engine: engine(), initial: shelves() });
+    await ws.facade.edit([addRef("i0", "tags", "i5", 0)]);
+    await ws.facade.commitWithRebase("tag i5");
+    const i5 = ((await ws.facade.project()) as { elements: Element[] }).elements.find((e) => e.id === "i5")!;
+    await ws.facade.edit([{ op: "createDelete", isDelete: true, elements: [{ maps: {}, featureMaps: {}, multiAttributes: {}, references: {}, ...i5 }] }]);
+    const reloaded = await ws.reopen(); // the delete is pending; nothing has scrubbed yet
+    await reloaded.facade.commitWithRebase("delete i5");
+    expect(structuralProblems(reloaded.server.state(reloaded.projectId))).toEqual([]); // lib.items and i0.tags both
+    const again = await reloaded.reopen(); // the base is rebuilt from the journal entry the commit wrote
+    expect(JSON.stringify(await again.facade.project())).toBe(JSON.stringify(again.server.state(again.projectId)));
+    expect(structuralProblems(await again.facade.project())).toEqual([]);
   });
 });

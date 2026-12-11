@@ -58,6 +58,20 @@ const checks = [
   ["commitWithRebase committed after the rebase (phase=commit, COMMITTED)", result.rebase?.phase === "commit" && result.rebase?.commit?.status === "COMMITTED"],
   ["commitWithRebase advanced the live server head past the stale base", result.headAfterRebase?.version === result.rebase?.commit?.version && result.headAfterRebase?.version !== result.rebaseBaseBefore],
   ["commitWithRebase rebased the local base onto the committed head and cleared pending", result.rebaseBaseAfter === result.rebase?.commit?.version && Array.isArray(result.rebasePending) && result.rebasePending.length === 0],
+  // The condition the client's commit-time step exists for, shown on this server rather than assumed: a package that
+  // deletes an element something still cites is ACCEPTED, and head then names an element that is not there. If the
+  // server ever refuses this, the check fails and says so — and the client step becomes a courtesy, not a need.
+  ["the live server accepts a delete that leaves a reference behind, and head then cites a missing element",
+    typeof result.rawDelete?.version === "string" && !result.afterRawDelete?.ids?.includes("note-raw") && result.afterRawDelete?.cited?.includes("note-raw")],
+  ["the same careless delete through the client is COMMITTED with the reference removed (no merge involved)",
+    result.clientDelete?.status === "COMMITTED" && !result.afterClientDelete?.ids?.includes("note-client") && !result.afterClientDelete?.cited?.includes("note-client")],
+  // Not the commit-time step's doing: that removes only edges to what its own batch deletes. The update that brought
+  // the raw delete in ran the merge, which removes what an incoming delete orphans and leaves the removal pending, so
+  // the next commit carried it. Any client that updates repairs a head another writer left dangling.
+  ["head cites nothing missing afterwards: the reference the raw delete left went with the client's next commit too",
+    eq(result.afterClientDelete?.cited, [])],
+  ["the workspace holds what the server holds afterwards, with nothing pending: the removal was recorded, not only sent",
+    eq(result.workspaceAfterClientDelete, result.afterClientDelete) && eq(result.pendingAfterClientDelete, [])],
 ];
 console.log("\n=== assertions ===");
 // A count nobody reads is not a check. Proven necessary: truncating this list to a single entry left this
@@ -75,6 +89,11 @@ for (const [name, ok] of checks) {
   if (!ok) exitCode = 1;
 }
 if (exitCode !== 0) console.log("\nresult:\n" + JSON.stringify(result, null, 2).slice(0, 2000));
+// The dump above stops at 2000 characters, which is before the last step's fields; a failure there needs them.
+if (exitCode !== 0) {
+  const { rawDelete, afterRawDelete, clientDelete, afterClientDelete, workspaceAfterClientDelete, pendingAfterClientDelete } = result;
+  console.log("\nthe delete steps:\n" + JSON.stringify({ rawDelete, afterRawDelete, clientDelete, afterClientDelete, workspaceAfterClientDelete, pendingAfterClientDelete }));
+}
 console.log(
   exitCode === 0
     ? `\nreal-browser live-server exercise: ${checks.length}/${checks.length} checks pass — the transpiled engine ran in Chromium over real\n` +
@@ -82,7 +101,8 @@ console.log(
         "uncommitted work across a restart (checkout-recover, no clobber), streamed an NDJSON commit the live server\n" +
         "accepted, proved exactly-once commit recovery — a retry with the same X-Idempotency-Key de-duplicated to\n" +
         "the same version (spec §14.3) — and drove the commit-first commitWithRebase recovery path from a stale base\n" +
-        "through a real HTTP 409 → reconcile → retry, landing COMMITTED on the live head (spec §7.1) ✓"
+        "through a real HTTP 409 → reconcile → retry, landing COMMITTED on the live head (spec §7.1) — and\n" +
+        "committed a delete that left a reference behind with the reference removed, on a server shown to accept one ✓"
     : "\nFAILED",
 );
 // The map publishes this tier's count; this is where the number that was published gets compared with the
