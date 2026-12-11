@@ -283,6 +283,14 @@ gated by the merge-algebra fixture suite, and exercised in real Chromium against
 browser seams: `OpfsPendingLogStore` (the durable pending-op log), `IndexedDbWorkspaceStore` (snapshots), and
 `RepositoryEndpoint` (fetch). Web Locks enforce one writer per workspace across tabs.
 
+Both store seams can be replaced: `PendingLogStore` and `WorkspaceStore` are interfaces. A replacement owes an offline
+user more than reading back what it wrote, because the base snapshot, the pending log and the log's header only mean
+something together and the pending edits exist nowhere else. `@vellum/testkit` ships the test for that as a contract:
+`powerCutContract` cuts the power at every write your stores make during an edit, a merging update, a revert, a commit
+and a reopen, and holds the reopened workspace to the state before the operation or the state after it. Its
+`PowerCutDisk` is the disk model the shipped stores were made crash-safe against, torn writes included. See the
+testkit's README, "Power cuts, for a custom store".
+
 **`WorkspaceRegistry`** is the cross-project catalog beside the per-project `WorkspaceFacade` — `WorkspaceSdk.list()`.
 Backed by the `WorkspaceStore` registry blob, it records which projects are checked out locally
 (`register` / `list` / `get` / `remove`, each `{ projectId, branch, baseVersion, name? }`), so an app can render a

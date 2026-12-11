@@ -46544,3 +46544,92 @@ list — a power-cut contract for custom stores, a convergence harness, the pari
 started.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 134 ledger entries ago.
+
+## 2026-12-11 — The testkit gets a power-cut contract for custom stores
+
+Asked: item 4 of the harvest list. "Build the power-cut contract for custom stores."
+
+**First, a failure of mine.** The sweep on `9488a00b` reported 1 of 59 failed: `vellum-client-web: typecheck`. The
+previous entry's commit added declaration files for two `.mjs` modules the parity harnesses share, so the testkit's
+engine suite could import them typed. The client's own tests import the same modules untyped on purpose, under
+`@ts-expect-error`, and a directive with nothing to suppress is an error. I had run the client's vitest and not its
+typecheck. `main` did not move. `ad620fd3` removes the two declarations and marks the testkit's imports the way the
+client does; both typechecks pass.
+
+**What a store author could run before this.** Nothing. `pending-power-loss.test.ts` — the disk model, the crash at
+every write, the "before or after" property — lives in the client's test directory and builds its hosts from the
+client's private fakes. `PendingLogStore` and `WorkspaceStore` are published interfaces, and the interface's own
+javadoc states the all-or-nothing contract a replacement has to meet, with no way to find out whether it does.
+
+**Built**, in `@vellum/testkit`:
+- `POWER_CUT_CONTRACT` and `powerCutContract(name, machine, { engine })`. Six checks: an edit, a merging update, a
+  revert, a commit, a second update beside the first one's journal entry, and a reopen. Each runs the operation once
+  uncut to count the stores' writes, then once per write and one past the last, for every survival the machine
+  declares. After each restart the workspace is opened through `openTestWorkspace` — the real facade, RPC and host —
+  and held to exactly the state before or exactly the state after: base version, project, pending. Both have to be
+  seen somewhere in the sweep.
+- Three things the client's test does not do. A plain reload after the uncut run has to find the operation done. After
+  every restart one more edit is recorded and the workspace reloaded, and the reload has to find it: a workspace that
+  reopens and loses the next edit has not survived. And the reopen check reloads twice, because the reopen that
+  repairs a cut one writes too.
+- `PowerCutMachine`: `open`, `cutAt`, `writes`, `isOff`, `survivals`, `restart`. An error under an armed cut is the
+  cut's doing only if the machine says the power is off; otherwise it is rethrown.
+- `PowerCutDisk`, the model harvested: issued and fsynced copies of every file, the torn write, the three survivals.
+  It hands a store a directory handle, so it does not depend on `navigator` or on vitest; for the shipped log, which
+  reads `navigator.storage`, it lends its directory for the duration of the open and puts back what was there. One
+  change from the original: only the write the power fails *during* is torn. There, every write after the cut also
+  landed half; nothing reaches a disk with the power off.
+- `callBoundaryMachine`, for stores that cannot be interrupted. One crash point per mutating call. Its documentation
+  says what it cannot show — that a single call is all-or-nothing — and the README repeats it in bold, because for a
+  pending log that is the whole difficulty.
+- The stand-in engine gains `advanceBase`. Without it a testkit workspace saved the whole base at every sync, which
+  is the fallback path; a contract about the journal has to run the journal.
+
+**It has been watched failing.** `power-cut-drift.test.ts` runs the contract against stores with one defect each and
+pins which checks refuse each, in what words, and which do not:
+
+| Store | Refused by |
+| --- | --- |
+| `replace` as clear, append, write header | update, commit, second update: "neither the state before … nor the state after" |
+| appends held in memory until the next `replace` | the edit check on the plain reload, and four sweeps |
+| a from-scratch log that appends behind a torn record | the edit check alone, on the edit after the restart |
+| that log with no checksum | the edit check alone, and only under `zeroed` |
+| a workspace store one write behind | all six |
+| a `deleteProject` that deletes the whole project | update, commit, second update, and the reopen check one reload later |
+| a machine that counts nothing | all six: "is the machine counting their writes?" |
+| a machine that counts and never cuts | the five with two states: "no crash point left the operation undone" |
+| a store that fails for its own reasons, power on | its own error, passed through |
+
+Two rows are worth more than the others. The non-atomic `replace` **passes the revert check**, and that is correct: a
+revert keeps the base version, so "log cleared, header not yet rewritten" is already the state after it. I expected it
+to fail and the pin records why it does not. And the from-scratch log with neither defect passes all six — but its
+first version did not. It folded appended records into a slot and truncated the file as two steps, and the edit check
+refused it at write 4 of 7, the record read twice. A store I wrote as the *sound* control, to isolate two planted
+defects, had a third I had not planted. It now stamps each appended frame with the generation it was appended under.
+
+**Falsified.** Sixteen injections into the contract, the disk, the adapter and the stand-in, each reverted from
+`HEAD`. Fifteen went red on the first run. The sixteenth — swallowing every error under an armed cut — stayed green:
+my store that "fails on its own" failed in the uncut run, where no cut is armed, so the rethrow was never reached.
+It now works for the first machine and fails for every later one, and the injection goes red. Then two in the
+product, with the client rebuilt: the host replacing the log before writing the journal entry (ten tests red across
+both suites, "neither … nor"), and the log reading a record that fails its checksum (three red, and only under
+`zeroed`). So the shipped contract notices the regressions the client's own test was written against.
+
+**Where it runs.** The ordinary testkit suite, 189 tests to 224, in the npm workflow. The engine suite runs the
+contract on the real engine, where `advanceBase` and the merge are the transpiled ones: 15 checks to 22, so the
+verification map's row, its browser total (321 + 78 = 399) and the manifest row that anchors the total all moved.
+The check count stays 59.
+
+**What this cannot say.**
+- It proves stores against the machine it is given. Over `callBoundaryMachine` a store whose `replace` is not atomic
+  passes, and the non-atomic `replace` above was caught only because its three steps were three calls on a disk.
+- The disk does not model writes to different files reordered by the device, a medium that corrupts what was durable,
+  or a workspace-store write torn inside one transaction. IndexedDB's relaxed durability — a transaction that
+  completed and is lost with the power — is the third of those and is not modelled here or in the client's test.
+- It runs the host this package ships. A different host is a different set of writes.
+- The client's own `pending-power-loss.test.ts` still carries its own copy of the disk model, because the testkit
+  depends on the client and not the reverse. Two copies can drift; nothing holds them together but the two product
+  injections above passing through both.
+- No store outside this repository has been run against it, and nothing ran in a browser or on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 135 ledger entries ago.
