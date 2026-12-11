@@ -3,9 +3,11 @@ import { MemoryPendingLogStore, MemoryWorkspaceStore } from "@vellum/client";
 import { POWER_CUT_CONTRACT, PowerCut, PowerCutDisk, callBoundaryMachine, type PowerCutMachine } from "../src/index.js";
 import {
   appendsHeldInMemory,
+  countsButNeverCuts,
   cutsNothing,
   deleteProjectDeletesTheProject,
   naiveLog,
+  replaceFailsOnItsOwn,
   replaceInSteps,
   snapshotsOneWriteBehind,
 } from "./power-cut-broken-stores.js";
@@ -102,6 +104,20 @@ describe("the power-cut contract refuses stores that deserve it", () => {
     const seen = await verdicts(cutsNothing);
     expect(failing(seen)).toEqual([EDIT, UPDATE, REVERT, COMMIT, SECOND, REOPEN]);
     for (const name of failing(seen)) expect(seen[name]).toMatch(/is the machine counting their writes\?/);
+  });
+
+  it("a machine that counts writes and never cuts one is told that no crash point left anything undone", async () => {
+    const seen = await verdicts(countsButNeverCuts);
+    // The reopen check has one state to land on, cut or not, so it cannot tell; the five with two states can.
+    expect(failing(seen)).toEqual([EDIT, UPDATE, REVERT, COMMIT, SECOND]);
+    for (const name of failing(seen)) expect(seen[name]).toMatch(/no crash point left the operation undone/);
+  });
+
+  it("a store's own failure with the power on is passed through, not read as a power cut", async () => {
+    const seen = await verdicts(replaceFailsOnItsOwn);
+    // Swallowing it would turn "your replace threw" into a sweep over a workspace that never ran the operation.
+    expect(seen[UPDATE]).toMatch(/QuotaExceededError: the log is full/);
+    expect(seen[UPDATE]).not.toMatch(/power cut at write/);
   });
 
   it("every check has refused at least one of those stores", () => {

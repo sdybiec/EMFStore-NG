@@ -281,3 +281,25 @@ export const cutsNothing = async (): Promise<PowerCutMachine> => {
     restart: async () => {},
   };
 };
+
+/** A machine that counts every write and never cuts one: a countdown that was armed and not consulted. */
+export const countsButNeverCuts = async (): Promise<PowerCutMachine> => {
+  const store = new MemoryWorkspaceStore();
+  const pendingLog = new MemoryPendingLogStore();
+  const real = callBoundaryMachine({ open: async () => ({ store, pendingLog }) });
+  return { ...real, cutAt: () => real.cutAt(Infinity) };
+};
+
+/** A log whose `replace` fails for a reason of its own — a full quota, say — with the power on throughout. */
+export const replaceFailsOnItsOwn = async (): Promise<PowerCutMachine> =>
+  new PowerCutDisk({
+    pendingLog: async (directory, projectId) => {
+      const inner = await shippedLog(directory, projectId);
+      return over(inner, {
+        replace(records, header) {
+          if (records.length > 0 && header?.baseVersion !== "v1") throw new Error("QuotaExceededError: the log is full");
+          inner.replace(records, header);
+        },
+      });
+    },
+  });
