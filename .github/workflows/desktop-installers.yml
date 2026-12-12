@@ -96,7 +96,14 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: npx electron-builder --config electron-builder.yml ${{ matrix.ebflag }}
+        # bash on every runner, so the guard below is one spelling. An EMPTY CSC_LINK is not "no certificate" to
+        # electron-builder: it resolves the value as a path, lands on the project directory, and fails with
+        # "<project dir> not a file" — which is what the first run of this workflow did on macOS, 2026-12-12. With
+        # no secret configured the variables must be absent, not blank, for the build to come out unsigned.
+        shell: bash
+        run: |
+          if [ -z "$CSC_LINK" ]; then unset CSC_LINK CSC_KEY_PASSWORD; fi
+          npx electron-builder --config electron-builder.yml ${{ matrix.ebflag }}
 
       - name: Upload installers
         uses: actions/upload-artifact@v4
