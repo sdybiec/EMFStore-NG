@@ -167,11 +167,18 @@ class WindowsGapIsDerivedTest {
      * tests, which is why this green is read as tested. The ledger entry headed with it says what it covers.
      */
     /*
-     * And now 7cbf501, on main (the second parent of the #22 merge, 172a8d0). Not the single reactor: GitHub's
-     * windows-build job, `mvn -B -ntp -e verify` on windows-latest, the plain Maven reactor of 21 modules, with its
-     * surefire counts reported by the run itself (5051 run, 0 failures, 0 errors, 101 skipped). So it is tested,
-     * and narrower than 5d391eea: no Tycho build, no workbench bundles, no UI tests. The ledger entry headed with it
-     * says so; a later single-reactor green on Windows is what would cover the workbench again.
+     * And now 2bff8c3c, the first anchor from GITHUB'S OWN WINDOWS RUNNER rather than from a report: `windows-build`,
+     * dispatched on `main` on 2026-12-12, `mvn -B -ntp -e verify` over the default reactor — 29 modules, 5,051 tests,
+     * none failing. It is NARROWER than the anchor it replaces: no `-Ptycho`, so the workbench and its UI tests did
+     * not run on Windows, and 5d391eea remains the last commit at which they are known to have. The ledger entry
+     * headed with it says so, and every status line after it carries both.
+     */
+    /*
+     * And then 7cbf501, a descendant of 2bff8c3c on main (the second parent of the #22 merge, 172a8d0): GitHub's
+     * windows-build job, `mvn -B -ntp -e verify` on windows-latest, the plain Maven reactor, with its surefire counts
+     * reported by the run itself (5051 run, 0 failures, 0 errors, 101 skipped). So it is tested and, like 2bff8c3c,
+     * narrower than 5d391eea: no Tycho build, no workbench bundles, no UI tests. The ledger entry headed with it says
+     * so; a later single-reactor green on Windows is what would cover the workbench again.
      */
     static final String LAST_GREEN = "`7cbf501`";
 

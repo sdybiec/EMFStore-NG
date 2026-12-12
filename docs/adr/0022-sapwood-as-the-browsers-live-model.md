@@ -1,0 +1,228 @@
+# ADR 0022 — Sapwood as the browser's live model: Ecore itself, where the schema stops
+
+- **Status:** Proposed — nothing built. It answers the stop condition of
+  [ADR 0021](0021-the-boundary-of-the-conformance-schema.md) (§4.5): when the browser needs EMF's runtime, the need
+  is met with Ecore itself in the browser, decided in its own record. This is that record.
+- **Date:** 2026-12-11
+- **Deciders:** Vellum maintainers, with Sapwood's maintainers for §6 and §9
+- **Related:** [ADR 0021](0021-the-boundary-of-the-conformance-schema.md) (the schema carries Ecore's structure as
+  data and never EMF's runtime), [ADR 0015](0015-vellum-in-the-browser-offline-first-spas.md) (the browser tier: the
+  transpiled merge engine in a worker, the durable pending log, the offline-first loop),
+  [ADR 0019](0019-optional-per-writer-metamodel-conformance.md) (the conformance schema and its one validator),
+  [metamodel-aware-merging.md](../design/metamodel-aware-merging.md) (step 4, and the failing tests written for it),
+  [dangling-references.md](../design/dangling-references.md)
+
+## 1. Context
+
+A browser app on Vellum writes its own operations. `WorkspaceFacade.edit(ops)` takes wire-format operations against a
+plain JSON model, and nothing between the app and the server knows the metamodel the way a live EMF model does. On
+the desktop the app edits EMF objects and a recorder turns EMF's notifications into operations, so the model itself
+keeps both ends of a two-way reference, refuses a duplicate in a unique list, will not hold a containment loop, and
+never stores a derived feature. In the browser each of those is the app's job, and each is an open or recently
+closed defect:
+
+| What a live EMF model does for the desktop | In the browser today |
+| --- | --- |
+| writes both ends of a two-way reference | the app must write both; one end lands as half a pair (`PlainModelClientsNeedTheSchemaTest`, gated, failing) |
+| knows which lists are unique | the app must mark each operation `unique`; unmarked, two users' same add is refused as a duplicate (same test class) |
+| cannot hold a containment loop | a merge on the plain model commits one (same test class) |
+| does not store a derived feature | on a project with a metamodel the server refuses the write since 2026-12-11, because nothing on the client could stop it |
+| a delete removes the references to its target | the client removes them at commit since 2026-12-11, because the app did not |
+
+Step 4 of the merging note proposes to close the first three by teaching the browser's recorder and merge to read the
+conformance schema. That makes the schema a second, partial runtime for Ecore, one rule at a time, which is the growth
+ADR 0021 was written to stop. ADR 0021's alternative was Ecore itself in the browser, and it said plainly that
+neither route to that had been assessed.
+
+One now can be. [Sapwood](https://github.com/sdybiec/Sapwood) is a clean-room TypeScript implementation of Ecore from
+the same family as Vellum, read for this record at commit `2c53580` (2026-12-11).
+
+## 2. What Sapwood is, as read
+
+Stated from its repository at that commit. It was read, not built: none of its tests were run for this record.
+
+| | |
+| --- | --- |
+| **Built** | `@sapwood/core`: Ecore bootstrap from an `.ecore`, reflective `EObject` and `EList`, containment, opposites, multiplicity, uniqueness, unsettable and derived features, typed notifications in Java EMF's order, adapters and a content adapter, resources, URIs, resource IDs with generated UUIDs, emfjson, feature maps. Its phase 1 gate is recorded as passed. No runtime dependencies. |
+| **Partly built** | `@sapwood/xmi`: reader and writer, with a byte-for-byte round trip of Java-written files as the phase 2 gate. Open there: wildcards, the text of mixed content, feature-map members with opposites. |
+| **Not built** | `@sapwood/change` (change recorder, the Sapwood Protocol's change format, transactions), the code generator, the editing domain, `@sapwood/sync`, UI bindings, version detection. |
+| **How it is held to EMF** | A conformance suite: scenarios whose expected results are recorded from Java EMF, eighteen families at that commit. Deviations are listed. |
+| **Status** | Unpublished; packages are at `0.0.0`. Node 22 or newer. EPL-2.0, as Vellum is. Which project adopts it first is one of its open questions. |
+
+Two things in its specification bear directly on Vellum.
+
+**It plans its own sync.** A WebSocket protocol in which the server applies a change if nothing since the client's
+base touched the same object and feature and otherwise rejects it, and the client then undoes its pending changes,
+applies the server's and re-executes its *commands*. The specification calls the server test infrastructure and says
+projects that need one build their own. It also lists Vellum as a browser storage engine: *"IndexedDB cache plus
+pending queue, reconciled through the server"*.
+
+**It is clean-room.** No code may be ported or translated from Java EMF or from other Ecore implementations
+(Sapwood's decision 0001).
+
+## 3. Decision
+
+**3.1 Sapwood is the browser's live model, and it is optional.** An app that wants EMF's semantics in the browser
+edits a Sapwood model. An app that does not keeps writing operations against the plain model, exactly as today.
+Nothing in `@vellum/client` comes to depend on Sapwood.
+
+**3.2 Vellum keeps sync, merge and durability.** The operation log, the server, the three-way merge with its
+policies and conflict inbox, the transpiled engine and the crash-safe pending log are unchanged. Sapwood supplies the
+model the user edits, and nothing about how edits travel.
+
+**3.3 The seam is an adapter with two halves**, a new package in this repository, the browser's counterpart of
+`repository-clientkit-emf`:
+
+- *a recorder*: a Sapwood content adapter that turns each notification into the Vellum operation the desktop's
+  `NotificationTranslator` would have produced, and passes them to `WorkspaceFacade.edit`;
+- *a write-back*: after an update, a resolve or a revert, the changes are applied to the Sapwood model with the
+  recorder suspended, as `OverlayDiff` writes a merge's result into a live EMF model.
+
+**3.4 The recorder reads notifications, not change descriptions.** Vellum's log is ordered forward operations with
+their old values. EMF's change model describes how to go *back*. Notifications are what the desktop records from, and
+they are in Sapwood's core today, so the adapter does not wait for `@sapwood/change`.
+
+**3.5 The schema stops growing toward a runtime.** For apps on the adapter, step 4 of the merging note is met by the
+model: opposites, uniqueness and containment are Sapwood's to keep. `ConformanceSchema` stays what ADR 0021 says it
+is — the facts the server's validator reads. The plain-model path keeps its limits, documented, and the server keeps
+refusing or recording what breaks them.
+
+**3.6 The merge is not rewritten and does not move.** It stays the Java merge, transpiled, running on its own copy of
+the project in the worker. One merge on both clients is the property the parity fixtures exist to hold.
+
+**3.7 Not before Vellum 1.0.0.** A release does not take a dependency on an unpublished `0.0.0` package.
+
+## 4. Reasoning
+
+**Why a live model and not more schema.** Every row of the table in §1 is the same gap: something EMF does by
+*running*, which a description of EMF cannot do. Keeping both ends of a pair is behaviour. So is refusing a loop. ADR
+0021 drew its line between facts that are read and behaviour that is run, and each of these is on the far side of it.
+Step 4 as drafted would have crossed the line three times and called it reading the schema.
+
+**Why Sapwood and not the other route.** ADR 0021 named two: an existing JavaScript Ecore, or EMF's own core
+transpiled. Sapwood's first decision records a review of the existing ones: ecore.js had core semantics missing or
+incorrect and had been inactive since 2018. Transpiling EMF's core has not been attempted here and
+is not assessed by this record either; what Sapwood has that a transpile would not is a suite that holds it to Java
+EMF scenario by scenario, which is the same evidence this project asks of its own merge.
+
+**Why the merge stays where it is.** This project's merge defects were found by randomized runs over many days, and
+fixed in one body of code that both clients run. A second merge in TypeScript would start that count again with
+nothing to hold it to the first.
+
+**Why the adapter is the risk, and is smaller than it was.** Most of the defects this ledger records in December
+2026 were in the desktop's live-model integration: list order under opposites, a live model echoing the far end of a
+reference, derived features meeting the diff writer. A TypeScript twin of the recorder and the write-back will meet
+them again. But the merge no longer runs on the live model — it runs on an overlay and writes a finished result — so
+the surface that touches the live model is the recorder and the write-back and nothing else. The desktop had more.
+
+**Why sync ownership has to be said now.** Sapwood's planned protocol and Vellum's disagree about who decides a
+conflict and what the client does afterwards. Neither is wrong; they are different products. A Vellum-backed app
+cannot run both. `@sapwood/change` and `@sapwood/sync` are not written, so today the question costs a paragraph in
+each project's specification, and after they exist it costs an adapter between two wire formats and two sets of
+offline semantics.
+
+## 5. Options considered
+
+| | Option | Outcome |
+| --- | --- | --- |
+| A | **Recorder and write-back adapter.** Sapwood is the live model; Vellum is unchanged underneath. | **Chosen** (§3). |
+| B | **Metamodel only.** Use Sapwood to load an `.ecore` in the browser or Node — XMI import and export, typed operation builders — with no live model. | Not chosen on its own: it leaves every row of §1 where it is. It arrives with A. |
+| C | **Vellum behind the Sapwood Protocol.** Vellum's server speaks Sapwood's sync protocol to `@sapwood/sync` clients. | Not now. The protocol is unwritten, and its conflict rule is not Vellum's. Raised with Sapwood under §6. |
+| D | **The engine merges on Sapwood objects.** The transpiled merge runs on the Sapwood model directly, as the desktop's runs on EMF, so the browser holds one copy of the model. | Deferred. It needs the model and the engine on one thread and a Java interface implemented across the transpile boundary. Worth revisiting if the second copy (§7) is measured to hurt. |
+| E | **Rewrite the merge in TypeScript on Sapwood.** | Rejected (§3.6). |
+| F | **Keep extending the schema** (step 4 as drafted). | Rejected for apps on the adapter (§3.5). It remains the only route for plain-model apps, and whether to take it for them is step 4's decision, not this one's. |
+
+## 6. What has to be agreed with Sapwood
+
+Sapwood is a separate project with its own decisions; these are requests, not consequences.
+
+1. **Sync ownership.** For a Vellum-backed app, Vellum's client owns the pending queue, the merge and the conflict
+   decision, and `@sapwood/sync` is not in the path. Sapwood's specification lists Vellum as a storage engine
+   *reconciled through the server*; the sentence should say which server and whose rules.
+2. **The change format.** If the Sapwood Protocol's change format is to be the family's interchange for changes, it
+   should map onto Vellum operations without loss: objects by ID and never by path, list changes with their index,
+   old values present, both ends of an opposite as separate changes in notification order. Sapwood's identity rule
+   already says IDs. The rest is cheap to ask before the format exists.
+3. **Where the adapter lives.** Here. It mirrors this project's `NotificationTranslator` and `EmfModelMapper`, which
+   are Vellum's code over EMF's API and not EMF's code — but Sapwood's clean-room rule is Sapwood's to interpret, and
+   keeping the adapter out of its repository keeps the question from arising.
+4. **Vellum as first consumer.** Sapwood asks which project adopts it first. The spike in §8 would exercise its
+   notification order, its resource IDs and its feature maps under a real recorder before its 1.0, and would need
+   the gaps it lists (feature-map members with opposites, among them) either closed or known.
+
+## 7. Consequences
+
+- **Two copies of the model in the browser**: the engine's, in the worker, and Sapwood's, where the UI can bind to
+  it. Not measured. The engine's copy alone costs seconds to encode and parse at 100,000 elements (the merging note,
+  §8).
+- **The write-back needs a change, not a project.** An update can return the whole merged project today, and that
+  encoding was most of an update's cost before it became opt-in. The adapter needs what the update applied —
+  the incoming span and the rewritten pending edits — which the host already holds for its journal and does not
+  return.
+- **Identity.** Vellum needs a stable ID on every element. Sapwood resources can generate them, and keep an ID
+  through a remove and re-add. The mapping between a Vellum element ID and a Sapwood resource ID is one-to-one and
+  has to be stated, including for a document loaded without IDs.
+- **Shape.** Vellum's project is a flat list of elements with containment as references and maps as their own
+  structure; Ecore's is a containment tree in which a map's entries are contained objects. `EmfModelMapper` settles
+  that mapping for the desktop, and the adapter has to make the same choices, case by case.
+- **Metamodels come from the server.** Vellum's server stores each project's metamodel and a catalog by namespace
+  URI, with a hash, and Sapwood bootstraps from an `.ecore`. A dynamic model needs no build step. Generated typed
+  classes wait for Sapwood's code generator.
+- **A new parity obligation.** For the same scripted edits, the TypeScript recorder must produce the operations the
+  Java recorder produces. Without that gate the two clients record differently and the merge cannot know.
+- **Plain-model apps are a second class of client, by choice.** They exist today, they are simpler, and for a
+  project with no Ecore metamodel they are the only kind. Their limits become a documented property of the path.
+- **A dependency on a project that has not shipped.** If Sapwood stalls, apps on the adapter stall with it and
+  plain-model apps do not. That is the reason for §3.1.
+
+## 8. Implementation phases
+
+Each phase has a gate, and none is started by this record.
+
+1. **A record-only spike.** A Sapwood model built from a testkit project's metamodel and state; a content adapter
+   producing Vellum operations; those operations through `openTestWorkspace` on the real engine against a governed
+   in-memory server. *Gate:* the browser equivalents of the three gated cases in `PlainModelClientsNeedTheSchemaTest`
+   pass with no operation written by hand — a whole pair from one `eSet`, one entry from two users' same add, no
+   loop — and a write to a derived feature produces no operation at all. If they do not pass, this record is
+   withdrawn rather than patched.
+2. **The recorder parity gate.** Scripted edits run on the desktop recorder and on the adapter; the operations are
+   compared. The desktop's side is recorded as fixtures, as the merge's are.
+3. **Write-back.** An update that returns what it applied; the adapter applying it with the recorder suspended; a
+   reload that rebuilds the Sapwood model from the workspace. *Gate:* the convergence harness, with a Sapwood-backed
+   app as its edit function, over the seeds the testkit already runs — every user holds the head, every version is
+   well-formed — and a live-against-plain property test of the kind that found the desktop's ordering defects.
+4. **Measured.** Memory and open time with both copies at 10,000 and 100,000 elements. This is the evidence for or
+   against option D.
+5. **Published**, once Sapwood is: the package, a guide, and an example app moved onto it.
+
+## 9. Decisions this record leaves open
+
+1. Whether Sapwood agrees to §6.1, and what its specification then says about Vellum.
+2. Whether the Sapwood Protocol's change format and Vellum's operations converge, or stay two formats with a mapping.
+3. Whether step 4 of the merging note is still built for plain-model apps, in part or at all.
+4. Whether the adapter records from notifications permanently, or moves to Sapwood's change recorder once it exists
+   and is shown to carry order and old values.
+5. Whether an app built on generated classes may open a project whose metamodel is newer than its build. Sapwood
+   lists the same question; Vellum's answer on the desktop is upgrade on checkout.
+
+## 10. What this record does not establish
+
+- That Sapwood's core behaves as its documents say. It was read at one commit. Its suite was not run here, and its
+  deviations list was not checked against what Vellum's recorder depends on.
+- That the adapter is small. Its desktop counterpart is where most of the defects this ledger records for December
+  2026 were found.
+- Any cost. Nothing in §7 is measured.
+- That EMF's own core, transpiled, would be worse. It was not tried.
+- Anything about mobile shells or a second native runtime, which Sapwood's vision includes and this record ignores.
+
+## 11. References
+
+- Sapwood: `README.md`, `docs/spec/sapwood-spec.md` (the vision, *Notifications, adapters and change recording*,
+  *Java reference server*, *Browser persistence, Bindery and Tessera*, *Open questions*), `docs/roadmap/phase-2.md`,
+  and decisions 0001 (clean room) and 0008 (resource IDs), at commit `2c53580`.
+- This repository: `repository-clientkit-emf` (`NotificationTranslator`, `EmfModelMapper`, `EmfProject`),
+  `repository-core` (`OverlayProject`, `OverlayDiff`, `DanglingEdges`), `PlainModelClientsNeedTheSchemaTest`,
+  `vellum-testkit-web` (the real engine, the governed in-memory server, the convergence harness), and
+  [docs/merge-cases.md](../merge-cases.md).
+- The design ledger, 2026-12-09 to 2026-12-11: the desktop live-model defects, the step 4 failing tests, the refusal
+  of writes to unstored features, and the browser's commit-time scrub.
