@@ -76,8 +76,8 @@ class GateWorkflowTriggersTest {
      * gate a push, so a trigger deleted without touching this file still fails.
      *
      * <h2>{@code windows-build.yml} was removed from this set on 2026-09-16, by decision</h2>
-     * It became pull-request and dispatch only then (and dispatch only on 2026-12-11, when Windows was taken off
-     * pull requests by decision), to stop spending ~20 included Actions minutes per commit (it
+     * It became pull-request and dispatch only then (dispatch only from 2026-12-11, when Windows was taken off pull
+     * requests by decision, and on pull requests again from 2026-12-12, once the repository was public), to stop spending ~20 included Actions minutes per commit (it
      * bills at 2x). This is exactly the change the paragraph above says to raise rather than apply, so it was
      * raised and then decided, and the entry is in the ledger.
      *

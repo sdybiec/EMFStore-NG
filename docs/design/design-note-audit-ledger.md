@@ -47059,6 +47059,26 @@ the clean copy fails. The published-api baseline gains `historyUnconfirmed()` an
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 147 ledger entries ago.
 
+## 2026-12-12 — Every pull request runs the pull-request workflows again
+
+Asked for by the owner: the repository is now public, so pull-request workflows cost no Actions minutes, and pull
+requests no longer wait to be marked ready before CI runs. This takes back the draft gating of 2026-12-11
+(`ed54e70`): the six pull-request workflows (`web-ci`, `browser-e2e`, `rcp-resolve`, `transpiled-engine`,
+`starter-template`, `supply-chain`) lose the job conditions that skipped drafts and the `ready_for_review` trigger
+that ran them on being marked ready, so they run on open, push and reopen, as before. `tycho-resolve` keeps its own
+rule that it never runs on a push. `CLAUDE.md` now says that a pull request goes up after the local sweep and runs
+CI whether or not it is a draft; the sweep still comes first, and `main` still moves only when the owner says so.
+
+`windows-build` runs on pull requests again too, also by the owner's decision: it was taken off them on 2026-12-11
+for its minutes (2x billing on `windows-latest`), which a public repository no longer spends. Its push trigger stays
+off, as since 2026-09-16. The verification map and `GateWorkflowTriggersTest`'s comment say so. The Windows status
+line below is unchanged by this: it counts Windows results, and none has come back yet.
+
+**What this cannot say.** That the workflows run on a draft is GitHub's default, not checked here; this pull request
+is the first to show it.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 148 ledger entries ago.
+
 ## 2026-12-11 — ADR 0022: Sapwood as the browser's live model
 
 Asked: what the options and considerations are for integrating Sapwood into Vellum, then to write it up as an ADR.
@@ -47098,7 +47118,7 @@ record. The ADR index lists it as Proposed.
 the adapter is small; whether EMF's own core transpiled would do better. All four are in the ADR's last section.
 Nothing was built or run for this entry beyond the docs guards.
 
-**Windows is green** — last green `5d391eea` (single reactor; read as tested), 148 ledger entries ago.
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 149 ledger entries ago.
 
 ## 2026-12-12 — Windows green at `2bff8c3c`, the default reactor on GitHub's runner, tested: the hosted gates run on `main`
 
@@ -47155,8 +47175,11 @@ plugin's POM. The same two workflows passed on #21's head a minute later, and on
 - That a release publishes. A rehearsal skips `mvn deploy` and the release's creation by design.
 - That `main`'s merge commit passed a local sweep. It did not run one; the hosted gates above are what it has, and
   they are not the same 59 checks (the sweep also runs what a workflow only runs on a pull request or not at all).
-- Which of the measures taken to save minutes should now be undone — no push triggers since 2026-09-16, no nightly
-  soak, Windows off pull requests, draft pull requests running nothing. Each was recorded as a budget decision and
-  not a judgement of worth, and `GateWorkflowTriggersTest` holds the first of them. They are the owner's to lift.
+- Which of the measures taken to save minutes should now be undone. Two already have been, while this entry was
+  being written: pull request #22, from another session and merged by the owner at 11:09 that morning, makes every
+  pull request run the pull-request workflows again, drafts included, and puts Windows back on them (the entry
+  before this one). Two remain — no push trigger on `main` since 2026-09-16, which `GateWorkflowTriggersTest` holds,
+  and no nightly soak — each recorded as a budget decision and not a judgement of worth, and each the owner's to
+  lift. With no push trigger, a merge to `main` is tested only if someone dispatches the gates, as here.
 
 **Windows is green** — last green `2bff8c3c` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 0 ledger entries ago.
