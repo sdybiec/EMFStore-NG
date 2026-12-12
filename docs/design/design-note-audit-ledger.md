@@ -47267,3 +47267,48 @@ public, and both checks know it. That tour test is what shows it.
 here removes a node whose content no attribute uses any more; that is Bindery's open question on unreferenced attachment content.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 2 ledger entries ago.
+
+## 2026-12-12 — A whole-project EMF handle lists what an update would conflict over, and resolves by element
+
+Asked for by the owner's direction for Bindery's Vellum engine, which has to show a person each conflict with both
+values and let them choose element by element before anything changes (Bindery SH-09). A conflicting update aborted
+and left the copy as it was, and `resolve(policy)` could apply a choice, but nothing said what the conflicts were
+without applying the merge, and a `Decision` names operations, not the values either side gave a feature.
+
+`SynchronizationController.previewConflicts()` fetches the span and runs the same merge an update runs, under a policy
+that aborts, on an overlay that is then dropped, so its decisions are grouped exactly as a merge would group them and
+not even a conflict-free merge reaches the working copy. It also builds the head's state on a second overlay: the raw
+pending operations reversed out, last first, then the raw span applied, the rewind-and-replay a merge's second phase
+does. It returns a `ConflictPreview` and keeps nothing; an aborted update keeps the span for `committedSettings()`, and
+this does not, because nothing was refused.
+
+`EmfWorkspaceProject.conflicts()` turns that into `EmfConflict`s: one per live element the local operations of a
+decision write, whether the head still holds it, and for each feature both sides wrote (`involvedFeatures`, so a
+whole-element touch on the incoming side counts for every feature) the value here and the value at head. Attributes
+convert as the model mapper converts them, references to this model's objects under the same ids, leaving out those
+the other side created; map and feature-map features report `null` as theirs. `resolveKeepingTheirs(Set<EObject>)`
+resolves with a policy that takes the incoming side for each decision whose local operations write a named element,
+and the local side otherwise. A decision is taken whole, so naming one element of a group takes the server's side for
+the group; the javadoc says so.
+
+`AWholeProjectHandleListsAndResolvesConflictsTest`, 5 tests, two clients over one in-process server: conflicts give
+both values, a reference as this model's object, and leave the model, base and pending edits as they were; edits to
+different features are no conflict and are not applied; keeping theirs drops the conflicting edit and keeps the rest,
+and pushes; keeping mine takes their other changes and puts mine on top; an element they deleted is listed as such and
+stays deleted when mine is kept. Falsified: with the trial merge run on the project rather than an overlay, the
+different-features test sees the other side's title applied; with the chosen elements ignored, keeping theirs keeps
+mine. A third check, that a decision holding the server's deletion of a written element is taken from the server,
+failed nothing when removed — the merge already lets the deletion through — so it was removed rather than kept as
+untested code. The published-api baseline gains `ConflictPreview`, `EmfConflict`, `conflicts()`,
+`resolveKeepingTheirs` and `previewConflicts()`.
+
+Two things a test showed along the way. The resource still answers `getEObject` for an object it has detached, by the
+id it remembers, so `EmfConflict` takes only objects the resource holds. And a decision's elements are the ones its
+local operations write: an element only the incoming side touched is not one of mine to keep.
+
+**What this cannot say.** The head's state is read through an overlay over the live working copy, so it is only good
+until the copy next changes; `conflicts()` converts it at once, on the model's thread. The values of multi-valued
+features at head rest on the rewind-and-replay, which no test here contradicts but only the reference and attribute
+cases exercise.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 3 ledger entries ago.

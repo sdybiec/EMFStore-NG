@@ -2815,6 +2815,17 @@ public final class com.humanfactor.emf.repository.client.ClientEditSessionSdkFac
 public interface com.humanfactor.emf.repository.client.ConflictDetection {
   public abstract boolean hasConflict(java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
 }
+public final class com.humanfactor.emf.repository.client.ConflictPreview extends java.lang.Record {
+  public com.humanfactor.emf.repository.client.ConflictPreview(com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.version.VersionId, java.util.List<com.humanfactor.emf.repository.merge.Decision>, com.humanfactor.emf.repository.model.Project);
+  public boolean hasConflicts();
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public com.humanfactor.emf.repository.version.VersionId base();
+  public com.humanfactor.emf.repository.version.VersionId head();
+  public java.util.List<com.humanfactor.emf.repository.merge.Decision> decisions();
+  public com.humanfactor.emf.repository.model.Project theirs();
+}
 public final class com.humanfactor.emf.repository.client.FineGrainedConflictDetection implements com.humanfactor.emf.repository.client.ConflictDetection {
   public com.humanfactor.emf.repository.client.FineGrainedConflictDetection();
   public com.humanfactor.emf.repository.client.FineGrainedConflictDetection(com.humanfactor.emf.repository.conflict.ConflictDetector);
@@ -3021,6 +3032,7 @@ public final class com.humanfactor.emf.repository.client.SynchronizationControll
   public com.humanfactor.emf.repository.client.SyncResults$UpdateResult applyUpdate(com.humanfactor.emf.repository.client.PendingUpdate, com.humanfactor.emf.repository.client.progress.ProgressSink);
   public com.humanfactor.emf.repository.client.SynchronizationController onApplying(java.util.function.Consumer<java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>>);
   public com.humanfactor.emf.repository.client.UpdatePreview previewUpdate();
+  public com.humanfactor.emf.repository.client.ConflictPreview previewConflicts();
   public com.humanfactor.emf.repository.client.SyncResults$UpdateResult update(com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
   public com.humanfactor.emf.repository.merge.MergeResult resolve(com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
   public java.util.Optional<com.humanfactor.emf.repository.model.settings.ProjectSettings> committedSettings();
@@ -5862,6 +5874,25 @@ public final class com.humanfactor.emf.repository.clientkit.emf.EcoreToRubric$Re
   public java.lang.String json();
   public com.humanfactor.emf.repository.clientkit.emf.EcoreToRubric$Report report();
 }
+public final class com.humanfactor.emf.repository.clientkit.emf.EmfConflict extends java.lang.Record {
+  public com.humanfactor.emf.repository.clientkit.emf.EmfConflict(org.eclipse.emf.ecore.EObject, boolean, java.util.List<com.humanfactor.emf.repository.clientkit.emf.EmfConflict$Feature>);
+  public static java.util.List<com.humanfactor.emf.repository.clientkit.emf.EmfConflict> of(java.util.List<com.humanfactor.emf.repository.merge.Decision>, com.humanfactor.emf.repository.model.Project, org.eclipse.emf.ecore.xmi.XMIResource);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public org.eclipse.emf.ecore.EObject element();
+  public boolean deletedByThem();
+  public java.util.List<com.humanfactor.emf.repository.clientkit.emf.EmfConflict$Feature> features();
+}
+public final class com.humanfactor.emf.repository.clientkit.emf.EmfConflict$Feature extends java.lang.Record {
+  public com.humanfactor.emf.repository.clientkit.emf.EmfConflict$Feature(org.eclipse.emf.ecore.EStructuralFeature, java.lang.Object, java.lang.Object);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public org.eclipse.emf.ecore.EStructuralFeature feature();
+  public java.lang.Object mine();
+  public java.lang.Object theirs();
+}
 public final class com.humanfactor.emf.repository.clientkit.emf.EmfContentTypeHandler implements com.humanfactor.emf.repository.clientkit.mapping.ContentTypeHandler {
   public com.humanfactor.emf.repository.clientkit.emf.EmfContentTypeHandler(com.humanfactor.emf.repository.clientkit.emf.MetamodelRegistry);
   public com.humanfactor.emf.repository.clientkit.emf.EmfContentTypeHandler(com.humanfactor.emf.repository.clientkit.emf.MetamodelRegistry, java.util.function.Consumer<byte[]>);
@@ -6290,6 +6321,8 @@ public final class com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWor
   public com.humanfactor.emf.repository.client.SyncResults$UpdateResult update(com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
   public com.humanfactor.emf.repository.client.SyncResults$UpdateResult update();
   public com.humanfactor.emf.repository.merge.MergeResult resolve(com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
+  public java.util.List<com.humanfactor.emf.repository.clientkit.emf.EmfConflict> conflicts();
+  public com.humanfactor.emf.repository.merge.MergeResult resolveKeepingTheirs(java.util.Set<org.eclipse.emf.ecore.EObject>);
   public com.humanfactor.emf.repository.client.SyncResults$SyncResult sync(java.lang.String);
   public com.humanfactor.emf.repository.client.SyncResults$SyncResult syncWhenFree(java.lang.String, com.humanfactor.emf.repository.client.workspace.SyncRetry);
   public com.humanfactor.emf.repository.client.SyncResults$SyncResult syncWhenFree(java.lang.String);
@@ -6329,6 +6362,7 @@ public final class com.humanfactor.emf.repository.clientkit.emf.workspace.Record
   public com.humanfactor.emf.repository.client.SyncResults$UpdateResult update(com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
   public com.humanfactor.emf.repository.client.SyncResults$UpdateResult update();
   public com.humanfactor.emf.repository.merge.MergeResult resolve(com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
+  public com.humanfactor.emf.repository.client.ConflictPreview previewConflicts();
   public com.humanfactor.emf.repository.client.SyncResults$SyncResult sync(com.humanfactor.emf.repository.change.LogMessage);
   public com.humanfactor.emf.repository.client.SyncResults$SyncResult sync(com.humanfactor.emf.repository.change.LogMessage, com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
   public void revert();

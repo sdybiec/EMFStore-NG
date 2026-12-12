@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.clientkit.emf.workspace;
 
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.ConflictPreview;
 import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
@@ -228,6 +229,11 @@ public final class RecorderManagedController {
     /** Resolve the divergence under a policy, recorder suspended around the apply. */
     public MergeResult resolve(HeadlessMergePolicy policy) {
         return suspended(() -> controller.resolve(policy));
+    }
+
+    /** What an update would conflict over, and the head's state, without applying anything. */
+    public ConflictPreview previewConflicts() {
+        return suspended(controller::previewConflicts);
     }
 
     /** Locked update-then-commit (abort on hard conflict), recorder suspended around the update's apply. */
