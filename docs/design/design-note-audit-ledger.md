@@ -47034,3 +47034,27 @@ before this commit.
 it is recorded in case it recurs. The runner's own result is not known until `tycho-resolve` runs again.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 146 ledger entries ago.
+
+## 2026-12-11 — A kept copy opens while the server cannot be reached
+
+Asked for by Bindery's Vellum engine: an offline client must open a document it saved earlier. `EmfWorkspace.resume`
+asked the server for the copy's history before it used the copy, so with the server down it fell back to a
+checkout, which failed too.
+
+When that question fails because no server answered (`TransportFailures.isUnreachable`), and the copy records its
+lineage, the copy now opens from the file alone: at its own version, with the operations kept beside it pending,
+and without an update. The history check is postponed, not dropped. `historyUnconfirmed()` says it is still to be
+made, and the handle's first sync verb (`commit`, `push`, `update`, `resolve`, `sync`, through `remembering`) makes
+it before anything is sent or applied. A server whose history differs, or that cannot say, gets
+`KeptHistoryDiffersException` and nothing else; the handle and its edits are unchanged and can still be kept. A
+server still unreachable fails the verb as unreachable, as it would have anyway. A copy with no lineage still needs
+the server: it cannot be told from another history's at any time.
+
+`AHandleOpensOfflineFromAKeptCopyTest`, 7 tests. Falsified twice: without the check in `remembering`, the push
+after the server returns and the copy from another history both fail; with the update kept on the offline path,
+the clean copy fails. The published-api baseline gains `historyUnconfirmed()` and the exception.
+
+**What this cannot say.** Calls made on `sync()`'s controller directly bypass the check, as they bypass
+`remembering` today; the Javadoc says so. Bindery's engine has not used this yet.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 147 ledger entries ago.

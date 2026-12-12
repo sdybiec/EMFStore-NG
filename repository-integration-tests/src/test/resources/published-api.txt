@@ -6275,6 +6275,7 @@ public final class com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWor
   public com.humanfactor.emf.repository.client.SyncResults$SyncResult syncWhenFree(java.lang.String, com.humanfactor.emf.repository.client.workspace.SyncRetry);
   public com.humanfactor.emf.repository.client.SyncResults$SyncResult syncWhenFree(java.lang.String);
   public com.humanfactor.emf.repository.client.SyncResults$SyncResult sync(java.lang.String, com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
+  public boolean historyUnconfirmed();
   public void revert();
   public void close();
 }
@@ -6293,6 +6294,8 @@ public final class com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCo
   public com.humanfactor.emf.repository.version.VersionId version();
   public java.nio.file.Path file();
   public java.lang.String lineage();
+}
+public final class com.humanfactor.emf.repository.clientkit.emf.workspace.KeptHistoryDiffersException extends java.lang.RuntimeException {
 }
 public final class com.humanfactor.emf.repository.clientkit.emf.workspace.RecorderManagedController {
   public com.humanfactor.emf.repository.clientkit.emf.workspace.RecorderManagedController(com.humanfactor.emf.repository.client.ChangeRecorder, com.humanfactor.emf.repository.client.SynchronizationController);
