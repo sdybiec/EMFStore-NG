@@ -47123,3 +47123,40 @@ test fails. The published-api baseline gains the method.
 accepted: that is the server's rule for a null record, unchanged here.
 
 **Windows is green** — last green `7cbf501` (Maven reactor on GitHub's runner; tested, no workbench), 1 ledger entries ago.
+
+## 2026-12-12 — A whole-project EMF handle keeps File nodes beside its model
+
+Asked for by the owner, for attachments in Bindery's Vellum engine. The server keeps a blob only while a `File` node
+in some retained version of some project names its digest (`RepositoryReachableBlobs`). A workbench project has
+somewhere to put one, its structure tree; a whole-project EMF handle (`EmfWorkspaceProject`) had not, because it
+maps every element onto an `EObject` of its one metamodel, and no metamodel defines `File`. So content Bindery
+uploaded for an attachment would have been collected.
+
+The handle's project is now `EmfProjectWithFiles`: the write-through `EmfProject` as before, and beside it a neutral
+store for elements whose id starts with `file:`. By id, not by type, so a domain class named `File` still belongs
+in the model; a `File` node another client made under another id goes to the model as it did before (those are the
+workbench's structured projects, which this handle does not open). `EmfWorkspaceProject.files()` is a flat
+`FileNodeStore`, the root `""` its only folder, so `BlobService` uploads and reads through it as it does through a
+workbench project's folders. Each change is applied and recorded as a pending operation, like
+`ProjectSpaceFileNodeStore`'s, so it is committed, updated, reverted and kept with the model's edits. A checkout
+moves the nodes out of the project before building the resource. A kept copy keeps them in a file of its own,
+`<copy>.files-<digest>`, named by the model file's digest like the pending batch, written before the copy is moved
+into place, and deleted when a later copy replaces it; resume reads the one that pairs with the copy.
+
+`AWholeProjectHandleKeepsFileNodesBesideItsModelTest`, 7 tests: a committed node keeps its blob reachable on the
+server and stays out of the resource, including under a declared metamodel; another client checks out and updates
+to it; an uncommitted node is kept with a pending copy and sent once resumed; a committed one is kept with a clean
+copy; a later copy without it does not read the earlier copy's file; revert drops an uncommitted one; folders are
+refused. Falsified twice: with the checkout not moving the nodes out, the two tests that check out with a node fail;
+with a copy not keeping them, the two resume tests fail. The published-api baseline gains `files()` and `EmfProjectWithFiles`.
+
+The first full build failed `ExtendedLibraryGoldenPathsTourTest`: a merge "did not land". The recorders decide
+whether an edit to the resource already is the project's edit by asking whether the space's project is an
+`EmfProject` over that resource (`EmfProject.writesThrough`, and `observeWriteThrough` for its index), and the wrapper
+answered no, so each edit was applied a second time. `EmfProjectWithFiles` therefore lives in `EmfProject`'s package,
+public, and both checks know it. That tour test is what shows it.
+
+**What this cannot say.** `model()` still returns the resource's domain model alone, without the nodes. Nothing
+here removes a node whose content no attribute uses any more; that is Bindery's open question on unreferenced attachment content.
+
+**Windows is green** — last green `7cbf501` (Maven reactor on GitHub's runner; tested, no workbench), 2 ledger entries ago.

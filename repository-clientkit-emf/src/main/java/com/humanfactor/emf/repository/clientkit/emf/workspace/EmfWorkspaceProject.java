@@ -26,7 +26,12 @@ import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeResult;
+import com.humanfactor.emf.repository.clientkit.emf.EmfProjectWithFiles;
+import com.humanfactor.emf.repository.clientkit.files.FileNodeStore;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -106,11 +111,15 @@ public final class EmfWorkspaceProject implements AutoCloseable {
      * say it is this server's version (see {@link #historyDiffers}).
      */
     private String unconfirmedLineage;
+    /** The File nodes beside the model ({@link EmfProjectWithFiles}); a kept copy keeps them in a file of its own. */
+    private final InMemoryProject files;
 
     private EmfWorkspaceProject(String projectId, XMIResource resource, EPackage metamodel, EmfModelMapper mapper,
                                 RecorderManagedController managed, ProjectSpace space, String clientId, Clock clock,
-                                com.humanfactor.emf.repository.api.RepositoryEndpoint server) {
+                                com.humanfactor.emf.repository.api.RepositoryEndpoint server,
+                                InMemoryProject files) {
         this.server = server;
+        this.files = files;
         this.projectId = projectId;
         this.resource = resource;
         this.metamodel = metamodel;
@@ -260,6 +269,8 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         // The denominator is the project's own element count, which is in hand -- `base` is decoded by now --
         // so this bar has a real total rather than UNKNOWN. Its own task, because the decode's is finished.
         progress.begin("Building the model", elementTotal);
+        // The File nodes go beside the model, not into it: no metamodel defines them (EmfProjectWithFiles).
+        InMemoryProject files = takeFiles(base);
         XMIResource resource;
         try {
             resource = mapper.toResource(base, metamodel, resourceSet, URI.createURI(resourceName));
@@ -267,7 +278,23 @@ public final class EmfWorkspaceProject implements AutoCloseable {
             progress.done();
         }
         return wire(conn, projectId, resource, mapper, version, metamodel, clientId, clock, recording,
-                declaredMetamodelId);
+                declaredMetamodelId, files);
+    }
+
+    /** Moves {@code project}'s File nodes into a store of their own, and returns it. */
+    private static InMemoryProject takeFiles(Project project) {
+        InMemoryProject files = new InMemoryProject();
+        List<ModelElementId> ids = new java.util.ArrayList<>();
+        for (ModelElementId id : project.elementIds()) {
+            if (EmfProjectWithFiles.isFileId(id)) {
+                ids.add(id);
+            }
+        }
+        for (ModelElementId id : ids) {
+            files.addElement(project.elementForReading(id).deepCopy());
+            project.removeElement(id);
+        }
+        return files;
     }
 
     /**
@@ -280,8 +307,8 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                                             EmfModelMapper mapper, VersionId version, EPackage metamodel,
                                             String clientId, Clock clock,
                                             Function<XMIResource, ChangeRecorder> recording,
-                                            String declaredMetamodelId) {
-        EmfProject project = new EmfProject(resource, metamodel);
+                                            String declaredMetamodelId, InMemoryProject files) {
+        Project project = new EmfProjectWithFiles(new EmfProject(resource, metamodel), files);
         ProjectSpace space = new ProjectSpace(projectId, project, version);
         // Built here, where the resource is populated and the recorder is not yet installed — the ordering the
         // comment above protects. EmfWorkspace.recordedBy is what varies this; the default is the flat one.
@@ -296,7 +323,7 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                 .withDeclaredMetamodel(declaredMetamodelId);
         RecorderManagedController managed = new RecorderManagedController(recorder, controller); // installs the recorder
         EmfWorkspaceProject handle = new EmfWorkspaceProject(projectId, resource, metamodel, mapper, managed, space,
-                clientId, clock, conn.endpoint());
+                clientId, clock, conn.endpoint(), files);
         // Asked now, while the server has just answered, so that a keepWithPending made after it stops answering
         // still records the copy's history (see rootDigest). Best effort: lineageAt asks again if this fails.
         handle.rememberHistory();
@@ -336,11 +363,13 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         }
         Path whole = file.toAbsolutePath();
         try {
-            Path partial = writePartial(whole).partial();
-            Files.move(partial, whole, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            Written written = writePartial(whole);
+            Path filesKept = keepFiles(whole, written.digest());
+            Files.move(written.partial(), whole, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             // After the move, never before: until then the copy in place may be one kept with pending operations,
             // and its batch is what makes it safe to resume. Once this clean copy is in place no batch matches it.
             deletePendingBeside(whole, null);
+            deleteBeside(whole, FILES_INFIX, filesKept);
         } catch (IOException failed) {
             throw new UncheckedIOException("Could not keep a copy of " + projectId + " at " + whole, failed);
         }
@@ -397,9 +426,11 @@ public final class EmfWorkspaceProject implements AutoCloseable {
             } finally {
                 log.close();
             }
+            Path filesKept = keepFiles(whole, written.digest());
             Files.move(written.partial(), whole, StandardCopyOption.REPLACE_EXISTING,
                     StandardCopyOption.ATOMIC_MOVE);
             deletePendingBeside(whole, batch);
+            deleteBeside(whole, FILES_INFIX, filesKept);
         } catch (IOException failed) {
             throw new UncheckedIOException("Could not keep a copy of " + projectId + " at " + whole, failed);
         }
@@ -423,6 +454,62 @@ public final class EmfWorkspaceProject implements AutoCloseable {
     }
 
     /** The name the uncommitted operations kept with the copy at {@code whole} have when its digest is {@code digest}. */
+    /** The infix of the file beside a kept copy that holds its File nodes, named like the pending batch. */
+    static final String FILES_INFIX = ".files-";
+
+    static Path filesBeside(Path whole, String digest) {
+        return whole.resolveSibling(whole.getFileName() + FILES_INFIX + digest);
+    }
+
+    /**
+     * Writes the File nodes beside the copy whose model has {@code digest}, so they pair with that model alone, as
+     * its pending batch does. Written before the copy is moved into place, like the batch; null when there are none.
+     */
+    private Path keepFiles(Path whole, String digest) throws IOException {
+        if (!files.elementIds().iterator().hasNext()) {
+            return null;
+        }
+        Path target = filesBeside(whole, digest);
+        Path partial = target.resolveSibling(target.getFileName() + ".part");
+        try (OutputStream out = Files.newOutputStream(partial)) {
+            WireCodec.writeProjectStream(files, out);
+        }
+        Files.move(partial, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        return target;
+    }
+
+    /** The File nodes kept beside the copy whose model has {@code digest}, or none. */
+    private static InMemoryProject keptFiles(Path whole, String digest) throws IOException {
+        InMemoryProject files = new InMemoryProject();
+        Path kept = filesBeside(whole, digest);
+        if (Files.isRegularFile(kept)) {
+            Project read;
+            try (InputStream in = Files.newInputStream(kept)) {
+                read = WireCodec.readProjectStream(in);
+            }
+            for (ModelElementId id : read.elementIds()) {
+                files.addElement(read.elementForReading(id).deepCopy());
+            }
+        }
+        return files;
+    }
+
+    /** Deletes every file beside {@code whole} named with {@code infix}, except {@code keep}. */
+    private static void deleteBeside(Path whole, String infix, Path keep) throws IOException {
+        Path folder = whole.getParent();
+        if (folder == null || !Files.isDirectory(folder)) {
+            return;
+        }
+        String prefix = whole.getFileName() + infix;
+        try (Stream<Path> siblings = Files.list(folder)) {
+            for (Path sibling : (Iterable<Path>) siblings::iterator) {
+                if (sibling.getFileName().toString().startsWith(prefix) && !sibling.equals(keep)) {
+                    deleteTree(sibling);
+                }
+            }
+        }
+    }
+
     static Path pendingBeside(Path whole, String digest) {
         return whole.resolveSibling(whole.getFileName() + ".pending-" + digest);
     }
@@ -600,8 +687,9 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                 } finally {
                     sink.done();
                 }
+                String digest = digestOf(kept.file());
                 handle = wire(conn, projectId, resource, mapper, kept.version(), metamodel, clientId, clock,
-                        recording, declaredMetamodelId);
+                        recording, declaredMetamodelId, keptFiles(kept.file().toAbsolutePath(), digest));
                 // Seeded with the copy's own chain, so an update that verifies history folds from what this copy
                 // is rather than from what the server says the version is.
                 handle.space.recordHistoryChain(kept.version(),
@@ -610,7 +698,7 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                 if (offline) {
                     handle.unconfirmedLineage = kept.lineage();
                 }
-                Path batch = pendingBeside(kept.file().toAbsolutePath(), digestOf(kept.file()));
+                Path batch = pendingBeside(kept.file().toAbsolutePath(), digest);
                 if (Files.isDirectory(batch)) {
                     handle.restorePending(batch, kept);
                     // Not caught up: the batch is the user's uncommitted work, and an update that met a conflict
@@ -716,6 +804,16 @@ public final class EmfWorkspaceProject implements AutoCloseable {
     /** The underlying {@link ProjectSpace} — the SPI seam. */
     public ProjectSpace space() {
         return space;
+    }
+
+    /**
+     * The File nodes of this project, as a {@link FileNodeStore} for a {@code BlobService}: attachment content
+     * uploaded as blobs, each named by a {@code File} node so the server keeps it. Flat: the only folder is the root,
+     * {@code ""}. The nodes live beside the model, not in it ({@link EmfProjectWithFiles}); each change is a pending
+     * operation, committed, kept and reverted with the model's edits.
+     */
+    public FileNodeStore files() {
+        return new EmfFileNodes(space, files);
     }
 
     /** The recorder-managed controller — the SPI seam for the raw sync engine with the lifecycle handled. */

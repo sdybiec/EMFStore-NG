@@ -121,6 +121,7 @@ public final class EmfProject implements Project {
                                  org.eclipse.emf.ecore.resource.Resource watched) {
         Project project = space.project();
         return project instanceof EmfProject emf && emf.isBackedBy(watched)
+                || project instanceof EmfProjectWithFiles withFiles && withFiles.isBackedBy(watched)
                 || project instanceof StructuredEmfProject structured && structured.isBackedBy(watched);
     }
 
@@ -174,6 +175,8 @@ public final class EmfProject implements Project {
         Project project = space.project();
         if (project instanceof EmfProject emf) {
             emf.observeRecorded(recorded);
+        } else if (project instanceof EmfProjectWithFiles withFiles) {
+            withFiles.observeRecorded(recorded);
         } else if (project instanceof StructuredEmfProject structured) {
             structured.observeRecorded(recorded);
         }
