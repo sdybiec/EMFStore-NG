@@ -47058,3 +47058,21 @@ the clean copy fails. The published-api baseline gains `historyUnconfirmed()` an
 `remembering` today; the Javadoc says so. Bindery's engine has not used this yet.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 147 ledger entries ago.
+
+## 2026-12-12 — Every pull request runs the pull-request workflows again
+
+Asked for by the owner: the repository is now public, so pull-request workflows cost no Actions minutes, and pull
+requests no longer wait to be marked ready before CI runs. This takes back the draft gating of 2026-12-11
+(`ed54e70`): the six pull-request workflows (`web-ci`, `browser-e2e`, `rcp-resolve`, `transpiled-engine`,
+`starter-template`, `supply-chain`) lose the job conditions that skipped drafts and the `ready_for_review` trigger
+that ran them on being marked ready, so they run on open, push and reopen, as before. `tycho-resolve` keeps its own
+rule that it never runs on a push. `CLAUDE.md` now says that a pull request goes up after the local sweep and runs
+CI whether or not it is a draft; the sweep still comes first, and `main` still moves only when the owner says so.
+
+`windows-build` is unchanged: it still runs only when dispatched, which was decided on 2026-12-11 together with the
+minutes question and is not taken back here.
+
+**What this cannot say.** That the workflows run on a draft is GitHub's default, not checked here; this pull request
+is the first to show it.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 148 ledger entries ago.
