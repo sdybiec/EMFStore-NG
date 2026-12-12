@@ -124,3 +124,28 @@ describe("planResourceStaging", () => {
     ]);
   });
 });
+
+describe("jlink-runtime.mjs run as a script", () => {
+  it("knows it was invoked directly from a Windows path, which a string comparison with file:// never did", async () => {
+    // @ts-expect-error - a plain .mjs build script; no types are published for it.
+    const { invokedDirectly } = await import("../scripts/jlink-runtime.mjs");
+    const { pathToFileURL } = await import("node:url");
+    const windows = (path: string) => pathToFileURL(path, { windows: true }).href;
+    const script = "D:\\a\\EMFStore-NG\\vellum-desktop\\scripts\\jlink-runtime.mjs";
+    const url = "file:///D:/a/EMFStore-NG/vellum-desktop/scripts/jlink-runtime.mjs";
+    expect(`file://${script}`).not.toBe(url); // the comparison the script used to make
+    expect(invokedDirectly(url, script, windows)).toBe(true);
+    expect(invokedDirectly(url, "D:\\a\\elsewhere\\other.mjs", windows)).toBe(false);
+    expect(invokedDirectly(url, undefined, windows)).toBe(false);
+  });
+
+  it("does its work when run directly: with no output directory it says how to call it and exits 2", async () => {
+    const { spawnSync } = await import("node:child_process");
+    const { fileURLToPath } = await import("node:url");
+    const script = fileURLToPath(new URL("../scripts/jlink-runtime.mjs", import.meta.url));
+    const run = spawnSync(process.execPath, [script], { encoding: "utf8" });
+    // Exit 0 with nothing printed is what the silent no-op looked like.
+    expect(run.status).toBe(2);
+    expect(run.stderr).toContain("usage: node scripts/jlink-runtime.mjs <outputDir>");
+  });
+});

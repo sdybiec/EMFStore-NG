@@ -17,6 +17,7 @@
 import { spawnSync } from "node:child_process";
 import { rmSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 /** Trimmed to the server's needs; see the module note above. `java.se` aggregates every Java SE module. */
 export const SERVER_MODULES = [
@@ -61,8 +62,20 @@ export function jlinkRuntime(outputDir) {
   return outputDir;
 }
 
+/**
+ * Whether the module at `metaUrl` is the script Node was started with (`argv1`), rather than an import.
+ *
+ * The comparison has to go through `pathToFileURL`. Written as `metaUrl === "file://" + argv1` it holds on Linux
+ * and macOS and is never true on Windows, where the path is `D:\a\…\jlink-runtime.mjs` and the URL is
+ * `file:///D:/a/…/jlink-runtime.mjs`. That is how this script came to exit 0 on a Windows runner having linked
+ * nothing: the first time the installer workflow ran, 2026-12-12, the next step found no runtime to stage.
+ */
+export function invokedDirectly(metaUrl, argv1, toUrl = (path) => pathToFileURL(path).href) {
+  return typeof argv1 === "string" && metaUrl === toUrl(argv1);
+}
+
 // Run when invoked directly (not when imported by a test).
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (invokedDirectly(import.meta.url, process.argv[1])) {
   const out = process.argv[2];
   if (!out) {
     console.error("usage: node scripts/jlink-runtime.mjs <outputDir>");

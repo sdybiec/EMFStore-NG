@@ -47078,3 +47078,108 @@ line below is unchanged by this: it counts Windows results, and none has come ba
 is the first to show it.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 148 ledger entries ago.
+
+## 2026-12-11 — ADR 0022: Sapwood as the browser's live model
+
+Asked: what the options and considerations are for integrating Sapwood into Vellum, then to write it up as an ADR.
+
+**What was read.** Sapwood's repository at `2c53580`: its README, specification, phase-2 status and decisions 0001
+and 0008. It was cloned and read. It was not built and none of its tests were run, and the ADR says so in the section
+that describes it and again in the section on what the record does not establish.
+
+**Why it is an ADR and not a design note.** ADR 0021 drew the conformance schema's boundary at "facts that are read,
+never behaviour that is run", and its stop condition said that when the browser needs EMF's runtime the answer is
+Ecore itself in the browser, decided in its own record, with neither route to that assessed. The browser gaps this
+ledger has recorded since — half pairs, unmarked unique adds, containment loops, writes to derived features, deletes
+that leave references — are each something EMF does by running. So the condition had fired before anyone named a way
+to meet it.
+
+**What it proposes.** Sapwood as an optional live model for browser apps; an adapter in this repository that records
+its notifications as Vellum operations and writes merges back, the counterpart of `repository-clientkit-emf`; Vellum's
+sync, merge, engine and pending log unchanged; nothing before 1.0.0. Five phases, the first a record-only spike whose
+gate is the three gated failing tests in `PlainModelClientsNeedTheSchemaTest` passing with no hand-written operation.
+If the spike fails the record is to be withdrawn, not patched.
+
+**The consideration that is not Vellum's to settle.** Sapwood's specification plans its own sync — server-side
+rejection on a touched object and feature, client-side re-execution of commands — and lists Vellum as a storage
+engine reconciled through the server. That is a different conflict model from Vellum's. Its change and sync packages
+are not written, so the ADR asks for the question to be settled now and lists it, with three others, as requests to
+Sapwood's maintainers.
+
+**Four sentences corrected before commit**, each a claim that went past what was read: that ecore.js was "the most
+established" of the existing implementations (Sapwood's decision says what a review of it found, and no more); that
+the desktop adapter "is two classes"; that project encoding was "nearly all" of an update's cost (it was measured at
+about 80%); and that the server refuses writes to derived features, without "on a project with a metamodel".
+
+**Also changed.** ADR 0021's stop condition and the merging note's step 4 each gained a dated pointer to the new
+record. The ADR index lists it as Proposed.
+
+**What this cannot say.** Whether Sapwood behaves as documented; what the second copy of the model costs; whether
+the adapter is small; whether EMF's own core transpiled would do better. All four are in the ADR's last section.
+Nothing was built or run for this entry beyond the docs guards.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 149 ledger entries ago.
+
+## 2026-12-12 — Windows green at `2bff8c3c`, the default reactor on GitHub's runner, tested: the hosted gates run on `main`
+
+The owner made the repository public, which ends the Actions-minutes budget every hosted run here had been held
+against. I had asked three times whether to start the hosted gates and the release rehearsal, and not started them.
+
+**`main` had moved.** Not by this session: pull requests #20 and #21, from other sessions' branches, were merged by
+the owner on 2026-12-12, so `main` was at `2bff8c3c`, fourteen commits past the `cd2275e7` this session fast-forwarded
+it to. This branch was one commit ahead of that (ADR 0022) and behind the rest. It is merged up. The one conflict was
+this file: both sides had appended. `main`'s nine entries keep their order and their counts, and the ADR 0022 entry
+follows them with its count corrected from 139 to 148. `CLAUDE.md` on `main` also carries a rule this session had
+not seen: after a sweep, open a draft pull request and let the owner move `main`.
+
+**Dispatched on `main`, `2bff8c3c`:** the eight gate workflows and the release rehearsal for `v1.0.0`.
+
+| Workflow | Result |
+| --- | --- |
+| `supply-chain` (SBOM, scan and sign; docs site; Postgres dialect; release gate; replay skip rule) | pass |
+| `rcp-resolve` (codegen, manifest lint, the Tycho build and workbench UI tests, on Linux) | pass |
+| `browser-e2e`, `web-ci`, `transpiled-engine`, `starter-template` | pass |
+| `windows-build` | pass: `mvn -B -ntp -e verify`, 29 modules, 5,051 tests, 0 failures, 101 skipped, 12:31 |
+| `release`, rehearsing `v1.0.0` | pass: gate, verify, publish, with the two publishing steps skipped as a rehearsal skips them |
+| `desktop-installers` | **fail** on Windows and macOS; Linux built |
+
+**The Windows anchor moves, and to something narrower.** Every entry since 2026-11-19 has closed by saying how long
+ago Windows was last green, and every entry this month has said nothing ran on Windows. This run is the first on
+GitHub's own Windows runner, and it covers every Java change since: the overlay merge, the journals, the checksums,
+the server's structural validation. It is the **default reactor**. The anchor it replaces was the single-reactor
+build with `-Ptycho`, which runs the workbench's UI tests; this one does not, so the workbench was last known green
+on Windows at `5d391eea` and still is. The status line now says both. `WindowsGapIsDerivedTest.LAST_GREEN` moved
+with this entry.
+
+**The installer workflow had never run.** Its history is one run, today's. Two defects, both in its own plumbing:
+
+- *Windows.* `jlink-runtime.mjs` decided whether it had been run directly with `import.meta.url ===
+  "file://" + process.argv[1]`. On Windows the path is `D:\a\…` and the URL `file:///D:/a/…`, so the test was never
+  true: the script exited 0 having linked nothing, and the next step reported *missing JRE directory*. It now
+  compares through `pathToFileURL`, in a function a test calls with a Windows path. No other script in the tree uses
+  that comparison.
+- *macOS.* With no signing secret the step set `CSC_LINK` to an empty string. electron-builder resolves that as a
+  path, lands on the project directory and fails with *"…/vellum-desktop not a file"*. The step now unsets the
+  variables when they are empty. The comment beside them had always said empty meant unsigned.
+
+Re-run from this branch at `b75c9810`: all three systems build.
+
+**Two failures that were not defects.** `transpiled-engine` and `starter-template` failed on pull request #20's head
+in the minute it was merged, both at the same step with the same message: Maven Central did not serve the J2CL
+plugin's POM. The same two workflows passed on #21's head a minute later, and on `main` here.
+
+**What this cannot say.**
+- That the workbench passes on Windows today. `rcp-resolve` runs on Linux.
+- That the installers work. They were built and uploaded as artifacts; none was installed or launched, and all are
+  unsigned, since no certificate is configured.
+- That a release publishes. A rehearsal skips `mvn deploy` and the release's creation by design.
+- That `main`'s merge commit passed a local sweep. It did not run one; the hosted gates above are what it has, and
+  they are not the same 59 checks (the sweep also runs what a workflow only runs on a pull request or not at all).
+- Which of the measures taken to save minutes should now be undone. Two already have been, while this entry was
+  being written: pull request #22, from another session and merged by the owner at 11:09 that morning, makes every
+  pull request run the pull-request workflows again, drafts included, and puts Windows back on them (the entry
+  before this one). Two remain — no push trigger on `main` since 2026-09-16, which `GateWorkflowTriggersTest` holds,
+  and no nightly soak — each recorded as a budget decision and not a judgement of worth, and each the owner's to
+  lift. With no push trigger, a merge to `main` is tested only if someone dispatches the gates, as here.
+
+**Windows is green** — last green `2bff8c3c` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 0 ledger entries ago.

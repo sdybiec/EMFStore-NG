@@ -166,7 +166,14 @@ class WindowsGapIsDerivedTest {
      * failures all traced to the workbench not being the foreground window; that run proved this command runs the UI
      * tests, which is why this green is read as tested. The ledger entry headed with it says what it covers.
      */
-    static final String LAST_GREEN = "`5d391eea`";
+    /*
+     * And now 2bff8c3c, the first anchor from GITHUB'S OWN WINDOWS RUNNER rather than from a report: `windows-build`,
+     * dispatched on `main` on 2026-12-12, `mvn -B -ntp -e verify` over the default reactor — 29 modules, 5,051 tests,
+     * none failing. It is NARROWER than the anchor it replaces: no `-Ptycho`, so the workbench and its UI tests did
+     * not run on Windows, and 5d391eea remains the last commit at which they are known to have. The ledger entry
+     * headed with it says so, and every status line after it carries both.
+     */
+    static final String LAST_GREEN = "`2bff8c3c`";
 
     /** The heading of the entry that recorded the last green Windows run — the anchor the gap is measured from. */
     static final String ANCHOR = "Windows green at " + LAST_GREEN;
