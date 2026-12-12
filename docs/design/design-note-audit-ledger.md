@@ -47099,3 +47099,64 @@ the adapter is small; whether EMF's own core transpiled would do better. All fou
 Nothing was built or run for this entry beyond the docs guards.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 148 ledger entries ago.
+
+## 2026-12-12 — Windows green at `2bff8c3c`, the default reactor on GitHub's runner, tested: the hosted gates run on `main`
+
+The owner made the repository public, which ends the Actions-minutes budget every hosted run here had been held
+against. I had asked three times whether to start the hosted gates and the release rehearsal, and not started them.
+
+**`main` had moved.** Not by this session: pull requests #20 and #21, from other sessions' branches, were merged by
+the owner on 2026-12-12, so `main` was at `2bff8c3c`, fourteen commits past the `cd2275e7` this session fast-forwarded
+it to. This branch was one commit ahead of that (ADR 0022) and behind the rest. It is merged up. The one conflict was
+this file: both sides had appended. `main`'s nine entries keep their order and their counts, and the ADR 0022 entry
+follows them with its count corrected from 139 to 148. `CLAUDE.md` on `main` also carries a rule this session had
+not seen: after a sweep, open a draft pull request and let the owner move `main`.
+
+**Dispatched on `main`, `2bff8c3c`:** the eight gate workflows and the release rehearsal for `v1.0.0`.
+
+| Workflow | Result |
+| --- | --- |
+| `supply-chain` (SBOM, scan and sign; docs site; Postgres dialect; release gate; replay skip rule) | pass |
+| `rcp-resolve` (codegen, manifest lint, the Tycho build and workbench UI tests, on Linux) | pass |
+| `browser-e2e`, `web-ci`, `transpiled-engine`, `starter-template` | pass |
+| `windows-build` | pass: `mvn -B -ntp -e verify`, 29 modules, 5,051 tests, 0 failures, 101 skipped, 12:31 |
+| `release`, rehearsing `v1.0.0` | pass: gate, verify, publish, with the two publishing steps skipped as a rehearsal skips them |
+| `desktop-installers` | **fail** on Windows and macOS; Linux built |
+
+**The Windows anchor moves, and to something narrower.** Every entry since 2026-11-19 has closed by saying how long
+ago Windows was last green, and every entry this month has said nothing ran on Windows. This run is the first on
+GitHub's own Windows runner, and it covers every Java change since: the overlay merge, the journals, the checksums,
+the server's structural validation. It is the **default reactor**. The anchor it replaces was the single-reactor
+build with `-Ptycho`, which runs the workbench's UI tests; this one does not, so the workbench was last known green
+on Windows at `5d391eea` and still is. The status line now says both. `WindowsGapIsDerivedTest.LAST_GREEN` moved
+with this entry.
+
+**The installer workflow had never run.** Its history is one run, today's. Two defects, both in its own plumbing:
+
+- *Windows.* `jlink-runtime.mjs` decided whether it had been run directly with `import.meta.url ===
+  "file://" + process.argv[1]`. On Windows the path is `D:\a\…` and the URL `file:///D:/a/…`, so the test was never
+  true: the script exited 0 having linked nothing, and the next step reported *missing JRE directory*. It now
+  compares through `pathToFileURL`, in a function a test calls with a Windows path. No other script in the tree uses
+  that comparison.
+- *macOS.* With no signing secret the step set `CSC_LINK` to an empty string. electron-builder resolves that as a
+  path, lands on the project directory and fails with *"…/vellum-desktop not a file"*. The step now unsets the
+  variables when they are empty. The comment beside them had always said empty meant unsigned.
+
+Re-run from this branch at `b75c9810`: all three systems build.
+
+**Two failures that were not defects.** `transpiled-engine` and `starter-template` failed on pull request #20's head
+in the minute it was merged, both at the same step with the same message: Maven Central did not serve the J2CL
+plugin's POM. The same two workflows passed on #21's head a minute later, and on `main` here.
+
+**What this cannot say.**
+- That the workbench passes on Windows today. `rcp-resolve` runs on Linux.
+- That the installers work. They were built and uploaded as artifacts; none was installed or launched, and all are
+  unsigned, since no certificate is configured.
+- That a release publishes. A rehearsal skips `mvn deploy` and the release's creation by design.
+- That `main`'s merge commit passed a local sweep. It did not run one; the hosted gates above are what it has, and
+  they are not the same 59 checks (the sweep also runs what a workflow only runs on a pull request or not at all).
+- Which of the measures taken to save minutes should now be undone — no push triggers since 2026-09-16, no nightly
+  soak, Windows off pull requests, draft pull requests running nothing. Each was recorded as a budget decision and
+  not a judgement of worth, and `GateWorkflowTriggersTest` holds the first of them. They are the owner's to lift.
+
+**Windows is green** — last green `2bff8c3c` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 0 ledger entries ago.
