@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
+import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.version.VersionId;
 import org.junit.jupiter.api.Test;
 
@@ -14,6 +15,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProjectSpaceTest {
@@ -54,6 +56,29 @@ class ProjectSpaceTest {
         assertTrue(ps.hasPendingOperations());
         ps.clearPending();
         assertFalse(ps.hasPendingOperations());
+    }
+
+    @Test
+    void aRestoredBatchComesBackPendingWithItsTokenAndUnapplied() {
+        ProjectSpace ps = newSpace();
+        AttributeOperation edit = new AttributeOperation(e, "x", null, "1");
+        CommitToken token = new CommitToken("in-flight");
+
+        ps.restorePending(List.of(edit), token);
+
+        assertEquals(List.of(edit), ps.pendingOperations());
+        assertEquals(token, ps.commitToken(), "a commit in flight keeps its token, so the server can tell it again");
+        assertEquals(null, ps.project().element(e), "the copy already holds the edits; they are not applied twice");
+    }
+
+    @Test
+    void aRestoredBatchIsNeverMergedIntoPendingEdits() {
+        ProjectSpace ps = newSpace();
+        ps.record(new AttributeOperation(e, "x", null, "1"));
+
+        assertThrows(IllegalStateException.class,
+                () -> ps.restorePending(List.of(new AttributeOperation(e, "y", null, "2")), new CommitToken("t")));
+        assertEquals(1, ps.pendingOperations().size(), "what was pending is left as it was");
     }
 
     @Test

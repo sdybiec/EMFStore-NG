@@ -131,9 +131,32 @@ public abstract class WorkbenchBotTest {
         return space.onModelThread(() -> read.apply(space.project()));
     }
 
+    /**
+     * Opens the bot with the workbench window active.
+     *
+     * <h2>Why every class activates the window first</h2>
+     * Under xvfb there is no window manager, so nothing gives focus back to the workbench window when a dialog or a
+     * test's own shell closes. The window stays inactive until something calls {@code forceActive()}, and SWTBot's
+     * {@code activeShell()} — which {@code bot.menu(...)} and native input go through — then finds nothing. Which
+     * classes met that depended on which class ran before them, and Tycho runs classes in filesystem order, which
+     * differs between machines: on GitHub's runner {@code ConnectDialogTest}, {@code NativeClicksInTheModelExplorer…}
+     * and {@code ANativeEnterOpensTheModelEditorTest} each followed a class that left the window inactive, and
+     * failed, while the same suite passed in another container. Reproduced by running the classes in the runner's
+     * order. {@code ServerCommitScenarioTest} already re-activated the window after itself; doing it here, before
+     * each class, makes no class depend on its predecessor's manners.
+     */
     @BeforeClass
     public static void openBot() {
         bot = new SWTWorkbenchBot();
+        onUiThread((VoidResult) () -> {
+            IWorkbenchWindow window = PlatformUI.getWorkbench().getActiveWorkbenchWindow();
+            if (window == null && PlatformUI.getWorkbench().getWorkbenchWindowCount() > 0) {
+                window = PlatformUI.getWorkbench().getWorkbenchWindows()[0];
+            }
+            if (window != null) {
+                window.getShell().forceActive();
+            }
+        });
     }
 
     /**

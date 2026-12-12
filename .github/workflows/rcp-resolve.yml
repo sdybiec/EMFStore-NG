@@ -36,7 +36,11 @@ name: rcp-resolve
 # reported failures the authoritative Tycho resolve did not), so it no longer runs on push.
 # concurrency cancels a superseded in-flight run when you push again in quick succession.
 on:
+  # Draft pull requests run nothing (2026-12-11, by decision, to save Actions minutes): changes are checked by the
+  # local sweep on a branch, then go up as a draft. Marking the pull request ready for review runs this workflow;
+  # converting it back to a draft stops later pushes from running it.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -48,6 +52,7 @@ concurrency:
 
 jobs:
   manifest-lint:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -67,6 +72,7 @@ jobs:
   # It needs no install, no Tycho and no display, so it runs beside the Tycho job, and its failure is a red job of its
   # own rather than one more step behind a resolve.
   codegen:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -83,7 +89,7 @@ jobs:
   # Expensive: skipped on push (run it locally during iteration), runs on PR and manual dispatch.
   tycho-resolve:
     needs: manifest-lint
-    if: github.event_name != 'push'
+    if: github.event_name != 'push' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

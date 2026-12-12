@@ -247,6 +247,18 @@ final class NativeInput {
     /**
      * A key press and release, which must go to {@code focus}.
      *
+     * <h2>Why GTK goes through {@code java.awt.Robot} here too</h2>
+     * On GTK, {@link Display#post} does not inject a key into the X server either. It builds a {@code GdkEvent} for
+     * the first top-level window GDK marks as focused, in the order the root window lists them, and queues it in this
+     * process. After a real drag that window is no longer the workbench: GTK's drag leaves one of its hidden 1×1
+     * drag windows still marked focused, the key goes to it, and nothing of this workbench ever sees it. That was
+     * measured, with the classes in the order GitHub's runner ran them: after {@code ADraggedReorder…}'s drag, Enter
+     * posted this way reached no SWT filter at all, while the X server's focus was the workbench, no client held a
+     * grab, and the same key sent through XTest by another process arrived. So {@code ANativeEnter…} failed whenever
+     * a drag ran before it, and passed alone. XTest sends the key to the window the X server has focused, as a
+     * keyboard does, so on GTK the key goes through {@code Robot} like the drag's button. Elsewhere {@code post} is
+     * the platform's own input ({@code SendInput} on Windows) and is kept.
+     *
      * @param character the character the key types, or {@code 0} for a key that types none (an arrow)
      * @param what      names the control in a failure, as a reader would
      */
@@ -265,7 +277,7 @@ final class NativeInput {
                             + "), so the key would go there. Nothing was pressed.";
                 })), SETTLE_MILLIS);
 
-        boolean pressed = WorkbenchBotTest.onUiThread((Result<Boolean>) () -> {
+        boolean pressed = "gtk".equals(SWT.getPlatform()) ? robotKey(keyCode) : WorkbenchBotTest.onUiThread((Result<Boolean>) () -> {
             Event down = new Event();
             down.type = SWT.KeyDown;
             down.keyCode = keyCode;
@@ -278,6 +290,32 @@ final class NativeInput {
         });
         Assume.assumeTrue("the display refused to post a native key event — on X11, no XTest on this server",
                 pressed);
+    }
+
+    /**
+     * Presses and releases {@code keyCode} through XTest, from the test thread so the UI thread is free to handle it.
+     * Answers {@code false}, which skips, where {@code Robot} cannot be made, as {@link #robot()} does.
+     */
+    private static boolean robotKey(int keyCode) {
+        int awtKey = switch (keyCode) {
+            case SWT.CR -> java.awt.event.KeyEvent.VK_ENTER;
+            case SWT.ESC -> java.awt.event.KeyEvent.VK_ESCAPE;
+            case SWT.ARROW_LEFT -> java.awt.event.KeyEvent.VK_LEFT;
+            case SWT.ARROW_RIGHT -> java.awt.event.KeyEvent.VK_RIGHT;
+            case SWT.ARROW_UP -> java.awt.event.KeyEvent.VK_UP;
+            case SWT.ARROW_DOWN -> java.awt.event.KeyEvent.VK_DOWN;
+            default -> throw new AssertionError("NativeInput.key has no XTest mapping for SWT key code " + keyCode
+                    + ": add it to robotKey");
+        };
+        java.awt.Robot robot;
+        try {
+            robot = new java.awt.Robot();
+        } catch (java.awt.AWTException | RuntimeException unavailable) { // HeadlessException is a RuntimeException
+            return false;
+        }
+        robot.keyPress(awtKey);
+        robot.keyRelease(awtKey);
+        return true;
     }
 
     private static final String FOREGROUND_ADVICE = "On Windows, keep the workbench in front while the UI tests "

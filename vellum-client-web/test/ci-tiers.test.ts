@@ -33,7 +33,11 @@ describe("ci-tiers", () => {
     // transpiled-engine runs `node <repo-relative path>`; browser-e2e goes through npm scripts. A resolver that
     // handled one form would silently cover half the tiers and report a clean run over it.
     const direct = tiers.filter((t) => t.workflow === "transpiled-engine");
-    const scripted = tiers.filter((t) => t.workflow === "browser-e2e");
+    // One browser-e2e check is not a browser tier: vellum-client-web's suites that need the built artifacts, run
+    // there because that workflow builds them (test/freshness.test.ts says which). Named, so nothing else slips by.
+    const floor = tiers.filter((t) => t.workflow === "browser-e2e" && t.cwd === "vellum-client-web");
+    expect(floor.map((t) => t.command)).toEqual(["test:artifacts"]);
+    const scripted = tiers.filter((t) => t.workflow === "browser-e2e" && !floor.includes(t));
     expect(direct.length).toBeGreaterThanOrEqual(7);
     expect(scripted.length).toBeGreaterThanOrEqual(15);
     expect(direct.every((t) => t.kind === "node")).toBe(true);
@@ -58,7 +62,8 @@ describe("ci-tiers", () => {
     // out with no exclusion list: `ci` names no script, `build` names one that is not a verifying verb.
     const webCi = tiers.filter((t) => t.workflow === "web-ci");
     expect(webCi.length).toBeGreaterThanOrEqual(16);
-    expect(webCi.every((t) => ["typecheck", "test"].includes(t.command))).toBe(true);
+    // `test:no-artifacts` is vellum-client-web's suite minus the two files that need built artifacts and a JDK.
+    expect(webCi.every((t) => ["typecheck", "test", "test:no-artifacts"].includes(t.command))).toBe(true);
   });
 
   it("keeps a Maven check and drops a Maven build, on the goal rather than on -DskipTests", () => {
@@ -286,7 +291,8 @@ describe("ci-tiers", () => {
     // independent computations of one published number: if either parser drifts, one of the two goes red. That is
     // what makes two readers of one file survivable rather than merely duplicated.
     const counts = declaredCounts();
-    const browser = tiers.filter((t) => t.workflow === "browser-e2e");
+    // The map counts browser tiers, which all run from the e2e package; `test:artifacts` does not.
+    const browser = tiers.filter((t) => t.workflow === "browser-e2e" && t.cwd === "vellum-client-web/e2e");
     const total = browser.reduce((sum, t) => {
       const row = counts.get(t.label);
       expect(row, `no published count for ${t.label}`).toBeDefined();
