@@ -47367,3 +47367,20 @@ here decides what a host offers then. Attachment content named by File nodes mus
 a push; no test here carries any.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 5 ledger entries ago.
+
+## 2026-12-12 — The projection tour checks lockstep under the read guard
+
+Found by CI on pull request 28: `ProjectionTourTest` failed once in `sbom-scan-sign` with "both projections carry the
+replica's version the moment it advances", and once in 18 local runs. The tour waited for `follower.version()` to reach
+the new version and then read both projections' versions with no lock held. `GuardedReplica.replay` stamps its volatile
+version and then advances the projections, both inside the write lock, so a reader outside the guard can see the new
+stamp while the projections still carry the old one. The guarantee the tour states is the guard's: a reader holding it
+never sees them apart. The tour now reads the two versions under `follower.read`, which waits for the write lock.
+
+Shown: with a 200 ms pause put between the stamp and the projection fan-out, the old check fails every run and the new
+one passes; without the pause, the sample module's 3 tests pass. The pause was not kept. No product code changed.
+
+**What this cannot say.** Other readers of `version()` outside the guard can see the same gap; this changes only the
+tour, whose check was the one that claimed otherwise.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 6 ledger entries ago.
