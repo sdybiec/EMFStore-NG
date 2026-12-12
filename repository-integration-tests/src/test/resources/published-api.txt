@@ -3328,6 +3328,7 @@ public interface com.humanfactor.emf.repository.client.workspace.ServerConnectio
   public abstract com.humanfactor.emf.repository.version.VersionId share(java.lang.String, com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.change.LogMessage);
   public default com.humanfactor.emf.repository.version.VersionId share(java.lang.String, com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.change.LogMessage, com.humanfactor.emf.repository.progress.WorkCounter);
   public default com.humanfactor.emf.repository.version.VersionId share(java.lang.String, com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.change.LogMessage, com.humanfactor.emf.repository.progress.WorkCounter, com.humanfactor.emf.repository.client.progress.Cancellation);
+  public default com.humanfactor.emf.repository.version.VersionId share(java.lang.String, com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.change.LogMessage, java.lang.String, com.humanfactor.emf.repository.progress.WorkCounter, com.humanfactor.emf.repository.client.progress.Cancellation);
   public static com.humanfactor.emf.repository.client.workspace.ServerConnection http(com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient);
 }
 public final class com.humanfactor.emf.repository.client.workspace.ServerInfo extends java.lang.Record {
@@ -5989,6 +5990,23 @@ public final class com.humanfactor.emf.repository.clientkit.emf.EmfProject imple
   public java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> referrersOf(java.util.Set<com.humanfactor.emf.repository.model.ModelElementId>);
   public boolean containsThrough(java.lang.String, java.lang.String);
 }
+public final class com.humanfactor.emf.repository.clientkit.emf.EmfProjectWithFiles implements com.humanfactor.emf.repository.model.Project {
+  public static final java.lang.String FILE_ID_PREFIX;
+  public com.humanfactor.emf.repository.clientkit.emf.EmfProjectWithFiles(com.humanfactor.emf.repository.clientkit.emf.EmfProject, com.humanfactor.emf.repository.model.InMemoryProject);
+  public static boolean isFileId(com.humanfactor.emf.repository.model.ModelElementId);
+  public com.humanfactor.emf.repository.model.InMemoryProject files();
+  public boolean contains(com.humanfactor.emf.repository.model.ModelElementId);
+  public com.humanfactor.emf.repository.model.ModelElement element(com.humanfactor.emf.repository.model.ModelElementId);
+  public com.humanfactor.emf.repository.model.ModelElement elementForReading(com.humanfactor.emf.repository.model.ModelElementId);
+  public void addElement(com.humanfactor.emf.repository.model.ModelElement);
+  public void removeElement(com.humanfactor.emf.repository.model.ModelElementId);
+  public java.lang.Iterable<com.humanfactor.emf.repository.model.ModelElementId> elementIds();
+  public long structuralVersion();
+  public com.humanfactor.emf.repository.model.Project copy();
+  public boolean containsThrough(java.lang.String, java.lang.String);
+  public boolean closesContainmentCycle(com.humanfactor.emf.repository.model.ModelElementId, com.humanfactor.emf.repository.model.ModelElementId);
+  public java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> referrersOf(java.util.Set<com.humanfactor.emf.repository.model.ModelElementId>);
+}
 public final class com.humanfactor.emf.repository.clientkit.emf.EmfSettings {
   public static final java.lang.String RESOURCE;
   public static final java.lang.String SETTINGS_RESOURCE;
@@ -6262,6 +6280,7 @@ public final class com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWor
   public com.humanfactor.emf.repository.version.VersionId baseVersion();
   public boolean dirty();
   public com.humanfactor.emf.repository.client.ProjectSpace space();
+  public com.humanfactor.emf.repository.clientkit.files.FileNodeStore files();
   public com.humanfactor.emf.repository.clientkit.emf.workspace.RecorderManagedController sync();
   public com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject edit(java.util.function.Consumer<org.eclipse.emf.ecore.xmi.XMIResource>);
   public com.humanfactor.emf.repository.client.SyncResults$CommitResult commit(java.lang.String);

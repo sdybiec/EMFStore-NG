@@ -165,6 +165,11 @@ public final class EmfWorkspace {
      * recorded a metamodel id for the project refuses a build of the wrong vintage (spec §14.1). The default
      * declares nothing, which is what every caller written before this method does.
      *
+     * <p>A project this workspace {@linkplain #share shares} is recorded under {@code metamodelId}, so its later
+     * commits are checked against the id it was published with, and a reader can ask the server which metamodel
+     * the project holds. Over a connection that cannot record one, a declared share throws rather than publishing
+     * the project unrecorded.
+     *
      * <pre>{@code
      * EmfWorkspaceProject p = EmfWorkspace.of(conn)
      *         .declaring("http://example.org/library/2")   // this build's metamodel line

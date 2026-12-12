@@ -47183,3 +47183,87 @@ plugin's POM. The same two workflows passed on #21's head a minute later, and on
   lift. With no push trigger, a merge to `main` is tested only if someone dispatches the gates, as here.
 
 **Windows is green** — last green `2bff8c3c` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 0 ledger entries ago.
+## 2026-12-12 — Windows green at `7cbf501`, the Maven reactor on GitHub's runner, tested
+
+Recorded at the owner's request. `windows-build` ran on pull request #22 at `7cbf501`, the first Windows run since
+the workflow went back on pull requests, and passed:
+[run 48993769442](https://github.com/sdybiec/EMFStore-NG/actions/runs/48993769442). `7cbf501` is on `main`, the
+second parent of the #22 merge `172a8d0`, so anyone can resolve it.
+
+**What it ran.** `mvn -B -ntp -e verify` on `windows-latest`, JDK 21: the plain Maven reactor, 21 modules. Its
+surefire counts come from the run itself, not from a report: 5051 tests run, 0 failures, 0 errors, 101 skipped. So
+this green is tested, not built.
+
+**What it does not cover.** Like `2bff8c3c`, the anchor recorded in the entry before this one, it is the plain
+Maven reactor: no Tycho build, no workbench and no UI tests. The workbench was last green on Windows at `5d391eea`,
+and a later single-reactor run on Windows is what would say so again.
+
+**Why the anchor moves again.** This entry was written on a branch before `2bff8c3c` was recorded on `main`, and
+named `5d391eea` as the anchor it replaced; merging `main` in put it after that entry. `7cbf501` is a descendant of
+`2bff8c3c` (on `main` through the #22 merge), so it is the later green of the same scope, and the owner chose it as
+the anchor. `WindowsGapIsDerivedTest.LAST_GREEN` moves from `2bff8c3c` to `7cbf501`.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 0 ledger entries ago.
+
+## 2026-12-12 — A share declaring its metamodel records it with the project
+
+Asked for by the owner, for Bindery's Vellum engine. `EmfWorkspace.declaring(id)` made every commit carry the
+metamodel ID, but a share through it did not record the ID with the project: `EmfWorkspaceProject`'s share went
+through `ServerConnection`'s five-argument `share`, which has no metamodel. So the server recorded none, accepted any
+later declaration, and could not tell a client opening the project which metamodel it holds. Bindery worked around it
+by wrapping the connection; this removes the need.
+
+`ServerConnection` gains a default `share(projectId, initial, log, metamodelId, counter, stop)`. With a null ID it is
+the five-argument share, so nothing changes for undeclared handles. With an ID, `http()` passes it to
+`RepositoryHttpClient.share`, `InProcessServerConnection` to `RepositoryService.share`, and a connection that does not
+override it throws `UnsupportedOperationException` before anything is sent, rather than sharing a project with no
+metamodel recorded. A declared handle's share now uses it. Still opt-in: nothing defaults the ID to a namespace URI,
+for the reason the `declaring` Javadoc gives.
+
+Tests: `AnEmfHandleDeclaresItsMetamodelTest` gains four (the ID is recorded; a commit declaring another is refused
+with `METAMODEL_SKEW`; an undeclared share records none; a connection without the method refuses and creates no
+project), and `ADeclaredMetamodelSurvivesEveryTransportTest` one over the JSON HTTP wire. Falsified twice: with
+`EmfWorkspaceProject` passing null, three of the four and the wire test fail; with `http()` dropping the ID, the wire
+test fails. The published-api baseline gains the method.
+
+**What this cannot say.** A declared commit to a project shared before this change, with no ID recorded, is still
+accepted: that is the server's rule for a null record, unchanged here.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 1 ledger entries ago.
+
+## 2026-12-12 — A whole-project EMF handle keeps File nodes beside its model
+
+Asked for by the owner, for attachments in Bindery's Vellum engine. The server keeps a blob only while a `File` node
+in some retained version of some project names its digest (`RepositoryReachableBlobs`). A workbench project has
+somewhere to put one, its structure tree; a whole-project EMF handle (`EmfWorkspaceProject`) had not, because it
+maps every element onto an `EObject` of its one metamodel, and no metamodel defines `File`. So content Bindery
+uploaded for an attachment would have been collected.
+
+The handle's project is now `EmfProjectWithFiles`: the write-through `EmfProject` as before, and beside it a neutral
+store for elements whose id starts with `file:`. By id, not by type, so a domain class named `File` still belongs
+in the model; a `File` node another client made under another id goes to the model as it did before (those are the
+workbench's structured projects, which this handle does not open). `EmfWorkspaceProject.files()` is a flat
+`FileNodeStore`, the root `""` its only folder, so `BlobService` uploads and reads through it as it does through a
+workbench project's folders. Each change is applied and recorded as a pending operation, like
+`ProjectSpaceFileNodeStore`'s, so it is committed, updated, reverted and kept with the model's edits. A checkout
+moves the nodes out of the project before building the resource. A kept copy keeps them in a file of its own,
+`<copy>.files-<digest>`, named by the model file's digest like the pending batch, written before the copy is moved
+into place, and deleted when a later copy replaces it; resume reads the one that pairs with the copy.
+
+`AWholeProjectHandleKeepsFileNodesBesideItsModelTest`, 7 tests: a committed node keeps its blob reachable on the
+server and stays out of the resource, including under a declared metamodel; another client checks out and updates
+to it; an uncommitted node is kept with a pending copy and sent once resumed; a committed one is kept with a clean
+copy; a later copy without it does not read the earlier copy's file; revert drops an uncommitted one; folders are
+refused. Falsified twice: with the checkout not moving the nodes out, the two tests that check out with a node fail;
+with a copy not keeping them, the two resume tests fail. The published-api baseline gains `files()` and `EmfProjectWithFiles`.
+
+The first full build failed `ExtendedLibraryGoldenPathsTourTest`: a merge "did not land". The recorders decide
+whether an edit to the resource already is the project's edit by asking whether the space's project is an
+`EmfProject` over that resource (`EmfProject.writesThrough`, and `observeWriteThrough` for its index), and the wrapper
+answered no, so each edit was applied a second time. `EmfProjectWithFiles` therefore lives in `EmfProject`'s package,
+public, and both checks know it. That tour test is what shows it.
+
+**What this cannot say.** `model()` still returns the resource's domain model alone, without the nodes. Nothing
+here removes a node whose content no attribute uses any more; that is Bindery's open question on unreferenced attachment content.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 2 ledger entries ago.

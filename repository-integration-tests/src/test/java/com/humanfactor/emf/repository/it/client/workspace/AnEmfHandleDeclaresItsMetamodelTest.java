@@ -1,6 +1,8 @@
 package com.humanfactor.emf.repository.it.client.workspace;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -118,6 +120,66 @@ class AnEmfHandleDeclaresItsMetamodelTest {
         handle.push("an edit");
 
         assertEquals(handle.baseVersion(), service.headOf(PROJECT, Branch.DEFAULT));
+    }
+
+    // --- A declared share records the id (asked for by Bindery's Vellum engine, 2026-12-12) ---
+
+    /** A share from a declaring workspace records the id, so a reader can ask which metamodel the project holds. */
+    @Test
+    void aDeclaredShareRecordsTheMetamodelWithTheProject() {
+        EmfWorkspace.of(conn()).declaring(MINE).share(PROJECT, seed(), metamodel, "seed").close();
+
+        assertEquals(MINE, service.metamodel(PROJECT).orElse(null),
+                "the declaration stopped at EmfWorkspaceProject.share or the connection's share and was not recorded");
+    }
+
+    /** And its later commits are checked against it: another build's declaration is refused. */
+    @Test
+    void aProjectSharedDeclaringRefusesACommitDeclaringAnother() {
+        EmfWorkspace.of(conn()).declaring(MINE).share(PROJECT, seed(), metamodel, "seed").close();
+        EmfWorkspaceProject theirs = EmfWorkspace.of(conn()).declaring(THEIRS).checkout(PROJECT, metamodel);
+        retitle(theirs, "from the wrong build");
+
+        CommitRejectedException refused =
+                assertThrows(CommitRejectedException.class, () -> theirs.push("an edit from a stale build"));
+
+        assertEquals(CommitRejectedException.Reason.METAMODEL_SKEW, refused.reason());
+    }
+
+    /** The default is unchanged: a workspace that declares nothing records nothing. */
+    @Test
+    void anUndeclaredShareRecordsNothing() {
+        EmfWorkspace.of(conn()).share(PROJECT, seed(), metamodel, "seed").close();
+
+        assertNull(service.metamodel(PROJECT).orElse(null));
+    }
+
+    /**
+     * A connection that cannot carry the id refuses a declared share rather than publishing the project unrecorded,
+     * as a declared commit over such a connection does; nothing is shared.
+     */
+    @Test
+    void aConnectionThatCannotRecordTheIdRefusesADeclaredShare() {
+        ServerConnection inner = conn();
+        ServerConnection minimal = new ServerConnection() {
+            @Override public com.humanfactor.emf.repository.api.RepositoryEndpoint endpoint() {
+                return inner.endpoint();
+            }
+
+            @Override public com.humanfactor.emf.repository.api.CheckoutResult checkout(String projectId) {
+                return inner.checkout(projectId);
+            }
+
+            @Override public com.humanfactor.emf.repository.version.VersionId share(String projectId,
+                    com.humanfactor.emf.repository.model.Project initial,
+                    com.humanfactor.emf.repository.change.LogMessage log) {
+                return inner.share(projectId, initial, log);
+            }
+        };
+
+        assertThrows(UnsupportedOperationException.class,
+                () -> EmfWorkspace.of(minimal).declaring(MINE).share(PROJECT, seed(), metamodel, "seed"));
+        assertFalse(service.projects().contains(PROJECT), "the project was shared without its declaration");
     }
 
     private static void retitle(EmfWorkspaceProject p, String to) {

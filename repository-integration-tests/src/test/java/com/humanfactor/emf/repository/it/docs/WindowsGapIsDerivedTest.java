@@ -173,7 +173,14 @@ class WindowsGapIsDerivedTest {
      * not run on Windows, and 5d391eea remains the last commit at which they are known to have. The ledger entry
      * headed with it says so, and every status line after it carries both.
      */
-    static final String LAST_GREEN = "`2bff8c3c`";
+    /*
+     * And then 7cbf501, a descendant of 2bff8c3c on main (the second parent of the #22 merge, 172a8d0): GitHub's
+     * windows-build job, `mvn -B -ntp -e verify` on windows-latest, the plain Maven reactor, with its surefire counts
+     * reported by the run itself (5051 run, 0 failures, 0 errors, 101 skipped). So it is tested and, like 2bff8c3c,
+     * narrower than 5d391eea: no Tycho build, no workbench bundles, no UI tests. The ledger entry headed with it says
+     * so; a later single-reactor green on Windows is what would cover the workbench again.
+     */
+    static final String LAST_GREEN = "`7cbf501`";
 
     /** The heading of the entry that recorded the last green Windows run — the anchor the gap is measured from. */
     static final String ANCHOR = "Windows green at " + LAST_GREEN;

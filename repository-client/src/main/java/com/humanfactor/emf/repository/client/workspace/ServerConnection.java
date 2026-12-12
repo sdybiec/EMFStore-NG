@@ -93,6 +93,27 @@ public interface ServerConnection {
     }
 
     /** Binding over a session-carrying {@link RepositoryHttpClient} (spec §13.6). */
+    /**
+     * {@link #share(String, Project, LogMessage, com.humanfactor.emf.repository.progress.WorkCounter,
+     * com.humanfactor.emf.repository.client.progress.Cancellation)}, recording {@code metamodelId} with the new
+     * project, so that commits {@linkplain com.humanfactor.emf.repository.client.SynchronizationController#withDeclaredMetamodel
+     * declaring} another id are refused with {@code METAMODEL_SKEW}. {@code null} records nothing and is exactly
+     * the share without it.
+     *
+     * <p>A connection that cannot carry the id throws rather than sharing the project unrecorded: the default does,
+     * for a non-null id, so a declaration is never dropped silently, as a declared commit over such a connection is
+     * not either. Both bindings in this repository carry it.
+     */
+    default VersionId share(String projectId, Project initial, LogMessage log, String metamodelId,
+                            com.humanfactor.emf.repository.progress.WorkCounter counter,
+                            com.humanfactor.emf.repository.client.progress.Cancellation stop) {
+        if (metamodelId != null) {
+            throw new UnsupportedOperationException(
+                    "this connection cannot record a project's metamodel id; share without declaring one");
+        }
+        return share(projectId, initial, log, counter, stop);
+    }
+
     static ServerConnection http(RepositoryHttpClient client) {
         return new ServerConnection() {
             @Override public RepositoryEndpoint endpoint() { return client; }
@@ -111,6 +132,12 @@ public interface ServerConnection {
                                              com.humanfactor.emf.repository.progress.WorkCounter counter,
                                              com.humanfactor.emf.repository.client.progress.Cancellation stop) {
                 return client.share(projectId, initial, log, null, null, null, counter, stop);
+            }
+
+            @Override public VersionId share(String projectId, Project initial, LogMessage log, String metamodelId,
+                                             com.humanfactor.emf.repository.progress.WorkCounter counter,
+                                             com.humanfactor.emf.repository.client.progress.Cancellation stop) {
+                return client.share(projectId, initial, log, metamodelId, null, null, counter, stop);
             }
         };
     }
