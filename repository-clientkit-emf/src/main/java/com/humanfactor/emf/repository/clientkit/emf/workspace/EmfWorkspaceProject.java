@@ -120,6 +120,9 @@ public final class EmfWorkspaceProject implements AutoCloseable {
     private String unconfirmedLineage;
     /** The File nodes beside the model ({@link EmfProjectWithFiles}); a kept copy keeps them in a file of its own. */
     private final InMemoryProject files;
+    /** How {@link #share(String)} publishes a local project; the endpoint above serves everything else. */
+    private ServerConnection connection;
+    private String declaredMetamodelId;
 
     private EmfWorkspaceProject(String projectId, XMIResource resource, EPackage metamodel, EmfModelMapper mapper,
                                 RecorderManagedController managed, ProjectSpace space, String clientId, Clock clock,
@@ -261,6 +264,18 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                 declaredMetamodelId, sink, encoded[0] == 0 ? ProgressSink.UNKNOWN : encoded[0]);
     }
 
+    /**
+     * A local project: {@code seed} as an EMF model the server does not hold, with no version and nothing pending.
+     * It edits, keeps and resumes without the server; {@link #share(String)} publishes it, and until then the verbs
+     * that need a server version (commit, push, update, sync, conflicts) refuse it.
+     */
+    static EmfWorkspaceProject local(ServerConnection conn, String projectId, Project seed, EPackage metamodel,
+                                     String resourceName, String clientId, Clock clock,
+                                     Function<XMIResource, ChangeRecorder> recording, String declaredMetamodelId) {
+        return build(conn, projectId, seed, null, metamodel, resourceName, clientId, clock, recording,
+                declaredMetamodelId, ProgressSink.NONE, ProgressSink.UNKNOWN);
+    }
+
     private static EmfWorkspaceProject build(ServerConnection conn, String projectId, Project base, VersionId version,
                                              EPackage metamodel, String resourceName, String clientId, Clock clock,
                                              Function<XMIResource, ChangeRecorder> recording,
@@ -331,6 +346,8 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         RecorderManagedController managed = new RecorderManagedController(recorder, controller); // installs the recorder
         EmfWorkspaceProject handle = new EmfWorkspaceProject(projectId, resource, metamodel, mapper, managed, space,
                 clientId, clock, conn.endpoint(), files);
+        handle.connection = conn;
+        handle.declaredMetamodelId = declaredMetamodelId;
         // Asked now, while the server has just answered, so that a keepWithPending made after it stops answering
         // still records the copy's history (see rootDigest). Best effort: lineageAt asks again if this fails.
         handle.rememberHistory();
@@ -363,6 +380,9 @@ public final class EmfWorkspaceProject implements AutoCloseable {
      */
     public KeptCopy keep(Path file) {
         Objects.requireNonNull(file, "file");
+        if (!isShared()) {
+            return keepLocal(file);
+        }
         if (dirty()) {
             throw new IllegalStateException("A copy is kept only of a handle with nothing uncommitted: "
                     + projectId + " has pending operations at " + baseVersion().value()
@@ -416,6 +436,9 @@ public final class EmfWorkspaceProject implements AutoCloseable {
      */
     public KeptCopy keepWithPending(Path file) {
         Objects.requireNonNull(file, "file");
+        if (!isShared()) {
+            return keepLocal(file);
+        }
         if (!dirty()) {
             return keep(file);
         }
@@ -442,6 +465,26 @@ public final class EmfWorkspaceProject implements AutoCloseable {
             throw new UncheckedIOException("Could not keep a copy of " + projectId + " at " + whole, failed);
         }
         return new KeptCopy(projectId, base, whole, lineageAt(base));
+    }
+
+    /**
+     * {@link #keep} of a local project ({@link EmfWorkspace#createLocal}): the copy is the whole project, so it is
+     * written with no version, no history and no batch, and the operations recorded since the last keep are dropped,
+     * because there is no base they could be sent against: {@link #share(String)} publishes the model as it stands.
+     */
+    private KeptCopy keepLocal(Path file) {
+        Path whole = file.toAbsolutePath();
+        try {
+            Written written = writePartial(whole);
+            Path filesKept = keepFiles(whole, written.digest());
+            Files.move(written.partial(), whole, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            deletePendingBeside(whole, null);
+            deleteBeside(whole, FILES_INFIX, filesKept);
+        } catch (IOException failed) {
+            throw new UncheckedIOException("Could not keep a copy of " + projectId + " at " + whole, failed);
+        }
+        space.clearPending();
+        return new KeptCopy(projectId, null, whole, null);
     }
 
     /** The model, written next to {@code whole} for a move over it, and the SHA-256 digest of what was written. */
@@ -665,6 +708,10 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                           ProgressSink progress) {
         Objects.requireNonNull(kept, "kept");
         ProgressSink sink = ProgressSink.guarded(progress);
+        if (kept.version() == null) {
+            return new Resumed(resumeLocal(conn, projectId, metamodel, kept, resourceName, clientId, clock, recording,
+                    declaredMetamodelId, sink), Optional.empty());
+        }
         String because;
         boolean offline = false;
         if (!kept.projectId().equals(projectId)) {
@@ -727,6 +774,35 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         }
         return new Resumed(checkout(conn, projectId, metamodel, resourceName, clientId, clock, recording,
                 declaredMetamodelId, progress), Optional.of(because));
+    }
+
+    /**
+     * Opens a local project's copy ({@link #keepLocal}) without the server: there is nothing to catch up with, and
+     * nothing to check out instead, so a copy that cannot be read fails rather than falls back.
+     *
+     * @throws IllegalArgumentException when the copy was kept for another project
+     * @throws UncheckedIOException     when the copy cannot be read
+     */
+    private static EmfWorkspaceProject resumeLocal(ServerConnection conn, String projectId, EPackage metamodel,
+                                                   KeptCopy kept, String resourceName, String clientId, Clock clock,
+                                                   Function<XMIResource, ChangeRecorder> recording,
+                                                   String declaredMetamodelId, ProgressSink sink) {
+        if (!kept.projectId().equals(projectId)) {
+            throw new IllegalArgumentException("The copy was kept for " + kept.projectId() + ", not " + projectId);
+        }
+        EmfModelMapper mapper = new EmfModelMapper();
+        ResourceSet resourceSet = mapper.newResourceSet(metamodel);
+        XMIResource resource = (XMIResource) resourceSet.createResource(URI.createURI(resourceName));
+        sink.begin("Reading the copy kept from the last session", ProgressSink.UNKNOWN);
+        try (InputStream in = Files.newInputStream(kept.file())) {
+            resource.load(in, KEPT_COPY_LOAD_OPTIONS);
+            return wire(conn, projectId, resource, mapper, null, metamodel, clientId, clock, recording,
+                    declaredMetamodelId, keptFiles(kept.file().toAbsolutePath(), digestOf(kept.file())));
+        } catch (IOException failed) {
+            throw new UncheckedIOException("Could not read the copy of " + projectId + " at " + kept.file(), failed);
+        } finally {
+            sink.done();
+        }
     }
 
     /**
@@ -806,6 +882,45 @@ public final class EmfWorkspaceProject implements AutoCloseable {
     /** {@code true} when the working copy has uncommitted local operations. */
     public boolean dirty() {
         return space.hasPendingOperations();
+    }
+
+    /**
+     * Whether the server holds this project: false for a local project ({@link EmfWorkspace#createLocal}) until
+     * {@link #share(String)}, true for every handle a checkout, a share or a resume of a shared copy made.
+     */
+    public boolean isShared() {
+        return baseVersion() != null;
+    }
+
+    /**
+     * Publishes a local project ({@link EmfWorkspace#createLocal}) to the server as its first version: the model as
+     * it stands, with its File nodes, declaring the metamodel this workspace declares, if any. The model's objects
+     * stay the same, so editors showing it go on; the handle is then shared at the new version, with nothing
+     * pending, and push, update and sync work as on any checked-out project. Any attachment content the File nodes
+     * name must be on the server first, as for a push.
+     *
+     * @return the project's first version
+     * @throws IllegalStateException when the project is shared already
+     */
+    public VersionId share(String message) {
+        if (isShared()) {
+            throw new IllegalStateException(projectId + " is shared already, at " + baseVersion().value());
+        }
+        VersionId root = connection.share(projectId, space.project(), new LogMessage(clientId, clock.instant(), message),
+                declaredMetamodelId, com.humanfactor.emf.repository.progress.WorkCounter.NONE,
+                com.humanfactor.emf.repository.client.progress.Cancellation.NONE);
+        space.clearPending();
+        space.setBaseVersion(root);
+        rememberHistory();
+        return root;
+    }
+
+    /** Refuses {@code verb} on a local project, which has no server version to work against. */
+    private void requireShared(String verb) {
+        if (!isShared()) {
+            throw new IllegalStateException("Cannot " + verb + " " + projectId
+                    + ": it is a local project the server does not hold yet. Share it first.");
+        }
     }
 
     /** The underlying {@link ProjectSpace} — the SPI seam. */
@@ -933,6 +1048,7 @@ public final class EmfWorkspaceProject implements AutoCloseable {
      * before anything changes, and {@link #resolveKeepingTheirs(Set)} then applies their choices. Asks the server.
      */
     public List<EmfConflict> conflicts() {
+        requireShared("list the conflicts of");
         ConflictPreview preview = managed.previewConflicts();
         if (!preview.hasConflicts()) {
             return List.of();
@@ -950,6 +1066,7 @@ public final class EmfWorkspaceProject implements AutoCloseable {
      * local edits that still have somewhere to land. The merged edits stay pending, for the next push.
      */
     public MergeResult resolveKeepingTheirs(Set<EObject> theirs) {
+        requireShared("resolve the conflicts of");
         Set<String> ids = new HashSet<>();
         for (EObject eo : theirs) {
             String id = resource.getID(eo);
@@ -1030,6 +1147,9 @@ public final class EmfWorkspaceProject implements AutoCloseable {
      * handle has no record for: one call to the server after a verb that has just made several.
      */
     private <T> T remembering(java.util.function.Supplier<T> verb) {
+        // Every verb that talks to the server about this project's history passes here, so a local project is
+        // refused here once rather than in each of them.
+        requireShared("commit, push, update, resolve or sync");
         confirmKeptHistory();
         T result = verb.get();
         rememberHistory();
@@ -1073,6 +1193,9 @@ public final class EmfWorkspaceProject implements AutoCloseable {
 
     private void rememberHistory() {
         VersionId base = baseVersion();
+        if (base == null) {
+            return; // a local project: the server has no history of it to remember
+        }
         try {
             if (rootDigest == null) {
                 rootDigest = server.storedDigest(projectId, ROOT);

@@ -14,7 +14,8 @@ import java.util.Objects;
  * server where to continue from, and a file whose version is lost can only be checked out again.
  *
  * @param projectId the project the copy is of
- * @param version   the version the copy holds, with nothing uncommitted on top of it
+ * @param version   the version the copy holds, with nothing uncommitted on top of it; null for a copy of a local
+ *                  project, never shared ({@link EmfWorkspace#createLocal}), which the copy is the whole of
  * @param file      where the copy is
  * @param lineage   what named the history {@code version} belonged to when the copy was kept — the digest
  *                  stored with the project's first version and the history chain at {@code version} — or null
@@ -26,7 +27,6 @@ public record KeptCopy(String projectId, VersionId version, Path file, String li
 
     public KeptCopy {
         Objects.requireNonNull(projectId, "projectId");
-        Objects.requireNonNull(version, "version");
         Objects.requireNonNull(file, "file");
     }
 }
