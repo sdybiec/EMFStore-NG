@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.cli;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.client.progress.Cancellation;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.progress.CurrentWork;
@@ -76,6 +77,14 @@ public final class InProcessServerConnection {
                                              WorkCounter counter) {
                 try (CurrentWork.Scope scope = CurrentWork.enter(counter)) {
                     return service.share(projectId, initial, log).id();
+                }
+            }
+
+            /** {@inheritDoc} The id goes to the service's own share, which records it on the project. */
+            @Override public VersionId share(String projectId, Project initial, LogMessage log, String metamodelId,
+                                             WorkCounter counter, Cancellation stop) {
+                try (CurrentWork.Scope scope = CurrentWork.enter(counter)) {
+                    return service.share(projectId, initial, log, metamodelId).id();
                 }
             }
         };

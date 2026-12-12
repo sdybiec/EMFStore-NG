@@ -3328,6 +3328,7 @@ public interface com.humanfactor.emf.repository.client.workspace.ServerConnectio
   public abstract com.humanfactor.emf.repository.version.VersionId share(java.lang.String, com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.change.LogMessage);
   public default com.humanfactor.emf.repository.version.VersionId share(java.lang.String, com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.change.LogMessage, com.humanfactor.emf.repository.progress.WorkCounter);
   public default com.humanfactor.emf.repository.version.VersionId share(java.lang.String, com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.change.LogMessage, com.humanfactor.emf.repository.progress.WorkCounter, com.humanfactor.emf.repository.client.progress.Cancellation);
+  public default com.humanfactor.emf.repository.version.VersionId share(java.lang.String, com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.change.LogMessage, java.lang.String, com.humanfactor.emf.repository.progress.WorkCounter, com.humanfactor.emf.repository.client.progress.Cancellation);
   public static com.humanfactor.emf.repository.client.workspace.ServerConnection http(com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient);
 }
 public final class com.humanfactor.emf.repository.client.workspace.ServerInfo extends java.lang.Record {

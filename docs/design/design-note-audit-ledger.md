@@ -47078,3 +47078,48 @@ line below is unchanged by this: it counts Windows results, and none has come ba
 is the first to show it.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 148 ledger entries ago.
+
+## 2026-12-12 — Windows green at `7cbf501`, the Maven reactor on GitHub's runner, tested
+
+Recorded at the owner's request. `windows-build` ran on pull request #22 at `7cbf501`, the first Windows run since
+the workflow went back on pull requests, and passed:
+[run 48993769442](https://github.com/sdybiec/EMFStore-NG/actions/runs/48993769442). `7cbf501` is on `main`, the
+second parent of the #22 merge `172a8d0`, so anyone can resolve it.
+
+**What it ran.** `mvn -B -ntp -e verify` on `windows-latest`, JDK 21: the plain Maven reactor, 21 modules. Its
+surefire counts come from the run itself, not from a report: 5051 tests run, 0 failures, 0 errors, 101 skipped. So
+this green is tested, not built.
+
+**What it does not cover.** It is narrower than `5d391eea`, the anchor it replaces. That was the single reactor
+(`mvn -Ptycho -B clean verify`): every workbench bundle, the products and the 168 UI tests. This run has no Tycho
+build, no workbench and no UI tests. The workbench was last green on Windows at `5d391eea`, and a later
+single-reactor run on Windows is what would say so again. `WindowsGapIsDerivedTest.LAST_GREEN` moves to `7cbf501`,
+with a comment saying the same.
+
+**Windows is green** — last green `7cbf501` (Maven reactor on GitHub's runner; tested, no workbench), 0 ledger entries ago.
+
+## 2026-12-12 — A share declaring its metamodel records it with the project
+
+Asked for by the owner, for Bindery's Vellum engine. `EmfWorkspace.declaring(id)` made every commit carry the
+metamodel ID, but a share through it did not record the ID with the project: `EmfWorkspaceProject`'s share went
+through `ServerConnection`'s five-argument `share`, which has no metamodel. So the server recorded none, accepted any
+later declaration, and could not tell a client opening the project which metamodel it holds. Bindery worked around it
+by wrapping the connection; this removes the need.
+
+`ServerConnection` gains a default `share(projectId, initial, log, metamodelId, counter, stop)`. With a null ID it is
+the five-argument share, so nothing changes for undeclared handles. With an ID, `http()` passes it to
+`RepositoryHttpClient.share`, `InProcessServerConnection` to `RepositoryService.share`, and a connection that does not
+override it throws `UnsupportedOperationException` before anything is sent, rather than sharing a project with no
+metamodel recorded. A declared handle's share now uses it. Still opt-in: nothing defaults the ID to a namespace URI,
+for the reason the `declaring` Javadoc gives.
+
+Tests: `AnEmfHandleDeclaresItsMetamodelTest` gains four (the ID is recorded; a commit declaring another is refused
+with `METAMODEL_SKEW`; an undeclared share records none; a connection without the method refuses and creates no
+project), and `ADeclaredMetamodelSurvivesEveryTransportTest` one over the JSON HTTP wire. Falsified twice: with
+`EmfWorkspaceProject` passing null, three of the four and the wire test fail; with `http()` dropping the ID, the wire
+test fails. The published-api baseline gains the method.
+
+**What this cannot say.** A declared commit to a project shared before this change, with no ID recorded, is still
+accepted: that is the server's rule for a null record, unchanged here.
+
+**Windows is green** — last green `7cbf501` (Maven reactor on GitHub's runner; tested, no workbench), 1 ledger entries ago.

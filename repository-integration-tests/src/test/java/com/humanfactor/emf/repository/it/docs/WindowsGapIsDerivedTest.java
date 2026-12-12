@@ -166,7 +166,14 @@ class WindowsGapIsDerivedTest {
      * failures all traced to the workbench not being the foreground window; that run proved this command runs the UI
      * tests, which is why this green is read as tested. The ledger entry headed with it says what it covers.
      */
-    static final String LAST_GREEN = "`5d391eea`";
+    /*
+     * And now 7cbf501, on main (the second parent of the #22 merge, 172a8d0). Not the single reactor: GitHub's
+     * windows-build job, `mvn -B -ntp -e verify` on windows-latest, the plain Maven reactor of 21 modules, with its
+     * surefire counts reported by the run itself (5051 run, 0 failures, 0 errors, 101 skipped). So it is tested,
+     * and narrower than 5d391eea: no Tycho build, no workbench bundles, no UI tests. The ledger entry headed with it
+     * says so; a later single-reactor green on Windows is what would cover the workbench again.
+     */
+    static final String LAST_GREEN = "`7cbf501`";
 
     /** The heading of the entry that recorded the last green Windows run — the anchor the gap is measured from. */
     static final String ANCHOR = "Windows green at " + LAST_GREEN;

@@ -167,6 +167,28 @@ class ADeclaredMetamodelSurvivesEveryTransportTest {
                             null, THEIRS)), "the streamed NDJSON commit");
         }
 
+        /**
+         * A share through the EMF client's HTTP connection records the declared id: the declaration crosses the
+         * wire on the share as well as on the commit.
+         */
+        @Test
+        void a_declared_emf_share_records_the_id() {
+            org.eclipse.emf.ecore.EPackage library = org.eclipse.emf.ecore.EcoreFactory.eINSTANCE.createEPackage();
+            library.setName("library");
+            library.setNsPrefix("lib");
+            library.setNsURI("http://example.org/transport/declared-share");
+            org.eclipse.emf.ecore.EClass book = org.eclipse.emf.ecore.EcoreFactory.eINSTANCE.createEClass();
+            book.setName("Book");
+            library.getEClassifiers().add(book);
+            RepositoryHttpClient client = signedIn();
+
+            com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspace
+                    .of(com.humanfactor.emf.repository.client.workspace.ServerConnection.http(client))
+                    .declaring(MINE).share(PROJECT, bookProject(), library, "seed").close();
+
+            assertEquals(MINE, client.metamodelOf(PROJECT));
+        }
+
         /** And an undeclared client over the same wire is untouched — no header, no check, today's behaviour. */
         @Test
         void and_an_undeclared_commit_is_unaffected() {

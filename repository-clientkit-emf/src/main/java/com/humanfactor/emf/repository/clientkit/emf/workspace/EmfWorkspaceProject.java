@@ -221,8 +221,10 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         int[] encoded = {0};
         VersionId root;
         try {
+            // The declared id, if any, is recorded with the project, so the commits this handle declares it with
+            // are checked against what the project was shared under (ServerConnection's six-argument share).
             root = conn.share(projectId, seed, new LogMessage(clientId, clock.instant(), message),
-                    new WorkCounter() {
+                    declaredMetamodelId, new WorkCounter() {
                         @Override
                         public void expecting(int units) {
                             encoding.expecting(units);
