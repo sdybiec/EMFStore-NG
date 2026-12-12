@@ -47069,8 +47069,10 @@ that ran them on being marked ready, so they run on open, push and reopen, as be
 rule that it never runs on a push. `CLAUDE.md` now says that a pull request goes up after the local sweep and runs
 CI whether or not it is a draft; the sweep still comes first, and `main` still moves only when the owner says so.
 
-`windows-build` is unchanged: it still runs only when dispatched, which was decided on 2026-12-11 together with the
-minutes question and is not taken back here.
+`windows-build` runs on pull requests again too, also by the owner's decision: it was taken off them on 2026-12-11
+for its minutes (2x billing on `windows-latest`), which a public repository no longer spends. Its push trigger stays
+off, as since 2026-09-16. The verification map and `GateWorkflowTriggersTest`'s comment say so. The Windows status
+line below is unchanged by this: it counts Windows results, and none has come back yet.
 
 **What this cannot say.** That the workflows run on a draft is GitHub's default, not checked here; this pull request
 is the first to show it.

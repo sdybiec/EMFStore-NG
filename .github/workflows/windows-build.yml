@@ -53,10 +53,11 @@
 # is not the usual safety net. Until a pull request exists this does not run. Dispatch it by hand before a
 # release, which is when the platform-specific class actually matters.
 #
-# OFF PULL REQUESTS, 2026-12-11, by decision: Windows is not tested for now, on Linux only. The pull_request
-# trigger is removed; dispatch it by hand when Windows is wanted again, and restore the trigger then.
+# OFF PULL REQUESTS from 2026-12-11 and BACK ON 2026-12-12, by decision: it was taken off for its Actions minutes,
+# and the repository is now public, so pull requests run it at no cost.
 name: windows-build
 on:
+  pull_request:
   workflow_dispatch:
 
 permissions:
