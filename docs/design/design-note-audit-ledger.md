@@ -46836,6 +46836,229 @@ rows and the manifest row moved. 59 checks.
 
 **Windows is green** — last green `5d391eea` (single reactor; read as tested), 138 ledger entries ago.
 
+## 2026-12-11 — An EMF handle resumes with the edits it had not committed
+
+Asked, from Bindery: "Fix the engine so an EMF client can reopen a document that has saved but uncommitted edits."
+Bindery's Vellum engine saves offline by keeping the model locally without committing it, and a saved document has to
+open again after Close with those edits still pending.
+
+**The gap.** `EmfWorkspaceProject.keep()` refuses a dirty handle, so the only copy the EMF tier could keep was one
+with nothing pending. The client tier already had what was missing: a durable pending log with a header naming the
+project, the base version and the commit token. Nothing in the EMF tier wrote one beside a kept copy or read it back.
+
+**Built.**
+- `keepWithPending(Path)`: a clean handle keeps as `keep()` does. A dirty one writes the model as it stands (the base
+  plus the pending edits), and beside it the pending batch, at the base version, in a log directory named after the
+  model file's SHA-256: `<file>.pending-<digest>`. Then the model is moved into place and every other batch beside it
+  is deleted. A later clean `keep()` deletes them all.
+- `resume` looks for the batch named after the copy it was given. If one is there, its header must name the project
+  and the copy's version; the edits go back pending through the new `ProjectSpace.restorePending`, which applies
+  nothing (the copy already holds them), keeps the commit token of a commit in flight, and refuses a space that already
+  has something pending. The handle then stays at the copy's version, without updating: an update that met a conflict
+  there would have to be resolved before the user had seen the model. `push` or `update` brings in the rest.
+- Saving must not need the server, but a kept copy records its lineage, which needs the root digest and the history
+  chain at the base. Neither commits nor updates recorded the chain on an EMF handle. The handle now asks for both
+  after each verb that can move the base, while the server is answering, and keeps them. Best effort: if the server
+  cannot say, `lineageAt` asks again at keep time, as before.
+
+**Tests.** `AHandleResumesWithWhatItHadNotCommittedTest`, eight cases over the in-process server: the edits come back
+pending and the push sends them; what the server gained meanwhile waits for an update; a commit in flight keeps its
+token; a later save replaces the batch and a clean keep removes it; a copy is never paired with a batch kept for
+another copy; a clean handle keeps as `keep` does; a save while the server is down; a save after a push while the
+server is down. Two in `ProjectSpaceTest` for `restorePending`. `published-api.txt` gains the two new public methods;
+no removals.
+
+**Falsified, two ways, each red**, reverted from `HEAD` and rebuilt: pairing the copy with any batch beside it rather
+than the one named after its digest (1); not remembering the history after a verb (1). The second stayed green against
+the first seven cases, because the history a handle learns when it opens covers a save before any push. That is why
+the eighth case exists.
+
+**What this cannot say.**
+- Resuming still needs the server: `resume` checks the copy's lineage against it. Opening a saved document offline is
+  the next change Bindery needs here.
+- A crash between moving the model into place and deleting the older batches leaves an extra batch beside the copy.
+  It is never paired, since its name is another model's digest, and the next keep deletes it. No power-loss sweep
+  covers that point.
+- The sweep (`run-ci-tiers.mjs --all`) has not run on this branch. The Maven suites of `repository-client`,
+  `repository-clientkit-emf` and `repository-integration-tests` passed after a full `install`.
+- Nothing ran on Windows.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 139 ledger entries ago.
+
+## 2026-12-11 — Windows off pull requests; a JDK 21 toolchain where the reactor builds
+
+Asked: "Remove the Windows build from the CI for now and test only on Linux" and "Push the JDK 21 fixes", on pull
+request 20, the first pull request since 2026-10-01.
+
+**What that pull request found.** Four workflows went red on setup that main had outgrown while nothing ran them:
+the gate workflows run only on pull requests or tags, and main had taken every change since October directly.
+`supply-chain`'s `sbom-scan-sign` and `windows-build` both stopped at `com.vellum.rcp.ui`, which asks for a JDK 21
+toolchain, while both workflows installed JDK 17 alone. `browser-e2e` and `web-ci` need packages and a built
+server dist that their jobs never set up; those two are not changed here and wait on a decision.
+
+**Changed.**
+- `supply-chain.yml` (both jobs) and `windows-build.yml` install JDK 21 and JDK 17, in that order. setup-java
+  writes a toolchain for each and makes the last listed the default, so the reactor still runs on 17 and keeps
+  proving 17 compatibility, which the other three workflows' comments rely on.
+- `windows-build.yml` loses its `pull_request` trigger and is dispatch only. Windows is not tested for now.
+  `verification-map.md` and the note in `GateWorkflowTriggersTest` say so; that test checks push triggers and
+  is unaffected.
+
+**What this cannot say.**
+- Whether the JDK 21 toolchain is all `sbom-scan-sign` lacked: the run stopped there, so nothing after the RCP
+  module has run in that job since October.
+- The platform-specific defects only `windows-build` could see now go unseen until someone dispatches it.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 140 ledger entries ago.
+
+## 2026-12-11 — web-ci and browser-e2e set up what their tests now need
+
+Asked: "make those recommended changes to web-ci and browser-e2e on #20". Pull request 20 found both red on setup
+main had outgrown: `web-ci` ran suites that import `e2e/harness.mjs` without installing the e2e package, and one
+suite that reads the built server dist in a job that builds no Java; `browser-e2e`'s SPA runners go through three
+example apps and the workflow installed one.
+
+**Changed.**
+- `web-ci` installs `vellum-client-web/e2e` (the `playwright` package only; no browser is downloaded) and runs
+  `test:no-dist`: the whole `vellum-client-web` suite except `test/server-dist-checkout.test.ts`.
+- That file is the `serverDistSourceDirs, against this checkout` block, moved out of `freshness.test.ts` unchanged.
+  `browser-e2e`, the one pull-request workflow that builds the server dist, runs it as `test:server-dist` after
+  "Build the server dist". It must never skip on a missing dist: an empty result is what its floor exists to catch.
+- `freshness.test.ts`, which `web-ci` runs, checks both halves: the exclusion names that file and only it, `web-ci`
+  runs `test:no-dist` and not the whole suite, and `browser-e2e` runs `test:server-dist` after the dist build.
+- `ci-tiers.mjs` counts the two new scripts as checks, so the local sweep mirrors CI: 60 checks, from 59.
+- `ci-tiers.test.ts` assumed every `browser-e2e` check is a browser tier with a published count and every `web-ci`
+  check is `typecheck` or `test`. Each assumption now names its one exception, `test:server-dist` and
+  `test:no-dist`, and still fails on anything else. `BrowserTierCountsTest` reads only the e2e package's scripts
+  and is unchanged.
+- `browser-e2e` installs `vellum-example-spa-svelte` and `vellum-example-spa-vue` beside `vellum-example-spa`.
+
+**Falsified, two ways, each red**, reverted from `HEAD`: `web-ci` running the whole suite again; `browser-e2e`
+running the floor before building the dist.
+
+**What this cannot say.** Locally the browser tiers that failed earlier in this session passed once those packages
+were installed, but nothing here ran in GitHub's runners until this is pushed.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 141 ledger entries ago.
+
+## 2026-12-11 — The split widens to the suites that need built artifacts
+
+The previous entry moved one suite out of `web-ci`. Its first run there showed a second: `require-prereqs.test.ts`
+fakes a *missing* artifact by mocking `existsSync`, but its "ready" cases fall through to the real server dist, the
+real engine bundle and `java` on PATH. A container that has them passes; `web-ci` has none, so six of its cases met
+`SKIP: missing …` (exit 2). Locally nothing showed it, because this container has all three.
+
+**Changed.** The split is now by what a suite needs rather than by one file. `test:no-dist` and `test:server-dist`
+become `test:no-artifacts` and `test:artifacts`, over both files. `browser-e2e` runs `test:artifacts` after both
+Maven builds and the e2e install, and the guard in `freshness.test.ts` checks all three come first. `ci-tiers.mjs`
+and `ci-tiers.test.ts` follow the rename.
+
+**Checked the other way this time.** With `repository-dist/target` and `vellum-engine-mergecore/target` moved aside
+and no JDK on PATH, `test:no-artifacts` passed 592 of 592: no other suite in it reads a build. The guard went red
+with `test:artifacts` moved before the e2e install, reverted from `HEAD`.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 142 ledger entries ago.
+
+## 2026-12-11 — Draft pull requests run nothing; the sweep is the check
+
+Asked, about how changes land: "branch plus local sweep, draft PRs". The heavy workflows spend the owner's Actions
+minutes on every push to a pull request, and pull request 20 spent them on six rounds.
+
+**Changed.** The six pull-request workflows (`web-ci`, `browser-e2e`, `rcp-resolve`, `starter-template`,
+`transpiled-engine`, `supply-chain`) fire on `opened`, `synchronize`, `reopened` and `ready_for_review`, and every
+job skips while the pull request is a draft. Dispatch and `supply-chain`'s release-tag push still run everything,
+because the condition only stops a draft pull request. `tycho-resolve`'s existing `if` keeps its push exclusion.
+`CLAUDE.md` now says how a change lands: sweep, push the branch, open a draft pull request naming the swept commit,
+and fast-forward `main` only when the owner says so.
+
+**What this cannot say.** Whether GitHub skips the jobs as intended is only known once a draft pull request is
+pushed to; the conditions were read, and the workflows parse, but no run has shown them.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 143 ledger entries ago.
+
+## 2026-12-11 — The inventory exempts the whole suite CI runs as halves
+
+The local sweep's `mvn verify` caught what the split two entries back did to `InvocationInventoryTest`:
+`vellum-client-web:test` was no longer invoked by any workflow, because `web-ci` and `browser-e2e` now run its two
+halves. The plain `test` stays for developers. It is exempted by package and name, with the reason in
+`InvocationInventoryTest#exempt`; the halves are inventoried like any other script, and `freshness.test.ts` checks
+they make up the whole suite and run where their prerequisites are. Red in that sweep without the exemption, green
+with it.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 144 ledger entries ago.
+
+## 2026-12-11 — source-map-js past CVE-2026-93749
+
+Asked: "fix source-map-js". `supply-chain`'s Trivy scan, which fails on fixed HIGH or CRITICAL findings, reported
+CVE-2026-93749 (HIGH; fixed in 1.2.2) in `source-map-js` 1.2.1 in the Svelte and Vue example apps' lockfiles. It
+arrives through build and test tooling: PostCSS under Vite, and `@vue/compiler-sfc`.
+
+All ten web lockfiles held 1.2.1, not only the two the scan named; the other eight most likely hold it as a dev
+dependency, which the scan does not report. `npm update source-map-js` in each took them to 1.3.0, within every
+range that asks for it. npm also rewrote the lockfiles' cached `license` fields from `UNLICENSED` to the `EPL-2.0`
+the packages declare. Nothing else moved.
+
+**What this cannot say.** The scan itself has not run on this commit; the next `supply-chain` run will.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 145 ledger entries ago.
+
+## 2026-12-11 — The workbench UI tests failed in the order GitHub ran them
+
+Asked: "look into the workbench input failures on GitHub's runner". `tycho-resolve` failed `ConnectDialogTest`,
+`NativeClicksInTheModelExplorerBindTheHistoryBrowserTest` and `ANativeEnterOpensTheModelEditorTest`; locally they
+passed. The cause was not the runner's display, as first said on the pull request, but test order: Tycho runs the
+classes in filesystem order, which differs between machines. A suite listing the 73 classes in the runner's order,
+taken from its log, failed the same three here, with the same messages. Each had its own cause.
+
+- **`ConnectDialogTest`** failed after any other class. Under xvfb there is no window manager, so when a dialog or
+  shell closes nothing makes the workbench window active again, and SWTBot's menu lookup needs an active shell.
+  `WorkbenchBotTest.openBot()` now makes it active before each class, as `ServerCommitScenarioTest` already did in
+  its own teardown.
+- **`NativeClicks…`** clicked a GTK overlay scrollbar. Earlier classes left enough wide rows for a horizontal bar;
+  it is drawn 6 px tall until the pointer comes near it, then 15 px, and `getClientArea()` counts it as visible.
+  The second row sat at y 376 of a 387 px tree, so its click landed on the bar and the first row stayed selected.
+  The row is now scrolled to the top, and the click kept clear of a 16 px strip at the bottom and right edges.
+- **`ANativeEnter…`** failed whenever `ADraggedReorderSurvivesCommitAndCheckoutTest` ran first; a bisection of the
+  runner's order found that class alone sufficient. On GTK, `Display.post` does not send a key to the X server: it
+  queues a `GdkEvent` for the first top-level window GDK marks as focused. After a real drag, one of GTK's hidden
+  1×1 drag windows still carries that mark, and Enter went to it. Measured: after the drag no posted key reached any
+  SWT filter, while the X server's focus was the workbench, no client held a grab or a passive grab on Return, and
+  a key sent through XTest by another process arrived. `NativeInput.key` now goes through XTest via
+  `java.awt.Robot` on GTK, as `NativeInput.drag`'s button already did; other platforms keep `post`.
+
+The order suite (184 tests) passes with all three changes. It and the pom's temporary `runOrder` were removed
+before this commit.
+
+**What this cannot say.** One local run of a three-class suite ended with the test JVM killed by SIGABRT in
+`Tree.cellDataProc`, inside SWT's native cell rendering; three reruns passed. Nothing here touches that path, but
+it is recorded in case it recurs. The runner's own result is not known until `tycho-resolve` runs again.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 146 ledger entries ago.
+
+## 2026-12-11 — A kept copy opens while the server cannot be reached
+
+Asked for by Bindery's Vellum engine: an offline client must open a document it saved earlier. `EmfWorkspace.resume`
+asked the server for the copy's history before it used the copy, so with the server down it fell back to a
+checkout, which failed too.
+
+When that question fails because no server answered (`TransportFailures.isUnreachable`), and the copy records its
+lineage, the copy now opens from the file alone: at its own version, with the operations kept beside it pending,
+and without an update. The history check is postponed, not dropped. `historyUnconfirmed()` says it is still to be
+made, and the handle's first sync verb (`commit`, `push`, `update`, `resolve`, `sync`, through `remembering`) makes
+it before anything is sent or applied. A server whose history differs, or that cannot say, gets
+`KeptHistoryDiffersException` and nothing else; the handle and its edits are unchanged and can still be kept. A
+server still unreachable fails the verb as unreachable, as it would have anyway. A copy with no lineage still needs
+the server: it cannot be told from another history's at any time.
+
+`AHandleOpensOfflineFromAKeptCopyTest`, 7 tests. Falsified twice: without the check in `remembering`, the push
+after the server returns and the copy from another history both fail; with the update kept on the offline path,
+the clean copy fails. The published-api baseline gains `historyUnconfirmed()` and the exception.
+
+**What this cannot say.** Calls made on `sync()`'s controller directly bypass the check, as they bypass
+`remembering` today; the Javadoc says so. Bindery's engine has not used this yet.
+
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 147 ledger entries ago.
+
 ## 2026-12-11 — ADR 0022: Sapwood as the browser's live model
 
 Asked: what the options and considerations are for integrating Sapwood into Vellum, then to write it up as an ADR.
@@ -46875,4 +47098,4 @@ record. The ADR index lists it as Proposed.
 the adapter is small; whether EMF's own core transpiled would do better. All four are in the ADR's last section.
 Nothing was built or run for this entry beyond the docs guards.
 
-**Windows is green** — last green `5d391eea` (single reactor; read as tested), 139 ledger entries ago.
+**Windows is green** — last green `5d391eea` (single reactor; read as tested), 148 ledger entries ago.

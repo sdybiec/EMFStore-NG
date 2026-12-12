@@ -2888,6 +2888,7 @@ public final class com.humanfactor.emf.repository.client.ProjectSpace implements
   public void canonizePending();
   public boolean dropLastRecorded(com.humanfactor.emf.repository.operation.AbstractOperation);
   public void replacePending(java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
+  public void restorePending(java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, com.humanfactor.emf.repository.protocol.CommitToken);
   public void rebaseTo(com.humanfactor.emf.repository.version.VersionId, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
   public void rebaseTo(com.humanfactor.emf.repository.version.VersionId, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
   public void clearPending();
@@ -6253,6 +6254,7 @@ public final class com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWor
   public static final com.humanfactor.emf.repository.merge.HeadlessMergePolicy DEFAULT_MERGE_POLICY;
   public static final java.util.Map<java.lang.String, java.lang.Object> KEPT_COPY_LOAD_OPTIONS;
   public com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopy keep(java.nio.file.Path);
+  public com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopy keepWithPending(java.nio.file.Path);
   public java.lang.String projectId();
   public org.eclipse.emf.ecore.xmi.XMIResource resource();
   public org.eclipse.emf.ecore.EObject eObject(java.lang.String);
@@ -6273,6 +6275,7 @@ public final class com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWor
   public com.humanfactor.emf.repository.client.SyncResults$SyncResult syncWhenFree(java.lang.String, com.humanfactor.emf.repository.client.workspace.SyncRetry);
   public com.humanfactor.emf.repository.client.SyncResults$SyncResult syncWhenFree(java.lang.String);
   public com.humanfactor.emf.repository.client.SyncResults$SyncResult sync(java.lang.String, com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
+  public boolean historyUnconfirmed();
   public void revert();
   public void close();
 }
@@ -6291,6 +6294,8 @@ public final class com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCo
   public com.humanfactor.emf.repository.version.VersionId version();
   public java.nio.file.Path file();
   public java.lang.String lineage();
+}
+public final class com.humanfactor.emf.repository.clientkit.emf.workspace.KeptHistoryDiffersException extends java.lang.RuntimeException {
 }
 public final class com.humanfactor.emf.repository.clientkit.emf.workspace.RecorderManagedController {
   public com.humanfactor.emf.repository.clientkit.emf.workspace.RecorderManagedController(com.humanfactor.emf.repository.client.ChangeRecorder, com.humanfactor.emf.repository.client.SynchronizationController);

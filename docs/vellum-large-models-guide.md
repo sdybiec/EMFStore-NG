@@ -83,6 +83,10 @@ pointed at a server, it shares a synthetic library and launches twice, printing 
   be another model entirely. The record's second line is the *lineage*: the digest stored with the project's
   first version, and the history chain at the kept version. Resume compares it with what the server says. A
   record with no lineage, written before lineages were kept, is never resumed from.
+- **A server that cannot be reached postpones the history check; it does not skip it.** The copy opens from the
+  file alone, at its own version and without catching up, and `historyUnconfirmed()` is true. The handle's first
+  sync verb asks the server before anything is sent or applied, and throws `KeptHistoryDiffersException`,
+  changing nothing, if the history is not the copy's. A record with no lineage still needs the server.
 - **Nothing read from the copy is recorded as an edit.** The catch-up applies through the same path an open
   handle uses for somebody else's commits.
 

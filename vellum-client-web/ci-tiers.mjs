@@ -153,7 +153,10 @@ export async function partitionByAvailability(tiers) {
 }
 
 /** Script names that verify. Five verbs, not a roster of checks — see the class note on why that distinction. */
-const VERIFYING = new Set(["test", "typecheck", "verify", "check", "lint"]);
+// `test:no-artifacts` and `test:artifacts` are vellum-client-web's suite split around the two files that need the
+// built server dist, engine bundle and a JDK (test/freshness.test.ts says which): web-ci runs the first,
+// browser-e2e the second.
+const VERIFYING = new Set(["test", "typecheck", "verify", "check", "lint", "test:no-artifacts", "test:artifacts"]);
 
 /** Maven goals that produce a verdict. `package` and `install` produce artifacts and are setup. */
 const MAVEN_GOALS = new Set(["verify", "test"]);

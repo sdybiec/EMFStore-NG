@@ -2,6 +2,8 @@ package com.humanfactor.emf.repository.clientkit.emf.workspace;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.client.PendingLog;
+import com.humanfactor.emf.repository.client.PendingLogHeader;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
@@ -15,6 +17,7 @@ import com.humanfactor.emf.repository.client.progress.Cancellation;
 import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.humanfactor.emf.repository.progress.WorkCounter;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
+import com.humanfactor.emf.repository.client.health.TransportFailures;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.clientkit.emf.EmfMetamodelBinding;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
@@ -24,6 +27,8 @@ import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import org.eclipse.emf.common.util.URI;
@@ -41,8 +46,14 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.DigestOutputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -83,6 +94,18 @@ public final class EmfWorkspaceProject implements AutoCloseable {
     private final Clock clock;
     /** The server this handle syncs with, asked for the history chain a {@link #keep} records. */
     private final com.humanfactor.emf.repository.api.RepositoryEndpoint server;
+    /**
+     * The digest the server stored with the project's first version, once asked for: it never changes, so a
+     * {@link #keepWithPending} made while the server cannot be reached still records the copy's history.
+     */
+    private String rootDigest;
+    /**
+     * The history a copy {@linkplain #resume resumed} while the server could not be reached says it was kept from,
+     * until the server has confirmed it; null once confirmed, and for every other handle. While it is set, every
+     * sync verb asks the server first ({@link #confirmKeptHistory}), because the copy's version alone does not
+     * say it is this server's version (see {@link #historyDiffers}).
+     */
+    private String unconfirmedLineage;
 
     private EmfWorkspaceProject(String projectId, XMIResource resource, EPackage metamodel, EmfModelMapper mapper,
                                 RecorderManagedController managed, ProjectSpace space, String clientId, Clock clock,
@@ -270,8 +293,12 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                 // Null unless EmfWorkspace.declaring was used, and null is contractually "declares nothing".
                 .withDeclaredMetamodel(declaredMetamodelId);
         RecorderManagedController managed = new RecorderManagedController(recorder, controller); // installs the recorder
-        return new EmfWorkspaceProject(projectId, resource, metamodel, mapper, managed, space, clientId, clock,
-                conn.endpoint());
+        EmfWorkspaceProject handle = new EmfWorkspaceProject(projectId, resource, metamodel, mapper, managed, space,
+                clientId, clock, conn.endpoint());
+        // Asked now, while the server has just answered, so that a keepWithPending made after it stops answering
+        // still records the copy's history (see rootDigest). Best effort: lineageAt asks again if this fails.
+        handle.rememberHistory();
+        return handle;
     }
 
     // --- keeping a copy, and resuming from it -----------------------------------------------------------
@@ -306,19 +333,143 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                     + ", and a copy of it would stand for a version that does not hold them. Commit or push first.");
         }
         Path whole = file.toAbsolutePath();
-        Path partial = whole.resolveSibling(whole.getFileName() + ".part");
         try {
-            if (whole.getParent() != null) {
-                Files.createDirectories(whole.getParent());
-            }
-            try (OutputStream out = Files.newOutputStream(partial)) {
-                resource.save(out, Map.of(XMLResource.OPTION_ENCODING, "UTF-8"));
-            }
+            Path partial = writePartial(whole).partial();
             Files.move(partial, whole, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            // After the move, never before: until then the copy in place may be one kept with pending operations,
+            // and its batch is what makes it safe to resume. Once this clean copy is in place no batch matches it.
+            deletePendingBeside(whole, null);
         } catch (IOException failed) {
             throw new UncheckedIOException("Could not keep a copy of " + projectId + " at " + whole, failed);
         }
         return new KeptCopy(projectId, baseVersion(), whole, lineageAt(baseVersion()));
+    }
+
+    /**
+     * Saves this handle's model to {@code file} with whatever it has not committed, so that a later session can
+     * {@link #resume} from it with those operations still pending: what an offline client's Save is, where
+     * {@link #keep} is a clean close.
+     *
+     * <h2>What is written</h2>
+     * The model as it stands, uncommitted operations and all, to {@code file}; and beside it, in a directory named
+     * after the SHA-256 digest of that file, the pending batch with the base version it is expressed against and
+     * any commit token in flight ({@link PendingLog}). The copy and the batch are one thing: the model already
+     * holds the batch's effects, so a resume installs the batch without applying it
+     * ({@link ProjectSpace#restorePending}), and the next commit sends it.
+     *
+     * <h2>Why the directory is named after the copy</h2>
+     * Two files cannot be replaced in one step, and a copy paired with the wrong batch is the one failure here that
+     * is silent: a model holding operations no batch names would be resumed as committed, and those edits would
+     * never reach the server. So the batch is written first, under the name of the copy it belongs to, and the copy
+     * is moved into place after it. A session that dies at any point leaves either the previous copy with its own
+     * batch, or this one with this one; a resume pairs a copy only with the batch named after it, and treats a copy
+     * with none as clean, which every copy {@link #keep} writes is.
+     *
+     * <h2>Without the server</h2>
+     * The batch is the offline client's only copy of its work, so this does not need the server: the history it
+     * records is the one this handle already knows, and the project's first digest is remembered from the last
+     * time the server was asked. A handle that has never reached the server records none, and a resume then checks
+     * the project out instead of trusting the copy (the batch stays on disk).
+     *
+     * <p>A handle with nothing uncommitted keeps exactly as {@link #keep} does.
+     *
+     * @return what {@link #resume} needs: the project, the base version the batch is expressed against, and where
+     *         the copy is
+     */
+    public KeptCopy keepWithPending(Path file) {
+        Objects.requireNonNull(file, "file");
+        if (!dirty()) {
+            return keep(file);
+        }
+        Path whole = file.toAbsolutePath();
+        VersionId base = baseVersion();
+        try {
+            Written written = writePartial(whole);
+            Path batch = pendingBeside(whole, written.digest());
+            deleteTree(batch);
+            PendingLog log = PendingLog.inDirectory(batch);
+            try {
+                CommitToken token = space.commitToken();
+                log.rebase(List.copyOf(space.pendingOperations()), projectId, base,
+                        token == null ? null : token.value());
+            } finally {
+                log.close();
+            }
+            Files.move(written.partial(), whole, StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE);
+            deletePendingBeside(whole, batch);
+        } catch (IOException failed) {
+            throw new UncheckedIOException("Could not keep a copy of " + projectId + " at " + whole, failed);
+        }
+        return new KeptCopy(projectId, base, whole, lineageAt(base));
+    }
+
+    /** The model, written next to {@code whole} for a move over it, and the SHA-256 digest of what was written. */
+    private record Written(Path partial, String digest) {
+    }
+
+    private Written writePartial(Path whole) throws IOException {
+        Path partial = whole.resolveSibling(whole.getFileName() + ".part");
+        if (whole.getParent() != null) {
+            Files.createDirectories(whole.getParent());
+        }
+        MessageDigest sha = sha256();
+        try (OutputStream out = new DigestOutputStream(Files.newOutputStream(partial), sha)) {
+            resource.save(out, Map.of(XMLResource.OPTION_ENCODING, "UTF-8"));
+        }
+        return new Written(partial, HexFormat.of().formatHex(sha.digest()));
+    }
+
+    /** The name the uncommitted operations kept with the copy at {@code whole} have when its digest is {@code digest}. */
+    static Path pendingBeside(Path whole, String digest) {
+        return whole.resolveSibling(whole.getFileName() + ".pending-" + digest);
+    }
+
+    /** Deletes every batch kept beside {@code whole}, except {@code keep}. */
+    private static void deletePendingBeside(Path whole, Path keep) throws IOException {
+        Path folder = whole.getParent();
+        if (folder == null || !Files.isDirectory(folder)) {
+            return;
+        }
+        String prefix = whole.getFileName() + ".pending-";
+        try (Stream<Path> siblings = Files.list(folder)) {
+            for (Path sibling : (Iterable<Path>) siblings::iterator) {
+                if (sibling.getFileName().toString().startsWith(prefix) && !sibling.equals(keep)) {
+                    deleteTree(sibling);
+                }
+            }
+        }
+    }
+
+    private static void deleteTree(Path dir) throws IOException {
+        if (!Files.exists(dir)) {
+            return;
+        }
+        try (Stream<Path> all = Files.walk(dir)) {
+            for (Path path : (Iterable<Path>) all.sorted(java.util.Comparator.reverseOrder())::iterator) {
+                Files.delete(path);
+            }
+        }
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException absent) {
+            throw new IllegalStateException("every Java runtime has SHA-256", absent);
+        }
+    }
+
+    /** The SHA-256 digest of {@code file}, as {@link #writePartial} names it. */
+    private static String digestOf(Path file) throws IOException {
+        MessageDigest sha = sha256();
+        try (InputStream in = Files.newInputStream(file)) {
+            byte[] buffer = new byte[64 * 1024];
+            for (int read = in.read(buffer); read >= 0; read = in.read(buffer)) {
+                sha.update(buffer, 0, read);
+            }
+        }
+        return HexFormat.of().formatHex(sha.digest());
     }
 
     /**
@@ -344,7 +495,35 @@ public final class EmfWorkspaceProject implements AutoCloseable {
      */
     private String lineageAt(VersionId version) {
         String chain = space.chainAt(version);
+        if (rootDigest == null) {
+            try {
+                rootDigest = server.storedDigest(projectId, ROOT);
+            } catch (RuntimeException cannotSay) {
+                // Asked again next time; until then the history is recorded only if this handle already knows it.
+            }
+        }
+        if (rootDigest != null && chain != null) {
+            return rootDigest + "|" + chain;
+        }
         return lineageOn(server, projectId, version, chain);
+    }
+
+    /**
+     * {@link #lineageOn} with no chain known, except that a server that could not be reached throws, so that a
+     * caller can tell "this server cannot say" from "no server answered".
+     */
+    private static String lineageOrUnreachable(com.humanfactor.emf.repository.api.RepositoryEndpoint server,
+                                               String projectId, VersionId version) {
+        try {
+            String root = server.storedDigest(projectId, ROOT);
+            String chain = server.historyChain(projectId, version);
+            return root == null || chain == null ? null : root + "|" + chain;
+        } catch (RuntimeException failed) {
+            if (TransportFailures.isUnreachable(failed)) {
+                throw failed;
+            }
+            return null;
+        }
     }
 
     /** {@link #lineageAt}, asked of {@code server}, using {@code knownChain} for the chain when there is one. */
@@ -391,11 +570,21 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         Objects.requireNonNull(kept, "kept");
         ProgressSink sink = ProgressSink.guarded(progress);
         String because;
+        boolean offline = false;
         if (!kept.projectId().equals(projectId)) {
             because = "the copy was kept for " + kept.projectId() + ", not " + projectId;
         } else {
             // Asked before the copy is read: one call, against a read that is most of a resume.
-            because = historyDiffers(conn, projectId, kept);
+            try {
+                because = historyDiffers(conn, projectId, kept);
+            } catch (RuntimeException unreachable) {
+                if (!TransportFailures.isUnreachable(unreachable) || kept.lineage() == null) {
+                    throw unreachable;
+                }
+                // Offline: open from the copy, and ask at the first sync instead (confirmKeptHistory).
+                offline = true;
+                because = null;
+            }
         }
         if (because == null) {
             EmfWorkspaceProject handle = null;
@@ -415,7 +604,22 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                 // is rather than from what the server says the version is.
                 handle.space.recordHistoryChain(kept.version(),
                         kept.lineage().substring(kept.lineage().indexOf('|') + 1));
-                handle.update();
+                handle.rootDigest = kept.lineage().substring(0, kept.lineage().indexOf('|'));
+                if (offline) {
+                    handle.unconfirmedLineage = kept.lineage();
+                }
+                Path batch = pendingBeside(kept.file().toAbsolutePath(), digestOf(kept.file()));
+                if (Files.isDirectory(batch)) {
+                    handle.restorePending(batch, kept);
+                    // Not caught up: the batch is the user's uncommitted work, and an update that met a conflict
+                    // here would have to be resolved before the user had seen the model. The handle stays at the
+                    // version the batch is expressed against, and update() or push() brings in the rest.
+                    return new Resumed(handle, Optional.empty());
+                }
+                if (!offline) {
+                    // Offline, the handle stays at the copy's version until the server answers.
+                    handle.update();
+                }
                 return new Resumed(handle, Optional.empty());
             } catch (IOException | RuntimeException unusable) {
                 if (handle != null) {
@@ -426,6 +630,28 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         }
         return new Resumed(checkout(conn, projectId, metamodel, resourceName, clientId, clock, recording,
                 declaredMetamodelId, progress), Optional.of(because));
+    }
+
+    /**
+     * Installs the batch {@link #keepWithPending} kept with the copy this handle was just built over: pending again,
+     * with its commit token, and not applied, because the copy already holds it.
+     */
+    private void restorePending(Path batch, KeptCopy kept) {
+        PendingLog log = PendingLog.inDirectory(batch);
+        List<AbstractOperation> operations;
+        PendingLogHeader header;
+        try {
+            header = log.readHeader();
+            operations = log.readAll();
+        } finally {
+            log.close();
+        }
+        if (!projectId.equals(header.projectId()) || !kept.version().equals(header.baseVersion())) {
+            throw new IllegalStateException("the operations kept with the copy are for " + header.projectId()
+                    + " at " + header.baseVersion() + ", not " + projectId + " at " + kept.version());
+        }
+        space.restorePending(operations,
+                header.commitToken() == null ? null : new CommitToken(header.commitToken()));
     }
 
     /**
@@ -443,7 +669,7 @@ public final class EmfWorkspaceProject implements AutoCloseable {
             return "the copy carries no record of its history, so it cannot be told from another history's "
                     + version;
         }
-        String theirs = lineageOn(conn.endpoint(), projectId, kept.version(), null);
+        String theirs = lineageOrUnreachable(conn.endpoint(), projectId, kept.version());
         if (theirs == null) {
             return "the server could not say which history its " + version + " belongs to";
         }
@@ -512,7 +738,7 @@ public final class EmfWorkspaceProject implements AutoCloseable {
 
     /** One optimistic commit against the current base — the raw, single-attempt result (recorder stays live). */
     public CommitResult commit(String message) {
-        return managed.commit(log(message));
+        return remembering(() -> managed.commit(log(message)));
     }
 
     /**
@@ -540,6 +766,10 @@ public final class EmfWorkspaceProject implements AutoCloseable {
      * to have this defect and one place to fix it, which is how the second copy survived.
      */
     public VersionId push(String message, HeadlessMergePolicy policy, SyncRetry retry) {
+        return remembering(() -> pushing(message, policy, retry));
+    }
+
+    private VersionId pushing(String message, HeadlessMergePolicy policy, SyncRetry retry) {
         SyncRetry.Budget budget = retry.begin();
         while (budget.mayAttempt()) {
             budget.attempted();
@@ -576,22 +806,22 @@ public final class EmfWorkspaceProject implements AutoCloseable {
 
     /** Pull the server head into the live resource, merging under {@code policy}, recorder suspended around the apply. */
     public UpdateResult update(HeadlessMergePolicy policy) {
-        return managed.update(policy);
+        return remembering(() -> managed.update(policy));
     }
 
     /** {@link #update(HeadlessMergePolicy)} under the {@link #DEFAULT_MERGE_POLICY}. */
     public UpdateResult update() {
-        return managed.update(DEFAULT_MERGE_POLICY);
+        return update(DEFAULT_MERGE_POLICY);
     }
 
     /** Resolve the divergence against head under {@code policy}, recorder suspended around the apply. */
     public MergeResult resolve(HeadlessMergePolicy policy) {
-        return managed.resolve(policy);
+        return remembering(() -> managed.resolve(policy));
     }
 
     /** Locked update-then-commit as one server-serialized step (abort on conflict), recorder suspended around the apply. */
     public SyncResult sync(String message) {
-        return managed.sync(log(message));
+        return remembering(() -> managed.sync(log(message)));
     }
 
     /**
@@ -606,6 +836,10 @@ public final class EmfWorkspaceProject implements AutoCloseable {
      *         untouched and the next call carries it
      */
     public SyncResult syncWhenFree(String message, SyncRetry retry) {
+        return remembering(() -> syncingWhenFree(message, retry));
+    }
+
+    private SyncResult syncingWhenFree(String message, SyncRetry retry) {
         SyncRetry.Budget budget = retry.begin();
         while (budget.mayAttempt()) {
             budget.attempted();
@@ -633,7 +867,72 @@ public final class EmfWorkspaceProject implements AutoCloseable {
      * interactive policy is rejected (it would hold the lock across user prompts).
      */
     public SyncResult sync(String message, HeadlessMergePolicy policy) {
-        return managed.sync(log(message), policy);
+        return remembering(() -> managed.sync(log(message), policy));
+    }
+
+    /**
+     * Runs a verb that may move the base, then remembers what the server says the history is at the new one, while
+     * it is answering: the record a {@link #keepWithPending} made after it stops answering needs. Neither a commit
+     * nor an update records it on this handle otherwise. Best effort, and only when the base moved to a version this
+     * handle has no record for: one call to the server after a verb that has just made several.
+     */
+    private <T> T remembering(java.util.function.Supplier<T> verb) {
+        confirmKeptHistory();
+        T result = verb.get();
+        rememberHistory();
+        return result;
+    }
+
+    /**
+     * Whether this handle was {@linkplain EmfWorkspace#resume resumed} from a kept copy while the server could not
+     * be reached, and the server has not yet confirmed that the copy's history is its own.
+     *
+     * <p>Such a handle is at the copy's version, with any uncommitted edits the copy was kept with, and can be
+     * edited and {@linkplain #keepWithPending kept} as any other. Its first sync verb ({@link #commit},
+     * {@link #push}, {@link #update}, {@link #resolve}, {@link #sync}) asks the server first, and throws
+     * {@link KeptHistoryDiffersException}, sending nothing, if the server's history at that version is not the
+     * copy's or the server cannot say. Calls made on {@link #sync()}'s controller directly are not checked.
+     */
+    public boolean historyUnconfirmed() {
+        return unconfirmedLineage != null;
+    }
+
+    /**
+     * Confirms the history of a copy resumed offline before anything is sent or applied: the check
+     * {@link #resume} could not make. A server that still cannot be reached throws, as the verb itself would.
+     */
+    private void confirmKeptHistory() {
+        if (unconfirmedLineage == null) {
+            return;
+        }
+        VersionId version = baseVersion();
+        String theirs = lineageOrUnreachable(server, projectId, version);
+        if (theirs == null) {
+            throw new KeptHistoryDiffersException(projectId,
+                    "the server could not say which history its " + version.value() + " belongs to");
+        }
+        if (!theirs.equals(unconfirmedLineage)) {
+            throw new KeptHistoryDiffersException(projectId,
+                    "the server's history at " + version.value() + " is not the one the copy was kept from");
+        }
+        unconfirmedLineage = null;
+    }
+
+    private void rememberHistory() {
+        VersionId base = baseVersion();
+        try {
+            if (rootDigest == null) {
+                rootDigest = server.storedDigest(projectId, ROOT);
+            }
+            if (base != null && space.chainAt(base) == null) {
+                String chain = server.historyChain(projectId, base);
+                if (chain != null) {
+                    space.recordHistoryChain(base, chain);
+                }
+            }
+        } catch (RuntimeException cannotSay) {
+            // lineageAt asks again when the copy is kept.
+        }
     }
 
     /**

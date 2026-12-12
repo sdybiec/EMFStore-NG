@@ -557,6 +557,41 @@ public final class ProjectSpace implements EditSessionSpace {
     }
 
     /**
+     * Installs a pending batch that a kept copy of the model already holds, with the commit token it was kept with:
+     * what a handle resumed from a copy kept with its uncommitted operations
+     * ({@code EmfWorkspaceProject.keepWithPending}) needs, so those operations are still pending, and still sent by
+     * the next commit, in the session that resumes them.
+     *
+     * <h2>Why the operations are not applied</h2>
+     * The copy was written from the model with the batch already in it, so applying it again would apply every
+     * operation twice. That is the difference from {@link #recover}, which starts from the base state and replays.
+     *
+     * <h2>Why the token comes with them</h2>
+     * A token is in flight when a commit was sent and its acknowledgement never came. Dropping it here would let the
+     * next commit send the same batch under a fresh token, and a server that had applied the first would apply it
+     * again. Carried over, the retry is de-duplicated as it is after a crash ({@link #currentCommitToken()}).
+     *
+     * @param operations  the batch, in the order it was recorded
+     * @param commitToken the token in flight when the copy was kept, or null when none was
+     * @throws IllegalStateException when this space already has pending operations: a batch is installed into a
+     *                               space that has just been built over the copy, never merged into another
+     */
+    public void restorePending(List<AbstractOperation> operations, CommitToken commitToken) {
+        requireOpen("restore the pending operations");
+        if (!pending.isEmpty()) {
+            throw new IllegalStateException("cannot restore a kept batch into " + projectId + ", which already has "
+                    + pending.size() + " pending operation(s): it would be merged into them rather than restored");
+        }
+        pending.addAll(operations);
+        this.commitToken = operations.isEmpty() ? null : commitToken;
+        if (log != null) {
+            writeHeader();
+            rewriteLog();
+        }
+        fireChanged();
+    }
+
+    /**
      * Lands a rebase: the merged batch and the base version it was re-recorded against, as one durable step.
      *
      * <p>Distinct from {@link #replacePending} because the two facts are one fact here. A batch the merger

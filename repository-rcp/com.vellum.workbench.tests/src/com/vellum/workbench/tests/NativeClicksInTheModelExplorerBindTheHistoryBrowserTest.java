@@ -161,13 +161,13 @@ public final class NativeClicksInTheModelExplorerBindTheHistoryBrowserTest exten
         assertEquals("no Model Explorer row mentions '" + projectId + "': rows are " + rowTexts(tree),
                 true, index >= 0);
 
-        // Scroll in one turn of the event loop and measure in a later one: GTK applies showItem's scroll on its next
+        // Scroll in one turn of the event loop and measure in a later one: GTK applies the scroll on its next
         // layout pass, so bounds read in the same runnable are the pre-scroll ones. That was measured — the first
         // version of this fix read them immediately and still found the row outside the visible area.
-        onUiThread((VoidResult) () -> tree.showItem(tree.getItem(index)));
+        onUiThread((VoidResult) () -> tree.setTopItem(tree.getItem(index)));
         bot.waitUntil(until(() -> rowCentreIfVisible(tree, index) != null,
                 () -> "the row for '" + projectId + "' is still not inside the Model Explorer's visible area after "
-                        + "showItem, so a click at its bounds would land on something else: row "
+                        + "scrolling to it, so a click at its bounds would land on something else: row "
                         + onUiThread((Result<String>) () -> tree.getItem(index).getBounds() + ", visible area "
                                 + tree.getClientArea())), 5_000);
         org.eclipse.swt.graphics.Point centre = rowCentreIfVisible(tree, index);
@@ -186,13 +186,30 @@ public final class NativeClicksInTheModelExplorerBindTheHistoryBrowserTest exten
                                 : tree.getSelection()[0].getText())), PATIENCE_SECONDS * 1000);
     }
 
-    /** The point a click on row {@code index} should land on, in tree coordinates, or null while it is not visible. */
+    /**
+     * How far GTK's overlay scrollbars reach into a control's client area. {@code getClientArea()} still counts that
+     * strip as visible, and the bar is drawn thin (6 px here) until the pointer enters the control; then it swells
+     * (to 15 px under xvfb, when the pointer comes near it) and takes the click. That was measured: in the class order GitHub's runner used, earlier
+     * tests left enough wide rows for a horizontal bar to appear, the second row sat at y 376 of a 387 px tree, and
+     * its click landed on the bar, so the first row stayed selected.
+     */
+    private static final int OVERLAY_SCROLLBAR = 16;
+
+    /**
+     * The point a click on row {@code index} should land on, in tree coordinates, or null while it is not visible.
+     * It is the row's middle, moved up if need be to keep it clear of the overlay scrollbars' strip; a row with no
+     * pixel above that strip is not visible. {@code clickRowFor} scrolls the row to the top, so that only happens to
+     * the last rows of a list that cannot scroll further.
+     */
     private static org.eclipse.swt.graphics.Point rowCentreIfVisible(Tree tree, int index) {
         return onUiThread((Result<org.eclipse.swt.graphics.Point>) () -> {
             org.eclipse.swt.graphics.Rectangle row = tree.getItem(index).getBounds();
+            org.eclipse.swt.graphics.Rectangle area = tree.getClientArea();
             int x = row.x + Math.min(20, row.width / 2);
-            int y = row.y + row.height / 2;
-            return tree.getClientArea().contains(x, y) ? new org.eclipse.swt.graphics.Point(x, y) : null;
+            int y = Math.min(row.y + row.height / 2, area.y + area.height - OVERLAY_SCROLLBAR - 1);
+            boolean inRow = y > row.y;
+            boolean clear = x < area.x + area.width - OVERLAY_SCROLLBAR;
+            return inRow && clear && area.contains(x, y) ? new org.eclipse.swt.graphics.Point(x, y) : null;
         });
     }
 

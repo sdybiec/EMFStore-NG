@@ -33,7 +33,11 @@
 name: browser-e2e
 
 on:
+  # Draft pull requests run nothing (2026-12-11, by decision, to save Actions minutes): changes are checked by the
+  # local sweep on a branch, then go up as a draft. Marking the pull request ready for review runs this workflow;
+  # converting it back to a draft stops later pushes from running it.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -45,6 +49,7 @@ concurrency:
 
 jobs:
   live:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # Generous against the measured ~2-4 minutes: a cold Maven cache pays for dependency downloads on the first
     # run, and a hung browser tier should fail here rather than sit until the org-wide limit.
@@ -109,6 +114,12 @@ jobs:
         run: |
           npm --prefix vellum-client-web/e2e ci
           npm --prefix vellum-client-web/e2e exec -- playwright install --with-deps chromium
+
+      # The two vellum-client-web suites that need the built server dist, the engine bundle and a JDK; web-ci, which
+      # has none of them, excludes them. They come after both builds and the e2e install above (freshness.test.ts
+      # checks the order).
+      - name: '@vellum/client — the suites that need built artifacts'
+        run: npm --prefix vellum-client-web run test:artifacts
 
       # The adapter exercises check for these trees and exit 2 (a CI failure) if any is absent, so the install and
       # the check are a pair that has to be kept together — the rcp-resolve defect in this repository's ledger was
@@ -215,11 +226,15 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm --prefix vellum-client-web/e2e run test:declaration
 
-      # The SPA exercises need the example app's dependency tree; each runner then builds it (vite) itself,
+      # The SPA exercises go through all three example apps (React, Svelte, Vue) and need each one's dependency tree;
+      # each runner then builds them (vite) itself,
       # deliberately, so a stale dist cannot be mistaken for a fresh one.
       - name: 'example SPA — install'
         if: ${{ !cancelled() }}
-        run: npm --prefix vellum-example-spa ci
+        run: |
+          npm --prefix vellum-example-spa ci
+          npm --prefix vellum-example-spa-svelte ci
+          npm --prefix vellum-example-spa-vue ci
 
       - name: 'SPA: offline editor through its UI (proxy)'
         if: ${{ !cancelled() }}

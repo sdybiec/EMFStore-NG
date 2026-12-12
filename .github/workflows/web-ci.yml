@@ -24,7 +24,11 @@
 name: web-ci
 
 on:
+  # Draft pull requests run nothing (2026-12-11, by decision, to save Actions minutes): changes are checked by the
+  # local sweep on a branch, then go up as a draft. Marking the pull request ready for review runs this workflow;
+  # converting it back to a draft stops later pushes from running it.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -41,6 +45,7 @@ env:
 
 jobs:
   web:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -53,6 +58,7 @@ jobs:
           cache: npm
           cache-dependency-path: |
             vellum-client-web/package-lock.json
+            vellum-client-web/e2e/package-lock.json
             vellum-react-web/package-lock.json
             vellum-svelte-web/package-lock.json
             vellum-vue-web/package-lock.json
@@ -65,12 +71,20 @@ jobs:
 
       # @vellum/client is the base package every other one links to via a `file:` dependency, and its exports
       # resolve to dist/ — so it must be installed AND built before any consumer installs or tests.
+      #
+      # The e2e package is installed because several suites import `e2e/harness.mjs`, which loads `playwright`
+      # from e2e/node_modules. That installs the package only; no browser is downloaded.
+      #
+      # `test:no-artifacts` is the whole suite except the two files that need the built server dist, the engine
+      # bundle and a JDK, none of which this Node-only job has. browser-e2e runs them after building both, and
+      # freshness.test.ts checks that both halves stay in place.
       - name: '@vellum/client — install, build, typecheck, test'
         run: |
           npm --prefix vellum-client-web ci
+          npm --prefix vellum-client-web/e2e ci
           npm --prefix vellum-client-web run build
           npm --prefix vellum-client-web run typecheck
-          npm --prefix vellum-client-web test
+          npm --prefix vellum-client-web run test:no-artifacts
 
       # The testkit links @vellum/client's dist, so it installs after it. Its own suite is the conformance contract
       # plus the drift self-test that shows the contract can fail.
