@@ -10,6 +10,7 @@ import java.time.Duration;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.OverlayProject;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.model.settings.ProjectSettings;
 import com.humanfactor.emf.repository.drift.ProjectDigest;
@@ -1078,6 +1079,46 @@ public final class SynchronizationController {
         // operation is not semantics-preserving. Canonized from the span in hand rather than re-fetched: a preview
         // that fetched again would put the round trip back and could preview a different span than it named.
         return new UpdatePreview(base, span.head(), Canonization.canonize(span.operations()));
+    }
+
+    /**
+     * The conflicts {@link #update(HeadlessMergePolicy)} or {@link #resolve(HeadlessMergePolicy)} would put to a merge
+     * policy against the current server head, and the project as that head holds it, without touching the workspace,
+     * the pending log or the base.
+     *
+     * <p>The decisions come from the same merge an update runs, under a policy that aborts at the first one, so they
+     * are grouped exactly as that merge would group them; the merge itself runs on an overlay that is then dropped, so
+     * not even a conflict-free merge reaches the working copy. The other side's state is a second overlay: the pending
+     * operations reversed out, last first, then the raw span applied, which reproduces head by construction (the same
+     * rewind-and-replay a merge's second phase does). Nothing is remembered: unlike an aborted update, the span is not
+     * kept for {@link #committedSettings()}, because nothing was refused.
+     *
+     * <p>Runs the reading part on the model thread, as a merge does. A host that wants to show a person what Update
+     * would conflict over, and let them choose before anything changes, calls this first and then
+     * {@link #resolve(HeadlessMergePolicy)} with a policy built from their choices.
+     */
+    public ConflictPreview previewConflicts() {
+        requireBase();
+        String projectId = projectSpace.projectId();
+        VersionId base = projectSpace.baseVersion();
+        UpdateSpan span = server.update(projectId, branch, base);
+        List<AbstractOperation> pending = canonizedPending();
+        List<AbstractOperation> raw = span.operations();
+        List<AbstractOperation> incoming = Canonization.canonize(raw);
+        List<AbstractOperation> rawPending = List.copyOf(projectSpace.pendingOperations());
+        return projectSpace.onModelThread(() -> {
+            Project project = projectSpace.project();
+            MergeResult trial = merger.merge(new OverlayProject(project), pending, incoming, raw,
+                    new AbortOnHardConflictPolicy(), null, null);
+            OverlayProject theirs = new OverlayProject(project);
+            for (int i = rawPending.size() - 1; i >= 0; i--) {
+                rawPending.get(i).reverse().apply(theirs);
+            }
+            for (AbstractOperation op : raw) {
+                op.apply(theirs);
+            }
+            return new ConflictPreview(base, span.head(), trial.isAborted() ? trial.decisions() : List.of(), theirs);
+        });
     }
 
     /**

@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.clientkit.emf.workspace;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.client.ConflictPreview;
 import com.humanfactor.emf.repository.client.PendingLog;
 import com.humanfactor.emf.repository.client.PendingLogHeader;
 import com.humanfactor.emf.repository.client.ProjectSpace;
@@ -18,13 +19,16 @@ import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.humanfactor.emf.repository.progress.WorkCounter;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.client.health.TransportFailures;
+import com.humanfactor.emf.repository.clientkit.emf.EmfConflict;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.clientkit.emf.EmfMetamodelBinding;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.client.ChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
+import com.humanfactor.emf.repository.merge.Decision;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
+import com.humanfactor.emf.repository.merge.MergeChoice;
 import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProjectWithFiles;
 import com.humanfactor.emf.repository.clientkit.files.FileNodeStore;
@@ -33,6 +37,7 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.FeatureTouch;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.version.VersionId;
 
@@ -55,12 +60,14 @@ import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -917,6 +924,52 @@ public final class EmfWorkspaceProject implements AutoCloseable {
     /** Resolve the divergence against head under {@code policy}, recorder suspended around the apply. */
     public MergeResult resolve(HeadlessMergePolicy policy) {
         return remembering(() -> managed.resolve(policy));
+    }
+
+    /**
+     * The elements an {@link #update()} would conflict over against the current server head, with the values both
+     * sides gave the features they both wrote ({@link EmfConflict}); empty when an update would merge without asking.
+     * Nothing is applied: the model, the pending edits and the base stay as they are, so this can be shown to a person
+     * before anything changes, and {@link #resolveKeepingTheirs(Set)} then applies their choices. Asks the server.
+     */
+    public List<EmfConflict> conflicts() {
+        ConflictPreview preview = managed.previewConflicts();
+        if (!preview.hasConflicts()) {
+            return List.of();
+        }
+        return space.onModelThread(() -> EmfConflict.of(preview.decisions(), preview.theirs(), resource));
+    }
+
+    /**
+     * Merges the server head in, keeping the server's side of each conflict whose local edits write one of
+     * {@code theirs}, and the local side of every other: an element named here loses the local edits that conflict,
+     * an element not named keeps them, on top of the server's changes. Edits that conflict with nothing are kept
+     * either way. The merge groups conflicts that touch one another into one decision, and a decision is taken as a
+     * whole, so naming any element of a group takes the server's side for the whole group ({@link #conflicts()} lists
+     * the elements of each). An element the server deleted stays deleted either way: keeping the local side keeps the
+     * local edits that still have somewhere to land. The merged edits stay pending, for the next push.
+     */
+    public MergeResult resolveKeepingTheirs(Set<EObject> theirs) {
+        Set<String> ids = new HashSet<>();
+        for (EObject eo : theirs) {
+            String id = resource.getID(eo);
+            if (id != null) {
+                ids.add(id);
+            }
+        }
+        return resolve(decision -> takesTheirs(decision, ids) ? MergeChoice.ACCEPT_INCOMING : MergeChoice.ACCEPT_LOCAL);
+    }
+
+    /** Whether a decision's local operations write one of {@code ids}. */
+    private static boolean takesTheirs(Decision decision, Set<String> ids) {
+        for (AbstractOperation op : decision.localOperations()) {
+            for (FeatureTouch touch : op.involvedFeatures()) {
+                if (ids.contains(touch.element().value())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Locked update-then-commit as one server-serialized step (abort on conflict), recorder suspended around the apply. */
