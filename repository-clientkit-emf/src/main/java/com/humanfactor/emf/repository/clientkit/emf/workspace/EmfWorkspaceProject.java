@@ -945,8 +945,8 @@ public final class EmfWorkspaceProject implements AutoCloseable {
      * {@code theirs}, and the local side of every other: an element named here loses the local edits that conflict,
      * an element not named keeps them, on top of the server's changes. Edits that conflict with nothing are kept
      * either way. The merge groups conflicts that touch one another into one decision, and a decision is taken as a
-     * whole, so naming any element of a group takes the server's side for the whole group ({@link #conflicts()} lists
-     * the elements of each). An element the server deleted stays deleted either way: keeping the local side keeps the
+     * whole, so naming any element of a group takes the server's side for the whole group ({@link EmfConflict#linked()}
+     * names the others). An element the server deleted stays deleted either way: keeping the local side keeps the
      * local edits that still have somewhere to land. The merged edits stay pending, for the next push.
      */
     public MergeResult resolveKeepingTheirs(Set<EObject> theirs) {

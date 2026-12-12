@@ -5875,6 +5875,7 @@ public final class com.humanfactor.emf.repository.clientkit.emf.EcoreToRubric$Re
   public com.humanfactor.emf.repository.clientkit.emf.EcoreToRubric$Report report();
 }
 public final class com.humanfactor.emf.repository.clientkit.emf.EmfConflict extends java.lang.Record {
+  public com.humanfactor.emf.repository.clientkit.emf.EmfConflict(org.eclipse.emf.ecore.EObject, boolean, java.util.List<com.humanfactor.emf.repository.clientkit.emf.EmfConflict$Feature>, java.util.Set<org.eclipse.emf.ecore.EObject>);
   public com.humanfactor.emf.repository.clientkit.emf.EmfConflict(org.eclipse.emf.ecore.EObject, boolean, java.util.List<com.humanfactor.emf.repository.clientkit.emf.EmfConflict$Feature>);
   public static java.util.List<com.humanfactor.emf.repository.clientkit.emf.EmfConflict> of(java.util.List<com.humanfactor.emf.repository.merge.Decision>, com.humanfactor.emf.repository.model.Project, org.eclipse.emf.ecore.xmi.XMIResource);
   public final java.lang.String toString();
@@ -5883,6 +5884,7 @@ public final class com.humanfactor.emf.repository.clientkit.emf.EmfConflict exte
   public org.eclipse.emf.ecore.EObject element();
   public boolean deletedByThem();
   public java.util.List<com.humanfactor.emf.repository.clientkit.emf.EmfConflict$Feature> features();
+  public java.util.Set<org.eclipse.emf.ecore.EObject> linked();
 }
 public final class com.humanfactor.emf.repository.clientkit.emf.EmfConflict$Feature extends java.lang.Record {
   public com.humanfactor.emf.repository.clientkit.emf.EmfConflict$Feature(org.eclipse.emf.ecore.EStructuralFeature, java.lang.Object, java.lang.Object);

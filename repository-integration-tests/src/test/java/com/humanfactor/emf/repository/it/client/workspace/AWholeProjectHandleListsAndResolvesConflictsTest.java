@@ -148,6 +148,41 @@ class AWholeProjectHandleListsAndResolvesConflictsTest {
         assertEquals(1, bob.resource().getContents().size());
     }
 
+    @Test void conflictsDecidedApartAreNotLinked() {
+        set(ada, "b0", "title", "Ada's");
+        set(ada, "b1", "title", "Ada's B");
+        ada.push("ada");
+        set(bob, "b0", "title", "Bob's");
+        set(bob, "b1", "title", "Bob's B");
+
+        List<EmfConflict> conflicts = bob.conflicts();
+
+        assertEquals(2, conflicts.size(), conflicts::toString);
+        assertEquals(Set.of(), conflicts.get(0).linked());
+        assertEquals(Set.of(), conflicts.get(1).linked());
+    }
+
+    @Test void editsOneIncomingChangeConflictsWithAreLinked() {
+        ada.edit(res -> EcoreUtil.delete(res.getEObject("b0")));
+        ada.push("ada");
+        set(bob, "b0", "title", "Bob's");
+        bob.edit(res -> res.getEObject("b1").eSet(feature("sequel"), res.getEObject("b0")));
+        EObject b0 = bob.eObject("b0");
+        EObject b1 = bob.eObject("b1");
+
+        List<EmfConflict> conflicts = bob.conflicts();
+
+        assertEquals(2, conflicts.size(), conflicts::toString);
+        EmfConflict onB0 = conflicts.stream().filter(c -> c.element() == b0).findFirst().orElseThrow();
+        EmfConflict onB1 = conflicts.stream().filter(c -> c.element() == b1).findFirst().orElseThrow();
+        assertEquals(Set.of(b1), onB0.linked(), "their deletion conflicts with both edits: one decision");
+        assertEquals(Set.of(b0), onB1.linked());
+
+        assertTrue(bob.resolveKeepingTheirs(Set.of(b1)).isMerged());
+        assertEquals(null, bob.eObject("b1").eGet(feature("sequel")),
+                "keeping theirs for b1 kept theirs for the whole decision, b0 included");
+    }
+
     private EmfWorkspace workspace(String clientId) {
         return EmfWorkspace.of(InProcessServerConnection.of(service), clientId, Clock.systemUTC());
     }
