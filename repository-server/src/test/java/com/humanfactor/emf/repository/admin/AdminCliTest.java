@@ -301,8 +301,9 @@ class AdminCliTest {
         var maintenance = new com.humanfactor.emf.repository.admin.health.MaintenanceMode();
         AdminControlApi api = new AdminControlApi(sessions, Set.of("op"), new InMemoryAuditLog())
                 .withMigrations(new com.humanfactor.emf.repository.migration.MigrationService(engine, maintenance),
-                        maintenance, java.util.Map.of("rename",
-                                new com.humanfactor.emf.repository.migration.AttributeRenameMigration("title", "name")));
+                        maintenance)
+                .withMigration("rename",
+                        new com.humanfactor.emf.repository.migration.AttributeRenameMigration("title", "name"));
         AdminCli migrating = new AdminCli(api, sessions);
 
         assertTrue(migrating.execute("migrate lib trunk rename").startsWith("denied"), "must require login first");

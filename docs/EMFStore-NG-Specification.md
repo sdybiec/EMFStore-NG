@@ -1335,9 +1335,11 @@ graph TD
   replaced by the strategy's, or cleared. Maintenance mode does not stop commits, so the
   re-baseline is refused, with nothing written, if the branch moved while the strategy
   ran. Operators run it with `AdminControlApi.migrate` (console: `migrations`,
-  `migrate <project> <branch> <migration>`) over the migrations an embedder registers
-  with `withMigrations`; the call enters maintenance mode for the run unless the
-  project is already in it.
+  `migrate <project> <branch> <migration>`). Every launched node wires the service
+  (`withMigrations`); the migrations it can run are the ones its embedder registers on
+  the node's `admin()` with `withMigration(name, strategy)`, because a strategy is code
+  built from metamodels the server holds only as opaque bytes. The call enters
+  maintenance mode for the run unless the project is already in it.
 
 #### What to migrate — two options
 

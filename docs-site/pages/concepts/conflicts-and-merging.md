@@ -1,6 +1,6 @@
 ---
 drawn_from:
-  docs/EMFStore-NG-Specification.md: c325a7d2fd8e5e22
+  docs/EMFStore-NG-Specification.md: 7b17316a1f978587
   docs/design/the-conflict-inbox.md: 74721e800a2fdeee
   docs/design/sync-and-rebase.md: e85b3918a3700de1
   docs/design/customizing-conflict-detection.md: 391e44fe5f8af8fe

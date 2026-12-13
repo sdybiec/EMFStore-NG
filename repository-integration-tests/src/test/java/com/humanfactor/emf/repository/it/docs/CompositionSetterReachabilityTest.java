@@ -67,10 +67,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * does. Both limits are stated because a check whose limits are unwritten gets trusted past them; neither
  * stops it seeing the eleven-times defect, which is a call site that does not exist.
  *
- * <p>It fires on <b>18 of 90</b> setters across 19 classes. The parent tier's standard applies: a rule that
- * fired on most would be reporting a category error, one that fired on none would be decorative. Most of the 18
- * are knobs sitting at a default that <em>is</em> applied, or features with no configuration key, and each says
- * which it is.
+ * <p>It fires on <b>19 of 92</b> setters on the classes the launcher builds. The parent tier's standard applies: a
+ * rule that fired on most would be reporting a category error, one that fired on none would be decorative. Most of
+ * the 19 are knobs sitting at a default that <em>is</em> applied, or features with no configuration key, and each
+ * says which it is.
  *
  * <h2>Why only the fluent shape, measured rather than assumed</h2>
  *
@@ -116,6 +116,12 @@ class CompositionSetterReachabilityTest {
     private static final Map<String, Exclusion> EXPECTED = new LinkedHashMap<>();
 
     static {
+        EXPECTED.put("AdminControlApi.withMigration", new Exclusion(Kind.BY_DESIGN,
+                "an embedding seam, and the only possible one: a migration strategy is code built from two "
+                        + "metamodel versions, and the server holds metamodels only as opaque bytes (ADR 0008), "
+                        + "so no configuration key could name one. The launcher wires the half it can -- "
+                        + "withMigrations, the service and its maintenance mode -- on every node, and an "
+                        + "embedder registers its strategies on the launched node's admin()"));
         EXPECTED.put("AuditEvent.withTraceId", new Exclusion(Kind.BY_DESIGN,
                 "redundant rather than dead: every request-driven record site (AdminService, AdminControlApi, "
                         + "RepositoryHttpServer's login trail) passes the trace through the six-arg "

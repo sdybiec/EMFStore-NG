@@ -489,18 +489,26 @@ public final class AdminControlApi {
     }
 
     /**
-     * Attaches metamodel migration (spec §13.4): the service that re-baselines a project, the maintenance mode it
-     * checks, and the migrations this node can run, by name. An embedder builds each strategy — for an EMF model, a
-     * {@code CambiumMigrationStrategy} from one metamodel version to the next — because the server holds metamodels
-     * only as opaque bytes and cannot build one itself.
+     * Attaches metamodel migration (spec §13.4): the service that re-baselines a project and the maintenance mode
+     * it checks. The launcher wires this on every node; which migrations a node can run is up to its embedder,
+     * through {@link #withMigration}.
      */
     public AdminControlApi withMigrations(com.humanfactor.emf.repository.migration.MigrationService migration,
-                                          com.humanfactor.emf.repository.admin.health.MaintenanceMode maintenance,
-                                          Map<String, com.humanfactor.emf.repository.migration.MigrationStrategy> migrations) {
+                                          com.humanfactor.emf.repository.admin.health.MaintenanceMode maintenance) {
         this.migration = migration;
         this.maintenance = maintenance;
-        this.migrations.clear();
-        this.migrations.putAll(migrations);
+        return this;
+    }
+
+    /**
+     * Registers a migration this node can run as {@code name}, replacing any registered under that name. An
+     * embedder builds each strategy — for an EMF model, a {@code CambiumMigrationStrategy} from one metamodel
+     * version to the next — because the server holds metamodels only as opaque bytes and cannot build one itself.
+     * So no configuration key can name one: an embedder registers it on the launched node's {@code admin()}.
+     */
+    public AdminControlApi withMigration(String name, com.humanfactor.emf.repository.migration.MigrationStrategy strategy) {
+        migrations.put(java.util.Objects.requireNonNull(name, "name"),
+                java.util.Objects.requireNonNull(strategy, "strategy"));
         return this;
     }
 

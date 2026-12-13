@@ -1,6 +1,6 @@
 ---
 drawn_from:
-  docs/EMFStore-NG-Specification.md: c325a7d2fd8e5e22
+  docs/EMFStore-NG-Specification.md: 7b17316a1f978587
   docs/design/the-pending-log.md: a88c634406c26263
   docs/design/vellum-offline-client.md: ea7b29d187f102ec
   docs/design/sync-and-rebase.md: e85b3918a3700de1

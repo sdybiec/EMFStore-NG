@@ -451,7 +451,7 @@ class AdminControlApiTest {
                     }
                 };
         api.withMigrations(new com.humanfactor.emf.repository.migration.MigrationService(engine, maintenance),
-                maintenance, Map.of("v2", v2));
+                maintenance).withMigration("v2", v2);
         return engine;
     }
 

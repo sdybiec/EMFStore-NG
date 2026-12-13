@@ -47401,12 +47401,19 @@ project on the server (Bindery 02-engines.md, Vellum engine, Upgrading). Three g
   between was silently dropped. `reBaseline` gains an overload that takes the version the state was migrated from and
   refuses, writing nothing, when the branch has moved. The head is read once, because the in-memory store hands out a
   live `Branch` whose `head()` moves with later commits.
-- Nothing ran a migration outside a test. `AdminControlApi.withMigrations` registers the migrations a node can run, by
-  name, and `migrate` runs one for a project's branch: operator only, audited as `migrate`, in maintenance mode for the
-  run unless the project was already in it. The console gains `migrations` and `migrate <project> <branch> <migration>`.
+- Nothing ran a migration outside a test: no production file even built a `MigrationService`. `ServerLauncher` now wires
+  one on every node (`AdminControlApi.withMigrations`, with its maintenance mode), and an embedder registers the
+  migrations the node can run, by name, on the launched node's `admin()` with `withMigration`. That registration has no
+  production caller and cannot have one: a strategy is code built from two metamodel versions, which the server holds
+  only as opaque bytes, so no configuration key could name it. Both composition guards declare it `BY_DESIGN` with that
+  reason; with the launcher's wiring removed, both fail. `migrate` runs a registered migration for a project's branch:
+  operator only, audited as `migrate`, in maintenance mode for the run unless the project was already in it. The
+  console gains `migrations` and `migrate <project> <branch> <migration>`.
 
 Shown: `MigrationServiceTest` (6, 4 new), `AdminControlApiTest` (20, 4 new), `AdminCliTest` (13, 1 new) and
-`CambiumMigrationStrategyTest` (5, 1 new plus an assertion) pass. With the moved-branch check turned off, the test where
+`CambiumMigrationStrategyTest` (5, 1 new plus an assertion) pass, as do `CompositionSurfaceTest` and
+`CompositionSetterReachabilityTest`. The two docs-site pages drawn from the specification were read against the new
+§13.4 bullet, which neither covers, and their recorded hashes moved. With the moved-branch check turned off, the test where
 a commit lands during the migration fails.
 
 **What this cannot say.** A client that declares no metamodel is still not refused after a migration, as before; and
