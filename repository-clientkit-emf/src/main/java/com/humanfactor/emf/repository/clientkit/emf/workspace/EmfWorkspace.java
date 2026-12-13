@@ -235,6 +235,21 @@ public final class EmfWorkspace {
     }
 
     /** Publish {@code seed} as a new project and return an EMF-backed handle over it. */
+    /**
+     * A local project: {@code seed} as a model only this client holds, which it can edit, keep and resume without
+     * the server, until {@link EmfWorkspaceProject#share(String)} publishes it under {@code projectId}. Nothing is
+     * sent until then, so the id is not checked against the server here.
+     */
+    public EmfWorkspaceProject createLocal(String projectId, Project seed, EPackage metamodel) {
+        return createLocal(projectId, seed, metamodel, projectId + ".xmi");
+    }
+
+    /** {@link #createLocal(String, Project, EPackage)} with an explicit resource URI name. */
+    public EmfWorkspaceProject createLocal(String projectId, Project seed, EPackage metamodel, String resourceName) {
+        return EmfWorkspaceProject.local(connection, projectId, seed, metamodel, resourceName, clientId, clock,
+                recording, declaredMetamodelId);
+    }
+
     public EmfWorkspaceProject share(String projectId, Project seed, EPackage metamodel, String message) {
         return share(projectId, seed, metamodel, message, projectId + ".xmi");
     }

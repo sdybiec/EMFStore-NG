@@ -211,7 +211,10 @@ public final class ProjectionTour {
                 VersionId afterFirst = curator.retitle(FEATURED, RETITLED, "second edition");
                 await(follower, afterFirst);
 
-                boolean lockstep = afterFirst.equals(memo.version()) && afterFirst.equals(typed.version());
+                // Under the read guard: the replica stamps its version and then advances its projections, both
+                // inside the write lock, so only a reader holding the guard sees them together.
+                boolean lockstep = follower.read(ignored ->
+                        afterFirst.equals(memo.version()) && afterFirst.equals(typed.version()));
                 require(lockstep, "both projections carry the replica's version the moment it advances");
                 require(memo.stats().recomputes() == 1,
                         "invalidation is lazy: the applier marked the memo stale without evaluating anything on the "
