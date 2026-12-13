@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.clientkit.emf;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -34,15 +35,31 @@ import com.humanfactor.emf.repository.operation.FeatureTouch;
  * and feature-map features report {@code null} as the other side's value, since there is no EMF form of one without
  * its owner.
  *
+ *
+ * <p>The merge decides some conflicts together: one {@link Decision} can hold local edits to several elements, for
+ * instance when one incoming change (a deletion, a move, one end of a reference) conflicts with edits to each of
+ * them, and taking its incoming side rejects all those edits. {@code linked} names the other elements decided
+ * together with this one: those sharing a decision with it, and theirs in turn, as {@link
+ * com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject#resolveKeepingTheirs} would carry a
+ * choice across them. A resolution keeps theirs for all of a linked set or for none of it.
+ *
  * @param element       the element, as this model holds it
  * @param deletedByThem whether the server head no longer holds the element
  * @param features      the features both sides wrote, in the order the local edits first wrote them
+ * @param linked        the other elements decided together with this one, as this model holds them; empty when it
+ *                      is decided alone
  */
-public record EmfConflict(EObject element, boolean deletedByThem, List<Feature> features) {
+public record EmfConflict(EObject element, boolean deletedByThem, List<Feature> features, Set<EObject> linked) {
 
     public EmfConflict {
         Objects.requireNonNull(element, "element");
         features = List.copyOf(features);
+        linked = Collections.unmodifiableSet(new LinkedHashSet<>(linked));
+    }
+
+    /** A conflict decided alone. */
+    public EmfConflict(EObject element, boolean deletedByThem, List<Feature> features) {
+        this(element, deletedByThem, features, Set.of());
     }
 
     /**
@@ -58,14 +75,23 @@ public record EmfConflict(EObject element, boolean deletedByThem, List<Feature> 
     /**
      * The conflicts of a {@link com.humanfactor.emf.repository.client.ConflictPreview}'s decisions, against the live
      * model in {@code resource}, one per element the local operations of a decision write; an element several
-     * decisions name appears once. Reads the model, so it belongs on the model's thread.
+     * decisions name appears once, linked to the elements it shares a decision with. Reads the model, so it belongs
+     * on the model's thread.
      */
     public static List<EmfConflict> of(List<Decision> decisions, Project theirs, XMIResource resource) {
         Map<String, Set<String>> localFeatures = new LinkedHashMap<>();
         Set<FeatureTouch> incoming = new LinkedHashSet<>();
+        Map<String, String> parent = new HashMap<>();
         for (Decision decision : decisions) {
+            String first = null;
             for (AbstractOperation op : decision.localOperations()) {
                 for (FeatureTouch touch : op.involvedFeatures()) {
+                    String element = touch.element().value();
+                    if (first == null) {
+                        first = root(parent, element);
+                    } else {
+                        parent.put(root(parent, element), first);
+                    }
                     Set<String> features = localFeatures.computeIfAbsent(touch.element().value(),
                             k -> new LinkedHashSet<>());
                     if (!touch.isWholeElement()) {
@@ -95,9 +121,36 @@ public record EmfConflict(EObject element, boolean deletedByThem, List<Feature> 
                     }
                 }
             }
-            out.add(new EmfConflict(eo, theirElement == null, features));
+            out.add(new EmfConflict(eo, theirElement == null, features, linked(parent, entry.getKey(), localFeatures,
+                    resource)));
         }
         return out;
+    }
+
+    /** The representative of {@code element}'s set of elements decided together. */
+    private static String root(Map<String, String> parent, String element) {
+        String at = element;
+        for (String up = parent.get(at); up != null && !up.equals(at); up = parent.get(at)) {
+            at = up;
+        }
+        parent.put(element, at);
+        return at;
+    }
+
+    /** The elements this model holds that share {@code element}'s set, other than {@code element}. */
+    private static Set<EObject> linked(Map<String, String> parent, String element, Map<String, Set<String>> elements,
+            XMIResource resource) {
+        String set = root(parent, element);
+        Set<EObject> linked = new LinkedHashSet<>();
+        for (String other : elements.keySet()) {
+            if (!other.equals(element) && root(parent, other).equals(set)) {
+                EObject eo = held(resource, other);
+                if (eo != null) {
+                    linked.add(eo);
+                }
+            }
+        }
+        return linked;
     }
 
     /** The object {@code resource} holds under {@code id}; not one it detached, whose id it still remembers. */

@@ -47312,3 +47312,27 @@ features at head rest on the rewind-and-replay, which no test here contradicts b
 cases exercise.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 3 ledger entries ago.
+
+## 2026-12-12 — A conflict names the elements decided together with it
+
+Asked for by the owner's direction for Bindery's conflict dialog: rather than split the merge's decisions so each
+element could be resolved alone, report which elements share one, so a host can show them as linked and move them
+together before anything is applied. Splitting was ruled out because it is not always possible: when one incoming
+operation (a deletion, a move, one end of a reference) conflicts with edits to several elements, taking it rejects all
+of those edits, and keeping any of them means not taking it.
+
+`EmfConflict` gains `linked`: the other live elements decided together with this one. The elements whose local
+operations share a decision are joined, and joined again across decisions, so the set is the closure
+`resolveKeepingTheirs` carries a choice across: naming any element of it takes the server's side for every decision of
+it. The three-argument constructor stays, for a conflict decided alone. Elements this model no longer holds are left
+out of `linked` as they are left out of the list.
+
+`AWholeProjectHandleListsAndResolvesConflictsTest` gains 2 tests: two title conflicts on two elements are not linked;
+the server's deletion of `b0` conflicts with an edit to `b0` and with a reference to it set on `b1`, so the two are
+linked both ways, and keeping theirs for `b1` alone keeps theirs for `b0` too. Falsified: with the join removed, the
+linked test fails. The published-api baseline gains the four-argument constructor and `linked()`.
+
+**What this cannot say.** The tests make a multi-element decision one way, a deletion against two edits; moves and
+composite operations are grouped by the same merge but no test here builds one.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 4 ledger entries ago.
