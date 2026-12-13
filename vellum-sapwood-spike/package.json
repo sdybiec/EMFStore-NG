@@ -1,0 +1,17 @@
+{
+  "name": "vellum-sapwood-spike",
+  "version": "0.0.0",
+  "private": true,
+  "license": "EPL-2.0",
+  "description": "ADR 0022, phase 1: a Sapwood model's notifications recorded as Vellum operations, through a testkit workspace on the real engine. A spike, outside every gate; see README.md.",
+  "type": "module",
+  "dependencies": {
+    "@vellum/client": "file:../vellum-client-web",
+    "@vellum/testkit": "file:../vellum-testkit-web"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.5.4",
+    "vitest": "^2.0.5"
+  }
+}

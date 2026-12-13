@@ -1,0 +1,106 @@
+import {
+  EAttribute,
+  EReference,
+  isFeatureMapEntry,
+  type EObject,
+  type EStructuralFeature,
+  type FeatureMapEntry,
+  type Resource,
+} from "@sapwood/core";
+
+/**
+ * A Sapwood model as Vellum's flat element list: the spike's counterpart of `EmfModelMapper` on the desktop, kept to
+ * what the spike's metamodel uses. Containment is a reference list on the parent, as Vellum stores it; a feature map
+ * is a list of entries under the map's own name; a feature the metamodel marks transient is not stored at all, and a
+ * feature-map member is stored only through its map.
+ */
+
+/** An element in Vellum's wire form. */
+export interface WireElement {
+  id: string;
+  type: string;
+  attributes: Record<string, unknown>;
+  references: Record<string, string[]>;
+  maps: Record<string, unknown>;
+  featureMaps: Record<string, Array<{ feature: string; value: unknown }>>;
+  multiAttributes: Record<string, unknown[]>;
+}
+
+/** The element id Vellum knows `object` by: the ID its resource holds for it. */
+export function idOf(object: EObject): string {
+  const id = object.eResource()?.getID(object);
+  if (!id) throw new Error(`an object of ${object.eClass().name} has no ID in its resource: Vellum names every element`);
+  return id;
+}
+
+/** Whether Vellum stores this feature on the element: not transient, and not a member viewed through a feature map. */
+export function stored(owner: EObject, feature: EStructuralFeature): boolean {
+  return !feature.transient && owner.eClass().eGroupOf(feature) === null;
+}
+
+/** A single attribute value in Vellum's typed wire form, for the data types the spike's metamodel uses. */
+export function wireValue(feature: EStructuralFeature, value: unknown): unknown {
+  if (value === null || value === undefined) return null;
+  const type = feature.eType?.name;
+  switch (type) {
+    case "EString":
+      return { k: "s", v: value };
+    case "EInt":
+    case "EIntegerObject":
+      return { k: "i", v: value };
+    case "EBoolean":
+    case "EBooleanObject":
+      return { k: "b", v: value };
+    default:
+      throw new Error(`the spike has no wire form for a value of ${type}`);
+  }
+}
+
+/** A feature-map entry in Vellum's wire form: a reference by id, or a value. */
+export function wireEntry(entry: FeatureMapEntry): { feature: string; value: unknown } {
+  const member = entry.eStructuralFeature;
+  const name = member.name as string;
+  if (member instanceof EReference) return { feature: name, value: { ref: idOf(entry.value as EObject) } };
+  return { feature: name, value: { dat: wireValue(member, entry.value) } };
+}
+
+/** One object as a Vellum element. */
+export function elementOf(object: EObject): WireElement {
+  const element: WireElement = {
+    id: idOf(object),
+    type: object.eClass().name as string,
+    attributes: {},
+    references: {},
+    maps: {},
+    featureMaps: {},
+    multiAttributes: {},
+  };
+  for (const feature of object.eClass().eAllStructuralFeatures) {
+    if (!stored(object, feature) || !object.eIsSet(feature)) continue;
+    const name = feature.name as string;
+    const value = object.eGet(feature);
+    if (feature.isFeatureMap) {
+      const entries = [...(value as Iterable<unknown>)].filter(isFeatureMapEntry) as FeatureMapEntry[];
+      if (entries.length > 0) element.featureMaps[name] = entries.map(wireEntry);
+    } else if (feature instanceof EReference) {
+      const targets = feature.many ? [...(value as Iterable<EObject>)] : value ? [value as EObject] : [];
+      if (targets.length > 0) element.references[name] = targets.map(idOf);
+    } else if (feature instanceof EAttribute) {
+      if (feature.many) element.multiAttributes[name] = [...(value as Iterable<unknown>)].map((v) => wireValue(feature, v));
+      else element.attributes[name] = wireValue(feature, value);
+    }
+  }
+  return element;
+}
+
+/** An object and everything it contains, parents first: what a create or delete carries. */
+export function subtreeOf(root: EObject): WireElement[] {
+  return [elementOf(root), ...[...root.eAllContents()].map(elementOf)];
+}
+
+/** A whole resource as a Vellum project. */
+export function projectOf(resource: Resource): { elements: WireElement[] } {
+  const elements: WireElement[] = [];
+  for (const root of resource.contents) elements.push(...subtreeOf(root as EObject));
+  return { elements };
+}
