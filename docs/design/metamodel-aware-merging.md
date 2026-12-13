@@ -656,6 +656,10 @@ and the merge reading the schema. For such an app the three items above are the 
 would then be for plain-model apps only, and whether it is still built for them is left open there. Nothing is
 built; its first phase is a spike against the three failing tests recorded above.
 
+*2026-12-13:* the spike ran and the ADR is rejected under its own rule. A Sapwood model and a recorder closed items 2
+and 3 with no operation written by hand; item 1 cannot be closed by any recorder, because the loop is made by the
+merge on the plain model. ADR 0022 §11 has the detail. Step 4 as drafted is open again for all three.
+
 ### Writes to derived features: refused (2026-12-11)
 
 The fourth gap above is closed by a decision: the server refuses a commit that writes a feature its element's class

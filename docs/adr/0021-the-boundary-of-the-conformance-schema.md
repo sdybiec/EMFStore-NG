@@ -94,7 +94,9 @@ translated as this project translates its merge engine — decided in its own re
 (§5).
 
 *Since 2026-12-11 that record exists:* [ADR 0022](0022-sapwood-as-the-browsers-live-model.md) proposes Sapwood, a
-clean-room TypeScript Ecore, as the browser's live model. It assesses the first route and not the second.
+clean-room TypeScript Ecore, as the browser's live model. It assesses the first route and not the second. Its spike
+(2026-12-13) passed three of its four gate cases and the record was rejected under its own rule; the one that failed
+— a containment loop — is made by the merge, which no live model in the browser is asked about.
 
 **4.6 The boundary is published.** The table in §3, kept current, is to live in `ConformanceSchema`'s javadoc (§8,
 phase 1), where any design note that proposes a new field reads it.
