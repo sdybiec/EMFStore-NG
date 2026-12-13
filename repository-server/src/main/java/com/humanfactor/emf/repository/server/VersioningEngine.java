@@ -1174,11 +1174,28 @@ public final class VersioningEngine {
      * remain as read-only history.
      */
     public Version reBaseline(String projectId, String branchName, Project migratedState, LogMessage log) {
+        return reBaseline(projectId, branchName, null, migratedState, log);
+    }
+
+    /**
+     * As {@link #reBaseline(String, String, Project, LogMessage)}, but refuses when the branch head is no longer
+     * {@code migratedFrom}, the version the migrated state was computed from. Without this check a commit that
+     * lands while a migration runs is silently dropped: the migrated copy of the older head is appended on top of
+     * it. Maintenance mode does not stop commits, so this is the check that does. {@code null} skips it.
+     *
+     * @throws IllegalStateException when the branch moved after {@code migratedFrom}; nothing is written
+     */
+    public Version reBaseline(String projectId, String branchName, VersionId migratedFrom, Project migratedState,
+                              LogMessage log) {
         // As `share`: the state is the caller's, so the digest needs neither a resolve nor the write lock.
         Project stable = migratedState.copy();
         String digest = ProjectDigest.of(stable);
         return write(projectId, () -> {
             Branch branch = requireBranch(projectId, branchName);
+            if (migratedFrom != null && !migratedFrom.equals(branch.head())) {
+                throw new IllegalStateException("branch " + branchName + " of " + projectId + " moved from "
+                        + migratedFrom + " to " + branch.head() + " while it was being migrated; nothing was written");
+            }
             Version base = provider.version(projectId, branch.head());
             int seq = provider.versionCount(projectId);
             VersionId id = VersionId.of("v" + seq);

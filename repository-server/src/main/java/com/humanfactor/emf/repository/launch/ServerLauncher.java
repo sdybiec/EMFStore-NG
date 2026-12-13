@@ -1519,6 +1519,12 @@ public final class ServerLauncher {
                 .withBackup(new StoreBackup(storeCodec).withKeySalts(keySalts), provider)
                 .withEventBus(events)
                 .withMutableConfig(runtimeConfig);
+        // Metamodel migration (spec §13.4), on every node: the operator's `migrate` command re-baselines a
+        // project. Which migrations a node can run is its embedder's to register on admin().withMigration,
+        // because a strategy is code built from metamodels the server holds only as opaque bytes.
+        var maintenance = new com.humanfactor.emf.repository.admin.health.MaintenanceMode();
+        adminApi.withMigrations(new com.humanfactor.emf.repository.migration.MigrationService(engine, maintenance),
+                maintenance);
         if (worm != null) {
             adminApi.withWormAuditLog(worm); // so `audit-verify` can ask whether the chain is intact
         }

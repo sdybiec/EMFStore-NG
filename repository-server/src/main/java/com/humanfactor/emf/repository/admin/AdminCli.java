@@ -46,6 +46,8 @@ public final class AdminCli {
                 case "jobs" -> jobs();
                 case "campaigns" -> campaigns();
                 case "campaign-run" -> campaignRun(arg(t, 1));
+                case "migrations" -> migrations();
+                case "migrate" -> migrate(arg(t, 1), arg(t, 2), arg(t, 3));
                 case "audit-verify" -> auditVerify();
                 case "digest" -> api.stateDigest(require(), arg(t, 1), VersionId.of(arg(t, 2)));
                 case "canonical" -> canonical(arg(t, 1), arg(t, 2), t.length > 3 ? t[3] : null);
@@ -209,6 +211,16 @@ public final class AdminCli {
         return types.isEmpty() ? "(no campaign types registered)" : String.join(" ", types);
     }
 
+    private String migrations() {
+        var names = api.migrationNames(require());
+        return names.isEmpty() ? "(no migrations registered)" : String.join(" ", names);
+    }
+
+    private String migrate(String project, String branch, String name) {
+        var version = api.migrate(require(), project, branch, name);
+        return "migrated " + project + " " + branch + " with " + name + ": now at " + version.id();
+    }
+
     private String campaignRun(String type) {
         Job j = api.startCampaign(require(), type);
         return j.id() + " " + j.status() + " " + j.completed() + "/" + j.total()
@@ -256,7 +268,8 @@ public final class AdminCli {
 
     private static String help() {
         return "commands: login <u> <pw> | status | drain | jobs | job-cancel <id> |\n"
-                + "  campaigns | campaign-run <type> | audit-verify |\n"
+                + "  campaigns | campaign-run <type> | migrations | migrate <project> <branch> <migration> |\n"
+                + "  audit-verify |\n"
                 + "  tenant-status <t> | suspend <t> | resume <t> | delete <t> <confirm=t> |\n"
                 + "  hold <t> | release <t> | quotas | quota-usage <quota> <subject> |\n"
                 + "  reconcile <quota> <subject> | quota-budget <quota> <maxCommits> <maxOperations> |\n"

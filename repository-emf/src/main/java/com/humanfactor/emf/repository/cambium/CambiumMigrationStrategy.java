@@ -67,4 +67,10 @@ public final class CambiumMigrationStrategy implements MigrationStrategy {
                 targetSet, URI.createURI(targetContentType), new String(upgradedXmi, StandardCharsets.UTF_8));
         return mapper.toProject(targetResource);
     }
+
+    /** The target metamodel's {@code nsURI}: the id an EMF client declares for it. */
+    @Override
+    public java.util.Optional<String> targetMetamodelId() {
+        return java.util.Optional.ofNullable(targetMetamodel.getNsURI());
+    }
 }

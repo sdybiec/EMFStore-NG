@@ -4,13 +4,21 @@ import com.humanfactor.emf.repository.admin.health.MaintenanceMode;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.VersioningEngine;
-import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
 
 /**
  * Runs metamodel migration under maintenance mode (spec §13.4): resolves the branch head,
  * applies the {@link MigrationStrategy}, and re-baselines — writing a fresh snapshot in
  * the migrated form while older history is retained read-only.
+ *
+ * <p>When the strategy names the metamodel it migrates to, the project then records that id, so clients
+ * declaring the new metamodel can commit and clients still declaring the old one are refused as metamodel skew.
+ * The stored metamodel file is replaced by the strategy's, or cleared when it supplies none: the old file
+ * describes a metamodel the project is no longer under.
+ *
+ * <p>Maintenance mode does not stop commits. A commit that lands between reading the head and re-baselining
+ * makes the migration fail with nothing written, rather than being dropped; run it again.
  */
 public final class MigrationService {
 
@@ -26,9 +34,15 @@ public final class MigrationService {
         if (!maintenance.isInMaintenance(projectId)) {
             throw new IllegalStateException("migration requires the project to be in maintenance mode");
         }
-        Branch branch = engine.requireBranch(projectId, branchName);
-        Project head = engine.resolve(projectId, branch.head());
+        // The head is read once: a store may hand out a live Branch whose head() moves with later commits.
+        VersionId from = engine.requireBranch(projectId, branchName).head();
+        Project head = engine.resolve(projectId, from);
         Project migrated = strategy.migrate(head);
-        return engine.reBaseline(projectId, branchName, migrated, log);
+        Version version = engine.reBaseline(projectId, branchName, from, migrated, log);
+        strategy.targetMetamodelId().ifPresent(id -> {
+            engine.provider().setMetamodel(projectId, id);
+            engine.provider().setMetamodelContent(projectId, strategy.targetMetamodelContent().orElse(null));
+        });
+        return version;
     }
 }
