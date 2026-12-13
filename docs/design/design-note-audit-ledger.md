@@ -47336,3 +47336,51 @@ linked test fails. The published-api baseline gains the four-argument constructo
 composite operations are grouped by the same merge but no test here builds one.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 4 ledger entries ago.
+
+## 2026-12-12 — A whole-project EMF handle can start as a local project and be shared later
+
+Asked for by the owner's direction for Bindery's Vellum engine: an application may turn off New's share, so that a
+new document exists only on the client until the user runs Share. Every `EmfWorkspaceProject` was made by a checkout,
+a share or a resume of one, so a model the server did not hold had nowhere to live but a file the host managed itself,
+and sharing it would have built new EMF objects under any editor showing the old ones.
+
+`EmfWorkspace.createLocal(projectId, seed, metamodel)` builds the handle over the seed exactly as a checkout builds one,
+with no version: `ProjectSpace` already allowed a null base ("null until shared/checked out"). `isShared()` says which
+kind a handle is. A local handle edits as any other; `keep` and `keepWithPending` write the model alone, with no version,
+history or batch (`KeptCopy.version` may now be null, and only for such a copy), and drop the operations recorded since,
+because there is no base to send them against. `resume` of such a copy reads it without asking the server. Every verb
+that works against the server's history (commit, push, update, resolve, sync, conflicts) is refused on a local handle
+with an `IllegalStateException`, in the one helper they all pass through. `share(message)` publishes the live model, with
+its File nodes and the declared metamodel, as the project's first version, clears what was pending, and sets the base:
+the EMF objects stay the same, and the handle then pushes, updates and keeps as a checked-out one does. The handle now
+holds its `ServerConnection` and declared metamodel id for this; the endpoint it held serves only the sync verbs.
+
+`ALocalProjectEditsKeepsAndSharesTest`, 4 tests: a local project edits, keeps and resumes against a connection that
+fails every call; it refuses push, update, sync and conflicts; sharing publishes edits made before and after the last
+keep, keeps the same objects, leaves nothing pending, and then pushes to a second client, and a second share is
+refused; a shared project keeps with pending edits and resumes with them pending, with its history recorded.
+Falsified: with `share` not clearing what was pending and `rememberHistory` asking the server for a local project,
+three tests fail. The published-api baseline gains `createLocal`, `isShared` and `share(String)`.
+
+**What this cannot say.** A share of a project id the server already holds fails as the server's share does; nothing
+here decides what a host offers then. Attachment content named by File nodes must be uploaded before `share`, as before
+a push; no test here carries any.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 5 ledger entries ago.
+
+## 2026-12-12 — The projection tour checks lockstep under the read guard
+
+Found by CI on pull request 28: `ProjectionTourTest` failed once in `sbom-scan-sign` with "both projections carry the
+replica's version the moment it advances", and once in 18 local runs. The tour waited for `follower.version()` to reach
+the new version and then read both projections' versions with no lock held. `GuardedReplica.replay` stamps its volatile
+version and then advances the projections, both inside the write lock, so a reader outside the guard can see the new
+stamp while the projections still carry the old one. The guarantee the tour states is the guard's: a reader holding it
+never sees them apart. The tour now reads the two versions under `follower.read`, which waits for the write lock.
+
+Shown: with a 200 ms pause put between the stamp and the projection fan-out, the old check fails every run and the new
+one passes; without the pause, the sample module's 3 tests pass. The pause was not kept. No product code changed.
+
+**What this cannot say.** Other readers of `version()` outside the guard can see the same gap; this changes only the
+tour, whose check was the one that claimed otherwise.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 6 ledger entries ago.

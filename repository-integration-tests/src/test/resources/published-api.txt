@@ -6298,6 +6298,8 @@ public final class com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWor
   public com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject checkout(java.lang.String, org.eclipse.emf.ecore.EPackage, java.lang.String);
   public com.humanfactor.emf.repository.clientkit.emf.workspace.Resumed resume(java.lang.String, org.eclipse.emf.ecore.EPackage, com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopy);
   public com.humanfactor.emf.repository.clientkit.emf.workspace.Resumed resume(java.lang.String, org.eclipse.emf.ecore.EPackage, com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopy, java.lang.String);
+  public com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject createLocal(java.lang.String, com.humanfactor.emf.repository.model.Project, org.eclipse.emf.ecore.EPackage);
+  public com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject createLocal(java.lang.String, com.humanfactor.emf.repository.model.Project, org.eclipse.emf.ecore.EPackage, java.lang.String);
   public com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject share(java.lang.String, com.humanfactor.emf.repository.model.Project, org.eclipse.emf.ecore.EPackage, java.lang.String);
   public com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject share(java.lang.String, com.humanfactor.emf.repository.model.Project, org.eclipse.emf.ecore.EPackage, java.lang.String, java.lang.String);
 }
@@ -6312,6 +6314,8 @@ public final class com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWor
   public com.humanfactor.emf.repository.model.Project model();
   public com.humanfactor.emf.repository.version.VersionId baseVersion();
   public boolean dirty();
+  public boolean isShared();
+  public com.humanfactor.emf.repository.version.VersionId share(java.lang.String);
   public com.humanfactor.emf.repository.client.ProjectSpace space();
   public com.humanfactor.emf.repository.clientkit.files.FileNodeStore files();
   public com.humanfactor.emf.repository.clientkit.emf.workspace.RecorderManagedController sync();
