@@ -1,6 +1,8 @@
 # ADR 0022 — Sapwood as the browser's live model: Ecore itself, where the schema stops
 
-- **Status:** Proposed — nothing built. It answers the stop condition of
+- **Status:** Rejected — its phase-1 spike passed three of the gate's four cases and failed the fourth (2026-12-13),
+  and this record said a failed gate withdraws it rather than patches it. §11 has what the spike found. It answered the
+  stop condition of
   [ADR 0021](0021-the-boundary-of-the-conformance-schema.md) (§4.5): when the browser needs EMF's runtime, the need
   is met with Ecore itself in the browser, decided in its own record. This is that record.
 - **Date:** 2026-12-11
@@ -215,7 +217,58 @@ Each phase has a gate, and none is started by this record.
 - That EMF's own core, transpiled, would be worse. It was not tried.
 - Anything about mobile shells or a second native runtime, which Sapwood's vision includes and this record ignores.
 
-## 11. References
+## 11. As run: the phase-1 spike (2026-12-13)
+
+Built as `vellum-sapwood-spike/`, against Sapwood at `d09fb9c` — forty commits past the `2c53580` §2 was read at,
+with `@sapwood/change` and the code generator now in it. A spike: outside every workflow and sweep, reaching Sapwood
+by a path alias. Its recorder is the desktop `NotificationTranslator` cut down to the gate's shapes; its mapper is
+`EmfModelMapper` cut down likewise. The metamodel is `PlainModelClientsNeedTheSchemaTest`'s, written as an `.ecore`
+that Sapwood's XMI reader and Vellum's Java projection both read, so the in-memory server judged every commit by the
+schema a governed server would derive. Each user edited through Sapwood's API; no operation was written by hand.
+
+| Case | Result |
+| --- | --- |
+| One `eSet` of one end of a two-way reference | **Passed.** Sapwood reports both ends, the far end first as Java EMF does, and both are recorded. A second `eSet` to a new partner releases the old partner's end too. The control — one end written by hand — is refused as half a pair. |
+| Two users add the same item to a unique feature-map member | **Passed.** The map's notification is recorded with `unique` read from the member's declaration, and the merge absorbs the second add. The control, without the mark, has the second user's sync refused. |
+| A write to a derived feature | **Passed — by the recorder's rule, not the model's.** Sapwood stores a derived feature the class does not compute, and notifies; the recorder drops writes to transient features. The control is refused. |
+| Two users each move an item under the other | **Failed.** Each move is recorded correctly, as one `reparent`. Head ends with `i1` and `i2` inside each other. |
+
+**Why the fourth cannot pass, and what this record got wrong.** §3.5 said that for an app on the adapter
+"opposites, uniqueness and containment are Sapwood's to keep". Two of the three are, because each is a property of
+one user's edit and the model shapes the edit. A containment loop is not: each user's move is sound in that user's
+model, and the loop is made by the **merge**, which runs in the engine on the plain model and never consults the live
+one. Sapwood would refuse the loop if asked — it rejects containment cycles, deviation D1 from Java EMF, which accepts
+them (checked against EMF itself for this section) — but nothing asks it. A write-back (phase 3) would only meet the
+loop after it had been committed. Closing it needs something at the merge: the merge consulting the live model, which
+is option D in §5, or the plain-model merge refusing the move from the schema's containment facts, which is the
+neutral-merge option the owner declined on 2026-12-09.
+
+**What else the spike found in Sapwood**, each worked around in the spike and none a Vellum defect:
+
+- *Proxies to Ecore's own types do not resolve.* An `.ecore` read by `@sapwood/xmi` keeps `eType` proxies such as
+  `http://www.eclipse.org/emf/2002/Ecore#//EString`, and `resolveAll` leaves them: a resource set finds a proxy's
+  resource only among those it holds, never through its package registry by namespace URI, where Java EMF's
+  `ResourceSetImpl.getResource` finds a registered package. A feature-map attribute so loaded is not a feature map.
+  No Sapwood test uses a type from an `.ecore` it has read. The spike binds them by hand.
+- *The state of the model while a containment REMOVE is delivered differs from Java EMF.* On Java EMF the object
+  already has its new container when the old one's REMOVE arrives — checked against EMF itself — and the desktop
+  translator relies on that to tell a move from a delete. Sapwood delivers the same notifications in the same order
+  with the object still in its old container. Its conformance suite compares notification order, not the state a
+  listener reads during one, and its deviations list does not mention it. The spike's recorder holds the REMOVE
+  until the next notification settles it.
+- *Sapwood has decided Vellum is the first adopter of its sync add-on* (its roadmap and specification, 2026-12-13:
+  "Bindery first, then Vellum with the sync add-on in phase 3"). That is the opposite of §6.1 here, which asked that
+  Vellum own sync for a Vellum-backed app. Neither decision was taken with the other in view.
+
+**What the spike does not establish.** Only the gate's shapes: no deletes, creates under a merge, maps, attributes
+beyond one string, or write-back. One metamodel. Nothing measured. And the three passes say what a recorder over
+Sapwood can do; they do not say Sapwood is the right live model, which the failed case leaves open.
+
+**What is left standing.** The two problems §1 listed that are properties of one user's edit — half pairs, and the
+unique mark a plain-model app must remember — are solved by a live Ecore model and a recorder, shown here. Whether to
+pursue that without the containment claim, and how to close the loop at the merge, are decisions for a new record.
+
+## 12. References
 
 - Sapwood: `README.md`, `docs/spec/sapwood-spec.md` (the vision, *Notifications, adapters and change recording*,
   *Java reference server*, *Browser persistence, Bindery and Tessera*, *Open questions*), `docs/roadmap/phase-2.md`,

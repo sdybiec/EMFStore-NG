@@ -47420,3 +47420,62 @@ a commit lands during the migration fails.
 maintenance mode still does not stop commits, which this makes safe for migration only.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 7 ledger entries ago.
+
+## 2026-12-13 — ADR 0022's spike: three of four, and the record rejected under its own rule
+
+Asked: "Run the Sapwood spike from ADR 0022." Phase 1: a record-only spike whose gate is the browser equivalents of
+`PlainModelClientsNeedTheSchemaTest`'s three gated cases, plus a write to a derived feature, passing with no operation
+written by hand. The record said that if they did not pass it would be withdrawn rather than patched.
+
+**Both trees had moved.** Vellum's `main` by five merged pull requests; Sapwood by forty commits, now with a change
+recorder and a code generator, and with a decision recorded the same day naming Vellum the first adopter of Sapwood's
+*sync* add-on — the reverse of what ADR 0022 §6.1 asked. Both were fast-forwarded and Sapwood was built and tested
+(434 tests) before anything else.
+
+**Built:** `vellum-sapwood-spike/`. The metamodel of the gated Java test written as an `.ecore`; its conformance schema
+projected from that file by Vellum's own `EcoreSchemas`, so the in-memory server, set to refuse, judged by the schema a
+governed server derives; a mapper and a recorder, the desktop's `EmfModelMapper` and `NotificationTranslator` cut down
+to the gate's shapes; two users per case, each a Sapwood model with the recorder on it and a testkit workspace on the
+real engine. Outside every workflow and sweep.
+
+**Result.**
+
+| Case | |
+| --- | --- |
+| One `eSet` of one end of a two-way pair | passed; and a second `eSet` released the old partner's end |
+| Two users' same add to a unique feature-map member | passed; the mark read from the member's declaration |
+| A write to a derived feature | passed, by the recorder's filter on transient features |
+| Two users each move an item under the other | **failed**: head holds a containment loop |
+
+Three controls wrote the same edits as an app does today — one end of the pair, the add without its mark, the derived
+write — and each was refused by the server. So each pass is the recorder's doing and not the harness being lenient.
+
+**Why the fourth cannot pass.** Each user's move was recorded correctly, as one `reparent`. The loop is made by the
+merge, which runs in the engine on the plain model and asks the live model nothing. The ADR's §3.5 claim that
+containment would be Sapwood's to keep was wrong, for a reason it should have seen: two of its three items are
+properties of one user's edit and one is a property of a merge. The record is marked **Rejected**, the status the ADR
+index's vocabulary has for it, and §11 says what is left standing and what would close the loop — the merge consulting
+the live model (option D), or the neutral merge refusing the move, which the owner declined on 2026-12-09.
+
+**Three things about Sapwood, each checked rather than inferred:**
+- An `.ecore` read by `@sapwood/xmi` keeps its `eType` proxies to Ecore's own types after `resolveAll`: a resource set
+  looks a proxy's resource up among the resources it holds, never in its package registry. The spike binds them by
+  hand. A feature-map attribute so loaded is otherwise not a feature map — which is how this was found.
+- When a containment REMOVE is delivered, the object is still in its old container. Checked against Java EMF itself
+  for this entry, in a single-file program on the reactor's classpath: there it is already in the new one, and the
+  desktop translator relies on that. The spike holds the REMOVE until the next notification settles it.
+- Sapwood refuses a move that closes a containment loop; Java EMF accepts one (checked the same way). That is
+  Sapwood's recorded deviation D1, and it is why the loop is not a Sapwood problem: nothing asks it.
+
+**Two of my own slips.**
+- The first spike commit swept in the spike's `node_modules`: this repository ignores them per package, not at the
+  root. It was not pushed. It was undone and the spike given its own `.gitignore`.
+- My first `package.json` declared Sapwood as a `file:` dependency, and the client's `freshness.test.ts` refused a
+  link it cannot follow out of the checkout. That guard is right and was not changed. The spike reaches Sapwood by a
+  path alias in its own vitest and TypeScript configuration instead.
+
+**What this cannot say.** One metamodel and the gate's shapes only: no deletes, no creates under a merge, no write-back.
+Nothing was measured. Sapwood was used at one commit. And the three passes show what a recorder over a live Ecore model
+can do, not that Sapwood is the right one.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 8 ledger entries ago.
