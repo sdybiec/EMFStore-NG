@@ -47384,3 +47384,32 @@ one passes; without the pause, the sample module's 3 tests pass. The pause was n
 tour, whose check was the one that claimed otherwise.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 6 ledger entries ago.
+
+## 2026-12-13 — A migration records its metamodel, and an operator can run one
+
+Asked for by Bindery, whose Vellum engine upgrades documents stored under an older metamodel version by migrating the
+project on the server (Bindery 02-engines.md, Vellum engine, Upgrading). Three gaps stood between §13.4 and that:
+
+- `MigrationService.migrate` re-baselined the head but left the project's recorded metamodel id (ADR 0008) as it was.
+  Every client declaring the new metamodel was then refused as metamodel skew, and every client still on the old one
+  could commit old-shaped operations onto the migrated state. `MigrationStrategy` now has `targetMetamodelId` and
+  `targetMetamodelContent`, both empty by default; when the id is present the project records it, and the stored
+  `.ecore` is replaced by the strategy's or cleared, since the old file describes a metamodel the project is no longer
+  under. `CambiumMigrationStrategy` names its target package's `nsURI`.
+- Maintenance mode is checked by nothing but `MigrationService` itself, so commits keep landing during a migration. The
+  service read the head, migrated it, and `reBaseline` appended the result on whatever the head had become: a commit in
+  between was silently dropped. `reBaseline` gains an overload that takes the version the state was migrated from and
+  refuses, writing nothing, when the branch has moved. The head is read once, because the in-memory store hands out a
+  live `Branch` whose `head()` moves with later commits.
+- Nothing ran a migration outside a test. `AdminControlApi.withMigrations` registers the migrations a node can run, by
+  name, and `migrate` runs one for a project's branch: operator only, audited as `migrate`, in maintenance mode for the
+  run unless the project was already in it. The console gains `migrations` and `migrate <project> <branch> <migration>`.
+
+Shown: `MigrationServiceTest` (6, 4 new), `AdminControlApiTest` (20, 4 new), `AdminCliTest` (13, 1 new) and
+`CambiumMigrationStrategyTest` (5, 1 new plus an assertion) pass. With the moved-branch check turned off, the test where
+a commit lands during the migration fails.
+
+**What this cannot say.** A client that declares no metamodel is still not refused after a migration, as before; and
+maintenance mode still does not stop commits, which this makes safe for migration only.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 7 ledger entries ago.

@@ -79,6 +79,10 @@ public final class AdminControlApi {
     private LegalHoldRegistry legalHolds; // holds without the full tenant lifecycle
     private com.humanfactor.emf.repository.server.RepositoryService repository; // null ⇒ no model inspection
     private com.humanfactor.emf.repository.server.SoftConflictService softConflicts; // null ⇒ §8.5 unreachable
+    private com.humanfactor.emf.repository.migration.MigrationService migration; // null ⇒ no metamodel migration
+    private com.humanfactor.emf.repository.admin.health.MaintenanceMode maintenance; // the one migration checks
+    private final Map<String, com.humanfactor.emf.repository.migration.MigrationStrategy> migrations =
+            new ConcurrentHashMap<>(); // the migrations this node can run, by name
 
     /** The campaign types this node can run: the work-list to cover, and the step to apply to each item. */
     private final Map<String, Campaign> campaigns = new ConcurrentHashMap<>();
@@ -482,6 +486,66 @@ public final class AdminControlApi {
         require(health, "health").beginDrain();
         record(s, "node-drain", "<node>", "");
         emit("node", "drain", "<node>");
+    }
+
+    /**
+     * Attaches metamodel migration (spec §13.4): the service that re-baselines a project, the maintenance mode it
+     * checks, and the migrations this node can run, by name. An embedder builds each strategy — for an EMF model, a
+     * {@code CambiumMigrationStrategy} from one metamodel version to the next — because the server holds metamodels
+     * only as opaque bytes and cannot build one itself.
+     */
+    public AdminControlApi withMigrations(com.humanfactor.emf.repository.migration.MigrationService migration,
+                                          com.humanfactor.emf.repository.admin.health.MaintenanceMode maintenance,
+                                          Map<String, com.humanfactor.emf.repository.migration.MigrationStrategy> migrations) {
+        this.migration = migration;
+        this.maintenance = maintenance;
+        this.migrations.clear();
+        this.migrations.putAll(migrations);
+        return this;
+    }
+
+    /** The migrations this node can run, sorted (operator only). */
+    public List<String> migrationNames(SessionId sid) {
+        requireOperator(sid);
+        return migrations.keySet().stream().sorted().toList();
+    }
+
+    /**
+     * Migrates a branch of a project with the migration registered as {@code name} (spec §13.4): re-baselines its
+     * head in the migrated form and, when the migration names its target metamodel, records it, so clients on the
+     * new metamodel can commit and clients on the old one are refused as metamodel skew. The project is put in
+     * maintenance mode for the run unless it already is, and taken out again afterwards only if this call put it
+     * there. Audited as {@code migrate}.
+     *
+     * @return the re-baselined version
+     * @throws IllegalArgumentException for a name this node has no migration for
+     * @throws IllegalStateException when a commit landed while the migration ran; nothing was written
+     */
+    public com.humanfactor.emf.repository.version.Version migrate(SessionId sid, String projectId, String branch,
+                                                                    String name) {
+        Session s = requireOperator(sid);
+        var service = require(migration, "migration");
+        var strategy = migrations.get(name);
+        if (strategy == null) {
+            throw new IllegalArgumentException("no migration named '" + name + "' (known: "
+                    + migrations.keySet().stream().sorted().toList() + ")");
+        }
+        boolean entered = !maintenance.isInMaintenance(projectId);
+        if (entered) {
+            maintenance.enter(projectId);
+        }
+        try {
+            var version = service.migrate(projectId, branch, strategy,
+                    new com.humanfactor.emf.repository.change.LogMessage(s.username(),
+                            java.time.Instant.ofEpochMilli(clock.getAsLong()), "migrate " + name));
+            record(s, "migrate", projectId, "branch=" + branch + " migration=" + name + " version=" + version.id());
+            emit("migration", "migrate", projectId);
+            return version;
+        } finally {
+            if (entered) {
+                maintenance.exit(projectId);
+            }
+        }
     }
 
     /** The campaign types this node can run, sorted — what an operator may start (operator only). */

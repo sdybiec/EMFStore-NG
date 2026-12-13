@@ -288,4 +288,27 @@ class AdminCliTest {
         assertTrue(cli.execute("help").contains("commands:"));
         assertTrue(cli.execute("frobnicate").startsWith("error: unknown command"));
     }
+
+    @Test
+    void migrateRunsARegisteredMigrationByName() {
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("op", "pw");
+        SessionManager sessions = new SessionManager(users);
+        var engine = new com.humanfactor.emf.repository.server.VersioningEngine(new InMemoryPersistenceProvider());
+        LogMessage log = new LogMessage("op", Instant.EPOCH, "share");
+        InMemoryProject initial = new InMemoryProject();
+        initial.addElement(ModelElement.create(BOOK, "Book"));
+        engine.share("lib", initial, log);
+        var maintenance = new com.humanfactor.emf.repository.admin.health.MaintenanceMode();
+        AdminControlApi api = new AdminControlApi(sessions, Set.of("op"), new InMemoryAuditLog())
+                .withMigrations(new com.humanfactor.emf.repository.migration.MigrationService(engine, maintenance),
+                        maintenance, java.util.Map.of("rename",
+                                new com.humanfactor.emf.repository.migration.AttributeRenameMigration("title", "name")));
+        AdminCli migrating = new AdminCli(api, sessions);
+
+        assertTrue(migrating.execute("migrate lib trunk rename").startsWith("denied"), "must require login first");
+        migrating.execute("login op pw");
+        assertEquals("rename", migrating.execute("migrations"));
+        assertTrue(migrating.execute("migrate lib trunk rename").startsWith("migrated lib trunk with rename: now at v"));
+        assertTrue(migrating.execute("migrate lib trunk nope").startsWith("error: no migration named 'nope'"));
+    }
 }

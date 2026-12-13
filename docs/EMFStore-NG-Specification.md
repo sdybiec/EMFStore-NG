@@ -1326,6 +1326,18 @@ graph TD
 - **Bulk migration (server-side).** An `AdminService` operation runs Cambium's
   **`BatchUpgradeCli`** (or the `emodel:batch-upgrade` goal) under **maintenance
   mode** to convert all of a project's snapshots to the newest format at once.
+- **Migrating a branch (as built).** `MigrationService.migrate` re-baselines a
+  branch head through a `MigrationStrategy` (`CambiumMigrationStrategy` for EMF) under
+  maintenance mode. When the strategy names its target metamodel
+  (`targetMetamodelId`, the target package's `nsURI` for Cambium), the project then
+  records it (ADR 0008), so clients declaring the new metamodel can commit and clients
+  still on the old one are refused as metamodel skew; the stored metamodel file is
+  replaced by the strategy's, or cleared. Maintenance mode does not stop commits, so the
+  re-baseline is refused, with nothing written, if the branch moved while the strategy
+  ran. Operators run it with `AdminControlApi.migrate` (console: `migrations`,
+  `migrate <project> <branch> <migration>`) over the migrations an embedder registers
+  with `withMigrations`; the call enters maintenance mode for the run unless the
+  project is already in it.
 
 #### What to migrate — two options
 

@@ -132,6 +132,7 @@ class CambiumMigrationStrategyTest {
         engine.share("proj", initial, log);
         engine.commit("proj", new ChangePackage(
                 List.of(new AttributeOperation(book, "title", null, "EMF")), log), log);
+        engine.provider().setMetamodel("proj", SOURCE_CT);
 
         maintenance.enter("proj");
         Version migrated = migration.migrate("proj", "trunk", strategy, log);
@@ -139,5 +140,12 @@ class CambiumMigrationStrategyTest {
         Project head = engine.resolve("proj", migrated.id());
         assertEquals("EMF", head.element(book).getAttribute("name")); // migrated form
         assertNull(head.element(book).getAttribute("title"));
+        // The project is now under the target metamodel, so clients declaring it can commit.
+        assertEquals(TARGET_CT, engine.provider().metamodel("proj").orElseThrow());
+    }
+
+    @Test
+    void namesTheTargetPackagesNsUriAsTheMetamodelItMigratesTo() {
+        assertEquals(java.util.Optional.of(TARGET_CT), strategy.targetMetamodelId());
     }
 }

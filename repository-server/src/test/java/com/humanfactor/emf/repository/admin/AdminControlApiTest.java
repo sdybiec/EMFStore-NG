@@ -423,4 +423,79 @@ class AdminControlApiTest {
         assertThrows(IllegalStateException.class,
                 () -> restoreApi.restoreStore(operator, new ByteArrayInputStream(archive), "restore"));
     }
+
+    /** A project "lib" with one book titled EMF, and the API wired for migration with one rename named "v2". */
+    private com.humanfactor.emf.repository.server.VersioningEngine migratable(
+            com.humanfactor.emf.repository.admin.health.MaintenanceMode maintenance) {
+        var engine = new com.humanfactor.emf.repository.server.VersioningEngine(new InMemoryPersistenceProvider());
+        LogMessage log = new LogMessage("op", Instant.EPOCH, "share");
+        InMemoryProject initial = new InMemoryProject();
+        ModelElementId book = ModelElementId.fromString("book");
+        initial.addElement(ModelElement.create(book, "Book"));
+        engine.share("lib", initial, log);
+        engine.commit("lib", new com.humanfactor.emf.repository.change.ChangePackage(List.of(
+                new com.humanfactor.emf.repository.operation.AttributeOperation(book, "title", null, "EMF")), log), log);
+        engine.provider().setMetamodel("lib", "http://example.org/library/1.0.0");
+        var rename = new com.humanfactor.emf.repository.migration.AttributeRenameMigration("title", "name");
+        com.humanfactor.emf.repository.migration.MigrationStrategy v2 =
+                new com.humanfactor.emf.repository.migration.MigrationStrategy() {
+                    @Override
+                    public com.humanfactor.emf.repository.model.Project migrate(
+                            com.humanfactor.emf.repository.model.Project state) {
+                        return rename.migrate(state);
+                    }
+
+                    @Override
+                    public java.util.Optional<String> targetMetamodelId() {
+                        return java.util.Optional.of("http://example.org/library/2.0.0");
+                    }
+                };
+        api.withMigrations(new com.humanfactor.emf.repository.migration.MigrationService(engine, maintenance),
+                maintenance, Map.of("v2", v2));
+        return engine;
+    }
+
+    @Test
+    void migrateRunsANamedMigrationInMaintenanceRecordsTheMetamodelAndIsAudited() {
+        var maintenance = new com.humanfactor.emf.repository.admin.health.MaintenanceMode();
+        var engine = migratable(maintenance);
+
+        assertEquals(List.of("v2"), api.migrationNames(operator));
+        var version = api.migrate(operator, "lib", "trunk", "v2");
+
+        var head = engine.resolve("lib", version.id());
+        assertEquals("EMF", head.element(ModelElementId.fromString("book")).getAttribute("name"));
+        assertEquals("http://example.org/library/2.0.0", engine.provider().metamodel("lib").orElseThrow());
+        assertTrue(!maintenance.isInMaintenance("lib"), "the project leaves the maintenance mode the call put it in");
+        assertTrue(audit.events().stream().anyMatch(e -> e.action().equals("migrate") && e.target().equals("lib")
+                && e.detail().contains("migration=v2")));
+    }
+
+    @Test
+    void migrateLeavesAProjectAlreadyInMaintenanceThere() {
+        var maintenance = new com.humanfactor.emf.repository.admin.health.MaintenanceMode();
+        migratable(maintenance);
+        maintenance.enter("lib");
+
+        api.migrate(operator, "lib", "trunk", "v2");
+
+        assertTrue(maintenance.isInMaintenance("lib"));
+    }
+
+    @Test
+    void migrateRefusesAnUnknownMigrationAndNonOperators() {
+        var maintenance = new com.humanfactor.emf.repository.admin.health.MaintenanceMode();
+        var engine = migratable(maintenance);
+
+        assertThrows(IllegalArgumentException.class, () -> api.migrate(operator, "lib", "trunk", "v3"));
+        assertThrows(AccessDeniedException.class, () -> api.migrate(regularUser, "lib", "trunk", "v2"));
+        assertThrows(AccessDeniedException.class, () -> api.migrationNames(regularUser));
+        assertEquals("http://example.org/library/1.0.0", engine.provider().metamodel("lib").orElseThrow());
+        assertTrue(!maintenance.isInMaintenance("lib"));
+    }
+
+    @Test
+    void migrateIsRefusedOnANodeWithoutMigration() {
+        assertThrows(AdminNotConfiguredException.class, () -> api.migrate(operator, "lib", "trunk", "v2"));
+    }
 }
