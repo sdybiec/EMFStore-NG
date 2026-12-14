@@ -42,6 +42,7 @@ class NotificationChangeRecorderTest {
     private EStructuralFeature name;
     private EStructuralFeature authors; // containment, many
     private EStructuralFeature editor;  // single cross-reference
+    private EStructuralFeature note;    // transient: not stored
 
     private XMIResource resource;
     private ProjectSpace ps;
@@ -85,6 +86,11 @@ class NotificationChangeRecorderTest {
         ed.setName("editor");
         ed.setEType(authorClass);
         bookClass.getEStructuralFeatures().add(ed);
+        EAttribute nt = f.createEAttribute();
+        nt.setName("note");
+        nt.setEType(EcorePackage.Literals.ESTRING);
+        nt.setTransient(true);
+        bookClass.getEStructuralFeatures().add(nt);
 
         lib.getEClassifiers().add(bookClass);
         lib.getEClassifiers().add(authorClass);
@@ -93,6 +99,7 @@ class NotificationChangeRecorderTest {
         this.name = an;
         this.authors = au;
         this.editor = ed;
+        this.note = nt;
         return lib;
     }
 
@@ -138,5 +145,40 @@ class NotificationChangeRecorderTest {
         assertEquals("v1", first.newValue());
         assertEquals("v1", second.oldValue());
         assertEquals("v2", second.newValue());
+    }
+
+    /**
+     * A transient feature is not stored, as {@link EmfModelMapper} leaves it out, so a change to it is no operation, as
+     * EMF's own change recorder ignores it. A derived value an application notifies about is one: recording it made a
+     * later merge write it back, which EMF refuses for one that can't be changed.
+     */
+    @Test
+    void aChangeToATransientFeatureIsNotRecorded() {
+        EObject book = EcoreUtil.create(bookClass);
+        resource.getContents().add(book);
+        int before = ps.pendingOperations().size();
+
+        book.eSet(note, "scratch");
+
+        assertEquals(before, ps.pendingOperations().size());
+        Project replayed = new InMemoryProject();
+        for (AbstractOperation op : ps.pendingOperations()) {
+            op.apply(replayed);
+        }
+        assertEquals(mapper.toProject(resource), replayed);
+    }
+
+    /** A live element's attributes are what is stored: a transient one is left out, and writing one does nothing. */
+    @Test
+    void aLiveElementLeavesTransientAttributesOut() {
+        EObject book = EcoreUtil.create(bookClass);
+        resource.getContents().add(book);
+        book.eSet(title, "EMF");
+        book.eSet(note, "scratch");
+        EmfModelElement live = new EmfModelElement(book, new EmfProject(resource, library));
+
+        assertEquals(java.util.Map.of("title", "EMF"), live.attributes());
+        live.setAttribute("note", null);
+        assertEquals("scratch", book.eGet(note));
     }
 }
