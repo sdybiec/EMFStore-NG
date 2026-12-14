@@ -47479,3 +47479,28 @@ Nothing was measured. Sapwood was used at one commit. And the three passes show 
 can do, not that Sapwood is the right one.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 8 ledger entries ago.
+
+## 2026-12-14 — The recorder skips transient features, and so do live elements
+
+**Found from outside.** Bindery's Vellum engine, under Vernacular, failed every Sync and every conflicting Update on a
+model with a derived value: `IllegalArgumentException: The feature 'totalAge' is not a valid changeable feature`, from
+`OverlayDiff.attributes` through `EmfModelElement.setAttribute`. Vernacular sends a SET notification for a derived
+value when what it reads changes, which is what EMF's own generated code does for a derived feature that notifies.
+
+**Two causes, checked one at a time.** With only `EmfModelElement` fixed (`attributes()` leaving transient attributes
+out, `setAttribute` ignoring transient and unchangeable ones) the error changed to *"the merged result did not land"*,
+the overlay's `want` side reading `totalAge=31` and the live side not. So the value came from the recorded operations:
+`NotificationChangeRecorder` translated the notification into an `AttributeOperation` for a feature `EmfModelMapper`
+never stores. The recorder now drops a notification whose feature is transient, as EMF's `ChangeRecorder` does. With
+both, Vernacular's nine offline tests passed against an in-process server.
+
+**Tests.** `NotificationChangeRecorderTest` gains a transient attribute and two tests: a change to it records nothing
+and the replay still equals the mapped state; a live element's `attributes()` leaves it out and `setAttribute` leaves
+it alone. Both failed with the main sources stashed and pass with them; the module's 374 tests pass.
+
+**What this cannot say.** A transient feature that an application *does* want shared is now never recorded; none is
+known, and the mapper already refused to store one. Only the Java client is changed: the transpiled engine and the web
+clients record from their own model and were not looked at. No sweep is claimed by this entry; the pull request says
+what ran.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 9 ledger entries ago.
