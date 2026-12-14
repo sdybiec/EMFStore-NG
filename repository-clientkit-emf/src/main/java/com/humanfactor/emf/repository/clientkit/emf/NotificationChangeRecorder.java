@@ -58,7 +58,9 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
             @Override
             public void notifyChanged(Notification notification) {
                 super.notifyChanged(notification); // keep the content adapter attached to new content
-                if (!notification.isTouch()) {
+                // A transient feature, such as a derived value, isn't stored, so a change to it is no operation.
+                if (!notification.isTouch() && !(notification.getFeature() instanceof org.eclipse.emf.ecore.EStructuralFeature f
+                        && f.isTransient())) {
                     translator.translate(notification, NotificationChangeRecorder.this::record);
                 }
             }

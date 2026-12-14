@@ -53,7 +53,7 @@ public final class EmfModelElement implements ModelElement {
     @Override
     public void setAttribute(String feature, Object value) {
         EStructuralFeature f = eo.eClass().getEStructuralFeature(feature);
-        if (!(f instanceof EAttribute) || f.isMany()) {
+        if (!(f instanceof EAttribute) || f.isMany() || f.isTransient() || !f.isChangeable()) {
             return;
         }
         if (value == null) {
@@ -109,6 +109,9 @@ public final class EmfModelElement implements ModelElement {
         for (EAttribute a : eo.eClass().getEAllAttributes()) {
             if (EmfFeatureMaps.isFeatureMapFeature(a) || EmfFeatureMaps.isFeatureMapMember(a)) {
                 continue; // a feature-map group is exposed through allFeatureMaps; a member is a view
+            }
+            if (a.isTransient()) {
+                continue; // not stored, as EmfModelMapper leaves it out
             }
             if (eo.eIsSet(a) && !a.isMany()) {
                 out.put(a.getName(), EmfEnums.toStorable(a, eo.eGet(a)));
