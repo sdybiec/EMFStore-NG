@@ -37,15 +37,32 @@ import org.junit.Assume;
  * <p>This was written after {@code NativeClicksInTheModelExplorerBindTheHistoryBrowserTest} failed on Windows by
  * clicking a row that had been scrolled out of view. That cause was a missing scroll, but the same failure would
  * have come from a window in front, and nothing in the test could tell the two apart. Both checks were confirmed
- * to pass under GTK and Xvfb; neither has yet run on Windows.
+ * to pass under GTK and Xvfb. On Windows the click check has since refused a gesture as designed (below).
  *
  * <p>A display that refuses to post at all still <em>skips</em>, as each test did before: that is a probe of the
  * machine, not a judgement about the code.
+ *
+ * <h2>A sleeping display</h2>
+ * The first full Windows run of these tests, left unattended, failed the first native gesture of the run and passed
+ * every later one: {@code ADraggedReorder…}, about nineteen minutes into the build, found no control of this
+ * workbench under the pointer. Nothing covered the workbench. The screen saver, or the display's power saving, had
+ * started while nobody was at the machine; while it runs, Windows reports none of this workbench's windows under
+ * the pointer. The gesture's own pointer move ended it, which is why every later gesture passed, but too late for
+ * its {@link #SETTLE_MILLIS}. So the first gesture of a run first {@link #wake wakes} the display: it moves the
+ * pointer a few pixels back and forth until this workbench is under it or has keyboard focus, for up to
+ * {@link #WAKE_MILLIS}, and only then asks its own question. A locked session cannot be woken this way, and the
+ * failure says so.
  */
 final class NativeInput {
 
     /** How long to wait for a posted pointer move to be reflected, or for focus to settle. */
     private static final long SETTLE_MILLIS = 5_000;
+
+    /** How long the first gesture of a run waits for a sleeping display to come back. */
+    private static final long WAKE_MILLIS = 15_000;
+
+    /** Whether a gesture has already woken the display in this run. Read and written on the test thread only. */
+    private static boolean woken;
 
     private NativeInput() {
     }
@@ -69,6 +86,7 @@ final class NativeInput {
      * shared first half of {@link #click} and {@link #drag}; a failure says what is in the way instead.
      */
     private static void pointAt(Control target, Point at, String what) {
+        wake(target.getDisplay(), at, () -> target.getDisplay().getCursorControl() != null);
         boolean moved = WorkbenchBotTest.onUiThread((Result<Boolean>) () ->
                 post(target.getDisplay(), SWT.MouseMove, at.x, at.y, 0));
         Assume.assumeTrue("the display refused to post a native mouse move — on X11, no XTest on this server",
@@ -82,7 +100,8 @@ final class NativeInput {
                     if (under == null) {
                         return "no control of this workbench is under the pointer at " + at + ", where " + what
                                 + " should be: another application's window, or the bare desktop, is there, and "
-                                + "a click would go to it. " + FOREGROUND_ADVICE + " Nothing was pressed.";
+                                + "a click would go to it. " + FOREGROUND_ADVICE + " " + ASLEEP_ADVICE
+                                + " Nothing was pressed.";
                     }
                     return "the pointer at " + at + " is over " + describe(under) + ", not " + what + " ("
                             + describe(target) + "), so the target is covered or out of view and a click would "
@@ -263,6 +282,9 @@ final class NativeInput {
      * @param what      names the control in a failure, as a reader would
      */
     static void key(Control focus, int keyCode, char character, String what) {
+        Display display = focus.getDisplay();
+        wake(display, WorkbenchBotTest.onUiThread((Result<Point>) display::getCursorLocation),
+                () -> display.getFocusControl() != null);
         WorkbenchBotTest.bot.waitUntil(until(
                 () -> WorkbenchBotTest.onUiThread((Result<Boolean>) () ->
                         focus.getDisplay().getFocusControl() == focus),
@@ -271,7 +293,7 @@ final class NativeInput {
                     if (focused == null) {
                         return "this workbench does not have keyboard focus, so another application's window "
                                 + "does and the key would be typed into it, not into " + what + ". "
-                                + FOREGROUND_ADVICE + " Nothing was pressed.";
+                                + FOREGROUND_ADVICE + " " + ASLEEP_ADVICE + " Nothing was pressed.";
                     }
                     return "keyboard focus is on " + describe(focused) + ", not " + what + " (" + describe(focus)
                             + "), so the key would go there. Nothing was pressed.";
@@ -321,6 +343,46 @@ final class NativeInput {
     private static final String FOREGROUND_ADVICE = "On Windows, keep the workbench in front while the UI tests "
             + "run: Windows does not let a background process take the foreground, so forceActive() cannot fix "
             + "this from inside the test.";
+
+    private static final String ASLEEP_ADVICE = "Or the screen was asleep: the first gesture of the run moved the "
+            + "pointer for " + WAKE_MILLIS / 1000 + " s to wake a screen saver or a display in power saving, and a "
+            + "locked session cannot be woken from inside the test.";
+
+    /**
+     * Once per run, before the first gesture: moves the pointer a few pixels back and forth around {@code near}
+     * until {@code awake} holds (asked on the UI thread: a control of this workbench under the pointer for a click
+     * or drag, keyboard focus in it for a key), for at most {@link #WAKE_MILLIS}, and leaves it at {@code near}.
+     * It never fails: if the display does not come back, the gesture's own check reports what is in the way.
+     * Repeated moves, not one, because a screen saver ignores a move that goes nowhere and may take more than
+     * one to notice. A display that refuses to post is left to the gesture, which
+     * skips.
+     */
+    private static void wake(Display display, Point near, BooleanSupplier awake) {
+        if (woken) {
+            return;
+        }
+        woken = true;
+        long start = System.currentTimeMillis();
+        for (int i = 0; System.currentTimeMillis() - start < WAKE_MILLIS; i++) {
+            int offset = i % 2 == 0 ? 6 : -6;
+            boolean posted = WorkbenchBotTest.onUiThread((Result<Boolean>) () ->
+                    post(display, SWT.MouseMove, near.x + offset, near.y + offset, 0)
+                            && post(display, SWT.MouseMove, near.x, near.y, 0));
+            if (!posted) {
+                return;
+            }
+            WorkbenchBotTest.bot.sleep(250);
+            if (WorkbenchBotTest.onUiThread((Result<Boolean>) awake::getAsBoolean)) {
+                if (i > 0) {
+                    // Said only when the first round did not do it: the case this method exists for.
+                    System.err.println("[vellum] native input: the display answered after " + (i + 1)
+                            + " pointer rounds, " + (System.currentTimeMillis() - start) + " ms");
+                }
+                return;
+            }
+        }
+        System.err.println("[vellum] native input: the display did not answer within " + WAKE_MILLIS + " ms");
+    }
 
     /** A control as a reader can find it: its own description, and the title of the window it is in. */
     private static String describe(Control control) {
