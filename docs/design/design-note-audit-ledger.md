@@ -47504,3 +47504,35 @@ clients record from their own model and were not looked at. No sweep is claimed 
 what ran.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 9 ledger entries ago.
+
+## 2026-12-15 — The first native gesture of a run wakes a sleeping display
+
+**Found on the owner's Windows machine.** `mvn -Ptycho -B clean verify`, left unattended, failed one workbench test of
+240: `ADraggedReorderSurvivesCommitAndCheckoutTest`, *"no control of this workbench is under the pointer"*, from
+`NativeInput.pointAt`'s check before the press. Nothing covered the workbench. The UI tests start about nineteen minutes
+into that build, this class runs first, and every later gesture through the same helper (`ANativeCancel…`,
+`ANativeEnter…`, `NativeClicks…`, `NativeGestures…`) passed. That fits a screen saver or a display in power saving: while
+it runs Windows reports none of the workbench's windows under the pointer, and the gesture's own pointer move ended it,
+too late for the 5 s wait, which never moves the pointer again. A locked session would have failed the later gestures
+too. The cause is inferred from that pattern; it was not reproduced, because no Windows display was available here.
+
+**The change.** `NativeInput.wake`, once per run before the first gesture: the pointer moves six pixels away and back,
+every 250 ms, for at most 15 s, until the gesture's own precondition can hold (a workbench control under the pointer for
+a click or drag, keyboard focus in it for a key). It never fails; the gesture's check still decides. It logs only when
+the first round was not enough, or when nothing answered. The two "another window is in the way" messages now also name
+a sleeping or locked screen. Test code only; no assertion changed.
+
+**Checked.** The whole workbench reactor under Xvfb, `clean verify`: 263 tests pass (240, 13, 6, 3, 1), the five native
+gesture classes among them, and the wake logged nothing, so on an awake display it answered on its first round and costs
+one 250 ms pause per run.
+
+**What this cannot say.** Whether it wakes a Windows screen saver or monitor: nothing here could run one, and nothing was
+injected to show the wake matters. The owner's next unattended Windows run is the test, and the log line says whether the
+wake had work to do. A locked session stays out of reach, by design.
+
+**Also corrected in passing.** Advice given in conversation to resume with `-rf :com.vellum.workbench.tests`, and then
+with `-pl com.vellum.workbench.tests -am`, was wrong both times: the first skips `com.vellum.workbench.target`, which
+`verify` never installs, and the second is the `-am` trap `rcp-resolve.yml` already documents. Rerunning the whole
+reactor is the way back.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 10 ledger entries ago.
