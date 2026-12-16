@@ -85,13 +85,14 @@ Three differences from Java EMF met on the way, each worked around here and reco
 
 Eleven scripts (attributes of every kind, a unique multi-valued string, a map, each end of the two-way pair, moves,
 a created subtree, a reference set on a new item before it is added, a deleted subtree, the feature map, a derived
-write), each run on the desktop recorder and on this one. **Ten record exactly the same operations in the same order;
-the eleventh differs at one operation, and the difference is the desktop's.**
+write), each run on the desktop recorder and on this one. **All eleven record exactly the same operations in the same
+order** — since the desktop fix below; before it, ten did and the eleventh differed at one operation, the desktop's.
 
-- **Unsetting an enum.** The desktop records the enum's default (`good`) as the new value; this recorder records
+- **Unsetting an enum.** The desktop recorded the enum's default (`good`) as the new value; this recorder recorded
   absent. The desktop's own model mapper leaves an attribute that is not set out of the element, so after that commit
-  the desktop's head holds `condition = good` and the desktop's model does not count it as set: head and the author's
-  replica disagree. Pinned in `test/parity.test.ts` as a known difference rather than matched.
+  the desktop's head held `condition = good` and the desktop's model did not count it as set: head and the author's
+  replica disagreed. **Fixed on the desktop the same day**: both recorders now record an attribute that is not set as
+  absent, old value and new, and all eleven scripts match with nothing pinned.
 - **A reference set on a new item before the item is added.** Both recorders now give the new item its ID at that
   moment and record the link before the create. This recorder used to hold the link back until the create; the
   desktop's order commits cleanly, so the recorder was changed to match it.

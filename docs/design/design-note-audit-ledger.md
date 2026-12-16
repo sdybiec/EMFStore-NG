@@ -47645,3 +47645,32 @@ metamodel and write-back's operations are not covered. Whether the desktop defec
 non-unsettable enums also report their default) was not checked separately.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 14 ledger entries ago.
+
+## 2026-12-16 — The desktop records an attribute that is not set as absent
+
+**By the owner's decision**, after the parity gate found it (previous entry). `NotificationTranslator` recorded the
+notification's values as they came: an `eUnset` of a non-unsettable enum carried the enum's first literal, a set back to
+an int's default carried `0`, and the old value of a first set off the default carried the default. `EmfModelMapper`
+writes only what `eIsSet` says is set, so after such a commit head held a value the author's own replica did not.
+Now the old value is absent unless `Notification.wasSet()`, and the new value is absent after an UNSET or, for an
+attribute that is not unsettable, after a SET that `isReset()`. An unsettable attribute set explicitly stays set
+whatever its value; `isReset()` alone said otherwise and recorded nothing for it, which the new test's fourth case
+caught on the first run of the fix.
+
+**Tests.** `AnAttributeAtItsDefaultIsRecordedAsUnsetTest`, four cases (unset enum, int back to default, enum off its
+default, unsettable set to default), each committing and requiring head to equal the author's replica; all four failed
+before the fix. `repository-clientkit-emf` 374 tests and the integration module 1734, green. The parity gate's
+fixtures were regenerated: one more operation changed (the old value of a first set, which both recorders had written
+as the default), the spike now records old values the same way, and all eleven scripts match with nothing pinned.
+
+**Falsified.** Three injections each failed at least one case: old value always recorded, new value always recorded
+(the defect itself), and `isReset()` alone. **Not a manifest row:** the row replayed green, but the manifest is at its budget
+(375 rows; `aFullReplayStaysWithinItsBudget` refused the 376th), so the injections are recorded here, as CLAUDE.md
+says for a row the budget cannot hold.
+
+**What this cannot say.** The workbench's own suite runs only in the sweep's Tycho tiers. Generated EMF code was not
+tested separately; it notifies through the same `ENotificationImpl`, whose `wasSet`/`isReset` the fix reads. A
+replica already holding a default written the old way is not repaired; the next edit of that attribute records it
+correctly.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 15 ledger entries ago.

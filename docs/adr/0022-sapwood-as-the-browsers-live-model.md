@@ -351,6 +351,13 @@ classes, a second metamodel or write-back's operations, and its fixtures are reg
 the desktop recorder is caught only when they are. Whether to fix the desktop's unset-enum recording is a separate
 decision: it changes what the desktop records.
 
+**The owner decided to fix it, the same day.** The desktop recorder now records an attribute's old and new values as
+absent whenever EMF does not count the attribute as set, which is what its mapper has always written; an unsettable
+attribute set explicitly, even to its default, stays set. Regenerating the fixtures moved one more operation into
+agreement, an old value at its default that both recorders had written as the default, and the spike now records it as
+absent too. **All eleven scripts match exactly**, with nothing pinned
+(`AnAttributeAtItsDefaultIsRecordedAsUnsetTest` holds the desktop side).
+
 ## 12. References
 
 - Sapwood: `README.md`, `docs/spec/sapwood-spec.md` (the vision, *Notifications, adapters and change recording*,
