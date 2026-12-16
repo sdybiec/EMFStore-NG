@@ -10,7 +10,7 @@ import {
   type FeatureMapEntry,
   type Notification,
 } from "@sapwood/core";
-import { idOf, isMapEntry, isMapFeature, remember, stored, subtreeOf, tryIdOf, wireCell, wireEntry, wireMapEntry, wireValue } from "./model.js";
+import { idOf, isMapEntry, isMapFeature, nameIn, remember, stored, subtreeOf, wireCell, wireEntry, wireMapEntry, wireValue } from "./model.js";
 
 /**
  * Records a Sapwood model's notifications as Vellum operations: the spike's counterpart of the desktop's
@@ -33,19 +33,12 @@ export class VellumRecorder extends EContentAdapter {
   readonly unhandled: string[] = [];
   /** Children a containment REMOVE has recorded as a reparent, so the ADD that is its second half is not recorded. */
   private readonly reparented = new Map<string, string>();
-  /**
-   * Reference changes that name an object not yet in the model, kept until it joins and then recorded right after its
-   * create. An app that builds a new item and points it at an existing one before adding it makes these: setting
-   * `item.mentor = i0` also adds the item to `i0.mentees`, which is in the model and notifies, while the item has no ID
-   * yet. Recording them early cannot work (there is no ID to name), and dropping them leaves half a pair, which the
-   * server refuses. Found by this spike, where the first version of this recorder threw out of the app's own `eSet`.
-   */
-  readonly deferred: Array<{ waitingFor: EObject[]; owner: EObject; reference: EReference; n: Notification }> = [];
 
   /** Watches `resource` and everything it contains. */
   static on(resource: Resource): VellumRecorder {
     const recorder = new VellumRecorder();
     resource.eAdapters().add(recorder);
+    nameIn(resource);
     for (const root of resource.contents) remember(root as EObject);
     return recorder;
   }
@@ -189,14 +182,6 @@ export class VellumRecorder extends EContentAdapter {
   }
 
   private reference(owner: EObject, reference: EReference, n: Notification): void {
-    if (!reference.containment) {
-      const named = [n.newValue, n.oldValue].filter((v): v is EObject => v !== null && typeof v === "object" && !Array.isArray(v));
-      const waitingFor = named.filter((object) => tryIdOf(object) === null);
-      if (waitingFor.length > 0) {
-        this.deferred.push({ waitingFor, owner, reference, n });
-        return;
-      }
-    }
     const element = idOf(owner);
     const feature = reference.name as string;
     const opposite = reference.eOpposite?.name ?? null;
@@ -225,7 +210,6 @@ export class VellumRecorder extends EContentAdapter {
           op: "multiRef", element, feature, bidirectional: opposite !== null, opposite,
           isAdd: true, index: position, values: [addedId], unique: reference.unique,
         });
-        if (reference.containment) this.releaseDeferred();
         return;
       }
       case EventType.REMOVE: {
@@ -263,14 +247,6 @@ export class VellumRecorder extends EContentAdapter {
       default:
         this.unhandled.push(`${eventTypeName(n.eventType)} on ${owner.eClass().name}.${feature}`);
     }
-  }
-
-  /** Records, in their order, the kept changes whose objects now all have IDs. */
-  private releaseDeferred(): void {
-    const ready = this.deferred.filter((d) => d.waitingFor.every((object) => tryIdOf(object) !== null));
-    if (ready.length === 0) return;
-    for (const d of ready) this.deferred.splice(this.deferred.indexOf(d), 1);
-    for (const d of ready) this.reference(d.owner, d.reference, d.n);
   }
 
   private emit(op: unknown): void {

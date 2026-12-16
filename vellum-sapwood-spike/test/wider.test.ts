@@ -199,19 +199,21 @@ describe("the control: the same create under a delete, written by hand", () => {
 });
 
 describe("an item built whole before it joins the model", () => {
-  it("cites an existing item before it is added: the change is recorded after its create, and lands as a whole pair", async () => {
+  // The first version of the recorder threw out of the app's own eSet here: i0.mentees notifies while the item has no
+  // ID. The second kept the change until the create. Phase 2's parity gate showed the desktop does neither: it gives
+  // the item an ID the moment it is first named and records the change there, and the server takes that order. So
+  // does this recorder now.
+  it("cites an existing item before it is added: the item is named at once, as on the desktop, and lands as a whole pair", async () => {
     const backend = await server(pkg);
     const a = await user(pkg, backend);
     const m = a.model;
     const item = newItem(m, "built first");
-    item.eSet(m.feature(item, "mentor"), m.items.i0!); // i0.mentees notifies now, while the item has no ID
-    expect(m.recorder.deferred).toHaveLength(1);
+    item.eSet(m.feature(item, "mentor"), m.items.i0!); // i0.mentees notifies now, while the item is in no resource
     m.list(m.lib, "items").add(item);
     const ops = await a.record();
-    expect(m.recorder.deferred).toEqual([]);
     expect(m.recorder.unhandled).toEqual([]);
-    expect(opNames(ops)).toEqual(["createDelete", "multiRef", "multiRef"]);
-    expect(ops[2]).toMatchObject({ op: "multiRef", element: "i0", feature: "mentees", isAdd: true });
+    expect(opNames(ops)).toEqual(["multiRef", "createDelete", "multiRef"]);
+    expect(ops[0]).toMatchObject({ op: "multiRef", element: "i0", feature: "mentees", isAdd: true });
     expect(await sync(a.ws)).toBe("COMMITTED");
     expect(problems(head(backend))).toEqual([]);
     expect(normal(head(backend))).toEqual(normal(projectOf(m.resource)));

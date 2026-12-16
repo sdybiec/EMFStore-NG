@@ -34,18 +34,28 @@ export interface WireElement {
  */
 const known = new WeakMap<EObject, string>();
 
-/** The element id Vellum knows `object` by: the ID its resource holds for it, or held for it last. */
-export function idOf(object: EObject): string {
-  const id = object.eResource()?.getID(object) ?? known.get(object);
-  if (!id) throw new Error(`an object of ${object.eClass().name} has no ID in its resource: Vellum names every element`);
-  known.set(object, id);
-  return id;
+/** The resource the recorder watches: where an object that has not joined it yet is given its ID. */
+let home: Resource | null = null;
+
+/** Tells {@link idOf} which resource names objects that are not in one yet. */
+export function nameIn(resource: Resource): void {
+  home = resource;
 }
 
-/** The element id of `object` if it has one yet: an object built but not yet in the model has none. */
-export function tryIdOf(object: EObject): string | null {
-  const id = object.eResource()?.getID(object) ?? known.get(object) ?? null;
-  if (id) known.set(object, id);
+/**
+ * The element id Vellum knows `object` by: the ID its resource holds for it, or held for it last. An object that is in
+ * no resource yet and has no ID is given one, in the watched resource, the first time it has to be named, which is what
+ * the desktop's `EmfElementIds.of` does: an app that points a new item at an existing one before adding it makes the
+ * existing item's opposite end name the new item first. Sapwood keeps an ID set for an object before it joins.
+ */
+export function idOf(object: EObject): string {
+  let id = object.eResource()?.getID(object) ?? home?.getID(object) ?? known.get(object);
+  if (!id && home && object.eResource() === null) {
+    id = crypto.randomUUID();
+    home.setID(object, id);
+  }
+  if (!id) throw new Error(`an object of ${object.eClass().name} has no ID in its resource: Vellum names every element`);
+  known.set(object, id);
   return id;
 }
 
