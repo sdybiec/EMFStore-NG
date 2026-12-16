@@ -43,6 +43,24 @@ export class VellumRecorder extends EContentAdapter {
     return recorder;
   }
 
+  /** While true, notifications are followed (so new children are watched) but nothing is recorded. */
+  private quiet = false;
+
+  /**
+   * Runs `write` without recording it: what ADR 0022's write-back applies is the workspace's state arriving in the
+   * model, not an edit of the user's, so recording it would send it back as one.
+   */
+  suspended<T>(write: () => T): T {
+    const was = this.quiet;
+    this.quiet = true;
+    try {
+      return write();
+    } finally {
+      this.quiet = was;
+      this.reparented.clear();
+    }
+  }
+
   /** The operations recorded since the last call, and forgets them. */
   take(): unknown[] {
     const out = this.pending;
@@ -52,6 +70,7 @@ export class VellumRecorder extends EContentAdapter {
 
   override notifyChanged(n: Notification): void {
     super.notifyChanged(n); // follow containment, so new children are watched too
+    if (this.quiet) return;
     if (n.isTouch || n.eventType === EventType.REMOVING_ADAPTER || n.eventType === EventType.RESOLVE) return;
     const { notifier, feature } = n;
     if (notifier instanceof Resource || feature === null) {
