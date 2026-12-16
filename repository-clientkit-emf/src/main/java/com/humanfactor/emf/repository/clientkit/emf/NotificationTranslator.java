@@ -249,11 +249,28 @@ final class NotificationTranslator {
             return;
         }
         switch (n.getEventType()) {
+            // An attribute that is not set, in EMF's sense, is absent from the element the mapper writes, so it is
+            // recorded as absent here too, whatever value EMF reports for it: a non-unsettable attribute at its
+            // default, or any attribute just unset. Recording the default instead left head holding a value the
+            // author's own replica does not (ADR 0022's recorder parity gate found it on an unset enum).
             case Notification.SET, Notification.UNSET -> sink.accept(new AttributeOperation(
                     ids.of(owner), attribute.getName(),
-                    EmfEnums.toStorable(attribute, n.getOldValue()), EmfEnums.toStorable(attribute, n.getNewValue())));
+                    n.wasSet() ? EmfEnums.toStorable(attribute, n.getOldValue()) : null,
+                    isSetAfter(attribute, n) ? EmfEnums.toStorable(attribute, n.getNewValue()) : null));
             default -> { /* ignore */ }
         }
+    }
+
+    /**
+     * Whether {@code attribute} is set once {@code n} has happened. An unsettable attribute is set by any SET, even to
+     * its default, and unset only by an UNSET; {@link Notification#isReset()} answers true for a SET to the default
+     * whatever the feature, so it is consulted only for an attribute that is not unsettable.
+     */
+    private static boolean isSetAfter(EAttribute attribute, Notification n) {
+        if (n.getEventType() == Notification.UNSET) {
+            return false;
+        }
+        return attribute.isUnsettable() || !n.isReset();
     }
 
     /** An add/remove/move on a many-valued attribute — the datatype analogue of a multi-reference edit. */

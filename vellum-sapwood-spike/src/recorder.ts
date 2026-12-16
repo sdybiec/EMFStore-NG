@@ -89,7 +89,10 @@ export class VellumRecorder extends EContentAdapter {
         // (eIsSet), so writing the default would leave head holding a value the model does not. Found by this spike's
         // eUnset of an enum, which Sapwood reports as a SET to the first literal.
         const newValue = n.eventType === EventType.UNSET || !owner.eIsSet(attribute) ? null : wireValue(attribute, n.newValue);
-        this.emit({ op: "attribute", element, feature, oldValue: wireValue(attribute, n.oldValue), newValue });
+        // The old value likewise: absent when the model did not count it as set (Sapwood's wasSet follows eIsSet),
+        // as the base element the mapper wrote holds nothing for it.
+        const oldValue = n.wasSet ? wireValue(attribute, n.oldValue) : null;
+        this.emit({ op: "attribute", element, feature, oldValue, newValue });
       } else this.unhandled.push(`${eventTypeName(n.eventType)} on the attribute ${owner.eClass().name}.${feature}`);
       return;
     }

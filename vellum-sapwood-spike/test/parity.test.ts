@@ -131,26 +131,12 @@ function record(steps: Step[]): { ops: unknown[]; model: Model } {
  * no longer have the same digest. The spike records the attribute as absent, the mapper's rule, which keeps them
  * equal. This is a desktop defect, not a reason to copy it.
  */
-const KNOWN: Record<string, { index: number; desktop: unknown; spike: unknown }> = {
-  attributes: { index: 5, desktop: { k: "s", v: "good" }, spike: null },
-};
-
 describe("ADR 0022 phase 2: the spike's recorder records what the desktop's does", () => {
   for (const script of SCRIPTS) {
     it(script.name, () => {
       const { ops, model } = record(script.steps);
       expect(model.recorder.unhandled).toEqual([]);
-      const expected = desktop(script.name);
-      const known = KNOWN[script.name];
-      if (!known) {
-        expect(ops).toEqual(expected);
-        return;
-      }
-      // Everything but the one listed newValue agrees; that one differs exactly as recorded above.
-      const strip = (list: unknown[]) => list.map((op, i) => (i === known.index ? { ...(op as object), newValue: "<known>" } : op));
-      expect(strip(ops)).toEqual(strip(expected));
-      expect((expected[known.index] as { newValue: unknown }).newValue).toEqual(known.desktop);
-      expect((ops[known.index] as { newValue: unknown }).newValue).toEqual(known.spike);
+      expect(ops).toEqual(desktop(script.name));
     });
   }
 });
