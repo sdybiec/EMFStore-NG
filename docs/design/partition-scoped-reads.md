@@ -1,9 +1,14 @@
 # Partition-scoped reads
 
-**Status:** the ask, written down, plus the one step taken, the two measurements this note said step 1
+**Status:** partly built — all four steps are built: addressable membership
+([addressable-partition-membership.md](addressable-partition-membership.md), FORMAT_5), a server read that answers
+one partition (`PartitionScopedReads`), a transport verb and client API (`RepositoryHttpClient.checkoutPartition`),
+and proxies in the EMF mapper (`PartitionProxyResolver`, `PartitionedCheckout`), with the publish path besides. What
+keeps it short of built is the consumer's decision, below, about the root partition's fragmenting lists. Checked
+against the tree on 2026-12-16. It began as the ask, written down, plus the one step taken on 2026-10-25
+(`ContainmentFragmentingStrategy` reading through `elementForReading`), the two measurements this note said step 1
 needed, and the consumer's answers to the two numbers those measurements could not supply — their partition
-skew, and their inter-partition fan-out. Audited against the
-tree on 2026-10-25; the step is `ContainmentFragmentingStrategy` reading through `elementForReading`.
+skew, and their inter-partition fan-out.
 
 Spec [§14.4](../EMFStore-NG-Specification.md#144-large-model-handling-via-partitioning-tessera) says a
 project is split into disjoint, containment-based partitions, that snapshots are stored
@@ -30,7 +35,10 @@ and tests for all of them — and none of it is reached by a read.
   — `WhoLeavesALazyProjectLazyTest` had pinned that as a loaded gun with no proven caller, and
   partition-scoped reading is the caller it was waiting for.
 
-## What is not
+## What was not, on 2026-10-25
+
+Every item below has since been built — membership by step 1, the read by step 2, the verb by step 3 and the
+proxies by step 4 — and is kept as the state this note was written against.
 
 - **Nothing calls `partition(..)` in production.** Its only callers are tests. The strategy is
   configured, correct and inert.
@@ -56,7 +64,8 @@ question by writing client code.
 1. **Addressable membership.** The partition an element belongs to has to be known without decoding
    the element — the snapshot index carrying it, or a catalog stored beside the snapshot. This is the
    step that turns "compute by walking" into "look up", and it is a persistence change, so it needs a
-   migration story for snapshots already stored.
+   migration story for snapshots already stored. *(Built — see
+   [addressable-partition-membership.md](addressable-partition-membership.md).)*
 2. **A server read that answers one partition.** *(Built — see §"Step 2, as built".)*
    `PersistenceProvider` and `VersioningEngine` gain a
    read that returns a project holding one partition's members, built from (1) without the walk.
@@ -539,6 +548,10 @@ What it now waits on is a decision about step 1's two designs (migration and rea
 not size) and about step 4 — where the consumer's second measurement narrows the question to one thing: the
 root partition's fragmenting lists, which hold a proxy per partition in the project and must resolve one
 member without resolving the list. Everything else fans out to a median of 3. Nothing above is built.
+
+*(2026-12-16: both "Step 1 is still not designed" and "Nothing above is built" are stale. Step 1 was designed and
+built in [addressable-partition-membership.md](addressable-partition-membership.md), and steps 2 to 4 are built, as
+their sections say. They stay as written, as the paragraph two sections up did.)*
 
 ## Which stores can serve one, and the encryption posture that could not
 

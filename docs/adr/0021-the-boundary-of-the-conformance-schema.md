@@ -1,6 +1,7 @@
 # ADR 0021 — The boundary of the conformance schema: Ecore's structure as data, never EMF's runtime
 
-- **Status:** Proposed — nothing built. It states a rule for what `ConformanceSchema` may grow to carry, before the
+- **Status:** Proposed — no code built: `ConformanceSchema`'s javadoc carries no rule table yet and no guard reads
+  every field. Phase 3's judgment was made on 2026-12-10 (§3: none admitted), and the merging note points here. It states a rule for what `ConformanceSchema` may grow to carry, before the
   growth that [metamodel-aware-merging.md](../design/metamodel-aware-merging.md) and
   [server-metamodel-understanding.md](../design/server-metamodel-understanding.md) recommend turns it, one field at a
   time, into an incomplete second Ecore.

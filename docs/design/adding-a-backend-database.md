@@ -57,7 +57,7 @@ That is still the situation, one layer along. The numbers:
 |---|---|
 | Test files hard-coding `jdbc:h2:` | 70 |
 | Files importing `org.h2` | 67 |
-| Test classes that run against PostgreSQL | **1** — a latency benchmark |
+| Test classes that run against PostgreSQL | **1** — a latency benchmark (four more since, run by the `postgres-dialect` job in `supply-chain.yml`: `PostgresStoreIntegrationTest`, `PostgresPartitionedReadIntegrationTest`, `PostgresCachedPartitionedReadIntegrationTest`, `PostgresVersionsStoreTest`) |
 
 So "Vellum supports two engines" is, in standing-verification terms, one engine plus a text denylist. The
 29-table create-against-Postgres exercise was a one-off; what runs on every build is a scan for known-bad *type
@@ -162,7 +162,7 @@ failure `WRITE_DELAY=0` exists to prevent, wearing a different name.
 **A — A real dialect seam.** A small `SqlDialect` (upsert, identity column, row-lock idiom) with per-engine
 bindings, plus a shared JDBC conformance suite parameterised over whichever engines are available, skipping
 absent ones but asserting at least one ran. Expensive. The dividend is that "supported" stops being a claim and
-becomes a run — and the same suite retroactively covers PostgreSQL, which today has one benchmark.
+becomes a run — and the same suite retroactively covers PostgreSQL, which then had one benchmark and now has four classes in CI besides.
 
 **B — SQLite as a declared embedded-only profile.** Bind the coordinator to a `BEGIN IMMEDIATE` implementation,
 translate the three identity columns, and **refuse to assemble a fleet configuration on a SQLite URL**.
