@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.validate;
 
+import com.humanfactor.emf.repository.model.ContainmentFacts;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -44,7 +45,7 @@ import java.util.Set;
  * by one validator. {@link ConformanceSchemaCodec} moves it over the wire, and the fields are what the rules
  * consult — no more, so that a rule and its input cannot drift apart.
  */
-public final class ConformanceSchema {
+public final class ConformanceSchema implements ContainmentFacts {
 
     /** What kind of thing a feature holds, which decides which of a {@code ModelElement}'s four stores it is in. */
     public enum FeatureKind {
@@ -188,6 +189,26 @@ public final class ConformanceSchema {
     /** The class of this simple name, or null when the metamodel declares none. */
     public SchemaClass classNamed(String simpleName) {
         return classes.get(simpleName);
+    }
+
+    /**
+     * Whether {@code feature} of class {@code type} contains its targets, inherited features included: the fact a
+     * merge on a plain project reads to refuse a move that would close a containment loop
+     * ({@code Merger#withContainment}), and the server to refuse a commit that would. False for a class or feature
+     * the schema does not declare, and for a map-valued feature, whose entries are cells on their owner, not elements.
+     */
+    @Override
+    public boolean containsThrough(String type, String feature) {
+        SchemaClass declared = classes.get(type);
+        if (declared == null) {
+            return false;
+        }
+        for (Feature f : declared.checkedFeatures()) {
+            if (f.name().equals(feature)) {
+                return f.containment() && f.kind() == FeatureKind.REFERENCE;
+            }
+        }
+        return false;
     }
 
     /** Whether more than one package declares this simple name. */

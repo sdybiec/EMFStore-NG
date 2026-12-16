@@ -47536,3 +47536,176 @@ with `-pl com.vellum.workbench.tests -am`, was wrong both times: the first skips
 reactor is the way back.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 10 ledger entries ago.
+
+## 2026-12-16 — The Sapwood spike, widened past ADR 0022's gate
+
+**Asked for with the record still rejected**: creates, deletes, attributes of every kind and maps. The metamodel gained
+an integer, a boolean, an enum, a multi-valued string and a string-to-string map on items, and its schema was projected
+again with `EcoreSchemas`, so the in-memory server still judges by the real rules. Sapwood moved to `ec48ea2`, with its
+fixes for the two differences the first run reported (issues #40 and #41); the proxy workaround and the held REMOVE are
+both gone, and the gate's results did not change.
+
+**The new check.** For one user, the author's Sapwood model, mapped as the desktop maps an EMF model, must equal head
+after the commit. Ten new cases, none writing an operation by hand, and one control that does. All nineteen pass, the
+gate's loop case still failing as recorded.
+
+**Two recorder defects, found by that check and fixed.** An unset enum is reported by Sapwood as a SET to its first
+literal; the recorder sent the literal, and head held a value the mapper leaves out because `eIsSet` is false. It now
+records an attribute as absent whenever `eIsSet` says so. The desktop's `NotificationTranslator` and `EmfModelMapper`
+read as though they disagree the same way on a value set to its default; that was not checked. And a new item pointed
+at an existing one before being added made the existing item's opposite end notify while the new item had no ID: the
+recorder threw out of the app's own `eSet`. Such a change is now kept until the item's create and recorded after it.
+
+**Two outcomes that are not the recorder's.** After a delete the author's model still cites the deleted item: head is
+right, because the workspace scrubs at commit, but Sapwood has no `EcoreUtil.delete` and a plain remove leaves
+references, as in EMF. And a child created under an item another user deletes lands at head with **no container**, a
+second root nobody made; the hand-written control gets the same head, so it is the plain-model merge's outcome for every
+client, and no structural check flags it because an uncontained element is a root.
+
+**Falsified.** Five faults in the recorder (a default recorded as a value; attribute moves, map value changes and the
+kept changes each dropped; deletes recorded as unlinks only), each failing at least one case; reverted from `HEAD`.
+
+**What this cannot say.** One metamodel, no generated classes, no write-back, nothing measured. The spike is still in no
+workflow, so none of this is held by a sweep.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 11 ledger entries ago.
+
+## 2026-12-16 — Containment loops: the plain merge drops the move, the server refuses the rest
+
+**Decided by the owner**, in the order recommended: give the merge the schema's containment facts, then have the server
+refuse a loop. This overturns the decision of 2026-09-17 that a merged head may hold a containment cycle and the server
+only reports it, and answers decision 2 of `metamodel-aware-merging.md`.
+
+**The merge.** `ConformanceSchema` answers which features contain (`ContainmentFacts`); `Merger.withContainment` gives
+them to the overlay, which combines them with its base's answer, so the rule the desktop's live merges already had
+applies to a plain project: a kept local move that would close a loop is dropped and head's stands. The browser engine
+takes the schema (`WorkspaceSession.useSchema`); the host fetches it once per session before the first merge through an
+optional `SyncEndpoint.conformanceSchema`, implemented by the client endpoint and the testkit's server. Not stored for
+offline use: a merge only happens in an update, which is online.
+
+**The server.** `ContainmentLoops` refuses a commit whose moves leave an element inside itself, on every governed
+project whatever its policy, under `containment-cycle`, and the dry run reports it. Only a commit with a move is judged:
+one pass over the state it produces builds each element's container from the schema, and each move walks up from its
+new parent. The engine's commit judge reports loops too, so the testkit's in-memory server refuses them as the real one
+does.
+
+**Found on the way.** The testkit's server did not mirror the new refusal: under the injected fault "the host never
+fetches the schema" the second user's loop *landed* there, which the real server would refuse. Its commit judge now
+reports loops. And a test expectation of mine was wrong: a loop through three items reports each of the three moves, not
+one, because after the commit all three sit inside it.
+
+**Evidence.** Core: the merge with and without the facts, and the check itself, including a cycle of citations (no
+loop). Server: refused under the default and the refusing policy with head unchanged, a legal move and an ungoverned
+project as controls. Testkit real engine: the dropped move, the hand-written loop refused in both conformance modes, and
+the old behaviour without a schema. The Sapwood spike's loop case passes and is an ordinary test. Five faults injected
+(overlay ignoring the facts, every reference counted as containment, server never refusing, host never fetching, engine
+ignoring the schema), each failing a test, each reverted from `HEAD`. Core, client, server, EMF kit and the integration
+module ran green before the bookkeeping (1,730 tests; the API record and the browser total moved, additions only).
+
+**What this cannot say.** The Java plain-model clients, the command line and the JSON-LD client, still merge without
+the schema; on a governed project their loop is now refused, and that sync cannot land until the move is undone
+(`PlainModelClientsNeedTheSchemaTest`'s first case, gated, says so). The server pass was not measured on a large
+project. The user whose move is dropped is not told. ADR 0022's status is left for the owner.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 12 ledger entries ago.
+
+## 2026-12-16 — ADR 0022 reopened
+
+**By the owner**, once all four of its phase-1 gate cases passed. Status is *Proposed* again, in the record and in the
+index. The record's new §11c says what the reopening claims and what it does not: the containment loop was closed by a
+decision about the merge and the server, which serves every browser app, so §3.5's "containment is Sapwood's to keep"
+no longer holds and only opposites and uniqueness are the live model's; §6, the sync question with Sapwood (their issue
+#42), is undecided; phase 2 is not started. ADR 0021's pointer and the merging note were brought up to date.
+
+**What this cannot say.** Nothing new ran: the four gate cases were last run in the sweep on `7842693e`. Reopening is a
+decision, not a result.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 13 ledger entries ago.
+
+## 2026-12-16 — ADR 0022 phase 2: the recorder parity gate
+
+**Built and run in the spike.** Eleven scripts, each run on the desktop's `NotificationChangeRecorder` over a dynamic
+EMF model (`parity/RecordDesktop.java`, its output kept as fixtures) and on the spike's recorder over a Sapwood model
+of the same `.ecore`. Ten record the same operations in the same order. The eleventh, *attributes*, differs at one
+operation: unsetting the non-unsettable enum `condition`, the desktop records `good`, its default, as the new value;
+the spike records absent. A probe on the desktop showed the commit is accepted and head then holds `condition = good`
+while the desktop's `EmfModelMapper` omits the unset attribute: **head and the author's own replica disagree**, a
+desktop defect, not fixed here because it changes what the desktop records. A second difference was the spike's: a
+link set on a new item before the item is added was held back until the create, where the desktop gives the item its
+ID at once and records the link first. The desktop's order commits cleanly, so the spike now does the same, and the
+deferral code is gone.
+
+**Falsified.** Five faults in the spike's recorder (the unique mark dropped from adds; attribute moves and reference
+moves dropped; the desktop's enum default; the feature map's unique mark dropped) each failed at least one script; each
+was reverted from the commit.
+
+**What this cannot say.** The spike is in no workflow and no sweep, so nothing guards these fixtures but a hand run;
+they are regenerated by hand, so a desktop recorder change goes unnoticed until then. Generated classes, a second
+metamodel and write-back's operations are not covered. Whether the desktop defect occurs with generated code (whose
+non-unsettable enums also report their default) was not checked separately.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 14 ledger entries ago.
+
+## 2026-12-16 — The desktop records an attribute that is not set as absent
+
+**By the owner's decision**, after the parity gate found it (previous entry). `NotificationTranslator` recorded the
+notification's values as they came: an `eUnset` of a non-unsettable enum carried the enum's first literal, a set back to
+an int's default carried `0`, and the old value of a first set off the default carried the default. `EmfModelMapper`
+writes only what `eIsSet` says is set, so after such a commit head held a value the author's own replica did not.
+Now the old value is absent unless `Notification.wasSet()`, and the new value is absent after an UNSET or, for an
+attribute that is not unsettable, after a SET that `isReset()`. An unsettable attribute set explicitly stays set
+whatever its value; `isReset()` alone said otherwise and recorded nothing for it, which the new test's fourth case
+caught on the first run of the fix.
+
+**Tests.** `AnAttributeAtItsDefaultIsRecordedAsUnsetTest`, four cases (unset enum, int back to default, enum off its
+default, unsettable set to default), each committing and requiring head to equal the author's replica; all four failed
+before the fix. `repository-clientkit-emf` 374 tests and the integration module 1734, green. The parity gate's
+fixtures were regenerated: one more operation changed (the old value of a first set, which both recorders had written
+as the default), the spike now records old values the same way, and all eleven scripts match with nothing pinned.
+
+**Falsified.** Three injections each failed at least one case: old value always recorded, new value always recorded
+(the defect itself), and `isReset()` alone. **Not a manifest row:** the row replayed green, but the manifest is at its budget
+(375 rows; `aFullReplayStaysWithinItsBudget` refused the 376th), so the injections are recorded here, as CLAUDE.md
+says for a row the budget cannot hold.
+
+**What this cannot say.** The workbench's own suite runs only in the sweep's Tycho tiers. Generated EMF code was not
+tested separately; it notifies through the same `ENotificationImpl`, whose `wasSet`/`isReset` the fix reads. A
+replica already holding a default written the old way is not repaired; the next edit of that attribute records it
+correctly.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 15 ledger entries ago.
+
+## 2026-12-16 — ADR 0022 phase 3: write-back, and the testkit's reload check
+
+**Built in the spike.** `writeBack` makes a Sapwood model hold exactly the workspace's `project()`: create, place every
+containment list, set values, maps and the feature map, set reference membership, then order every many-valued
+reference by moves alone so no opposite end is disturbed. References a pending delete left behind point at a detached
+stand-in. The recorder gained `suspended()`. Working from the state rather than from "what an update applied" departs
+from ADR 0022 §8's wording; the ADR's new §11e says why and what it costs.
+
+**The gate:** the testkit's `expectConvergence` over seeds 1–8, three users, real engine, schema, server refusing,
+each user a Sapwood model written back before every edit and rebuilt from nothing about one edit in seven, every edit
+through Sapwood's API. All eight converge.
+
+**Wrong turns, recorded.** The first edit function drew its rebuild decision only when a user already had a model,
+so a failing plan did not replay: the same five steps passed when rerun. And its create case drew parent and feature
+name from two numbers, so it once asked the library for `children`. Both were the test's. A reference to an element
+the project did not hold stopped write-back until stray references got stand-ins: legal pending state, since a plain
+delete's references are removed only at commit. An injection that disabled the explicit detach step changed no
+result: placing every containment list already drops what is gone, so the step became a check. An injection that
+skipped the order pass changed no result either, because no test needed it; the cross-user test now sets a pair from
+the mentee's end with the mentor last in the project, which only the order pass puts right.
+
+**The testkit defect** (owner's decision to fix). `runConvergence` compared a reload's project as a whole, element list
+in order, so two users creating an item at one position made a correct reload read as a changed workspace. Element
+order is not semantic (`ProjectDigest`). The check now compares elements by id, as the run's final comparison did; a
+new engine test reproduces it without Sapwood and failed before the fix. `run-testkit-engine.mjs` 34 → 35 checks,
+browser total 415 → 416, manifest row `browser-total-is-what-ci-runs` re-anchored and replayed.
+
+**Falsified.** Five faults in write-back and the pause each fail at least one test: the order pass skipped, roots
+never removed, an absent attribute never unset, stray references forgotten, the recorder not paused.
+
+**What this cannot say.** No separate live-against-plain property test; generated classes, a second metamodel and
+cost are untested. The spike is in no workflow.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 16 ledger entries ago.

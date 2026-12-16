@@ -346,6 +346,18 @@ export class RepositoryEndpoint {
   }
 
   /**
+   * The project's conformance schema (`GET /projects/{id}/conformanceSchema`), or `null` when it is shared without a
+   * metamodel. The workspace hands it to its merges, which then know which features contain.
+   */
+  async conformanceSchema(projectId: string): Promise<unknown | null> {
+    const resp = await this.transport.request<{ schema: unknown | null }>(
+      "GET",
+      `/projects/${seg(projectId)}/conformanceSchema`,
+    );
+    return resp.schema ?? null;
+  }
+
+  /**
    * Materializes **one partition** of the project (`GET /projects/{id}/checkout-partition`) — step 3 of
    * `docs/design/partition-scoped-reads.md`, from this client.
    *

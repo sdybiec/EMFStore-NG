@@ -101,9 +101,11 @@ class PlainModelClientsNeedTheSchemaTest {
     }
 
     /**
-     * Item 1: two users each move one item under the other. The merge on the plain model cannot tell which features
-     * contain, so it keeps both moves and commits a containment loop — two items that contain each other and hang from
-     * nothing. The server only reports a loop. The workbench refuses the move, because its live model knows.
+     * Item 1: two users each move one item under the other. This client's merge is not given the schema, so it cannot
+     * tell which features contain and keeps both moves. Until 2026-12-16 the server accepted the loop and only reported
+     * it; it now refuses the commit, so this client's sync cannot land, which this case still reports as a failure. The
+     * browser's merge is given the schema and drops the move ({@code Merger#withContainment}); the workbench's live
+     * model refuses it too. What is left is this Java plain-model client fetching the schema as the browser does.
      */
     @Test
     void aMergeOnThePlainModelNeverCommitsAContainmentLoop() {

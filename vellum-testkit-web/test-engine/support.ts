@@ -36,9 +36,10 @@ export const LIBRARY_SCHEMA = {
     },
     {
       n: "Item", ab: false, ct: ["Item"],
-      df: ["title", "mentor", "mentees", "tags"],
+      df: ["title", "mentor", "mentees", "tags", "children"],
       f: [
         feature("title", "ATTRIBUTE", 1),
+        feature("children", "REFERENCE", -1, { cn: true, uq: true }),
         feature("mentor", "REFERENCE", 1, { op: "mentees" }),
         feature("mentees", "REFERENCE", -1, { op: "mentor", uq: true }),
         feature("tags", "REFERENCE", -1, { uq: true }),
@@ -75,5 +76,7 @@ export const removeRef = (el: string, f: string, target: string, index = 0) =>
   ({ op: "multiRef", element: el, feature: f, bidirectional: false, opposite: null, isAdd: false, index, values: [target], unique: true });
 export const setAttr = (el: string, f: string, to: string, from: string | null = null) =>
   ({ op: "attribute", element: el, feature: f, oldValue: from === null ? null : { k: "s", v: from }, newValue: { k: "s", v: to } });
+export const reparent = (child: string, oldParent: string, oldFeature: string, oldIndex: number, newParent: string, newFeature: string, newIndex = 0) =>
+  ({ op: "reparent", child, oldParent, oldFeature, oldIndex, newParent, newFeature, newIndex });
 export const deleteItem = (id: string, title: string) =>
   ({ op: "createDelete", isDelete: true, elements: [{ ...element(id, "Item", { title }), maps: {}, featureMaps: {}, multiAttributes: {} }] });

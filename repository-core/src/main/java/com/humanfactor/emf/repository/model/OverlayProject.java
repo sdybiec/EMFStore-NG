@@ -21,11 +21,14 @@ import java.util.Set;
  * <p>Two questions a live base answers differently from a neutral one are carried across rather than dropped. Which
  * elements reference a set of targets is the base's answer corrected for what the overlay changed. Whether a move
  * closes a containment cycle is answered on the overlay's own state, using the base's knowledge of which features
- * are containment ({@link Project#containsThrough}); a neutral base knows none and so answers no, as it does today.
+ * are containment ({@link Project#containsThrough}) together with any {@link ContainmentFacts} it was given. A neutral
+ * base knows none of its own; given the project's schema, the overlay knows what a live model would.
  */
 public final class OverlayProject implements Project {
 
     private final Project base;
+    /** Containment the base cannot state itself: the schema's, for a plain base; none otherwise. */
+    private final ContainmentFacts containment;
     /** Elements written or created here, in first-touch order: the diff's subjects. */
     private final Map<ModelElementId, ModelElement> written = new LinkedHashMap<>();
     /** Base elements removed here. */
@@ -35,7 +38,13 @@ public final class OverlayProject implements Project {
     private long structuralVersion;
 
     public OverlayProject(Project base) {
+        this(base, ContainmentFacts.NONE);
+    }
+
+    /** An overlay that also knows {@code containment}: which features contain, for a base that cannot say. */
+    public OverlayProject(Project base, ContainmentFacts containment) {
         this.base = base;
+        this.containment = containment == null ? ContainmentFacts.NONE : containment;
     }
 
     /** The project this overlays, which it has not written. */
@@ -224,7 +233,7 @@ public final class OverlayProject implements Project {
 
     @Override
     public boolean containsThrough(String type, String feature) {
-        return base.containsThrough(type, feature);
+        return base.containsThrough(type, feature) || containment.containsThrough(type, feature);
     }
 
     /**

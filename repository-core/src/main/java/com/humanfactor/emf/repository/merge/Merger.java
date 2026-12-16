@@ -5,6 +5,7 @@ import com.humanfactor.emf.repository.conflict.ConflictDetector;
 import com.humanfactor.emf.repository.conflict.ConflictResult;
 import com.humanfactor.emf.repository.conflict.FineGrainedConflictStrategy;
 import com.humanfactor.emf.repository.conflict.Severity;
+import com.humanfactor.emf.repository.model.ContainmentFacts;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.FeatureMapEntry;
@@ -79,13 +80,30 @@ import java.util.Set;
 public final class Merger {
 
     private final ConflictDetector detector;
+    /** Which features contain, for a workspace that cannot say itself; see {@link #withContainment}. */
+    private final ContainmentFacts containment;
 
     public Merger() {
         this(new ConflictDetector(new FineGrainedConflictStrategy()));
     }
 
     public Merger(ConflictDetector detector) {
+        this(detector, ContainmentFacts.NONE);
+    }
+
+    private Merger(ConflictDetector detector, ContainmentFacts containment) {
         this.detector = detector;
+        this.containment = containment;
+    }
+
+    /**
+     * This merger, told which features contain. A merge on a plain project then drops a kept local move that would
+     * close a containment loop, as it already did on a live EMF model, which knows its own containment: two users'
+     * moves, X under Y and Y under X, are each legal, and composing them is what makes the loop. The incoming move
+     * is already head, so the local one gives way. Pass the project's conformance schema.
+     */
+    public Merger withContainment(ContainmentFacts facts) {
+        return new Merger(detector, facts == null ? ContainmentFacts.NONE : facts);
     }
 
     public MergeResult merge(Project workspace, List<AbstractOperation> local,
@@ -123,7 +141,7 @@ public final class Merger {
         // (design note metamodel-aware-merging.md, step 2). So an abort or a failure leaves the workspace exactly as
         // it was, and a live EMF model never sees the merge's intermediate states — which is what let the merge drop
         // its live-model compensations.
-        OverlayProject overlay = new OverlayProject(workspace);
+        OverlayProject overlay = new OverlayProject(workspace, containment);
         MergeResult result = mergeOn(overlay, local, incoming, incomingApply, policy, localCommitTime,
                 incomingCommitTime);
         if (!result.isAborted()) {

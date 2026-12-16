@@ -21,8 +21,11 @@
 # Guarded by ContainerBuildTest, and built + smoke-tested on every CI run (not only on a release tag — that
 # gate is why this file could rot through the reactor split unnoticed).
 
+# Both base images are Docker Hub's official images through the public.ecr.aws mirror, which serves the same
+# images without Docker Hub's anonymous-pull limits: on 2026-12-16 Docker Hub refused CI's pulls for over an hour.
+
 # ---- build stage ----
-FROM maven:3.9-eclipse-temurin-17 AS build
+FROM public.ecr.aws/docker/library/maven:3.9-eclipse-temurin-17 AS build
 WORKDIR /src
 
 # The whole context is copied in one layer rather than staging poms for a dependency-cache layer: `-am` still
@@ -38,7 +41,7 @@ RUN mvn -B -e -DskipTests \
         -pl repository-dist -am package
 
 # ---- runtime stage ----
-FROM eclipse-temurin:17-jre AS runtime
+FROM public.ecr.aws/docker/library/eclipse-temurin:17-jre AS runtime
 
 # The assembled distribution: bin/vellum-server, lib/*.jar, README.md — the same tree the release tarball
 # unpacks to, so the entrypoint below is the same launcher a tarball deployer runs.

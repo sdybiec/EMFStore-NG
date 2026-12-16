@@ -1,0 +1,67 @@
+{
+  "about": "ADR 0022 phase 2: scripted edits run on the desktop recorder (EMF, NotificationChangeRecorder) and on the spike's recorder over Sapwood, against model/plain.ecore and the seed a library holding i0, i1, i2. Each script starts from the seed. Values: a string, number or boolean is the attribute value; {\"enum\": literal}; {\"ref\": name} names a seed item or an object a create step named; null clears. Objects a script creates get their name as their ID before they join the model, on both sides.",
+  "scripts": [
+    { "name": "attributes", "steps": [
+      { "op": "set", "target": "i0", "feature": "title", "value": "first" },
+      { "op": "set", "target": "i0", "feature": "copies", "value": 3 },
+      { "op": "set", "target": "i0", "feature": "available", "value": true },
+      { "op": "set", "target": "i0", "feature": "condition", "value": { "enum": "worn" } },
+      { "op": "set", "target": "i0", "feature": "title", "value": "second" },
+      { "op": "unset", "target": "i0", "feature": "condition" }
+    ] },
+    { "name": "tags", "steps": [
+      { "op": "add", "target": "i0", "feature": "tags", "value": "a" },
+      { "op": "add", "target": "i0", "feature": "tags", "value": "b" },
+      { "op": "add", "target": "i0", "feature": "tags", "value": "c", "index": 0 },
+      { "op": "move", "target": "i0", "feature": "tags", "from": 0, "to": 2 },
+      { "op": "remove", "target": "i0", "feature": "tags", "value": "a" }
+    ] },
+    { "name": "map", "steps": [
+      { "op": "putEntry", "target": "i1", "feature": "notes", "key": "x", "value": "1" },
+      { "op": "putEntry", "target": "i1", "feature": "notes", "key": "y", "value": "2" },
+      { "op": "putEntry", "target": "i1", "feature": "notes", "key": "y", "value": "22" },
+      { "op": "removeEntry", "target": "i1", "feature": "notes", "key": "x" }
+    ] },
+    { "name": "two-way-single-end", "steps": [
+      { "op": "set", "target": "i0", "feature": "mentor", "value": { "ref": "i1" } },
+      { "op": "set", "target": "i0", "feature": "mentor", "value": { "ref": "i2" } },
+      { "op": "set", "target": "i0", "feature": "mentor", "value": null }
+    ] },
+    { "name": "two-way-many-end", "steps": [
+      { "op": "add", "target": "i1", "feature": "mentees", "value": { "ref": "i0" } },
+      { "op": "add", "target": "i2", "feature": "mentees", "value": { "ref": "i0" } },
+      { "op": "remove", "target": "i2", "feature": "mentees", "value": { "ref": "i0" } }
+    ] },
+    { "name": "moves", "steps": [
+      { "op": "add", "target": "i2", "feature": "children", "value": { "ref": "i1" } },
+      { "op": "add", "target": "lib", "feature": "items", "value": { "ref": "i1" }, "index": 0 },
+      { "op": "move", "target": "lib", "feature": "items", "from": 0, "to": 2 }
+    ] },
+    { "name": "create-subtree", "steps": [
+      { "op": "create", "class": "Item", "as": "n0", "attributes": { "title": "new", "copies": 2 } },
+      { "op": "create", "class": "Item", "as": "n1", "attributes": { "title": "inner" } },
+      { "op": "add", "target": "n0", "feature": "tags", "value": "fresh" },
+      { "op": "add", "target": "n0", "feature": "children", "value": { "ref": "n1" } },
+      { "op": "add", "target": "lib", "feature": "items", "value": { "ref": "n0" } },
+      { "op": "set", "target": "n0", "feature": "mentor", "value": { "ref": "i0" } }
+    ] },
+    { "name": "cite-before-adding", "steps": [
+      { "op": "create", "class": "Item", "as": "n0", "attributes": { "title": "built first" } },
+      { "op": "set", "target": "n0", "feature": "mentor", "value": { "ref": "i0" } },
+      { "op": "add", "target": "lib", "feature": "items", "value": { "ref": "n0" } }
+    ] },
+    { "name": "delete-subtree", "steps": [
+      { "op": "create", "class": "Item", "as": "n0", "attributes": { "title": "inside i2" } },
+      { "op": "add", "target": "i2", "feature": "children", "value": { "ref": "n0" } },
+      { "op": "remove", "target": "lib", "feature": "items", "value": { "ref": "i2" } }
+    ] },
+    { "name": "feature-map", "steps": [
+      { "op": "memberAdd", "target": "lib", "map": "mixed", "member": "held", "value": { "ref": "i0" } },
+      { "op": "memberAdd", "target": "lib", "map": "mixed", "member": "held", "value": { "ref": "i1" } },
+      { "op": "memberRemove", "target": "lib", "map": "mixed", "member": "held", "value": { "ref": "i0" } }
+    ] },
+    { "name": "derived-write", "steps": [
+      { "op": "set", "target": "lib", "feature": "count", "value": 3 }
+    ] }
+  ]
+}

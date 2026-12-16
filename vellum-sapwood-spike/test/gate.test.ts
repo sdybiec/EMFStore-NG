@@ -26,10 +26,11 @@ const problems = (project: unknown) => [
 ];
 
 describe("ADR 0022 phase 1: what a Sapwood model records", () => {
-  // FAILS, and is kept as the record of it: `it.fails` passes while the case fails, and turns red the day it passes.
-  // Each user's move is recorded correctly, as one reparent. The loop is made by the merge, in the engine, on the
-  // plain model, which never asks the Sapwood model anything — so no recorder can prevent it (ADR 0022, As run).
-  it.fails("1. two users move one item under the other: head holds no containment loop", async () => {
+  // Failed when the spike first ran, and was kept as `it.fails` until it passed: the loop is made by the merge, in the
+  // engine, on the plain model, which never asks the Sapwood model anything, so no recorder could prevent it (ADR
+  // 0022, As run). It passes since the workspace hands its merges the project's schema, which says which features
+  // contain: B's move would close the loop, so the merge drops it, as the desktop's merge on a live model does.
+  it("1. two users move one item under the other: head holds no containment loop", async () => {
     const backend = await server(pkg);
     const a = await user(pkg, backend);
     const b = await user(pkg, backend);
@@ -44,8 +45,7 @@ describe("ADR 0022 phase 1: what a Sapwood model records", () => {
     expect(await sync(a.ws)).toBe("COMMITTED");
     const second = await sync(b.ws);
     const head = backend.state(PROJECT);
-    // Recorded for the ledger whatever happens below: what B's sync did, and what head holds.
-    console.log(`case 1: B's sync ${second}; loops at head: ${JSON.stringify(containmentLoops(head))}`);
+    expect(second).toBe("NOTHING_TO_COMMIT"); // B's only edit was the move, and the merge dropped it
     expect(containmentLoops(head)).toEqual([]);
   });
 
