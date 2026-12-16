@@ -1,10 +1,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  ECORE_NS_URI,
   EClass,
   EPackage,
-  globalRegistry,
   EReference,
   MemoryURIHandler,
   ResourceSet,
@@ -49,33 +47,10 @@ export async function metamodel(): Promise<EPackage> {
   const resource = set.createResource("mem:/plain.ecore");
   await resource.load();
   if (resource.errors.length > 0) throw new Error(`plain.ecore did not load: ${JSON.stringify(resource.errors)}`);
+  // Resolves the metamodel's references to Ecore's own types through the package registry. Until Sapwood's fix for
+  // issue #40 nothing resolved them, and this file bound them by hand.
   await set.resolveAll();
-  const pkg = resource.contents.get(0) as unknown as EPackage;
-  bindEcoreTypes(pkg);
-  return pkg;
-}
-
-/**
- * Points every feature typed by one of Ecore's own data types (`EString`, `EInt`, `EFeatureMapEntry`) at the built-in
- * one. **A workaround for a gap in Sapwood at d09fb9c, not a step a real adapter should need.** The XMI reader leaves
- * `eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"` as a proxy, and `resolveAll` cannot
- * resolve it: a resource set looks a proxy's resource up among the resources it holds and never in its package
- * registry, which is where Java EMF's `ResourceSetImpl.getResource` finds a registered package by namespace URI.
- * Without this every such feature's type is null, and a feature-map attribute is not a feature map.
- */
-function bindEcoreTypes(pkg: EPackage): void {
-  const ecore = globalRegistry.getEPackage(ECORE_NS_URI)!;
-  for (const classifier of pkg.eClassifiers) {
-    if (!(classifier instanceof EClass)) continue;
-    for (const feature of classifier.eStructuralFeatures) {
-      const type = feature.eType;
-      const uri = type?.eProxyURI()?.toString();
-      if (type === null || !type.eIsProxy() || !uri?.startsWith(`${ECORE_NS_URI}#//`)) continue;
-      const builtIn = ecore.getEClassifier(uri.slice(`${ECORE_NS_URI}#//`.length));
-      if (!builtIn) throw new Error(`Ecore has no classifier for ${uri}`);
-      feature.eSet("eType", builtIn);
-    }
-  }
+  return resource.contents.get(0) as unknown as EPackage;
 }
 
 /** One user's Sapwood model: a library holding i0, i1, i2, with the IDs Vellum knows them by. */
