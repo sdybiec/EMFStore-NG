@@ -37,6 +37,8 @@ differences listed at the end.
 | `test/gate.test.ts` | The gate's four cases, and three controls writing the same edits as an app does today. |
 | `parity/scripts.json`, `parity/RecordDesktop.java`, `parity/desktop/` | Phase 2: eleven scripted edits, the desktop recorder run over each on a dynamic EMF model of the same `.ecore`, and what it recorded, kept as fixtures. Regenerate with `java -cp <clientkit-emf's classpath and target/classes> parity/RecordDesktop.java model/plain.ecore parity/scripts.json parity/desktop`. |
 | `test/parity.test.ts` | The same scripts on a Sapwood model; the operations must equal the fixtures, in order. |
+| `src/writeback.ts` | Phase 3: makes the Sapwood model hold the workspace's project, recorder paused. |
+| `test/writeback.test.ts` | Its tests and the phase-3 gate: the testkit's convergence run with Sapwood-backed users. |
 | `test/wider.test.ts` | Past the gate: creates, deletes, every attribute kind, maps and moves, with the author's model checked against head; two-user merges of the same; a control. |
 
 ## What it found
@@ -103,3 +105,16 @@ dropped, the desktop's enum default, the feature map's unique mark dropped) each
 **Not covered:** generated classes, a second metamodel, operations from write-back, and anything the scripts do not
 name. The fixtures are recorded by hand, so a change to the desktop recorder does not fail this gate until they are
 regenerated.
+
+## Phase 3: write-back (2026-12-16)
+
+`src/writeback.ts` brings a Sapwood model to exactly what the workspace holds, with the recorder paused
+(`recorder.suspended`). It works from the workspace's whole `project()` rather than from a list of what an update
+applied, so one function serves an update, a reload and a rebuild from nothing; the cost of that read is unmeasured.
+
+The gate is the testkit's convergence run over its eight seeds, with each user's app a Sapwood model written back
+before every edit, rebuilt from nothing about one edit in seven, and edited only through Sapwood's API: **every seed
+converges**, every version passing the server's validator. Five injected faults each fail a test. The run also found
+a false failure in the testkit's reload check (element order compared), fixed there.
+
+**Not covered:** a separate live-against-plain property test, generated classes, a second metamodel, and cost.

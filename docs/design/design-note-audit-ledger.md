@@ -47674,3 +47674,38 @@ replica already holding a default written the old way is not repaired; the next 
 correctly.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 15 ledger entries ago.
+
+## 2026-12-16 — ADR 0022 phase 3: write-back, and the testkit's reload check
+
+**Built in the spike.** `writeBack` makes a Sapwood model hold exactly the workspace's `project()`: create, place every
+containment list, set values, maps and the feature map, set reference membership, then order every many-valued
+reference by moves alone so no opposite end is disturbed. References a pending delete left behind point at a detached
+stand-in. The recorder gained `suspended()`. Working from the state rather than from "what an update applied" departs
+from ADR 0022 §8's wording; the ADR's new §11e says why and what it costs.
+
+**The gate:** the testkit's `expectConvergence` over seeds 1–8, three users, real engine, schema, server refusing,
+each user a Sapwood model written back before every edit and rebuilt from nothing about one edit in seven, every edit
+through Sapwood's API. All eight converge.
+
+**Wrong turns, recorded.** The first edit function drew its rebuild decision only when a user already had a model,
+so a failing plan did not replay: the same five steps passed when rerun. And its create case drew parent and feature
+name from two numbers, so it once asked the library for `children`. Both were the test's. A reference to an element
+the project did not hold stopped write-back until stray references got stand-ins: legal pending state, since a plain
+delete's references are removed only at commit. An injection that disabled the explicit detach step changed no
+result: placing every containment list already drops what is gone, so the step became a check. An injection that
+skipped the order pass changed no result either, because no test needed it; the cross-user test now sets a pair from
+the mentee's end with the mentor last in the project, which only the order pass puts right.
+
+**The testkit defect** (owner's decision to fix). `runConvergence` compared a reload's project as a whole, element list
+in order, so two users creating an item at one position made a correct reload read as a changed workspace. Element
+order is not semantic (`ProjectDigest`). The check now compares elements by id, as the run's final comparison did; a
+new engine test reproduces it without Sapwood and failed before the fix. `run-testkit-engine.mjs` 34 → 35 checks,
+browser total 415 → 416, manifest row `browser-total-is-what-ci-runs` re-anchored and replayed.
+
+**Falsified.** Five faults in write-back and the pause each fail at least one test: the order pass skipped, roots
+never removed, an absent attribute never unset, stray references forgotten, the recorder not paused.
+
+**What this cannot say.** No separate live-against-plain property test; generated classes, a second metamodel and
+cost are untested. The spike is in no workflow.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 16 ledger entries ago.

@@ -358,6 +358,36 @@ agreement, an old value at its default that both recorders had written as the de
 absent too. **All eleven scripts match exactly**, with nothing pinned
 (`AnAttributeAtItsDefaultIsRecordedAsUnsetTest` holds the desktop side).
 
+### 11e. As run: phase 3, write-back (2026-12-16)
+
+`vellum-sapwood-spike/src/writeback.ts` makes a Sapwood model hold exactly the workspace's `project()`: it creates
+what is missing, places every containment list (which also drops what the project no longer holds), sets attributes,
+multi-valued attributes, maps, the feature map and reference membership, and then orders every many-valued reference
+by moves alone, which do not touch the opposite end, so ordering one list cannot disturb another. A reference that a
+pending delete left behind points at a detached object, as a cut leaves it in EMF. The recorder gained
+`suspended()`, so nothing written back is recorded as an edit.
+
+**It works from the state, not from what an update applied**, which departs from §8's wording. The same function then
+serves an update, a reload and a model rebuilt from nothing, and needs no engine change; the price is a read of the
+whole project per call, which is phase 4's to measure. An update that names what it applied is the optimisation if
+that read proves too slow.
+
+**The gate passes**: the testkit's convergence run over its eight seeds, three users each, with a Sapwood-backed app
+whose model is written back before every edit and rebuilt from nothing about one edit in seven, every edit made
+through Sapwood's API and recorded by the spike, against a server refusing anything its metamodel rejects. Every user
+holds the head and every version passes the server's validator. Five faults in write-back and the recorder's pause
+(the order pass skipped, roots never removed, an absent attribute never unset, stray references forgotten, the
+recorder not paused) each fail a test.
+
+**It found a defect in the testkit, not in write-back.** The run reported a reload as changing a workspace when two
+users had each created an item at one position: the reload listed the same elements in another order. Element order
+is not part of a Vellum model (`ProjectDigest`), so the run's reload check now compares elements by id, at the
+owner's decision; a test on the real engine reproduces it without Sapwood.
+
+**Not established:** a live-against-plain property test of the kind that found the desktop's ordering defects (§8
+names it beside the convergence run; the convergence run compares the live model to the workspace on every edit,
+which covers much of it but was not built as one); generated classes; a second metamodel; and any cost.
+
 ## 12. References
 
 - Sapwood: `README.md`, `docs/spec/sapwood-spec.md` (the vision, *Notifications, adapters and change recording*,
