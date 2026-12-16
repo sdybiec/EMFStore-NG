@@ -176,6 +176,11 @@ export class MemoryVellumServer implements SyncEndpoint {
     this.schemas.set(projectId, JSON.stringify(schema));
   }
 
+  /** `SyncEndpoint.conformanceSchema`: what a real server answers, so a workspace's merges know the containment. */
+  async conformanceSchema(projectId: string): Promise<unknown | null> {
+    return this.conformanceSchemaOf(projectId);
+  }
+
   /** The conformance schema `projectId` is governed by, or null. */
   conformanceSchemaOf(projectId: string): unknown {
     const schema = this.schemas.get(projectId);

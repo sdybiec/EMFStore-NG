@@ -88,6 +88,13 @@ export interface WorkspaceSession {
    * Optional: an engine without it commits the batch as the app wrote it.
    */
   scrubDeleted?(): string;
+  /**
+   * Tell this session's merges which features contain, from the project's conformance schema (the JSON
+   * `GET /projects/{id}/conformanceSchema` returns). A merge then drops a kept local move that would close a
+   * containment loop — two users each moving one item under the other — as the desktop's merge on a live EMF model
+   * does. Optional: an engine without it merges as before, and the loop reaches the server, which refuses it.
+   */
+  useSchema?(schemaJson: string): void;
   /** Dry-run reconcile on a copy (no mutation): returns the would-be merge result JSON (`{status, conflicts, …}`). */
   previewIncoming(incomingJson: string, policy: string): string;
   /** The unresolved-conflict inbox from the last aborted reconcile, as JSON (`[{ local, incoming }]`); empty otherwise. */

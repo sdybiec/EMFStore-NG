@@ -40,7 +40,8 @@ import jsinterop.annotations.JsType;
 public final class WorkspaceSession {
 
   private final ProjectSpace projectSpace;
-  private final Merger merger = new Merger();
+  /** Not final: {@link #useSchema} replaces it with one that knows the project's containment. */
+  private Merger merger = new Merger();
 
   // The unresolved-conflict inbox (spec §9): when a reconcile ABORTs on a hard conflict, the incoming span, the head it
   // rebases onto, and the conflict decisions are remembered here so {@link #conflicts} can surface them and
@@ -179,6 +180,22 @@ public final class WorkspaceSession {
    */
   public void omitProjectFromReplies() {
     projectInReplies = false;
+  }
+
+  /**
+   * Tells this session's merges which features contain, from the project's conformance schema as {@code
+   * ConformanceSchemaCodec} writes it — the JSON {@code GET /projects/{id}/conformanceSchema} returns. A merge then drops
+   * a kept local move that would close a containment loop, as the desktop's merge on a live EMF model does: two users
+   * each moving one item under the other is legal on each side, and the merge is what composes the loop. Without the
+   * schema a plain project knows no containment and the loop reaches the server. An empty or null argument leaves the
+   * session as it was, for a project shared without a metamodel.
+   */
+  public void useSchema(String schemaJson) {
+    if (schemaJson == null || schemaJson.isEmpty() || "null".equals(schemaJson)) {
+      return;
+    }
+    merger = new Merger().withContainment(
+        com.humanfactor.emf.repository.validate.ConformanceSchemaCodec.decode(schemaJson));
   }
 
   /** A reconcile reply: status, decision count, the pending batch and, unless omitted, the whole merged project. */
