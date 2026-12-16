@@ -28,7 +28,7 @@ import { idOf, isMapEntry, isMapFeature, projectOf, stored, type WireElement } f
  * <ol>
  *   <li>create the elements the target has and the model does not, giving each its Vellum id;</li>
  *   <li>place every element in its container, roots first, so containment holds before anything points across it;</li>
- *   <li>detach the elements the target no longer has;</li>
+ *   <li>check that what the target no longer has has left (placing every list leaves it out);</li>
  *   <li>set attributes, multi-valued attributes, maps and feature maps;</li>
  *   <li>set every reference's membership; setting one end of a pair sets the other, and since the target is a
  *       well-formed project the other end then holds what the target says;</li>
@@ -112,17 +112,11 @@ export function writeBack(resource: Resource, pkg: EPackage, target: Project): W
     }
   }
 
-  // 3. Detach what the target no longer has. Its own references go with it; references to it are set below.
+  // 3. What the target no longer has is already out: step 2 removed it from every list that held it, and with it
+  //    everything it contained. Counted here, and checked, since a stray left in the resource would be a silent fork.
   for (const [id, object] of objects) {
     if (wanted.has(id)) continue;
-    const container = object.eContainer();
-    if (container) {
-      const feature = object.eContainmentFeature()!;
-      if (feature.many) (container.eGet(feature) as EList<EObject>).remove(object);
-      else container.eUnset(feature);
-    } else if (object.eResource() === resource) {
-      resource.contents.remove(object);
-    }
+    if (object.eResource() === resource) throw new Error(`write-back: ${id} is gone from the project but still in the model`);
     report.detached++;
   }
 

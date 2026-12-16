@@ -74,9 +74,12 @@ describe("ADR 0022 phase 3: write-back", () => {
     i0.eSet(m.feature(i0, "condition"), (m.feature(i0, "condition").eType as EEnum).getEEnumLiteral("worn"));
     m.list<string>(i0, "tags").add("sf");
     m.list<string>(i0, "tags").add("classic");
-    i1.eSet(m.feature(i1, "mentor"), i0);
-    i2.eSet(m.feature(i2, "mentor"), i0);
-    m.list(i0, "mentees").move(0, 1);
+    // The pair is set from the mentee's end and then reordered at the mentor's, and the mentor comes last in the
+    // project: written back in project order, the mentor's list fills in the order its mentees are visited and only a
+    // move puts it right — the order pass, which a membership write alone cannot do.
+    i0.eSet(m.feature(i0, "mentor"), i2);
+    i1.eSet(m.feature(i1, "mentor"), i2);
+    m.list(i2, "mentees").move(0, 1);
     m.list(i0, "children").add(i2);
     const fresh = create(m.cls("Item"));
     m.resource.setID(fresh, "n0");
@@ -97,7 +100,7 @@ describe("ADR 0022 phase 3: write-back", () => {
     expect(bob.model.recorder.take()).toEqual([]);
     expect(report.created).toBe(1);
     // And it is a live model: an edit Bob makes on the written-back state records and commits.
-    bob.model.list(bob.model.items.i0!, "mentees").move(0, 1);
+    bob.model.list(bob.model.items.i2!, "mentees").move(0, 1);
     expect(await bob.record()).toHaveLength(1);
     expect(await sync(bob.ws)).toBe("COMMITTED");
   });
