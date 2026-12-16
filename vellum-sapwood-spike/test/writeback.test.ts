@@ -130,11 +130,6 @@ describe("ADR 0022 phase 3: write-back", () => {
       engine: engine(),
       schema: SCHEMA,
       conformance: "refuse",
-      // Reloads off until the testkit's reload check stops comparing element order: on seed 3 two users each create an
-      // item at one position, and a correct reload then lists the same elements in another order, which the check
-      // reports as a changed workspace although Vellum holds element order as not semantic (ProjectDigest). Reproduced
-      // without Sapwood; the owner is asked whether to fix the check. Rebuilds from nothing still run below.
-      reloadChance: 0,
     });
     // It really ran: versions, operations, rebuilds, and write-backs that changed something.
     expect(runs.reduce((n, r) => n + r.versions, 0)).toBeGreaterThan(40);

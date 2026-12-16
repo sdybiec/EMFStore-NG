@@ -85,6 +85,25 @@ describe("a convergence run on the real engine", () => {
     expect(Math.min(...runs.map((r) => r.versions))).toBeGreaterThanOrEqual(3);
   }, 120_000);
 
+  it("takes a reload that lists the same elements in another order as unchanged: element order is not the model", async () => {
+    // Two users each create an item at the same place; after the second merges and commits, a reload lists the two new
+    // elements the other way round, element for element identical. Vellum holds element order as not semantic
+    // (ProjectDigest: "Elements are an identity set"), so the run must not call the workspace changed. Found by
+    // ADR 0022's write-back gate, as a reload the harness reported changed.
+    const create = ({ user }: ConvergenceEditContext) => [
+      { op: "createDelete", isDelete: false, elements: [{ id: `n${user}`, type: "Item", attributes: { title: { k: "s", v: "new" } }, references: {}, maps: {}, featureMaps: {}, multiAttributes: {} }] },
+      addRef("lib", "items", `n${user}`, 3),
+    ];
+    const steps: ConvergenceStep[] = [
+      { kind: "edit", user: 0, salt: 1 }, { kind: "sync", user: 0 },
+      { kind: "edit", user: 1, salt: 2 }, { kind: "sync", user: 1 },
+      { kind: "reload", user: 1 },
+    ];
+    const run = await runConvergence({ seed: 1, steps, initial: library(), edit: create, engine: engine(), users: 2 });
+    expect(run.problems).toEqual([]);
+    expect(run.versions).toBe(2);
+  });
+
   it("converges an app whose delete leaves references behind: the client removes them at commit", async () => {
     // This app broke head until 2026-12-11: seed 1 committed a delete from an up-to-date workspace and `lib.items`
     // went on naming the item. The host now asks the engine to remove such references before every commit.
