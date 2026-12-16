@@ -47608,3 +47608,16 @@ the schema; on a governed project their loop is now refused, and that sync canno
 project. The user whose move is dropped is not told. ADR 0022's status is left for the owner.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 12 ledger entries ago.
+
+## 2026-12-16 — ADR 0022 reopened
+
+**By the owner**, once all four of its phase-1 gate cases passed. Status is *Proposed* again, in the record and in the
+index. The record's new §11c says what the reopening claims and what it does not: the containment loop was closed by a
+decision about the merge and the server, which serves every browser app, so §3.5's "containment is Sapwood's to keep"
+no longer holds and only opposites and uniqueness are the live model's; §6, the sync question with Sapwood (their issue
+#42), is undecided; phase 2 is not started. ADR 0021's pointer and the merging note were brought up to date.
+
+**What this cannot say.** Nothing new ran: the four gate cases were last run in the sweep on `7842693e`. Reopening is a
+decision, not a result.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 13 ledger entries ago.

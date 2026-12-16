@@ -662,6 +662,10 @@ built; its first phase is a spike against the three failing tests recorded above
 and 3 with no operation written by hand; item 1 cannot be closed by any recorder, because the loop is made by the
 merge on the plain model. ADR 0022 §11 has the detail. Step 4 as drafted is open again for all three.
 
+*2026-12-16:* item 1 is built for every browser app (§8, *Containment loops*), the spike's loop case passes with it, and
+the owner reopened ADR 0022 as Proposed. Items 2 and 3 stay the live model's to keep for a Sapwood app, and open for a
+plain-model app.
+
 ### Writes to derived features: refused (2026-12-11)
 
 The fourth gap above is closed by a decision: the server refuses a commit that writes a feature its element's class

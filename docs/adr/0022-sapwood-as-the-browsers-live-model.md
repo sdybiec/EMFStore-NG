@@ -1,7 +1,9 @@
 # ADR 0022 — Sapwood as the browser's live model: Ecore itself, where the schema stops
 
-- **Status:** Rejected — its phase-1 spike passed three of the gate's four cases and failed the fourth (2026-12-13),
-  and this record said a failed gate withdraws it rather than patches it. §11 has what the spike found. It answered the
+- **Status:** Proposed — reopened by the owner on 2026-12-16, once all four of phase 1's gate cases passed (§11b).
+  It was rejected on 2026-12-13, when its spike passed three of the four and failed the containment loop, under its own
+  rule that a failed gate withdraws it rather than patches it; the loop was then closed at the merge and the server,
+  not in this record's adapter (§11b). Phase 1 is complete; phases 2 to 5 (§8) are not started. It answered the
   stop condition of
   [ADR 0021](0021-the-boundary-of-the-conformance-schema.md) (§4.5): when the browser needs EMF's runtime, the need
   is met with Ecore itself in the browser, decided in its own record. This is that record.
@@ -314,6 +316,24 @@ a kept move that would close a loop, as the desktop's does on a live model; the 
 element inside itself. Case 1 of the gate, the one case that failed, passes with no change to the spike's recorder,
 and is an ordinary test since. It passes because of the merge, not because of Sapwood, which is what §11 said it would
 take. Whether that reopens this record is the owner's decision; its status is unchanged here.
+
+### 11c. Reopened (2026-12-16)
+
+The owner reopened this record once its gate was met: the browser equivalents of the three gated cases pass with no
+operation written by hand, and a write to a derived feature produces none (§8, phase 1). Two things about that are
+worth stating plainly, because they change what the record claims:
+
+- **The gate was met partly outside this record.** The containment loop passes because the merge now reads the
+  project's schema and the server refuses a loop (§11b), which serves every browser app, Sapwood or not. §3.5's claim
+  that "opposites, uniqueness and containment are Sapwood's to keep" holds for the first two only: they are properties
+  of one user's edit, and the live model shapes it. Containment loops are the merge's to keep.
+- **The rule that withdrew it was applied, then superseded by a decision, not by a patch.** Nothing in the spike's
+  recorder changed to make case 1 pass; a decision about the merge (`metamodel-aware-merging.md`, decision 2) did.
+
+What reopening does not do: decide §6 with Sapwood's maintainers (their issue #42 is open, and their roadmap still
+names Vellum as the first adopter of their sync add-on), or start phase 2. Phase 2, the recorder parity gate against
+the desktop recorder, is the next step if this record goes ahead; §11a's widened cases are a start on its shapes but
+not the gate.
 
 ## 12. References
 
