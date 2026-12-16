@@ -49,7 +49,8 @@ export interface MemoryServerOptions {
    * What happens to a commit that leaves a governed project violating its metamodel. `"record"` (the default, and
    * the real server's default) accepts it and lists it in {@link MemoryVellumServer.flagged}; `"refuse"` throws the
    * `ValidationError` (422) a refusing server answers with. A write to a feature the class does not store — a
-   * derived view, or a feature-map member outside its group — is refused under both, as on the real server.
+   * derived view, or a feature-map member outside its group — is refused under both, as on the real server, and so
+   * is a commit whose moves leave an element inside itself (a containment loop).
    */
   conformance?: "record" | "refuse";
 }
@@ -203,11 +204,20 @@ export class MemoryVellumServer implements SyncEndpoint {
       project: TestProject;
       violations: EngineViolation[];
       unstoredWrites: EngineViolation[];
+      containmentLoops?: EngineViolation[];
     };
     if (verdict.unstoredWrites.length > 0) {
       throw new ValidationError(
         `commit rejected: the change writes a feature the metamodel does not store (${verdict.unstoredWrites.length} ` +
           `violation(s)): ${verdict.unstoredWrites.map(describeViolation).join("; ")}`,
+        422,
+      );
+    }
+    const loops = verdict.containmentLoops ?? [];
+    if (loops.length > 0) {
+      throw new ValidationError(
+        `commit rejected: the change would leave an element inside itself, a containment loop (${loops.length} ` +
+          `violation(s)): ${loops.map(describeViolation).join("; ")}`,
         422,
       );
     }

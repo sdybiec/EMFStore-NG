@@ -5,7 +5,8 @@
 **Status:** proposed 2026-12-10; **steps 1 and 2 built** 2026-12-10 (see [§8, As built](#8-as-built)): the schema
 carries containment, opposites and uniqueness, and commit validation enforces the structural rules; and the client's
 merge runs on a neutral overlay and lands as a diff — **the only path since 2026-12-10**: the in-place merge, its
-switch and the live-model compensations it needed were removed. Step 3 was withdrawn (§8); step 4 is not built. It answers options 2 and 3 of the design review that followed the merge defects of 2026-12-08 to 2026-12-10.
+switch and the live-model compensations it needed were removed. Step 3 was withdrawn (§8); step 4's first item, containment loops, is built 2026-12-16 (§8, *Containment loops*), and its
+other two are not. It answers options 2 and 3 of the design review that followed the merge defects of 2026-12-08 to 2026-12-10.
 
 The short version: of the fifteen merge defects found in those three days, every one that reached head did so because
 the merge or the server could not see the metamodel, or because the merge ran on the user's live EMF model. Most of
@@ -223,7 +224,8 @@ result.
 1. **Should the server refuse a structurally broken head for projects that publish a schema?** It changes the contract
    for every client: a sync that succeeds today could be refused.
 2. **Should a containment cycle become a refusal everywhere**, overturning the 2026-09-17 decision, once the merge can
-   avoid composing one on every client?
+   avoid composing one on every client? *Decided 2026-12-16: yes — the browser's merge first, then the server's refusal
+   on every governed project (§8, Containment loops).*
 3. **Should the merge move to an overlay**, accepting a new live-model writer (the diff applier) in exchange for
    removing the merge's live compensations and gaining failure atomicity? *Decided 2026-12-10: yes — first as the
    default, then as the only path, with the compensations removed (§8).*
@@ -672,3 +674,37 @@ was added: the schema already declared these names and checked only the stored o
 difference. The three derived-feature tests left the `knownGaps` gate and assert the refusal under the refusing and
 the default policy. A browser or command-line app that writes such a feature now gets a refusal it did not get
 before.
+
+### Containment loops (2026-12-16)
+
+Step 4's first item, built in the order decided: the merge first, then the server.
+
+**The merge.** A plain project now learns which features contain from the project's conformance schema:
+`ConformanceSchema` answers `containsThrough(type, feature)` from its classes' checked features, inherited ones
+included, through a new `ContainmentFacts` interface; `Merger.withContainment` hands those facts to the overlay the
+merge runs on, which combines them with its base's own answer. The merge's existing rule then applies to plain projects
+too: a kept local move that would close a loop is dropped, and head's move stands, as on a live EMF model. In the
+browser the engine session takes the schema (`useSchema`) and the workspace host fetches it once per session, before
+the session's first merge, through a new optional `SyncEndpoint.conformanceSchema`. A merge only happens in an update,
+which reaches the server anyway, so the schema is not stored for offline use. A project without a metamodel merges as
+before.
+
+**The server.** A commit whose moves leave an element inside itself is refused on every project with a metamodel,
+whatever its conformance policy, under the code `containment-cycle` (`ContainmentLoops`), and the conformance dry run
+reports it. Only a commit with a move is judged, on the state it produces: one pass builds each element's container
+from the schema, and each move walks up from its new parent. The testkit's in-memory server refuses it the same way,
+through the engine's commit judge. A loop already at a base, touched by no move in the commit, is not reported.
+
+**Evidence.** Core tests for the merge with and without the facts and for the check itself (including a cycle of
+plain citations, which is no loop); a server test under the default and the refusing policy, with a legal move and a
+project without a metamodel as controls; three testkit real-engine tests, the hand-written loop among them. The
+Sapwood spike's loop case, which rejected ADR 0022, now passes. Five faults were injected (the overlay ignoring the
+facts, every reference counted as containment, the server never refusing, the host never fetching the schema, the
+engine ignoring it), and each failed a test. The host fault also showed the testkit's server accepting the loop, which
+is how its refusal was found missing.
+
+**Not covered.** The Java plain-model clients (the command line, the JSON-LD client) still merge without the schema; on
+a governed project their loop is now refused at commit, and that client's sync cannot land until the move is undone.
+The cost of the server's pass on a large project was not measured. The user whose move is dropped is not told; the
+merge raises no conflict for it, as on the desktop.
+

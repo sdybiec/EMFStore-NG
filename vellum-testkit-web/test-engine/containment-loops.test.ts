@@ -46,6 +46,20 @@ describe("a merge told the project's schema", () => {
     expect(await bob.facade.hasPending()).toBe(false);
   });
 
+  it("is backed by the server: a loop written by hand is refused under either conformance mode", async () => {
+    for (const conformance of ["record", "refuse"] as const) {
+      const server = new MemoryVellumServer({ engine: engine(), conformance });
+      server.seedProject("proj", library(), { schema: LIBRARY_SCHEMA });
+      const ws = await openTestWorkspace({ engine: engine(), server });
+      await ws.facade.edit([
+        reparent("i1", "lib", "items", 1, "i2", "children"),
+        reparent("i2", "lib", "items", 1, "i1", "children"),
+      ]);
+      await expect(ws.facade.commit("a loop in one batch"), conformance).rejects.toThrow(/containment loop/);
+      expect(loops(server.state("proj"))).toEqual([]);
+    }
+  });
+
   it("composes the loop, as before, for a project shared without a schema", async () => {
     const { server } = await run(undefined);
     expect(loops(server.state("proj")).sort()).toEqual(["i1", "i2"]);

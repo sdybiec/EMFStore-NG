@@ -306,6 +306,15 @@ on write-back, after the server holds it. Using Sapwood's knowledge would mean t
 keeping a move, as the desktop merge asks the EMF model, and in the browser the engine and the live model are on
 different sides of an asynchronous boundary.
 
+### 11b. The loop case passes (2026-12-16)
+
+The owner decided to close the loop at the merge and then at the server (`metamodel-aware-merging.md`, decision 2 and
+§8 *Containment loops*). The browser's merge now receives the project's schema, knows which features contain, and drops
+a kept move that would close a loop, as the desktop's does on a live model; the server refuses a commit that leaves an
+element inside itself. Case 1 of the gate, the one case that failed, passes with no change to the spike's recorder,
+and is an ordinary test since. It passes because of the merge, not because of Sapwood, which is what §11 said it would
+take. Whether that reopens this record is the owner's decision; its status is unchanged here.
+
 ## 12. References
 
 - Sapwood: `README.md`, `docs/spec/sapwood-spec.md` (the vision, *Notifications, adapters and change recording*,

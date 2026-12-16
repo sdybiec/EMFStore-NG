@@ -44,7 +44,7 @@ differences listed at the end.
 | One `eSet` of one end of a two-way reference | **Passes.** Sapwood reports both ends (the far end first, as Java EMF does) and both are recorded. Setting it again to a new partner releases the old partner's end too. The control, one end written by hand, is refused as half a pair. |
 | Two users add the same item to a unique feature-map member | **Passes.** The map's notification is recorded with `unique` read from the member's declaration; the merge absorbs the second add. The control, without the mark, has its second sync refused. |
 | A write to a derived feature | **Passes, by the recorder's rule.** Sapwood stores an uncomputed derived feature and notifies; the recorder drops any write to a transient feature. The control, written by hand, is refused. |
-| Two users each move an item under the other | **Fails.** Each user's move is recorded correctly, as one `reparent`, but the loop is made by the merge, which runs in the engine on the plain model and never asks the Sapwood model anything. Head holds `i1` and `i2` inside each other. |
+| Two users each move an item under the other | **Fails.** Each user's move is recorded correctly, as one `reparent`, but the loop is made by the merge, which runs in the engine on the plain model and never asks the Sapwood model anything. Head holds `i1` and `i2` inside each other. **Passes since 2026-12-16**, with no change here: the workspace now gives its merges the project's schema, and the merge drops the move that would close the loop (ADR 0022 §11b). |
 
 ## Widened (2026-12-16)
 

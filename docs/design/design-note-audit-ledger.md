@@ -47569,3 +47569,42 @@ kept changes each dropped; deletes recorded as unlinks only), each failing at le
 workflow, so none of this is held by a sweep.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 11 ledger entries ago.
+
+## 2026-12-16 — Containment loops: the plain merge drops the move, the server refuses the rest
+
+**Decided by the owner**, in the order recommended: give the merge the schema's containment facts, then have the server
+refuse a loop. This overturns the decision of 2026-09-17 that a merged head may hold a containment cycle and the server
+only reports it, and answers decision 2 of `metamodel-aware-merging.md`.
+
+**The merge.** `ConformanceSchema` answers which features contain (`ContainmentFacts`); `Merger.withContainment` gives
+them to the overlay, which combines them with its base's answer, so the rule the desktop's live merges already had
+applies to a plain project: a kept local move that would close a loop is dropped and head's stands. The browser engine
+takes the schema (`WorkspaceSession.useSchema`); the host fetches it once per session before the first merge through an
+optional `SyncEndpoint.conformanceSchema`, implemented by the client endpoint and the testkit's server. Not stored for
+offline use: a merge only happens in an update, which is online.
+
+**The server.** `ContainmentLoops` refuses a commit whose moves leave an element inside itself, on every governed
+project whatever its policy, under `containment-cycle`, and the dry run reports it. Only a commit with a move is judged:
+one pass over the state it produces builds each element's container from the schema, and each move walks up from its
+new parent. The engine's commit judge reports loops too, so the testkit's in-memory server refuses them as the real one
+does.
+
+**Found on the way.** The testkit's server did not mirror the new refusal: under the injected fault "the host never
+fetches the schema" the second user's loop *landed* there, which the real server would refuse. Its commit judge now
+reports loops. And a test expectation of mine was wrong: a loop through three items reports each of the three moves, not
+one, because after the commit all three sit inside it.
+
+**Evidence.** Core: the merge with and without the facts, and the check itself, including a cycle of citations (no
+loop). Server: refused under the default and the refusing policy with head unchanged, a legal move and an ungoverned
+project as controls. Testkit real engine: the dropped move, the hand-written loop refused in both conformance modes, and
+the old behaviour without a schema. The Sapwood spike's loop case passes and is an ordinary test. Five faults injected
+(overlay ignoring the facts, every reference counted as containment, server never refusing, host never fetching, engine
+ignoring the schema), each failing a test, each reverted from `HEAD`. Core, client, server, EMF kit and the integration
+module ran green before the bookkeeping (1,730 tests; the API record and the browser total moved, additions only).
+
+**What this cannot say.** The Java plain-model clients, the command line and the JSON-LD client, still merge without
+the schema; on a governed project their loop is now refused, and that sync cannot land until the move is undone
+(`PlainModelClientsNeedTheSchemaTest`'s first case, gated, says so). The server pass was not measured on a large
+project. The user whose move is dropped is not told. ADR 0022's status is left for the owner.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 12 ledger entries ago.
