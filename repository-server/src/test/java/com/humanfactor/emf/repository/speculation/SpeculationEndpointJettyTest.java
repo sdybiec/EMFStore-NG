@@ -230,8 +230,23 @@ class SpeculationEndpointJettyTest {
         return ((java.net.http.WebSocketHandshakeException) cause).getResponse().statusCode();
     }
 
-    private Client connect(String projectId, String sessionToken) {
-        return new Client(projectId, sessionToken);
+    /**
+     * Connects and waits until the hub counts the connection. The client's handshake can complete before Jetty runs
+     * the endpoint's {@code onOpen}, which is what joins the hub, so without the wait a peer's edit sent at once can be
+     * broadcast before this client is a member and never reach it: seen on CI as "no frame arrived within 5s".
+     * A rejected handshake throws from the constructor, before the wait.
+     */
+    private Client connect(String projectId, String sessionToken) throws InterruptedException {
+        int before = hub.connections(projectId);
+        Client client = new Client(projectId, sessionToken);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (hub.connections(projectId) <= before) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("the hub never counted the connection to " + projectId);
+            }
+            Thread.sleep(5);
+        }
+        return client;
     }
 
     /** A JDK-WebSocket speculation client: sends frames and summarises the ones it receives. */
