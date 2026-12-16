@@ -35,6 +35,8 @@ differences listed at the end.
 | `src/model.ts` | A Sapwood resource as Vellum's flat element list: the counterpart of the desktop's `EmfModelMapper`, cut down. |
 | `src/recorder.ts` | Sapwood notifications as Vellum operations: the counterpart of the desktop's `NotificationTranslator`, cut down. |
 | `test/gate.test.ts` | The gate's four cases, and three controls writing the same edits as an app does today. |
+| `parity/scripts.json`, `parity/RecordDesktop.java`, `parity/desktop/` | Phase 2: eleven scripted edits, the desktop recorder run over each on a dynamic EMF model of the same `.ecore`, and what it recorded, kept as fixtures. Regenerate with `java -cp <clientkit-emf's classpath and target/classes> parity/RecordDesktop.java model/plain.ecore parity/scripts.json parity/desktop`. |
+| `test/parity.test.ts` | The same scripts on a Sapwood model; the operations must equal the fixtures, in order. |
 | `test/wider.test.ts` | Past the gate: creates, deletes, every attribute kind, maps and moves, with the author's model checked against head; two-user merges of the same; a control. |
 
 ## What it found
@@ -78,3 +80,25 @@ Three differences from Java EMF met on the way, each worked around here and reco
   it was. **Fixed in Sapwood (issue #41, PR #44); the recorder now decides at the REMOVE, as the desktop's does.**
 - **A derived feature with no computed body is stored and notifies**, where generated Java EMF code for one has no
   storage and sends nothing. Sapwood's specification says so; a recorder has to filter it.
+
+## Phase 2: the recorder parity gate (2026-12-16)
+
+Eleven scripts (attributes of every kind, a unique multi-valued string, a map, each end of the two-way pair, moves,
+a created subtree, a reference set on a new item before it is added, a deleted subtree, the feature map, a derived
+write), each run on the desktop recorder and on this one. **Ten record exactly the same operations in the same order;
+the eleventh differs at one operation, and the difference is the desktop's.**
+
+- **Unsetting an enum.** The desktop records the enum's default (`good`) as the new value; this recorder records
+  absent. The desktop's own model mapper leaves an attribute that is not set out of the element, so after that commit
+  the desktop's head holds `condition = good` and the desktop's model does not count it as set: head and the author's
+  replica disagree. Pinned in `test/parity.test.ts` as a known difference rather than matched.
+- **A reference set on a new item before the item is added.** Both recorders now give the new item its ID at that
+  moment and record the link before the create. This recorder used to hold the link back until the create; the
+  desktop's order commits cleanly, so the recorder was changed to match it.
+
+Five faults injected into the recorder (the unique mark dropped from adds, attribute moves dropped, reference moves
+dropped, the desktop's enum default, the feature map's unique mark dropped) each failed at least one script.
+
+**Not covered:** generated classes, a second metamodel, operations from write-back, and anything the scripts do not
+name. The fixtures are recorded by hand, so a change to the desktop recorder does not fail this gate until they are
+regenerated.
