@@ -47536,3 +47536,36 @@ with `-pl com.vellum.workbench.tests -am`, was wrong both times: the first skips
 reactor is the way back.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 10 ledger entries ago.
+
+## 2026-12-16 — The Sapwood spike, widened past ADR 0022's gate
+
+**Asked for with the record still rejected**: creates, deletes, attributes of every kind and maps. The metamodel gained
+an integer, a boolean, an enum, a multi-valued string and a string-to-string map on items, and its schema was projected
+again with `EcoreSchemas`, so the in-memory server still judges by the real rules. Sapwood moved to `ec48ea2`, with its
+fixes for the two differences the first run reported (issues #40 and #41); the proxy workaround and the held REMOVE are
+both gone, and the gate's results did not change.
+
+**The new check.** For one user, the author's Sapwood model, mapped as the desktop maps an EMF model, must equal head
+after the commit. Ten new cases, none writing an operation by hand, and one control that does. All nineteen pass, the
+gate's loop case still failing as recorded.
+
+**Two recorder defects, found by that check and fixed.** An unset enum is reported by Sapwood as a SET to its first
+literal; the recorder sent the literal, and head held a value the mapper leaves out because `eIsSet` is false. It now
+records an attribute as absent whenever `eIsSet` says so. The desktop's `NotificationTranslator` and `EmfModelMapper`
+read as though they disagree the same way on a value set to its default; that was not checked. And a new item pointed
+at an existing one before being added made the existing item's opposite end notify while the new item had no ID: the
+recorder threw out of the app's own `eSet`. Such a change is now kept until the item's create and recorded after it.
+
+**Two outcomes that are not the recorder's.** After a delete the author's model still cites the deleted item: head is
+right, because the workspace scrubs at commit, but Sapwood has no `EcoreUtil.delete` and a plain remove leaves
+references, as in EMF. And a child created under an item another user deletes lands at head with **no container**, a
+second root nobody made; the hand-written control gets the same head, so it is the plain-model merge's outcome for every
+client, and no structural check flags it because an uncontained element is a root.
+
+**Falsified.** Five faults in the recorder (a default recorded as a value; attribute moves, map value changes and the
+kept changes each dropped; deletes recorded as unlinks only), each failing at least one case; reverted from `HEAD`.
+
+**What this cannot say.** One metamodel, no generated classes, no write-back, nothing measured. The spike is still in no
+workflow, so none of this is held by a sweep.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 11 ledger entries ago.

@@ -268,6 +268,44 @@ Sapwood can do; they do not say Sapwood is the right live model, which the faile
 unique mark a plain-model app must remember — are solved by a live Ecore model and a recorder, shown here. Whether to
 pursue that without the containment claim, and how to close the loop at the merge, are decisions for a new record.
 
+### 11a. Widened past the gate (2026-12-16)
+
+The spike was extended to the shapes §11 says it did not reach, at the owner's request and with this record still
+rejected: creates with a subtree, deletes, integer, boolean, enum and unset attributes, a multi-valued string with
+moves, a string-to-string map, and two-user merges of each. Against Sapwood `ec48ea2`, which has Sapwood's fixes for
+the first two differences in §11 (Sapwood issues #40 and #41); the workaround for the first is gone and the recorder now
+decides a move from a delete at the REMOVE, as the desktop's does. The new check is the strongest the spike makes: for
+one user, **the author's Sapwood model, mapped as `EmfModelMapper` maps an EMF model, equals head** after the commit.
+
+**Every widened case passes**, two after a fix to the recorder:
+
+- *A value the model no longer counts as set.* Sapwood reports an unset enum as a SET to its first literal; the
+  recorder sent the literal and head held a value the mapper leaves out. It now records an attribute as absent
+  whenever `eIsSet` says so. The desktop's translator and mapper read as if they disagree the same way; that was not
+  checked.
+- *A change naming an object not yet in the model.* Building an item and pointing it at an existing one before adding
+  it made the existing item's opposite end notify while the new item had no ID, and the recorder threw out of the
+  app's own `eSet`. Such a change is now kept and recorded right after the item's create.
+
+**Two outcomes that are not the recorder's:**
+
+- *A deleted item's citations stay in the author's model.* Head is right (the workspace removes them at commit), but a
+  plain remove leaves references to the removed object, in Sapwood as in EMF, and Sapwood has no `EcoreUtil.delete`.
+  An app would need one, or a write-back, before its model and head agree after a delete.
+- *A child created under an item another user deletes lands with no container*: a second root beside the library.
+  A control writing the same operations by hand gets the same head, so this is the plain-model merge's outcome for any
+  client; no structural check flags it, because an element with no container is a root.
+
+Five faults injected into the recorder each failed at least one case. Still not established: write-back, a second
+metamodel, generated classes, cost, and anything the merge does with a live model in the loop.
+
+**On the containment loop**, asked of this record since: Sapwood knows the containment and refuses a cycle in its own
+model, but no Sapwood model ever holds this one. Each user's model holds only that user's valid move; the loop is made
+by the merge in the engine, on the plain model, and reaches the server from there. A Sapwood model would meet it only
+on write-back, after the server holds it. Using Sapwood's knowledge would mean the merge asking the live model before
+keeping a move, as the desktop merge asks the EMF model, and in the browser the engine and the live model are on
+different sides of an asynchronous boundary.
+
 ## 12. References
 
 - Sapwood: `README.md`, `docs/spec/sapwood-spec.md` (the vision, *Notifications, adapters and change recording*,
