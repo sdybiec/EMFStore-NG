@@ -47750,4 +47750,8 @@ reserved-settings-model, admin-operator-ui, testing-the-apparatus and finding-re
 measured. It did not look at docs-site pages drawn from these notes beyond what their guards check, and the
 transpiled engine and web clients only where a row named them. Documents only; no source changed.
 
+**Added after merging main (2026-12-17).** metamodel-aware-merging's index row said only steps 1 and 2 were built.
+Main's 2026-12-16 containment-loop work built step 4's first item and updated the note's status, but not the row; the
+row and its rendering now say so.
+
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 17 ledger entries ago.
