@@ -169,7 +169,17 @@ class EveryDocumentedRouteRefusesAnUnissuedSessionTest {
         int refusedForTheSession = 0;
         for (Operation op : operations) {
             String name = port.label() + " " + op.method() + " " + op.path();
-            int status = send(base, op);
+            int status;
+            long started = System.nanoTime();
+            try {
+                status = send(base, op);
+            } catch (java.io.IOException noAnswer) {
+                // The run that added this saw one request on GitHub's runner get no answer for 30 s, the
+                // server's idle timeout, and could not say which: the exception named only the JDK's HTTP/2
+                // reader. The route is the first thing a diagnosis needs, so it goes in the message.
+                throw new java.io.IOException(name + " got no answer after "
+                        + (System.nanoTime() - started) / 1_000_000 + " ms", noAnswer);
+            }
             // A 5xx is recorded whatever the route's security, and that ordering matters: this branch used to
             // sit inside the guarded arm, so a PUBLIC route faulting was not recorded at all. Both ports'
             // POST /login answered 500 to `{}` for exactly as long as that hole existed, which is the worst
@@ -284,7 +294,13 @@ class EveryDocumentedRouteRefusesAnUnissuedSessionTest {
                 .header("Content-Type", "application/json")
                 .method(op.method().toUpperCase(java.util.Locale.ROOT), body)
                 .build();
-        return HttpClient.newHttpClient()
+        // HTTP/1.1, as every cleartext client Vellum ships uses (see CleartextHttpVersion in the Hessian transport).
+        // The JDK's default offers an h2c upgrade on a connection's first request, and this probe opens a new
+        // connection for every route, so every request took the upgrade: the one interaction CleartextHttpVersion
+        // records as unreliable against this server. The v1.0.0 release run lost a request to it, unanswered
+        // until the 30 s idle timeout, and 33 local runs did not reproduce it. This test's subject is the session
+        // check on each route, not the transport, so it uses the transport the real clients use.
+        return HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()
                 .send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
                 .statusCode();
     }
