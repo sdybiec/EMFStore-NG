@@ -114,9 +114,9 @@ but it should be chosen knowing that its silence is not evidence of a clean upgr
 |---|---|
 | `MigrationStrategy`, `MigrationService`, `reBaseline`, `MaintenanceMode`, `AttributeRenameMigration` | **Built**, with tests |
 | `CambiumMigrationStrategy`, the `ModelUpgrader` SPI | **Built** — the adapter and the seam |
-| A production `ModelUpgrader` | **Not present.** Every test here injects a hand-written rename in its place |
+| A production `ModelUpgrader` | **Not present.** Every test here injects a hand-written rename in its place. An embedder supplies one through the migrations it registers |
 | `OperationMigrator`, the commute verifier, partial fidelity (§13.5) | **Designed, not built** — and the specification says so itself, in the section |
-| An admin verb, CLI command or endpoint that runs a migration | **Not present.** `MigrationService` is constructed only in tests |
+| An admin verb, CLI command or endpoint that runs a migration | **Built** (2026-12-13). `ServerLauncher` wires `MigrationService` on every node (`AdminControlApi.withMigrations`); an embedder registers migrations by name with `withMigration`; `AdminControlApi.migrate` and the console's `migrations` and `migrate <project> <branch> <migration>` run one, operator only and audited |
 
 Two of those deserve to be stated rather than left in a table.
 
@@ -126,13 +126,17 @@ EMF round trip and it genuinely exercises the seam — but it is a stand-in for 
 runtime. What passes is "the adapter hands bytes across the boundary and reads the result back correctly." What
 is untested here is any actual chained, delta-only, multi-step upgrade.
 
-**Nothing in production can start a migration.** The generic campaign runner is capable of carrying one — it is
+**Nothing in production could start a migration** when this was written; since 2026-12-13 an operator can, as the
+table says. The rest of this paragraph is the state it replaced. The generic campaign runner is capable of carrying one — it is
 fleet-coordinated, checkpointed, resumable, cancellable and audited, which is exactly the list a bulk migration
 needs — and its own documentation names *migration/rebaseline* as an example. No campaign registers one.
 
 ## 7. Three things a migration does not do
 
-Consequences of the current shape, found by reading it and recorded here rather than fixed in this note.
+Consequences of the shape as it was, found by reading it and recorded here rather than fixed in this note. The
+first two were since addressed (2026-12-13; see the ledger): a migration whose strategy names its target metamodel
+now records it and replaces or clears the stored `.ecore`, and the re-baseline now refuses, writing nothing, when a
+commit landed while the migration ran. Maintenance mode still does not stop commits, and the third item stands.
 
 **It does not update the project's recorded metamodel.** `setMetamodel` and `setMetamodelContent` are written at
 share and at restore. The migration path resolves the head, migrates it, and re-baselines; it never touches

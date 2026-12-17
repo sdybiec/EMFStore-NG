@@ -4,7 +4,10 @@
   `JoinMergePolicy` + `JoinMergePolicyTest`) and wired into the workbench's automatic-resolution path
   (kit `PolicyMerge` composes it in front of the policy's fixed choice; kit `RegisterJoin` is the persistable UI
   vocabulary; RCP `ConflictPolicyService` persists per-workspace declarations and builds the `FeatureJoins`; the
-  **Vellum ▸ Conflicts** preference page declares them via a feature/convergence table). Tiers B and C remain sketches
+  **Vellum ▸ Conflicts** preference page declares them via a feature/convergence table). Tiers B and C are built in
+  `repository-core` too — B as `TimeBasedLwwPolicy` and `LwwFeatures`, with commit times on `Decision`; C as
+  `SynthesizingMergePolicy` over the widened `MergeResolution` — each with tests, and neither is wired into the
+  workbench or the kit yet. The tier sections below are the sketches they were built from
 - **Related:** [ADR 0009](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (phase 1 — "the cheap
   CRDT slice, inside existing seams"), [ADR 0006](../adr/0006-offline-first-client-architecture.md) (the merge runtime)
 

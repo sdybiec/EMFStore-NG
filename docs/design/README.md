@@ -56,9 +56,9 @@ single choice decides what a client can do (§3.2). These two notes are a pair; 
   would be coherent, the unchecked reference targets that made it a real question, and what closing that gap cost
   — three corrections, each forced by a test rather than by review. That boundary was then changed to `THROW`, on
   request and against the note's own recommendation.
-- **[bidirectional-references.md](bidirectional-references.md)** — *Bidirectional references.* (**partly built**) **Mostly built,
-  and unreached.** The `eOpposite` name is already carried on every recorded reference operation and a conflict
-  dimension already reads it — and that dimension is switched off. Why `apply` not maintaining the inverse
+- **[bidirectional-references.md](bidirectional-references.md)** — *Bidirectional references.* (**partly built**) **Option B
+  is built.** The `eOpposite` name is carried on every recorded reference operation, and the conflict dimension that
+  reads it, once switched off, now runs on every EMF workspace's merge. Why `apply` not maintaining the inverse
   decides the options, the delete scan that has the scaling shape the EMF advice warns about, and four ways
   forward.
 
@@ -118,9 +118,10 @@ same six-point structural contract (identity, type, features, containment, order
   that the designed-but-unbuilt full-fidelity path has a commute property to check, and **a migration that only
   writes the new state has no claim to falsify**: feature removals, class splits and new required features are
   absorbed in silence rather than warned about. Closes with what is built, what is designed, what is neither —
-  the tests prove the adapter and not the upgrader, and nothing in production can start a migration — and three
-  consequences a future operator surface will own: the recorded metamodel is not updated, maintenance mode is an
-  assertion rather than a quiesce, and a client offline across the cut is not reconciled.
+  the tests prove the adapter and not the upgrader — and three consequences of the shape. An operator can now run a
+  migration an embedder registers, which records the target metamodel and refuses to write when a commit lands
+  during the run; maintenance mode is still an assertion rather than a quiesce, and a client offline across the cut
+  is still not reconciled.
 - **[operation-capture.md](operation-capture.md)** — *Operation capture.* (**built**) The layer below the recorder chooser:
   what *any* recorder has to get right, whichever backend you pick. Vellum versions operations rather than
   snapshots, so merge, rebase, undo, diff and convergence are all consequences of the operations being right —
@@ -314,11 +315,13 @@ same six-point structural contract (identity, type, features, containment, order
   richer projection, declarative constraints, OCL, a live EMF model on the server, a server that merges, and metamodel
   evolution on the server. Recommends keeping EMF at the edges and the commit path on the projection, and doing
   evolution first: version the schema, record the version on every change package, and check uploads for
-  compatibility.
+  compatibility. Since written, the server can run a migration an embedder registers
+  ([model-evolution.md](model-evolution.md) §6).
 - **[join-merge-policy-seam.md](join-merge-policy-seam.md)** — *The `JoinMergePolicy` seam
   (CvRDT-on-selected-features).* (**partly built**) An opt-in, per-feature convergent-merge policy that resolves selected features by a
   join (CvRDT semilattice) instead of flagging a conflict — the auto-resolution complement to the detection engines
-  above.
+  above. All three tiers are built in `repository-core` (A: value joins, B: last-writer-wins by commit time, C:
+  value-synthesizing joins); only tier A is wired into the workbench.
 
 ## Persistence, versioning & history
 
@@ -329,7 +332,8 @@ same six-point structural contract (identity, type, features, containment, order
   not perform worse, it silently converts per-project serialization into global. Records what is already
   portable by construction (one file owns all 25 tables' DDL, guarded; no dialect abstraction to unpick; exactly
   three dialect-sensitive statements in the whole server) against what is portable only because nothing has
-  checked: **70 test files hard-code `jdbc:h2:` and exactly one test class runs against PostgreSQL.** Carries
+  checked: **70 test files hard-code `jdbc:h2:` and exactly one test class runs against PostgreSQL** (four
+  do now, in the `postgres-dialect` CI job). Carries
   the defect that asking the question found — the metamodel catalog wrote through H2-only `MERGE INTO … KEY`,
   so it could not work on PostgreSQL at all — and why the existing guard could not see it: **a guard's scope is
   a claim, and it is the claim least likely to be re-read.** Then SQLite worked through concretely (three
@@ -635,9 +639,10 @@ same six-point structural contract (identity, type, features, containment, order
 - **[reserved-structure-metamodel.md](reserved-structure-metamodel.md)** — (**built**) naming & hierarchy for models within
   a project (the reserved directory-like structure over the neutral graph).
   · [rendered one-page version](rendered/reserved-structure-metamodel.html) · [live ↗](https://claude.ai/code/artifact/67819873-a151-4531-9d52-d6c2b611ee83)
-- **[partition-scoped-reads.md](partition-scoped-reads.md)** — (**partly built**) §14.4 against the build: every type partitioning
-  names exists and no read reaches one, so this is the ask written down — what is built, what is not, and the
-  order the four remaining steps have to arrive in. Includes the consumer's measurement that asks for it, the
+- **[partition-scoped-reads.md](partition-scoped-reads.md)** — (**partly built**) §14.4 against the build: written as the ask when no
+  read reached a partition, it now records all four steps as built — addressable membership (FORMAT_5), a server
+  read that answers one partition, a transport verb and client API, and proxies in the EMF mapper — and the
+  publish path. Includes the consumer's measurement that asks for it, the
   skew and index-cost measurements it said step 1 was waiting on, the decision rule that settles the whole
   feature from one number (a dominant partition of share `s` caps the saving at `1/s²`), and the consumer's
   answers to it — 0.029% and 11,090 effective partitions, which overturns this note's own worst row, and a
@@ -920,7 +925,7 @@ The reference Tier A frontend. This family has its own sub-index:
   ([model-repositories-vs-emfstore comparison](vellum-rcp-model-repositories-vs-emfstore.md), the
   [tree-based history browser](vellum-rcp-history-browser-tree.md), the
   [startup font pre-warm](vellum-rcp-startup-font-prewarm.md)).
-- **[vellum-aware-generated-editor.md](vellum-aware-generated-editor.md)** — (**partly built** · phases 0–6 done, 7 drafted) what a metamodel's
+- **[vellum-aware-generated-editor.md](vellum-aware-generated-editor.md)** — (**partly built** · phases 0–6 done, 7 filed as EMF #120) what a metamodel's
   generated EMF editor must change to edit a Vellum model, why four of those changes cannot be made from outside, and
   the JET templates (EMF codegen 2.43) that generate them behind a genmodel switch: EMF's own editor byte for byte
   with it off. Headless they run only precompiled, since EMF never compiles a genmodel's templates outside Eclipse,

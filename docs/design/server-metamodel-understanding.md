@@ -112,7 +112,8 @@ Only the server sees every version of a metamodel and every change made under ea
   conforms, or require a migration with it;
 - **record the schema version on every change package**, so a commit can be judged by the rules it was made under;
 - **migrate on the server**, so a client too old to migrate, or one that is not EMF, still receives a current model.
-  Today the workbench migrates on checkout; nothing else does.
+  Today the workbench migrates on checkout; nothing else does. *(2026-12-16: since 2026-12-13 an operator can also
+  run, on the server, a migration that an embedder registers; see [model-evolution.md](model-evolution.md) §6.)*
 
 - **For it:** the offline-first case depends on it; it makes the desktop's schema fetch well defined; it turns a
   metamodel change from an operational surprise into a checked step.
