@@ -219,7 +219,7 @@ public final class WorkspaceSession {
    * its own live model up to date by the elements that changed instead of reading the whole project (ADR 0022 §11f:
    * at 100,000 elements the whole read was 6.4 s against a 12.6 ms merge).
    */
-  public String elements(String idsJson) {
+  public String elementsJson(String idsJson) {
     Project project = projectSpace.project();
     List<Object> encoded = new ArrayList<>();
     List<Object> absent = new ArrayList<>();

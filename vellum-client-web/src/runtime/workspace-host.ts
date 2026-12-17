@@ -534,7 +534,7 @@ export class WorkspaceHost {
     for (const ops of batches) collectElementIds(ops, ids);
     const named = [...ids];
     if (named.length === 0) return { elements: [], absent: [] };
-    if (session.elements) return JSON.parse(session.elements(JSON.stringify(named))) as ElementChanges;
+    if (session.elementsJson) return JSON.parse(session.elementsJson(JSON.stringify(named))) as ElementChanges;
     const all = new Map(((JSON.parse(session.project()) as { elements: Array<{ id: string }> }).elements).map((e) => [e.id, e] as const));
     return { elements: named.filter((id) => all.has(id)).map((id) => all.get(id)!), absent: named.filter((id) => !all.has(id)) };
   }

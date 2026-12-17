@@ -416,7 +416,7 @@ Sapwood copy on the main thread (here both are in one heap); memory outside the 
 
 At the owner's decision, after §11f. `update(policy, { withChanges: true })`, `resolve` and `commit` in
 `@vellum/client` now return `changes`: every element the call may have changed in the working project, as the
-workspace holds it, and the ids it no longer holds. The engine encodes just those (`WorkspaceSession.elements`, new
+workspace holds it, and the ids it no longer holds. The engine encodes just those (`WorkspaceSession.elementsJson`, new
 and optional; without it the host reads the project and picks them out). The ids are every element named by the
 incoming operations, the pending edits before the merge, and the pending edits after it; for a commit, by its removal
 of references to deleted elements, the one change a commit makes to the working project. The working project is the

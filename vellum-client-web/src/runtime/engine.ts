@@ -100,7 +100,7 @@ export interface WorkspaceSession {
    * answers `update(policy, { withChanges: true })` without encoding the whole project. Optional: without it the host
    * reads the whole project and picks the elements out, which gives the same answer at the old cost.
    */
-  elements?(idsJson: string): string;
+  elementsJson?(idsJson: string): string;
   /** Dry-run reconcile on a copy (no mutation): returns the would-be merge result JSON (`{status, conflicts, …}`). */
   previewIncoming(incomingJson: string, policy: string): string;
   /** The unresolved-conflict inbox from the last aborted reconcile, as JSON (`[{ local, incoming }]`); empty otherwise. */
