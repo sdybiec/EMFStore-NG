@@ -302,7 +302,9 @@ same six-point structural contract (identity, type, features, containment, order
   live model.* (**partly built**) **Steps 1 and 2 built: the schema carries containment, opposites and uniqueness, and
   commit validation enforces whole pairs, one container, unique references and feature-map members, and no dangling
   map or feature-map edge; and every merge runs on a neutral copy-on-write overlay written in as a diff — the only path, with the in-place
-  merge and its live-model compensations removed. Step 3 was judged under ADR 0021 and withdrawn.** Sorts the fifteen merge defects of 2026-12-08 to 2026-12-10 by cause — a metamodel fact
+  merge and its live-model compensations removed. Step 3 was judged under ADR 0021 and withdrawn. Step 4's first item,
+  containment loops, is built (2026-12-16): the merge drops a move that would close one, and the server refuses one;
+  its other two items are not.** Sorts the fifteen merge defects of 2026-12-08 to 2026-12-10 by cause — a metamodel fact
   the merge or server lacked, the merge running on the live EMF model, or a broken head the server accepted — and
   proposes two remedies: one structural description (`ConformanceSchema` extended with containment, opposites,
   uniqueness, order and feature-map groups, per type) handed to the merge and to commit validation, and a merge that
