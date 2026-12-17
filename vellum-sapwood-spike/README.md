@@ -138,3 +138,12 @@ a false failure in the testkit's reload check (element order compared), fixed th
   this is usable on a large model.
 - **Not measured:** a browser (this is Node), the worker split (both copies here are in one process), heap outside
   JavaScript, and any model but this one.
+
+## Write-back by changes (2026-12-17)
+
+`update(policy, { withChanges: true })` and `commit(message, { withChanges: true })` now name the elements they
+changed, and `src/writeback.ts`'s `writeBackChanges` applies only those. On the phase-4 benchmark one remote edit at
+100,000 elements costs **1.6 ms to update and 0.3 ms to write back**, against 7.0 s and 1.8 s from the whole state.
+The gate (`test/writeback.test.ts`, *write-back by changes*) keeps three Sapwood-backed users equal to their workspaces
+from changes alone over six seeds. It found the recorder recording a move to the end of a list at index 0 (fixed;
+parity script `move-to-the-end`).

@@ -4,7 +4,7 @@ import { ResourceSet, create, type EClass, type EList, type EObject, type EPacka
 import { MemoryVellumServer, openTestWorkspace } from "@vellum/testkit";
 import { projectOf } from "../src/model.js";
 import { VellumRecorder } from "../src/recorder.js";
-import { writeBack } from "../src/writeback.js";
+import { writeBack, writeBackChanges, type Changes } from "../src/writeback.js";
 import { SCHEMA, engine, metamodel } from "../test/support.js";
 
 /**
@@ -86,6 +86,10 @@ interface Row {
   updateReadProjectMs: number;
   updateWriteBackMs: number;
   updateWriteBackChanged: number;
+  /** The same remote edit taken by changes: the update asked for them, then only those elements written back. */
+  updateWithChangesMs: number;
+  writeBackChangesMs: number;
+  changedElements: number;
   /** Two heap readings with nothing released between them: the noise floor of the copy figures. */
   controlMB: number;
 }
@@ -132,6 +136,17 @@ it("measures the two copies at each size", async () => {
       const report = recorder.suspended(() => writeBack(resource, pkg, after as never));
       const updateWriteBackMs = ms(t);
 
+      // A second remote edit, taken the incremental way.
+      await writer.facade.edit([{ op: "attribute", element: `i${Math.floor(n / 3)}`, feature: "title", oldValue: { k: "s", v: `Title ${Math.floor(n / 3)}` }, newValue: { k: "s", v: "Changed again" } }]);
+      await writer.facade.commitWithRebase("another edit", "PreferLocal");
+      t = performance.now();
+      const incremental = await ws.facade.update("PreferLocal", { withChanges: true });
+      const updateWithChangesMs = ms(t);
+      const changes = incremental.changes as Changes;
+      t = performance.now();
+      recorder.suspended(() => writeBackChanges(resource, pkg, changes));
+      const writeBackChangesMs = ms(t);
+
       const engineCopyMB = mb(h1 - h0);
       // The Sapwood copy, by difference: heap with the model, minus heap once the model is released.
       const control = heap();
@@ -151,6 +166,9 @@ it("measures the two copies at each size", async () => {
         updateReadProjectMs,
         updateWriteBackMs,
         updateWriteBackChanged: report.changedFeatures + report.created + report.detached,
+        updateWithChangesMs,
+        writeBackChangesMs,
+        changedElements: changes.elements.length + changes.absent.length,
         controlMB: mb(withModel - control),
       });
       ws.dispose();

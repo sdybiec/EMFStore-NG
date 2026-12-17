@@ -174,6 +174,8 @@ describe("ADR 0022 phase 3: write-back by changes", () => {
         { const d = differsFrom(u.app.resource, (await u.ws.facade.project()) as Project); if (d) throw new Error(`step ${step}: an edit the workspace recorded differently: ${d} OPS ${JSON.stringify(ops)}`); }
         if (random() < 0.6) {
           const syncer = users[Math.floor(random() * users.length)]!;
+          // RETRY-POLICY: none needed. One test thread drives every user in turn, so nothing else commits between
+          // this user's update and its commit; the loop only takes a second pass after a commit that left edits.
           for (let attempt = 0; attempt < 3; attempt++) {
             const out = await syncer.ws.facade.update("PreferLocal", { withChanges: true });
             const changes = out.changes as Changes;
