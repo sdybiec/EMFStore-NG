@@ -6489,3 +6489,1092 @@ public final class com.vellum.rcp.ui.dialogs.MergeWizard extends org.eclipse.jfa
 public final class com.vellum.rcp.ui.dialogs.MergeWizardPage extends org.eclipse.jface.wizard.WizardPage {
   public void createControl(org.eclipse.swt.widgets.Composite);
 }
+=== repository-h2 ===
+public final class com.humanfactor.emf.repository.h2.H2ForcingDurability implements com.humanfactor.emf.repository.server.persistence.StorageDurability {
+  public com.humanfactor.emf.repository.h2.H2ForcingDurability();
+  public com.humanfactor.emf.repository.server.persistence.StorageDurability$Assurance assure(java.lang.String);
+  public java.lang.String toString();
+}
+public final class com.humanfactor.emf.repository.h2.H2ForcingFileSystem extends org.h2.store.fs.FilePathWrapper {
+  public static final java.lang.String SCHEME;
+  public com.humanfactor.emf.repository.h2.H2ForcingFileSystem();
+  public static synchronized void register();
+  public static boolean isRegistered();
+  public static long forcedWrites();
+  public java.lang.String getScheme();
+  public java.nio.channels.FileChannel open(java.lang.String) throws java.io.IOException;
+}
+=== repository-emf ===
+public final class com.humanfactor.emf.repository.cambium.CambiumContentTypeHandler implements com.humanfactor.emf.repository.clientkit.mapping.ContentTypeHandler {
+  public static final java.lang.String PARAM_VERSION;
+  public static final java.lang.String PARAM_PACKAGE;
+  public com.humanfactor.emf.repository.cambium.CambiumContentTypeHandler(com.humanfactor.emf.repository.clientkit.emf.MetamodelRegistry, com.humanfactor.emf.repository.clientkit.mapping.ContentType, java.util.function.Function<com.humanfactor.emf.repository.clientkit.mapping.ContentType, java.util.Optional<org.eclipse.emf.ecore.EPackage>>, com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper, com.humanfactor.emf.repository.cambium.ModelUpgrader, java.util.function.Consumer<byte[]>);
+  public com.humanfactor.emf.repository.cambium.CambiumContentTypeHandler(com.humanfactor.emf.repository.clientkit.emf.MetamodelRegistry, com.humanfactor.emf.repository.clientkit.mapping.ContentType, java.util.function.Function<com.humanfactor.emf.repository.clientkit.mapping.ContentType, java.util.Optional<org.eclipse.emf.ecore.EPackage>>, com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper, com.humanfactor.emf.repository.cambium.ModelUpgrader);
+  public java.lang.String scheme();
+  public boolean isResolvable(com.humanfactor.emf.repository.clientkit.mapping.ContentType);
+  public java.util.Optional<byte[]> backingArtifact(com.humanfactor.emf.repository.clientkit.mapping.ContentType);
+  public java.lang.String distributionKey(com.humanfactor.emf.repository.clientkit.mapping.ContentType);
+  public void register(com.humanfactor.emf.repository.clientkit.mapping.ContentType, byte[]);
+  public java.util.Optional<com.humanfactor.emf.repository.clientkit.mapping.ContentType> upgradeTarget(com.humanfactor.emf.repository.clientkit.mapping.ContentType);
+  public com.humanfactor.emf.repository.model.Project upgrade(com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.clientkit.mapping.ContentType, com.humanfactor.emf.repository.clientkit.mapping.ContentType);
+  public java.util.List<java.lang.String> editorContentTypeIds(com.humanfactor.emf.repository.clientkit.mapping.ContentType);
+}
+public final class com.humanfactor.emf.repository.cambium.CambiumMigrationStrategy implements com.humanfactor.emf.repository.migration.MigrationStrategy {
+  public com.humanfactor.emf.repository.cambium.CambiumMigrationStrategy(com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper, org.eclipse.emf.ecore.EPackage, org.eclipse.emf.ecore.EPackage, java.lang.String, java.lang.String, com.humanfactor.emf.repository.cambium.ModelUpgrader);
+  public com.humanfactor.emf.repository.model.Project migrate(com.humanfactor.emf.repository.model.Project);
+  public java.util.Optional<java.lang.String> targetMetamodelId();
+}
+public interface com.humanfactor.emf.repository.cambium.ModelUpgrader {
+  public abstract byte[] upgrade(byte[], java.lang.String, java.lang.String);
+}
+public final class com.humanfactor.emf.repository.emf.EcoreConformance implements com.humanfactor.emf.repository.validation.ConformanceValidatorFactory {
+  public com.humanfactor.emf.repository.emf.EcoreConformance();
+  public java.util.Optional<com.humanfactor.emf.repository.validate.ModelValidator> create(java.lang.String, byte[]);
+  public com.humanfactor.emf.repository.emf.EcoreModelValidator validatorFor(java.lang.String, byte[]);
+}
+public final class com.humanfactor.emf.repository.emf.EcoreModelValidator implements com.humanfactor.emf.repository.validate.ConformanceSchemaSource {
+  public java.lang.String metamodelId();
+  public java.util.Set<java.lang.String> knownTypes();
+  public com.humanfactor.emf.repository.validate.ConformanceSchema schema();
+  public com.humanfactor.emf.repository.validate.ConformanceSchema conformanceSchema();
+  public java.util.List<com.humanfactor.emf.repository.validate.Violation> validate(com.humanfactor.emf.repository.model.Project);
+  public java.util.List<com.humanfactor.emf.repository.validate.Violation> validate(com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.change.ChangePackage);
+  public java.lang.String provenance();
+}
+public final class com.humanfactor.emf.repository.emf.EcoreSchemas {
+  public static com.humanfactor.emf.repository.validate.ConformanceSchema of(java.lang.String, java.util.List<org.eclipse.emf.ecore.EPackage>);
+}
+public final class com.humanfactor.emf.repository.emf.StructuredEmfRepository {
+  public com.humanfactor.emf.repository.emf.StructuredEmfRepository();
+  public com.humanfactor.emf.repository.version.Version share(com.humanfactor.emf.repository.server.RepositoryService, java.lang.String, org.eclipse.emf.ecore.resource.ResourceSet, org.eclipse.emf.common.util.URI, com.humanfactor.emf.repository.change.LogMessage);
+  public com.humanfactor.emf.repository.emf.StructuredEmfRepository$Checkout checkout(com.humanfactor.emf.repository.server.RepositoryService, java.lang.String, org.eclipse.emf.ecore.resource.ResourceSet, org.eclipse.emf.ecore.EPackage, org.eclipse.emf.common.util.URI);
+  public com.humanfactor.emf.repository.version.Version share(com.humanfactor.emf.repository.server.SecuredRepositoryService, com.humanfactor.emf.repository.security.SessionId, java.lang.String, org.eclipse.emf.ecore.resource.ResourceSet, org.eclipse.emf.common.util.URI, com.humanfactor.emf.repository.change.LogMessage);
+  public com.humanfactor.emf.repository.emf.StructuredEmfRepository$Checkout checkout(com.humanfactor.emf.repository.server.SecuredRepositoryService, com.humanfactor.emf.repository.security.SessionId, java.lang.String, org.eclipse.emf.ecore.resource.ResourceSet, org.eclipse.emf.ecore.EPackage, org.eclipse.emf.common.util.URI);
+  public com.humanfactor.emf.repository.version.VersionId share(com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient, java.lang.String, org.eclipse.emf.ecore.resource.ResourceSet, org.eclipse.emf.common.util.URI, com.humanfactor.emf.repository.change.LogMessage);
+  public com.humanfactor.emf.repository.emf.StructuredEmfRepository$Checkout checkout(com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient, java.lang.String, org.eclipse.emf.ecore.resource.ResourceSet, org.eclipse.emf.ecore.EPackage, org.eclipse.emf.common.util.URI);
+  public com.humanfactor.emf.repository.emf.StructuredEmfRepository$IncrementalCheckout incrementalCheckout(com.humanfactor.emf.repository.server.RepositoryService, java.lang.String, org.eclipse.emf.ecore.resource.ResourceSet, org.eclipse.emf.ecore.EPackage, org.eclipse.emf.common.util.URI, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout);
+  public com.humanfactor.emf.repository.emf.StructuredEmfRepository$IncrementalCheckout incrementalCheckout(com.humanfactor.emf.repository.server.SecuredRepositoryService, com.humanfactor.emf.repository.security.SessionId, java.lang.String, org.eclipse.emf.ecore.resource.ResourceSet, org.eclipse.emf.ecore.EPackage, org.eclipse.emf.common.util.URI, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout);
+  public com.humanfactor.emf.repository.emf.StructuredEmfRepository$IncrementalCheckout incrementalCheckout(com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient, java.lang.String, org.eclipse.emf.ecore.resource.ResourceSet, org.eclipse.emf.ecore.EPackage, org.eclipse.emf.common.util.URI, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout);
+  public com.humanfactor.emf.repository.emf.StructuredEmfRepository$StructuredSync update(com.humanfactor.emf.repository.client.SynchronizationController, org.eclipse.emf.ecore.resource.ResourceSet, org.eclipse.emf.ecore.EPackage, org.eclipse.emf.common.util.URI, com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout, com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
+  public com.humanfactor.emf.repository.emf.StructuredEmfRepository$ConflictResolution resolve(com.humanfactor.emf.repository.client.SynchronizationController, org.eclipse.emf.ecore.resource.ResourceSet, org.eclipse.emf.ecore.EPackage, org.eclipse.emf.common.util.URI, com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout, com.humanfactor.emf.repository.merge.InteractiveMergePolicy$MergeChoicePrompt);
+  public com.humanfactor.emf.repository.emf.StructuredEmfRepository$ConflictResolution resolve(com.humanfactor.emf.repository.client.SynchronizationController, org.eclipse.emf.ecore.resource.ResourceSet, org.eclipse.emf.ecore.EPackage, org.eclipse.emf.common.util.URI, com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout, com.humanfactor.emf.repository.merge.InteractiveMergePolicy$MergeChoicePrompt, com.humanfactor.emf.repository.merge.MergeAuditLog);
+  public com.humanfactor.emf.repository.emf.StructuredEmfRepository$ConflictResolution resolve(com.humanfactor.emf.repository.client.SynchronizationController, org.eclipse.emf.ecore.resource.ResourceSet, org.eclipse.emf.ecore.EPackage, org.eclipse.emf.common.util.URI, com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout, com.humanfactor.emf.repository.merge.InteractiveMergePolicy$MergeChoicePrompt, com.humanfactor.emf.repository.merge.MergeAuditLog, java.time.Clock);
+  public com.humanfactor.emf.repository.emf.StructuredEmfRepository$IncrementalCheckout incrementalUpdate(com.humanfactor.emf.repository.api.RepositoryEndpoint, java.lang.String, org.eclipse.emf.ecore.resource.ResourceSet, org.eclipse.emf.ecore.EPackage, org.eclipse.emf.common.util.URI, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout);
+}
+public final class com.humanfactor.emf.repository.emf.StructuredEmfRepository$Checkout extends java.lang.Record {
+  public com.humanfactor.emf.repository.emf.StructuredEmfRepository$Checkout(com.humanfactor.emf.repository.version.VersionId, java.lang.String, com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public com.humanfactor.emf.repository.version.VersionId version();
+  public java.lang.String branch();
+  public com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout layout();
+}
+public final class com.humanfactor.emf.repository.emf.StructuredEmfRepository$ConflictResolution extends java.lang.Record {
+  public com.humanfactor.emf.repository.emf.StructuredEmfRepository$ConflictResolution(com.humanfactor.emf.repository.emf.StructuredEmfRepository$StructuredSync, java.util.List<com.humanfactor.emf.repository.merge.Decision>);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public com.humanfactor.emf.repository.emf.StructuredEmfRepository$StructuredSync sync();
+  public java.util.List<com.humanfactor.emf.repository.merge.Decision> decisions();
+}
+public final class com.humanfactor.emf.repository.emf.StructuredEmfRepository$IncrementalCheckout extends java.lang.Record {
+  public com.humanfactor.emf.repository.emf.StructuredEmfRepository$IncrementalCheckout(com.humanfactor.emf.repository.version.VersionId, java.lang.String, com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout, java.util.Set<org.eclipse.emf.common.util.URI>, java.util.Set<org.eclipse.emf.common.util.URI>, java.util.Set<org.eclipse.emf.common.util.URI>);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public com.humanfactor.emf.repository.version.VersionId version();
+  public java.lang.String branch();
+  public com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout layout();
+  public java.util.Set<org.eclipse.emf.common.util.URI> rewritten();
+  public java.util.Set<org.eclipse.emf.common.util.URI> reused();
+  public java.util.Set<org.eclipse.emf.common.util.URI> removed();
+}
+public final class com.humanfactor.emf.repository.emf.StructuredEmfRepository$StructuredSync extends java.lang.Record {
+  public com.humanfactor.emf.repository.emf.StructuredEmfRepository$StructuredSync(com.humanfactor.emf.repository.client.SyncResults$UpdateResult, com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout, java.util.Set<org.eclipse.emf.common.util.URI>, java.util.Set<org.eclipse.emf.common.util.URI>, java.util.Set<org.eclipse.emf.common.util.URI>);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public com.humanfactor.emf.repository.client.SyncResults$UpdateResult result();
+  public com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper$ProjectLayout layout();
+  public java.util.Set<org.eclipse.emf.common.util.URI> rewritten();
+  public java.util.Set<org.eclipse.emf.common.util.URI> reused();
+  public java.util.Set<org.eclipse.emf.common.util.URI> removed();
+}
+public interface com.humanfactor.emf.repository.tessera.FragmentationPolicy {
+  public abstract boolean isFragmenting(org.eclipse.emf.ecore.EReference);
+}
+public final class com.humanfactor.emf.repository.tessera.TesseraPartitioningStrategy implements com.humanfactor.emf.repository.partition.PartitioningStrategy {
+  public com.humanfactor.emf.repository.tessera.TesseraPartitioningStrategy(com.humanfactor.emf.repository.tessera.FragmentationPolicy, org.eclipse.emf.ecore.EPackage...);
+  public java.util.List<com.humanfactor.emf.repository.partition.Partition> partition(com.humanfactor.emf.repository.model.Project);
+}
+=== repository-transport-hessian ===
+public final class com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory extends com.caucho.hessian.io.AbstractSerializerFactory {
+  public com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory();
+  public com.caucho.hessian.io.Serializer getSerializer(java.lang.Class);
+  public com.caucho.hessian.io.Deserializer getDeserializer(java.lang.Class);
+  public static com.caucho.hessian.io.SerializerFactory serializerFactory();
+}
+public final class com.humanfactor.emf.repository.transport.hessian.HessianFrames {
+  public static final int DEFAULT_MAX_FRAME_BYTES;
+  public static byte[] frame(java.lang.Object, com.caucho.hessian.io.SerializerFactory);
+  public static void writeFrame(java.io.OutputStream, java.lang.Object, com.caucho.hessian.io.SerializerFactory) throws java.io.IOException;
+  public static java.lang.Object readFrame(java.io.InputStream, com.caucho.hessian.io.SerializerFactory) throws java.io.IOException;
+  public static java.lang.Object readFrame(java.io.InputStream, com.caucho.hessian.io.SerializerFactory, int) throws java.io.IOException;
+}
+public final class com.humanfactor.emf.repository.transport.hessian.HessianPaths {
+  public static final java.lang.String RPC_PATH;
+  public static final java.lang.String CHECKOUT_PATH;
+  public static final java.lang.String RPC_PROJECTS_PATH;
+  public static final java.lang.String RPC_METAMODELS_PATH;
+  public static final java.lang.String COMMIT_STREAM_PATH;
+  public static final java.lang.String CHANGES_STREAM_PATH;
+}
+public final class com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist {
+  public com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist();
+  public static com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist strict();
+  public com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist allow(java.lang.String);
+  public com.caucho.hessian.io.SerializerFactory serializerFactory();
+}
+public final class com.humanfactor.emf.repository.transport.hessian.HessianWire {
+  public static final java.lang.String CONTENT_TYPE;
+  public static byte[] encode(java.lang.Object, com.caucho.hessian.io.SerializerFactory);
+  public static java.lang.Object decode(byte[], com.caucho.hessian.io.SerializerFactory);
+  public static java.lang.Object read(java.io.InputStream, com.caucho.hessian.io.SerializerFactory);
+}
+public final class com.humanfactor.emf.repository.transport.hessian.SnapshotStreamProtocol {
+  public static final java.lang.String PROJECT_PARAM;
+  public static final java.lang.String BRANCH_PARAM;
+  public static final java.lang.String VERSION_PARAM;
+}
+public final class com.humanfactor.emf.repository.transport.hessian.client.HessianRemoteEndpointProvider implements com.humanfactor.emf.repository.transport.RemoteEndpointProvider {
+  public com.humanfactor.emf.repository.transport.hessian.client.HessianRemoteEndpointProvider();
+  public java.lang.String protocol();
+  public com.humanfactor.emf.repository.api.RepositoryEndpoint connect(java.net.URI, javax.net.ssl.SSLContext);
+}
+public final class com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient implements com.humanfactor.emf.repository.api.RepositoryEndpoint {
+  public com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient(java.net.URI);
+  public com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient(java.net.URI, com.caucho.hessian.io.SerializerFactory);
+  public com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient(java.net.URI, java.net.http.HttpClient);
+  public com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient useSession(java.lang.String);
+  public com.humanfactor.emf.repository.version.Version commit(java.lang.String, java.lang.String, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.change.ChangePackage, com.humanfactor.emf.repository.change.LogMessage, java.lang.String);
+  public com.humanfactor.emf.repository.version.Version commit(java.lang.String, java.lang.String, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.change.ChangePackage, com.humanfactor.emf.repository.change.LogMessage, java.lang.String, com.humanfactor.emf.repository.protocol.CommitToken);
+  public com.humanfactor.emf.repository.version.Version commitDeclaring(java.lang.String, java.lang.String, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.change.ChangePackage, com.humanfactor.emf.repository.change.LogMessage, java.lang.String, com.humanfactor.emf.repository.protocol.CommitToken, java.lang.String);
+  public java.lang.String stateDigest(java.lang.String, com.humanfactor.emf.repository.version.VersionId);
+  public java.lang.String storedDigest(java.lang.String, com.humanfactor.emf.repository.version.VersionId);
+  public java.lang.String historyChain(java.lang.String, com.humanfactor.emf.repository.version.VersionId);
+  public java.lang.String canonicalForm(java.lang.String, com.humanfactor.emf.repository.version.VersionId);
+  public com.humanfactor.emf.repository.api.CheckoutResult checkoutVersion(java.lang.String, com.humanfactor.emf.repository.version.VersionId);
+  public com.humanfactor.emf.repository.version.VersionId headOf(java.lang.String, java.lang.String);
+  public com.humanfactor.emf.repository.validate.ConformanceDryRun dryRunConformance(java.lang.String, java.lang.String, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.change.ChangePackage, java.lang.String);
+  public java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation> getChanges(java.lang.String, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.version.VersionId);
+  public com.humanfactor.emf.repository.api.UpdateSpan update(java.lang.String, java.lang.String, com.humanfactor.emf.repository.version.VersionId);
+  public com.humanfactor.emf.repository.api.LockToken acquireLock(java.lang.String, java.lang.String);
+  public com.humanfactor.emf.repository.api.LockToken renewLock(java.lang.String, com.humanfactor.emf.repository.api.LockToken);
+  public void releaseLock(java.lang.String, com.humanfactor.emf.repository.api.LockToken);
+}
+public final class com.humanfactor.emf.repository.transport.hessian.client.HybridRepositoryClient implements com.humanfactor.emf.repository.api.RepositoryEndpoint {
+  public static final int DEFAULT_STREAM_THRESHOLD;
+  public com.humanfactor.emf.repository.transport.hessian.client.HybridRepositoryClient(java.net.URI);
+  public com.humanfactor.emf.repository.transport.hessian.client.HybridRepositoryClient(java.net.URI, javax.net.ssl.SSLContext);
+  public com.humanfactor.emf.repository.transport.hessian.client.HybridRepositoryClient(java.net.URI, java.net.http.HttpClient);
+  public com.humanfactor.emf.repository.transport.hessian.client.HybridRepositoryClient(java.net.URI, java.net.http.HttpClient, com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient);
+  public com.humanfactor.emf.repository.transport.hessian.client.HybridRepositoryClient useSession(java.lang.String);
+  public com.humanfactor.emf.repository.transport.hessian.client.HybridRepositoryClient withStreamThreshold(int);
+  public java.lang.String lastCommitTransport();
+  public com.humanfactor.emf.repository.version.VersionId headOf(java.lang.String, java.lang.String);
+  public com.humanfactor.emf.repository.api.LockToken acquireLock(java.lang.String, java.lang.String);
+  public com.humanfactor.emf.repository.api.LockToken renewLock(java.lang.String, com.humanfactor.emf.repository.api.LockToken);
+  public void releaseLock(java.lang.String, com.humanfactor.emf.repository.api.LockToken);
+  public com.humanfactor.emf.repository.version.Version commit(java.lang.String, java.lang.String, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.change.ChangePackage, com.humanfactor.emf.repository.change.LogMessage, java.lang.String);
+  public com.humanfactor.emf.repository.version.Version commit(java.lang.String, java.lang.String, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.change.ChangePackage, com.humanfactor.emf.repository.change.LogMessage, java.lang.String, com.humanfactor.emf.repository.protocol.CommitToken);
+  public com.humanfactor.emf.repository.version.Version commitDeclaring(java.lang.String, java.lang.String, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.change.ChangePackage, com.humanfactor.emf.repository.change.LogMessage, java.lang.String, com.humanfactor.emf.repository.protocol.CommitToken, java.lang.String);
+  public com.humanfactor.emf.repository.api.UpdateSpan update(java.lang.String, java.lang.String, com.humanfactor.emf.repository.version.VersionId);
+  public java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation> getChanges(java.lang.String, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.version.VersionId);
+}
+public final class com.humanfactor.emf.repository.transport.hessian.client.RemoteRepositoryService implements com.humanfactor.emf.repository.api.RepositoryEndpoint {
+  public com.humanfactor.emf.repository.transport.hessian.client.RemoteRepositoryService(java.net.URI, java.net.http.HttpClient);
+  public com.humanfactor.emf.repository.transport.hessian.client.RemoteRepositoryService(java.net.URI, java.net.http.HttpClient, com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist);
+  public static com.humanfactor.emf.repository.transport.hessian.client.RemoteRepositoryService of(java.net.URI);
+  public com.humanfactor.emf.repository.version.Version commit(java.lang.String, java.lang.String, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.change.ChangePackage, com.humanfactor.emf.repository.change.LogMessage, java.lang.String);
+  public com.humanfactor.emf.repository.version.Version commit(java.lang.String, java.lang.String, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.change.ChangePackage, com.humanfactor.emf.repository.change.LogMessage, java.lang.String, com.humanfactor.emf.repository.protocol.CommitToken);
+  public com.humanfactor.emf.repository.version.Version commitDeclaring(java.lang.String, java.lang.String, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.change.ChangePackage, com.humanfactor.emf.repository.change.LogMessage, java.lang.String, com.humanfactor.emf.repository.protocol.CommitToken, java.lang.String);
+  public com.humanfactor.emf.repository.version.VersionId headOf(java.lang.String, java.lang.String);
+  public java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation> getChanges(java.lang.String, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.version.VersionId);
+  public com.humanfactor.emf.repository.api.UpdateSpan update(java.lang.String, java.lang.String, com.humanfactor.emf.repository.version.VersionId);
+  public com.humanfactor.emf.repository.api.LockToken acquireLock(java.lang.String, java.lang.String);
+  public com.humanfactor.emf.repository.api.LockToken renewLock(java.lang.String, com.humanfactor.emf.repository.api.LockToken);
+  public void releaseLock(java.lang.String, com.humanfactor.emf.repository.api.LockToken);
+}
+public final class com.humanfactor.emf.repository.transport.hessian.client.SnapshotStreamClient {
+  public com.humanfactor.emf.repository.transport.hessian.client.SnapshotStreamClient(java.net.URI);
+  public com.humanfactor.emf.repository.transport.hessian.client.SnapshotStreamClient(java.net.URI, java.net.http.HttpClient);
+  public com.humanfactor.emf.repository.transport.hessian.client.SnapshotStreamClient useSession(java.lang.String);
+  public com.humanfactor.emf.repository.api.CheckoutResult checkout(java.lang.String, java.lang.String);
+  public com.humanfactor.emf.repository.api.CheckoutResult checkoutVersion(java.lang.String, com.humanfactor.emf.repository.version.VersionId);
+}
+public final class com.humanfactor.emf.repository.transport.hessian.client.VellumHessianClient {
+  public com.humanfactor.emf.repository.transport.hessian.client.VellumHessianClient(java.net.URI);
+  public com.humanfactor.emf.repository.transport.hessian.client.VellumHessianClient(java.net.URI, javax.net.ssl.SSLContext);
+  public com.humanfactor.emf.repository.transport.hessian.client.VellumHessianClient(java.net.URI, java.net.http.HttpClient);
+  public com.humanfactor.emf.repository.transport.hessian.client.VellumHessianClient useSession(java.lang.String);
+  public com.humanfactor.emf.repository.transport.hessian.client.VellumHessianClient withSessionRefresh(java.util.function.Supplier<java.lang.String>);
+  public java.net.URI base();
+  public com.humanfactor.emf.repository.api.RepositoryEndpoint sync();
+  public com.humanfactor.emf.repository.transport.hessian.client.VellumHessianClient withStreamThreshold(int);
+  public java.lang.String lastCommitTransport();
+  public com.humanfactor.emf.repository.api.ProjectManagementEndpoint projects();
+  public com.humanfactor.emf.repository.api.MetamodelEndpoint metamodels();
+  public com.humanfactor.emf.repository.api.CheckoutResult checkout(java.lang.String, java.lang.String);
+  public com.humanfactor.emf.repository.api.CheckoutResult checkoutVersion(java.lang.String, com.humanfactor.emf.repository.version.VersionId);
+  public com.humanfactor.emf.repository.api.CheckoutResult checkout(java.lang.String);
+}
+public final class com.humanfactor.emf.repository.transport.hessian.server.HessianEmbeddedServerProvider implements com.humanfactor.emf.repository.transport.EmbeddedServerProvider {
+  public com.humanfactor.emf.repository.transport.hessian.server.HessianEmbeddedServerProvider();
+  public com.humanfactor.emf.repository.transport.EmbeddedServerProvider$Handle start(com.humanfactor.emf.repository.transport.EndpointResolver, com.humanfactor.emf.repository.transport.EmbeddedServerPolicy, int, com.humanfactor.emf.repository.resilience.ReloadableSslContext);
+}
+public final class com.humanfactor.emf.repository.transport.hessian.server.HessianRepositoryServer {
+  public com.humanfactor.emf.repository.transport.hessian.server.HessianRepositoryServer(com.humanfactor.emf.repository.api.RepositoryEndpoint, int);
+  public com.humanfactor.emf.repository.transport.hessian.server.HessianRepositoryServer(com.humanfactor.emf.repository.api.RepositoryEndpoint, int, com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist);
+  public com.humanfactor.emf.repository.transport.hessian.server.HessianRepositoryServer start();
+  public void stop();
+  public int port();
+}
+public final class com.humanfactor.emf.repository.transport.hessian.server.HessianRpcServer {
+  public com.humanfactor.emf.repository.transport.hessian.server.HessianRpcServer(com.humanfactor.emf.repository.api.RepositoryEndpoint, int);
+  public com.humanfactor.emf.repository.transport.hessian.server.HessianRpcServer(com.humanfactor.emf.repository.api.RepositoryEndpoint, int, com.caucho.hessian.io.SerializerFactory);
+  public com.humanfactor.emf.repository.transport.hessian.server.HessianRpcServer start();
+  public void stop();
+  public int port();
+}
+public final class com.humanfactor.emf.repository.transport.hessian.server.HessianStreamServlet extends com.humanfactor.emf.repository.transport.hessian.server.PolicyGuardedServlet {
+  public com.humanfactor.emf.repository.transport.hessian.server.HessianStreamServlet(com.humanfactor.emf.repository.transport.EndpointResolver, com.humanfactor.emf.repository.transport.EmbeddedServerPolicy, com.humanfactor.emf.repository.transport.hessian.server.HessianStreamServlet$Route);
+  public com.humanfactor.emf.repository.transport.hessian.server.HessianStreamServlet(com.humanfactor.emf.repository.transport.EndpointResolver, com.humanfactor.emf.repository.transport.EmbeddedServerPolicy, com.humanfactor.emf.repository.transport.hessian.server.HessianStreamServlet$Route, com.humanfactor.emf.repository.transport.hessian.server.RepositoryStreamProtocol);
+}
+public final class com.humanfactor.emf.repository.transport.hessian.server.HessianStreamServlet$Route extends java.lang.Enum<com.humanfactor.emf.repository.transport.hessian.server.HessianStreamServlet$Route> {
+  public static final com.humanfactor.emf.repository.transport.hessian.server.HessianStreamServlet$Route COMMIT;
+  public static final com.humanfactor.emf.repository.transport.hessian.server.HessianStreamServlet$Route CHANGES;
+  public static com.humanfactor.emf.repository.transport.hessian.server.HessianStreamServlet$Route[] values();
+  public static com.humanfactor.emf.repository.transport.hessian.server.HessianStreamServlet$Route valueOf(java.lang.String);
+}
+public final class com.humanfactor.emf.repository.transport.hessian.server.HybridRepositoryServer {
+  public com.humanfactor.emf.repository.transport.hessian.server.HybridRepositoryServer(com.humanfactor.emf.repository.api.RepositoryEndpoint, int);
+  public com.humanfactor.emf.repository.transport.hessian.server.HybridRepositoryServer(com.humanfactor.emf.repository.api.RepositoryEndpoint, int, javax.net.ssl.SSLContext);
+  public com.humanfactor.emf.repository.transport.hessian.server.HybridRepositoryServer start();
+  public void stop();
+  public int port();
+}
+public final class com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer {
+  public static final java.lang.String RPC_PATH;
+  public static final java.lang.String CHECKOUT_PATH;
+  public static final java.lang.String RPC_PROJECTS_PATH;
+  public static final java.lang.String RPC_METAMODELS_PATH;
+  public static final java.lang.String COMMIT_STREAM_PATH;
+  public static final java.lang.String CHANGES_STREAM_PATH;
+  public com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer(com.humanfactor.emf.repository.api.RepositoryEndpoint, int);
+  public com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer(com.humanfactor.emf.repository.api.RepositoryEndpoint, int, javax.net.ssl.SSLContext);
+  public com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer(com.humanfactor.emf.repository.transport.EndpointResolver, com.humanfactor.emf.repository.transport.EmbeddedServerPolicy, int);
+  public com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer(com.humanfactor.emf.repository.transport.EndpointResolver, com.humanfactor.emf.repository.transport.EmbeddedServerPolicy, int, javax.net.ssl.SSLContext);
+  public com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer(com.humanfactor.emf.repository.transport.EndpointResolver, com.humanfactor.emf.repository.transport.EmbeddedServerPolicy, int, com.humanfactor.emf.repository.resilience.ReloadableSslContext);
+  public com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer start();
+  public void stop();
+  public int port();
+}
+public final class com.humanfactor.emf.repository.transport.hessian.server.RepositoryStreamProtocol {
+  public static final int DEFAULT_MAX_STREAMED_OPERATIONS;
+  public com.humanfactor.emf.repository.transport.hessian.server.RepositoryStreamProtocol();
+  public com.humanfactor.emf.repository.transport.hessian.server.RepositoryStreamProtocol(int, int);
+  public boolean commitStream(java.io.InputStream, java.io.OutputStream, com.humanfactor.emf.repository.api.RepositoryEndpoint) throws java.io.IOException;
+  public boolean changesStream(java.io.InputStream, java.io.OutputStream, com.humanfactor.emf.repository.api.RepositoryEndpoint) throws java.io.IOException;
+}
+public final class com.humanfactor.emf.repository.transport.hessian.server.SnapshotStreamServlet extends com.humanfactor.emf.repository.transport.hessian.server.PolicyGuardedServlet {
+  public com.humanfactor.emf.repository.transport.hessian.server.SnapshotStreamServlet(com.humanfactor.emf.repository.transport.EndpointResolver, com.humanfactor.emf.repository.transport.EmbeddedServerPolicy);
+  public com.humanfactor.emf.repository.transport.hessian.server.SnapshotStreamServlet(com.humanfactor.emf.repository.server.snapshot.SnapshotSource);
+}
+public final class com.humanfactor.emf.repository.transport.hessian.server.TransformedHessianServer {
+  public static final java.lang.String RPC_PATH;
+  public com.humanfactor.emf.repository.transport.hessian.server.TransformedHessianServer(com.humanfactor.emf.repository.api.RepositoryEndpoint, int, java.nio.file.Path);
+  public com.humanfactor.emf.repository.transport.hessian.server.TransformedHessianServer(com.humanfactor.emf.repository.api.RepositoryEndpoint, int, java.nio.file.Path, javax.net.ssl.SSLContext);
+  public com.humanfactor.emf.repository.transport.hessian.server.TransformedHessianServer start();
+  public void stop();
+  public int port();
+}
+public final class com.humanfactor.emf.repository.transport.hessian.server.VellumHessianServlet extends com.humanfactor.emf.repository.transport.hessian.server.PolicyGuardedServlet {
+  public com.humanfactor.emf.repository.transport.hessian.server.VellumHessianServlet(com.humanfactor.emf.repository.transport.EndpointResolver, com.humanfactor.emf.repository.transport.EmbeddedServerPolicy);
+  public com.humanfactor.emf.repository.transport.hessian.server.VellumHessianServlet(com.humanfactor.emf.repository.transport.EndpointResolver, com.humanfactor.emf.repository.transport.EmbeddedServerPolicy, java.lang.Class<?>);
+  public com.humanfactor.emf.repository.transport.hessian.server.VellumHessianServlet(com.humanfactor.emf.repository.transport.EndpointResolver, com.humanfactor.emf.repository.transport.EmbeddedServerPolicy, java.lang.Class<?>, com.caucho.hessian.io.SerializerFactory);
+  public com.humanfactor.emf.repository.transport.hessian.server.VellumHessianServlet(com.humanfactor.emf.repository.api.RepositoryEndpoint);
+}
+=== repository-clientkit-jsonld ===
+public final class com.humanfactor.emf.repository.clientkit.jsonld.JsonLdContentTypeHandler implements com.humanfactor.emf.repository.clientkit.mapping.ContentTypeHandler {
+  public static final java.lang.String EDITOR_CONTENT_TYPE_JSONLD;
+  public static final java.lang.String EDITOR_CONTENT_TYPE_RUBRIC_PREFIX;
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdContentTypeHandler();
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdContentTypeHandler(java.util.Map<java.lang.String, byte[]>, java.util.function.Consumer<byte[]>);
+  public java.lang.String scheme();
+  public boolean isResolvable(com.humanfactor.emf.repository.clientkit.mapping.ContentType);
+  public java.util.Optional<byte[]> backingArtifact(com.humanfactor.emf.repository.clientkit.mapping.ContentType);
+  public java.lang.String distributionKey(com.humanfactor.emf.repository.clientkit.mapping.ContentType);
+  public void register(com.humanfactor.emf.repository.clientkit.mapping.ContentType, byte[]);
+  public java.util.List<java.lang.String> editorContentTypeIds(com.humanfactor.emf.repository.clientkit.mapping.ContentType);
+  public java.util.Optional<com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric> rubric(java.lang.String);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument {
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument(java.lang.String, java.util.List<com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Node>);
+  public java.lang.String contextId();
+  public java.util.List<com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Node> roots();
+  public java.lang.String canonical();
+  public java.lang.String toString();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Embedded extends java.lang.Record implements com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Value {
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Embedded(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Node);
+  public java.lang.String canonical();
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Node node();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Literal extends java.lang.Record implements com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Value {
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Literal(java.lang.Object, java.lang.String, java.lang.String);
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Literal(java.lang.Object);
+  public java.lang.String canonical();
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.Object value();
+  public java.lang.String datatype();
+  public java.lang.String language();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Node {
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Node(java.lang.String, java.lang.String, java.util.List<com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Property>);
+  public java.lang.String id();
+  public java.lang.String type();
+  public java.util.List<com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Property> properties();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Property extends java.lang.Record {
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Property(java.lang.String, boolean, java.util.List<com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Value>);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.String predicate();
+  public boolean ordered();
+  public java.util.List<com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Value> values();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Ref extends java.lang.Record implements com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Value {
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Ref(java.lang.String);
+  public java.lang.String canonical();
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.String id();
+}
+public interface com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Value {
+  public abstract java.lang.String canonical();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.JsonLdEditor {
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdEditor(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdModelMapping, com.humanfactor.emf.repository.model.Project);
+  public static com.humanfactor.emf.repository.clientkit.jsonld.JsonLdEditor open(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdModelMapping, com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument);
+  public static com.humanfactor.emf.repository.clientkit.jsonld.JsonLdEditor over(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdModelMapping, com.humanfactor.emf.repository.model.Project);
+  public com.humanfactor.emf.repository.model.Project project();
+  public com.humanfactor.emf.repository.model.ModelElement node(java.lang.String);
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument document();
+  public java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation> operations();
+  public int operationCount();
+  public java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation> unrecordedChanges();
+  public com.humanfactor.emf.repository.change.ChangePackage changePackage(com.humanfactor.emf.repository.change.LogMessage);
+  public com.humanfactor.emf.repository.change.ChangePackage reconciledChangePackage(com.humanfactor.emf.repository.change.LogMessage);
+  public void setLiteral(java.lang.String, java.lang.String, java.lang.Object);
+  public void addLiteral(java.lang.String, java.lang.String, java.lang.Object);
+  public void removeLiteral(java.lang.String, java.lang.String, java.lang.Object);
+  public void moveLiteral(java.lang.String, java.lang.String, java.lang.Object, int);
+  public void setTaggedLiteral(java.lang.String, java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Literal);
+  public void addTaggedLiteral(java.lang.String, java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Literal);
+  public void removeTaggedLiteral(java.lang.String, java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Literal);
+  public void appendMixedLiteral(java.lang.String, java.lang.String, java.lang.Object);
+  public void appendMixedTaggedLiteral(java.lang.String, java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Literal);
+  public void appendMixedReference(java.lang.String, java.lang.String, java.lang.String);
+  public void removeMixedAt(java.lang.String, java.lang.String, int);
+  public void setReference(java.lang.String, java.lang.String, java.lang.String);
+  public void addReference(java.lang.String, java.lang.String, java.lang.String);
+  public void removeReference(java.lang.String, java.lang.String, java.lang.String);
+  public java.lang.String addChild(java.lang.String, java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Node);
+  public java.lang.String addRoot(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Node);
+  public void move(java.lang.String, java.lang.String, java.lang.String);
+  public void remove(java.lang.String);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.JsonLdExpander {
+  public static com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument expand(java.lang.String, java.lang.String);
+  public static com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument expand(java.lang.String);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.JsonLdMetamodelBinding implements com.humanfactor.emf.repository.clientkit.mapping.MetamodelBinding<com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument> {
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdMetamodelBinding(java.lang.String);
+  public java.lang.String metamodelId();
+  public com.humanfactor.emf.repository.clientkit.mapping.ModelMapper<com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument> mapper();
+  public com.humanfactor.emf.repository.clientkit.mapping.ChangeFidelity changeFidelity();
+  public java.util.Optional<com.humanfactor.emf.repository.client.ChangeRecorder> liveRecorder(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument);
+  public java.util.Optional<com.humanfactor.emf.repository.conflict.FeatureConflictPolicy> conflictPolicy(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument);
+  public java.util.Optional<com.humanfactor.emf.repository.clientkit.mapping.MetamodelArtifact> metamodelArtifact();
+  public java.util.Optional<com.humanfactor.emf.repository.model.ContainmentPolicy> containmentPolicy();
+  public java.util.Optional conflictPolicy(java.lang.Object);
+  public java.util.Optional liveRecorder(java.lang.Object);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.JsonLdMetamodelBindingProvider implements com.humanfactor.emf.repository.clientkit.mapping.MetamodelBindingProvider {
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdMetamodelBindingProvider();
+  public java.lang.String framework();
+  public java.util.Optional<com.humanfactor.emf.repository.clientkit.mapping.MetamodelBinding<?>> bind(java.lang.String);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.JsonLdModelMapping implements com.humanfactor.emf.repository.clientkit.mapping.ModelMapper<com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument> {
+  public static final com.humanfactor.emf.repository.model.ModelElementId DOCUMENT_ROOT;
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdModelMapping(java.lang.String);
+  public java.lang.String metamodelId();
+  public com.humanfactor.emf.repository.clientkit.mapping.ContentType contentType();
+  public com.humanfactor.emf.repository.model.Project toProject(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument);
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument toModel(com.humanfactor.emf.repository.model.Project);
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument$Node nodeOf(com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.model.ModelElementId);
+  public static com.humanfactor.emf.repository.model.ModelElementId soleRootOf(com.humanfactor.emf.repository.model.Project);
+  public static void recordOwnership(com.humanfactor.emf.repository.model.ModelElement, com.humanfactor.emf.repository.model.ModelElementId, java.lang.String);
+  public static java.util.Optional<com.humanfactor.emf.repository.clientkit.jsonld.JsonLdModelMapping$RecordedOwner> recordedOwnerOf(com.humanfactor.emf.repository.model.ModelElement);
+  public com.humanfactor.emf.repository.conflict.FeatureConflictPolicy conflictPolicy(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument);
+  public java.lang.Object toModel(com.humanfactor.emf.repository.model.Project);
+  public com.humanfactor.emf.repository.model.Project toProject(java.lang.Object);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.JsonLdModelMapping$RecordedOwner extends java.lang.Record {
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdModelMapping$RecordedOwner(com.humanfactor.emf.repository.model.ModelElementId, java.lang.String);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public com.humanfactor.emf.repository.model.ModelElementId owner();
+  public java.lang.String feature();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.JsonLdSnapshotDiffer {
+  public static com.humanfactor.emf.repository.change.ChangePackage diff(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdModelMapping, com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument, com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument, com.humanfactor.emf.repository.change.LogMessage);
+  public static com.humanfactor.emf.repository.change.ChangePackage diff(com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.change.LogMessage);
+  public static java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation> diff(com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.model.Project);
+}
+public class com.humanfactor.emf.repository.clientkit.jsonld.UnrecordedChangeException extends java.lang.IllegalStateException {
+  public java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation> unrecorded();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.json.EmfJson {
+  public static com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument toDocument(java.lang.String, java.lang.String);
+  public static com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument toDocument(java.lang.Object, java.lang.String);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.json.EmfJsonLower {
+  public static java.lang.Object toJson(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument);
+  public static java.lang.String toText(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.json.ExplicitBinding implements com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding {
+  public static com.humanfactor.emf.repository.clientkit.jsonld.json.ExplicitBinding$Builder builder(java.lang.String);
+  public java.lang.String metamodelId();
+  public com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Field field(java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.json.JsonPath);
+  public java.lang.String typeConstant(com.humanfactor.emf.repository.clientkit.jsonld.json.JsonPath);
+  public java.lang.String idField(com.humanfactor.emf.repository.clientkit.jsonld.json.JsonPath);
+  public java.lang.String typeField(com.humanfactor.emf.repository.clientkit.jsonld.json.JsonPath);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.json.ExplicitBinding$Builder {
+  public com.humanfactor.emf.repository.clientkit.jsonld.json.ExplicitBinding$Builder id(java.lang.String);
+  public com.humanfactor.emf.repository.clientkit.jsonld.json.ExplicitBinding$Builder typeField(java.lang.String);
+  public com.humanfactor.emf.repository.clientkit.jsonld.json.ExplicitBinding$Builder typeConstant(java.lang.String);
+  public com.humanfactor.emf.repository.clientkit.jsonld.json.ExplicitBinding$Builder reference(java.lang.String, java.lang.String);
+  public com.humanfactor.emf.repository.clientkit.jsonld.json.ExplicitBinding$Builder containment(java.lang.String);
+  public com.humanfactor.emf.repository.clientkit.jsonld.json.ExplicitBinding build();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.json.JsonApi {
+  public static com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument toDocument(java.lang.String, java.lang.String);
+  public static com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument toDocument(java.lang.Object, java.lang.String);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.json.JsonApiLower {
+  public static java.lang.Object toJson(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument, java.util.Collection<java.lang.String>);
+  public static java.lang.Object toJson(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument);
+  public static java.lang.String toText(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument, java.util.Collection<java.lang.String>);
+  public static java.lang.String toText(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument);
+}
+public interface com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding {
+  public abstract java.lang.String metamodelId();
+  public abstract com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Field field(java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.json.JsonPath);
+  public default java.lang.String typeConstant(com.humanfactor.emf.repository.clientkit.jsonld.json.JsonPath);
+  public default java.lang.String idField(com.humanfactor.emf.repository.clientkit.jsonld.json.JsonPath);
+  public default java.lang.String typeField(com.humanfactor.emf.repository.clientkit.jsonld.json.JsonPath);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Field extends java.lang.Record {
+  public com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Field(com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Kind, java.lang.String);
+  public static com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Field of(com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Kind);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Kind kind();
+  public java.lang.String referenceTargetType();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Kind extends java.lang.Enum<com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Kind> {
+  public static final com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Kind ID;
+  public static final com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Kind TYPE;
+  public static final com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Kind ATTRIBUTE;
+  public static final com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Kind REFERENCE;
+  public static final com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Kind CONTAINMENT;
+  public static com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Kind[] values();
+  public static com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Kind valueOf(java.lang.String);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.json.JsonLift {
+  public static com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument fromText(java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding);
+  public static com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument toDocument(java.lang.Object, com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.json.JsonLower {
+  public static java.lang.Object toJson(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument, com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding);
+  public static java.lang.String toText(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument, com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.json.JsonPath {
+  public static com.humanfactor.emf.repository.clientkit.jsonld.json.JsonPath root();
+  public com.humanfactor.emf.repository.clientkit.jsonld.json.JsonPath field(java.lang.String);
+  public com.humanfactor.emf.repository.clientkit.jsonld.json.JsonPath index(int);
+  public java.lang.String leaf();
+  public java.util.List<java.lang.String> segments();
+  public java.lang.String toString();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.json.PositionalBinding {
+  public static com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument toDocument(java.lang.String, java.lang.String);
+  public static com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument toDocument(java.lang.Object, java.lang.String);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.json.SchemaAnnotationBinding implements com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding {
+  public static com.humanfactor.emf.repository.clientkit.jsonld.json.SchemaAnnotationBinding fromText(java.lang.String);
+  public static com.humanfactor.emf.repository.clientkit.jsonld.json.SchemaAnnotationBinding of(java.util.Map<java.lang.String, java.lang.Object>);
+  public static com.humanfactor.emf.repository.clientkit.jsonld.json.SchemaAnnotationBinding of(java.util.Map<java.lang.String, java.lang.Object>, java.lang.String);
+  public java.lang.String metamodelId();
+  public com.humanfactor.emf.repository.clientkit.jsonld.json.JsonBinding$Field field(java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.json.JsonPath);
+  public java.lang.String typeConstant(com.humanfactor.emf.repository.clientkit.jsonld.json.JsonPath);
+  public java.lang.String idField(com.humanfactor.emf.repository.clientkit.jsonld.json.JsonPath);
+  public java.lang.String typeField(com.humanfactor.emf.repository.clientkit.jsonld.json.JsonPath);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric extends java.lang.Record {
+  public static final java.util.List<java.lang.String> BUILT_INS;
+  public com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric(java.lang.String, java.lang.String, java.util.Map<java.lang.String, java.lang.String>, java.util.Map<java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Datatype>, java.util.Map<java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$EnumType>, java.util.Map<java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Clazz>);
+  public java.util.Optional<com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Clazz> clazz(java.lang.String);
+  public boolean isConcrete(java.lang.String);
+  public java.util.Optional<com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Feature> feature(java.lang.String, java.lang.String);
+  public boolean isKindOf(java.lang.String, java.lang.String);
+  public java.util.List<com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Feature> effectiveFeatures(java.lang.String);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.String id();
+  public java.lang.String name();
+  public java.util.Map<java.lang.String, java.lang.String> imports();
+  public java.util.Map<java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Datatype> datatypes();
+  public java.util.Map<java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$EnumType> enums();
+  public java.util.Map<java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Clazz> classes();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Attribute extends java.lang.Record implements com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Feature {
+  public com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Attribute(java.lang.String, java.lang.String, boolean, boolean, boolean, int, int, boolean, java.lang.Object, java.lang.String, boolean, boolean);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.String name();
+  public java.lang.String type();
+  public boolean many();
+  public boolean ordered();
+  public boolean required();
+  public int lower();
+  public int upper();
+  public boolean unique();
+  public java.lang.Object defaultValue();
+  public java.lang.String conflict();
+  public boolean isTransient();
+  public boolean readOnly();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Clazz extends java.lang.Record {
+  public com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Clazz(java.lang.String, boolean, java.util.List<java.lang.String>, java.lang.String, java.util.Map<java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Feature>);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.String name();
+  public boolean isAbstract();
+  public java.util.List<java.lang.String> superTypes();
+  public java.lang.String idFeature();
+  public java.util.Map<java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Feature> features();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Datatype extends java.lang.Record {
+  public com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Datatype(java.lang.String, java.lang.String, java.lang.String);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.String base();
+  public java.lang.String pattern();
+  public java.lang.String format();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$EnumType extends java.lang.Record {
+  public com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$EnumType(java.util.List<java.lang.String>, java.util.Map<java.lang.String, java.lang.Integer>, java.util.Map<java.lang.String, java.lang.String>);
+  public boolean accepts(java.lang.Object);
+  public java.lang.String nameOf(java.lang.Object);
+  public java.lang.String spelling(java.lang.String);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.util.List<java.lang.String> literals();
+  public java.util.Map<java.lang.String, java.lang.Integer> values();
+  public java.util.Map<java.lang.String, java.lang.String> lexical();
+}
+public interface com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Feature {
+  public abstract java.lang.String name();
+  public default java.lang.String conflict();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$FeatureMap extends java.lang.Record implements com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Feature {
+  public com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$FeatureMap(java.lang.String, java.util.Map<java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Member>);
+  public java.lang.String conflict();
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.String name();
+  public java.util.Map<java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Member> members();
+}
+public interface com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Member {
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Member$Attr extends java.lang.Record implements com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Member {
+  public com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Member$Attr(java.lang.String);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.String type();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Member$Ref extends java.lang.Record implements com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Member {
+  public com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Member$Ref(java.lang.String, boolean);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.String type();
+  public boolean containment();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Member$Wildcard extends java.lang.Record implements com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Member {
+  public com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Member$Wildcard(java.lang.String);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.String constraint();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Reference extends java.lang.Record implements com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Feature {
+  public com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric$Reference(java.lang.String, java.lang.String, boolean, boolean, boolean, boolean, int, int, java.lang.String, java.lang.String, boolean, boolean, boolean);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.String name();
+  public java.lang.String type();
+  public boolean containment();
+  public boolean many();
+  public boolean ordered();
+  public boolean required();
+  public int lower();
+  public int upper();
+  public java.lang.String opposite();
+  public java.lang.String conflict();
+  public boolean isTransient();
+  public boolean readOnly();
+  public boolean collapseAcknowledged();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricConflictPolicy {
+  public static com.humanfactor.emf.repository.conflict.FeatureConflictPolicy of(com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricContainmentPolicy {
+  public static com.humanfactor.emf.repository.model.ContainmentPolicy of(com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric);
+  public static com.humanfactor.emf.repository.model.ContainmentCollapse collapse(com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric);
+  public static java.util.Set<java.lang.String> pairsOf(com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricEditException extends java.lang.RuntimeException {
+  public com.humanfactor.emf.repository.validate.Violation violation();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricEditor {
+  public static com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricEditor over(com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric, com.humanfactor.emf.repository.clientkit.jsonld.JsonLdEditor);
+  public com.humanfactor.emf.repository.clientkit.jsonld.JsonLdEditor editor();
+  public com.humanfactor.emf.repository.model.Project project();
+  public void setAttribute(java.lang.String, java.lang.String, java.lang.Object);
+  public void addToAttribute(java.lang.String, java.lang.String, java.lang.Object);
+  public void setReference(java.lang.String, java.lang.String, java.lang.String);
+  public void addReference(java.lang.String, java.lang.String, java.lang.String);
+  public void move(java.lang.String, java.lang.String, java.lang.String);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricException extends java.lang.RuntimeException {
+  public com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricException(java.lang.String);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricLift {
+  public static com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument toDocument(java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric);
+  public static com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument toDocument(java.lang.Object, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricLower {
+  public static java.lang.Object toJson(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric);
+  public static java.lang.String toText(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricMetamodelBinding implements com.humanfactor.emf.repository.clientkit.mapping.MetamodelBinding<com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument> {
+  public com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricMetamodelBinding(com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric, byte[]);
+  public com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric rubric();
+  public java.lang.String metamodelId();
+  public com.humanfactor.emf.repository.clientkit.mapping.ModelMapper<com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument> mapper();
+  public com.humanfactor.emf.repository.clientkit.mapping.ChangeFidelity changeFidelity();
+  public java.util.Optional<com.humanfactor.emf.repository.client.ChangeRecorder> liveRecorder(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument);
+  public java.util.Optional<com.humanfactor.emf.repository.conflict.FeatureConflictPolicy> conflictPolicy(com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument);
+  public java.util.Optional<com.humanfactor.emf.repository.clientkit.mapping.MetamodelArtifact> metamodelArtifact();
+  public java.util.Optional<com.humanfactor.emf.repository.validate.ModelValidator> validator();
+  public java.util.Optional<com.humanfactor.emf.repository.model.ContainmentPolicy> containmentPolicy();
+  public java.util.Optional conflictPolicy(java.lang.Object);
+  public java.util.Optional liveRecorder(java.lang.Object);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricMetamodelBindingProvider implements com.humanfactor.emf.repository.clientkit.mapping.MetamodelBindingProvider {
+  public com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricMetamodelBindingProvider();
+  public java.lang.String framework();
+  public java.util.List<java.lang.String> formats();
+  public java.util.Optional<com.humanfactor.emf.repository.clientkit.mapping.MetamodelBinding<?>> bind(com.humanfactor.emf.repository.clientkit.mapping.MetamodelArtifact);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricNormalizer {
+  public static com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricNormalizer of(com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric);
+  public com.humanfactor.emf.repository.model.Project repair(com.humanfactor.emf.repository.model.Project);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricParser {
+  public static com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric parse(java.lang.String);
+  public static com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric parse(java.lang.Object);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricProjectLift {
+  public static com.humanfactor.emf.repository.model.Project toProject(java.lang.String, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric);
+  public static com.humanfactor.emf.repository.model.Project toProject(java.lang.Object, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricProjectLower {
+  public static java.lang.Object toJson(com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric);
+  public static java.lang.String toText(com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric);
+}
+public interface com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricResolver {
+  public abstract java.util.Optional<com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric> resolve(java.lang.String);
+  public static com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricResolver none();
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricValidator implements com.humanfactor.emf.repository.validate.ModelValidator {
+  public static com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricValidator of(com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric);
+  public static com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricValidator of(com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric, com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricResolver, com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricValidator$Strictness);
+  public java.util.List<com.humanfactor.emf.repository.validate.Violation> validate(com.humanfactor.emf.repository.model.Project);
+  public java.util.List<com.humanfactor.emf.repository.validate.Violation> validate(com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.change.ChangePackage);
+}
+public final class com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricValidator$Strictness extends java.lang.Enum<com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricValidator$Strictness> {
+  public static final com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricValidator$Strictness STRICT;
+  public static final com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricValidator$Strictness LENIENT;
+  public static com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricValidator$Strictness[] values();
+  public static com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricValidator$Strictness valueOf(java.lang.String);
+}
+=== repository-clientkit-testkit ===
+public abstract class com.humanfactor.emf.repository.clientkit.testkit.AclGatewayContract {
+  public com.humanfactor.emf.repository.clientkit.testkit.AclGatewayContract();
+}
+public abstract class com.humanfactor.emf.repository.clientkit.testkit.BlobTransportContract {
+  public com.humanfactor.emf.repository.clientkit.testkit.BlobTransportContract();
+}
+public abstract class com.humanfactor.emf.repository.clientkit.testkit.BufferedProjectionContract {
+  public com.humanfactor.emf.repository.clientkit.testkit.BufferedProjectionContract();
+}
+public final class com.humanfactor.emf.repository.clientkit.testkit.BufferedProjectionContract$Counters extends java.lang.Record {
+  public com.humanfactor.emf.repository.clientkit.testkit.BufferedProjectionContract$Counters(long, long, long);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public long refreshes();
+  public long coalesced();
+  public long failed();
+}
+public abstract class com.humanfactor.emf.repository.clientkit.testkit.ContentTypeHandlerContract {
+  public com.humanfactor.emf.repository.clientkit.testkit.ContentTypeHandlerContract();
+}
+public final class com.humanfactor.emf.repository.clientkit.testkit.ContentTypeHandlerContract$Upgradable extends java.lang.Record {
+  public com.humanfactor.emf.repository.clientkit.testkit.ContentTypeHandlerContract$Upgradable(com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.clientkit.mapping.ContentType);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public com.humanfactor.emf.repository.model.Project state();
+  public com.humanfactor.emf.repository.clientkit.mapping.ContentType from();
+}
+public abstract class com.humanfactor.emf.repository.clientkit.testkit.EditedModelReachesTheSpaceContract {
+  public com.humanfactor.emf.repository.clientkit.testkit.EditedModelReachesTheSpaceContract();
+}
+public interface com.humanfactor.emf.repository.clientkit.testkit.EditedModelReachesTheSpaceContract$Editing extends java.lang.AutoCloseable {
+  public abstract com.humanfactor.emf.repository.client.ProjectSpace space();
+  public abstract com.humanfactor.emf.repository.model.Project shown();
+  public default com.humanfactor.emf.repository.model.Project spaceAsShown();
+  public abstract void edit(int);
+  public abstract void undo();
+  public abstract void redo();
+  public default void close();
+}
+public abstract class com.humanfactor.emf.repository.clientkit.testkit.FileNodeStoreContract {
+  public com.humanfactor.emf.repository.clientkit.testkit.FileNodeStoreContract();
+}
+public abstract class com.humanfactor.emf.repository.clientkit.testkit.HistoryGatewayContract {
+  public com.humanfactor.emf.repository.clientkit.testkit.HistoryGatewayContract();
+}
+public final class com.humanfactor.emf.repository.clientkit.testkit.InMemoryAclGateway implements com.humanfactor.emf.repository.clientkit.acl.AclGateway {
+  public com.humanfactor.emf.repository.clientkit.testkit.InMemoryAclGateway();
+  public java.util.Map<java.lang.String, com.humanfactor.emf.repository.security.Role> listGrants(java.lang.String);
+  public void grantRole(java.lang.String, java.lang.String, com.humanfactor.emf.repository.security.Role);
+  public void revokeRole(java.lang.String, java.lang.String);
+}
+public final class com.humanfactor.emf.repository.clientkit.testkit.InMemoryBlobTransport implements com.humanfactor.emf.repository.clientkit.files.BlobTransport {
+  public com.humanfactor.emf.repository.clientkit.testkit.InMemoryBlobTransport();
+  public java.lang.String putBlob(byte[]);
+  public byte[] getBlob(java.lang.String);
+}
+public final class com.humanfactor.emf.repository.clientkit.testkit.InMemoryFileNodeStore implements com.humanfactor.emf.repository.clientkit.files.FileNodeStore {
+  public com.humanfactor.emf.repository.clientkit.testkit.InMemoryFileNodeStore();
+  public com.humanfactor.emf.repository.clientkit.files.Attachment addFile(java.lang.String, java.lang.String, java.lang.String, long, java.lang.String);
+  public void replace(com.humanfactor.emf.repository.model.ModelElementId, java.lang.String, long);
+  public void remove(com.humanfactor.emf.repository.model.ModelElementId);
+  public java.util.List<com.humanfactor.emf.repository.clientkit.files.Attachment> list(java.lang.String);
+  public java.util.Set<java.lang.String> referencedHashes();
+}
+public final class com.humanfactor.emf.repository.clientkit.testkit.InMemoryHistoryGateway implements com.humanfactor.emf.repository.clientkit.history.HistoryGateway {
+  public com.humanfactor.emf.repository.clientkit.testkit.InMemoryHistoryGateway();
+  public com.humanfactor.emf.repository.clientkit.testkit.InMemoryHistoryGateway version(java.lang.String, java.lang.String, java.lang.String, java.lang.String, com.humanfactor.emf.repository.operation.AbstractOperation...);
+  public com.humanfactor.emf.repository.clientkit.testkit.InMemoryHistoryGateway tag(java.lang.String, java.lang.String);
+  public java.util.List<com.humanfactor.emf.repository.clientkit.history.HistoryEntry> history(java.lang.String, java.lang.String);
+  public java.util.List<java.lang.String> branches(java.lang.String);
+  public com.humanfactor.emf.repository.version.VersionId headOf(java.lang.String, java.lang.String);
+  public void tag(java.lang.String, com.humanfactor.emf.repository.version.VersionId, java.lang.String);
+  public boolean removeTag(java.lang.String, java.lang.String);
+  public java.util.Map<java.lang.String, com.humanfactor.emf.repository.version.VersionId> tags(java.lang.String);
+  public java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation> changesBetween(java.lang.String, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.version.VersionId);
+}
+public final class com.humanfactor.emf.repository.clientkit.testkit.InMemoryPresenceHub {
+  public com.humanfactor.emf.repository.clientkit.testkit.InMemoryPresenceHub();
+  public com.humanfactor.emf.repository.clientkit.realtime.PresenceTransport transportFor(java.lang.String);
+  public synchronized java.util.List<com.humanfactor.emf.repository.client.workspace.realtime.Presence> peers(java.lang.String);
+}
+public final class com.humanfactor.emf.repository.clientkit.testkit.InMemoryRepositoryGateway implements com.humanfactor.emf.repository.clientkit.repo.RepositoryGateway {
+  public com.humanfactor.emf.repository.clientkit.testkit.InMemoryRepositoryGateway();
+  public com.humanfactor.emf.repository.clientkit.testkit.InMemoryRepositoryGateway add(java.lang.String, com.humanfactor.emf.repository.version.VersionId, java.lang.String...);
+  public com.humanfactor.emf.repository.clientkit.testkit.InMemoryRepositoryGateway contentType(java.lang.String, java.lang.String);
+  public com.humanfactor.emf.repository.clientkit.testkit.InMemoryRepositoryGateway grant(java.lang.String, java.lang.String, com.humanfactor.emf.repository.security.Role);
+  public com.humanfactor.emf.repository.clientkit.repo.RemoteProjectDetails details(com.humanfactor.emf.repository.security.SessionId, java.lang.String);
+  public java.util.List<com.humanfactor.emf.repository.clientkit.repo.RemoteProject> listProjects(com.humanfactor.emf.repository.security.SessionId);
+  public java.util.List<java.lang.String> branches(com.humanfactor.emf.repository.security.SessionId, java.lang.String);
+  public com.humanfactor.emf.repository.security.Role roleOf(com.humanfactor.emf.repository.security.SessionId, java.lang.String, java.lang.String);
+  public void deleteProject(com.humanfactor.emf.repository.security.SessionId, java.lang.String, java.lang.String);
+  public void uploadMetamodel(com.humanfactor.emf.repository.security.SessionId, java.lang.String, byte[]);
+  public byte[] downloadMetamodel(com.humanfactor.emf.repository.security.SessionId, java.lang.String);
+  public java.lang.String publishMetamodel(com.humanfactor.emf.repository.security.SessionId, java.lang.String, byte[]);
+  public byte[] fetchCatalogMetamodel(com.humanfactor.emf.repository.security.SessionId, java.lang.String);
+  public byte[] exportHistory(com.humanfactor.emf.repository.security.SessionId, java.lang.String);
+  public void importHistory(com.humanfactor.emf.repository.security.SessionId, java.lang.String, byte[]);
+}
+public final class com.humanfactor.emf.repository.clientkit.testkit.InMemorySpeculationHub {
+  public com.humanfactor.emf.repository.clientkit.testkit.InMemorySpeculationHub();
+  public com.humanfactor.emf.repository.clientkit.realtime.SpeculationTransport transportFor(java.lang.String);
+  public synchronized boolean isJoined(java.lang.String, java.lang.String);
+  public synchronized boolean isSpeculating(java.lang.String, java.lang.String);
+}
+public final class com.humanfactor.emf.repository.clientkit.testkit.InMemorySyncGateway implements com.humanfactor.emf.repository.clientkit.sync.SyncGateway {
+  public static com.humanfactor.emf.repository.clientkit.testkit.InMemorySyncGateway clean();
+  public static com.humanfactor.emf.repository.clientkit.testkit.InMemorySyncGateway over(com.humanfactor.emf.repository.model.Project);
+  public com.humanfactor.emf.repository.clientkit.testkit.InMemorySyncGateway record(com.humanfactor.emf.repository.operation.AbstractOperation...);
+  public com.humanfactor.emf.repository.clientkit.testkit.InMemorySyncGateway serverCommits(com.humanfactor.emf.repository.operation.AbstractOperation...);
+  public com.humanfactor.emf.repository.model.Project project();
+  public java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation> pendingCanonized();
+  public com.humanfactor.emf.repository.client.SyncResults$CommitResult commit(com.humanfactor.emf.repository.change.LogMessage);
+  public com.humanfactor.emf.repository.clientkit.sync.UpdatePreview previewUpdate();
+  public com.humanfactor.emf.repository.client.SyncResults$UpdateResult update();
+  public com.humanfactor.emf.repository.client.PendingUpdate fetchUpdate();
+  public com.humanfactor.emf.repository.client.SyncResults$UpdateResult applyUpdate(com.humanfactor.emf.repository.client.PendingUpdate, com.humanfactor.emf.repository.client.progress.ProgressSink);
+  public com.humanfactor.emf.repository.client.SyncResults$SyncResult sync(com.humanfactor.emf.repository.change.LogMessage);
+  public com.humanfactor.emf.repository.client.workspace.ConflictInbox conflicts();
+  public com.humanfactor.emf.repository.client.SyncResults$UpdateResult resolveWith(com.humanfactor.emf.repository.merge.InteractiveMergePolicy$MergeChoicePrompt);
+}
+public abstract class com.humanfactor.emf.repository.clientkit.testkit.MetamodelBindingContract<M> {
+  public com.humanfactor.emf.repository.clientkit.testkit.MetamodelBindingContract();
+}
+public abstract class com.humanfactor.emf.repository.clientkit.testkit.PresenceTransportContract {
+  public com.humanfactor.emf.repository.clientkit.testkit.PresenceTransportContract();
+}
+public abstract class com.humanfactor.emf.repository.clientkit.testkit.ProjectionCacheContract<T> {
+  public com.humanfactor.emf.repository.clientkit.testkit.ProjectionCacheContract();
+}
+public abstract class com.humanfactor.emf.repository.clientkit.testkit.RemoteCommitNotifierContract {
+  public com.humanfactor.emf.repository.clientkit.testkit.RemoteCommitNotifierContract();
+}
+public final class com.humanfactor.emf.repository.clientkit.testkit.RemoteCommitNotifierContract$Watch implements java.lang.AutoCloseable {
+  public void close();
+}
+public abstract class com.humanfactor.emf.repository.clientkit.testkit.RepositoryGatewayContract {
+  public com.humanfactor.emf.repository.clientkit.testkit.RepositoryGatewayContract();
+}
+public abstract class com.humanfactor.emf.repository.clientkit.testkit.SpeculationTransportContract {
+  public com.humanfactor.emf.repository.clientkit.testkit.SpeculationTransportContract();
+}
+public abstract class com.humanfactor.emf.repository.clientkit.testkit.SyncGatewayContract {
+  public com.humanfactor.emf.repository.clientkit.testkit.SyncGatewayContract();
+}
+public final class com.humanfactor.emf.repository.clientkit.testkit.SyncGatewayContract$Scenario extends java.lang.Enum<com.humanfactor.emf.repository.clientkit.testkit.SyncGatewayContract$Scenario> {
+  public static final com.humanfactor.emf.repository.clientkit.testkit.SyncGatewayContract$Scenario CLEAN;
+  public static final com.humanfactor.emf.repository.clientkit.testkit.SyncGatewayContract$Scenario DIRTY;
+  public static final com.humanfactor.emf.repository.clientkit.testkit.SyncGatewayContract$Scenario STALE;
+  public static final com.humanfactor.emf.repository.clientkit.testkit.SyncGatewayContract$Scenario DIRTY_AND_STALE;
+  public static final com.humanfactor.emf.repository.clientkit.testkit.SyncGatewayContract$Scenario CONFLICTING;
+  public static com.humanfactor.emf.repository.clientkit.testkit.SyncGatewayContract$Scenario[] values();
+  public static com.humanfactor.emf.repository.clientkit.testkit.SyncGatewayContract$Scenario valueOf(java.lang.String);
+}
+=== repository-cli ===
+public final class com.humanfactor.emf.repository.cli.Cli {
+  public com.humanfactor.emf.repository.cli.Cli(com.humanfactor.emf.repository.server.SecuredRepositoryService, com.humanfactor.emf.repository.security.SessionManager);
+  public java.lang.String execute(java.lang.String);
+  public static void main(java.lang.String[]);
+}
+public final class com.humanfactor.emf.repository.cli.InProcessServerConnection {
+  public static com.humanfactor.emf.repository.client.workspace.ServerConnection of(com.humanfactor.emf.repository.server.RepositoryService);
+}
+public final class com.humanfactor.emf.repository.cli.LocalServer implements java.lang.AutoCloseable {
+  public static final java.lang.String SERVER_ID;
+  public static final java.lang.String DEFAULT_USER;
+  public static final java.lang.String DEFAULT_PASSWORD;
+  public static com.humanfactor.emf.repository.cli.LocalServer$Builder inMemory();
+  public int port();
+  public java.net.URI uri();
+  public com.humanfactor.emf.repository.server.RepositoryService service();
+  public com.humanfactor.emf.repository.security.SessionManager sessions();
+  public com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient login(java.lang.String, java.lang.String);
+  public com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient login();
+  public com.humanfactor.emf.repository.client.workspace.WorkspaceSdk openWorkspace(java.nio.file.Path);
+  public void close();
+}
+public final class com.humanfactor.emf.repository.cli.LocalServer$Builder {
+  public com.humanfactor.emf.repository.cli.LocalServer$Builder();
+  public com.humanfactor.emf.repository.cli.LocalServer$Builder withUser(java.lang.String, java.lang.String);
+  public com.humanfactor.emf.repository.cli.LocalServer$Builder withPort(int);
+  public com.humanfactor.emf.repository.cli.LocalServer$Builder withWorkerThreads(int);
+  public com.humanfactor.emf.repository.cli.LocalServer$Builder withPresence();
+  public com.humanfactor.emf.repository.cli.LocalServer start();
+}
+=== repository-clientkit-cli ===
+public final class com.humanfactor.emf.repository.clientkit.cli.VellumCli {
+  public com.humanfactor.emf.repository.clientkit.cli.VellumCli(java.net.URI, java.util.function.Supplier<java.net.http.HttpClient>, java.nio.file.Path);
+  public java.lang.String execute(java.lang.String);
+  public static void main(java.lang.String[]) throws java.lang.Exception;
+}
+=== vellum-sdk-emf-swt-editor ===
+public final class com.humanfactor.emf.swt.editor.InMemoryPresenceHub {
+  public com.humanfactor.emf.swt.editor.InMemoryPresenceHub();
+  public java.lang.AutoCloseable register(com.humanfactor.emf.swt.editor.InMemoryPresenceHub$Sink);
+  public void announce(java.lang.String, java.lang.String, com.humanfactor.emf.repository.model.ModelElementId);
+  public void withdraw(java.lang.String, java.lang.String);
+}
+public interface com.humanfactor.emf.swt.editor.InMemoryPresenceHub$Sink {
+  public abstract void snapshot(java.lang.String, java.util.List<com.humanfactor.emf.repository.client.workspace.realtime.Presence>);
+}
+public final class com.humanfactor.emf.swt.editor.InMemoryVellumConnection implements com.humanfactor.emf.swt.editor.VellumConnection {
+  public com.humanfactor.emf.swt.editor.InMemoryVellumConnection(com.humanfactor.emf.repository.clientkit.WorkspaceView);
+  public com.humanfactor.emf.swt.editor.InMemoryVellumConnection(com.humanfactor.emf.swt.editor.InMemoryVellumServer, com.humanfactor.emf.repository.clientkit.WorkspaceView);
+  public com.humanfactor.emf.swt.editor.InMemoryVellumServer server();
+  public boolean isConnected();
+  public boolean share(com.humanfactor.emf.repository.clientkit.ProjectSpaceView);
+  public com.humanfactor.emf.repository.clientkit.ProjectSpaceView checkout(java.lang.String, java.lang.String);
+  public com.humanfactor.emf.swt.editor.VellumConnection$CommitOutcome commit(com.humanfactor.emf.repository.clientkit.ProjectSpaceView, java.lang.String);
+  public com.humanfactor.emf.swt.editor.VellumConnection$UpdateOutcome update(com.humanfactor.emf.repository.clientkit.ProjectSpaceView);
+  public com.humanfactor.emf.swt.editor.VellumConnection$SyncOutcome sync(com.humanfactor.emf.repository.clientkit.ProjectSpaceView, java.lang.String);
+}
+public final class com.humanfactor.emf.swt.editor.InMemoryVellumPresence implements com.humanfactor.emf.swt.editor.VellumPresence {
+  public com.humanfactor.emf.swt.editor.InMemoryVellumPresence(com.humanfactor.emf.swt.editor.InMemoryPresenceHub, java.lang.String);
+  public java.lang.String username();
+  public boolean isEnabled();
+  public void enter(java.lang.String);
+  public void here(java.lang.String, com.humanfactor.emf.repository.model.ModelElementId);
+  public java.util.List<java.lang.String> peersAt(java.lang.String, com.humanfactor.emf.repository.model.ModelElementId);
+  public java.util.List<java.lang.String> peersIn(java.lang.String);
+  public java.lang.AutoCloseable onChange(java.lang.Runnable);
+  public void leave(java.lang.String);
+}
+public final class com.humanfactor.emf.swt.editor.InMemoryVellumServer {
+  public com.humanfactor.emf.swt.editor.InMemoryVellumServer();
+  public synchronized boolean isShared(java.lang.String);
+  public synchronized java.lang.String acquireLock(java.lang.String, java.lang.String);
+  public synchronized void releaseLock(java.lang.String, java.lang.String);
+  public synchronized java.lang.String lockHolder(java.lang.String);
+  public synchronized void share(java.lang.String, com.humanfactor.emf.repository.model.Project);
+  public synchronized com.humanfactor.emf.repository.model.Project baseline(java.lang.String);
+  public synchronized int commit(java.lang.String, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.lang.String);
+  public synchronized int head(java.lang.String);
+  public synchronized java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation> changesSince(java.lang.String, int);
+}
+public final class com.humanfactor.emf.swt.editor.TimeTravel {
+  public com.humanfactor.emf.swt.editor.TimeTravel(com.humanfactor.emf.repository.clientkit.history.HistoryGateway, java.lang.String);
+  public com.humanfactor.emf.repository.model.Project stateAt(com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.version.VersionId);
+  public com.humanfactor.emf.repository.model.Project applyForward(com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.version.VersionId, com.humanfactor.emf.repository.version.VersionId);
+}
+public interface com.humanfactor.emf.swt.editor.VellumConnection {
+  public static final com.humanfactor.emf.swt.editor.VellumConnection OFFLINE;
+  public abstract boolean isConnected();
+  public abstract boolean share(com.humanfactor.emf.repository.clientkit.ProjectSpaceView);
+  public abstract com.humanfactor.emf.swt.editor.VellumConnection$CommitOutcome commit(com.humanfactor.emf.repository.clientkit.ProjectSpaceView, java.lang.String);
+  public abstract com.humanfactor.emf.swt.editor.VellumConnection$UpdateOutcome update(com.humanfactor.emf.repository.clientkit.ProjectSpaceView);
+  public abstract com.humanfactor.emf.swt.editor.VellumConnection$SyncOutcome sync(com.humanfactor.emf.repository.clientkit.ProjectSpaceView, java.lang.String);
+}
+public final class com.humanfactor.emf.swt.editor.VellumConnection$CommitOutcome extends java.lang.Record {
+  public com.humanfactor.emf.swt.editor.VellumConnection$CommitOutcome(boolean, int, java.lang.String);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public boolean ok();
+  public int operations();
+  public java.lang.String detail();
+}
+public interface com.humanfactor.emf.swt.editor.VellumConnection$Merge {
+  public abstract java.util.List<java.lang.String> rows();
+  public abstract void choose(int, boolean);
+  public abstract void keepAllMine();
+  public abstract void keepAllTheirs();
+  public abstract boolean isComplete();
+  public abstract int apply();
+}
+public final class com.humanfactor.emf.swt.editor.VellumConnection$SyncOutcome extends java.lang.Record {
+  public com.humanfactor.emf.swt.editor.VellumConnection$SyncOutcome(com.humanfactor.emf.swt.editor.VellumConnection$SyncOutcome$Status, int, int, java.lang.String);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public com.humanfactor.emf.swt.editor.VellumConnection$SyncOutcome$Status status();
+  public int pulled();
+  public int committed();
+  public java.lang.String detail();
+}
+public final class com.humanfactor.emf.swt.editor.VellumConnection$UpdateOutcome extends java.lang.Record {
+  public com.humanfactor.emf.swt.editor.VellumConnection$UpdateOutcome(boolean, int, java.lang.String, com.humanfactor.emf.swt.editor.VellumConnection$Merge);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public boolean upToDate();
+  public int applied();
+  public java.lang.String detail();
+  public com.humanfactor.emf.swt.editor.VellumConnection$Merge conflict();
+}
+public final class com.humanfactor.emf.swt.editor.VellumEditorSession {
+  public com.humanfactor.emf.swt.editor.VellumEditorSession(com.vellum.ui.host.UiExecutor, java.nio.file.Path);
+  public com.humanfactor.emf.repository.clientkit.WorkspaceView workspace();
+  public com.vellum.ui.host.UiExecutor ui();
+  public com.humanfactor.emf.repository.clientkit.realtime.UpdateAdmission admission();
+  public com.humanfactor.emf.swt.editor.VellumConnection connection();
+  public void connect(com.humanfactor.emf.swt.editor.VellumConnection);
+  public com.humanfactor.emf.swt.editor.VellumPresence presence();
+  public void presence(com.humanfactor.emf.swt.editor.VellumPresence);
+  public java.util.List<com.humanfactor.emf.repository.clientkit.ProjectSpaceView> serverProjects();
+  public com.humanfactor.emf.swt.editor.VellumEmfEditingSession editorFor(com.humanfactor.emf.repository.clientkit.ProjectSpaceView, org.eclipse.emf.ecore.EPackage);
+  public com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateReactions reactions();
+  public void close();
+}
+public final class com.humanfactor.emf.swt.editor.VellumEmfEditingSession implements com.humanfactor.emf.repository.clientkit.realtime.EditActivity,java.lang.AutoCloseable {
+  public com.humanfactor.emf.swt.editor.VellumEmfEditingSession(com.humanfactor.emf.repository.client.ProjectSpace, org.eclipse.emf.ecore.xmi.XMIResource);
+  public static com.humanfactor.emf.swt.editor.VellumEmfEditingSession open(com.humanfactor.emf.repository.clientkit.ProjectSpaceView, org.eclipse.emf.ecore.EPackage);
+  public org.eclipse.emf.edit.provider.ComposedAdapterFactory adapterFactory();
+  public org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain editingDomain();
+  public org.eclipse.emf.common.command.CommandStack commandStack();
+  public org.eclipse.emf.ecore.xmi.XMIResource resource();
+  public com.humanfactor.emf.repository.client.ProjectSpace space();
+  public void undo();
+  public void redo();
+  public void revertToBase();
+  public void applyIncoming(java.lang.Runnable);
+  public boolean compositeOpen();
+  public long millisSinceLastEdit();
+  public void close();
+}
+public interface com.humanfactor.emf.swt.editor.VellumPresence {
+  public static final com.humanfactor.emf.swt.editor.VellumPresence NONE;
+  public abstract boolean isEnabled();
+  public abstract void enter(java.lang.String);
+  public abstract void here(java.lang.String, com.humanfactor.emf.repository.model.ModelElementId);
+  public abstract java.util.List<java.lang.String> peersAt(java.lang.String, com.humanfactor.emf.repository.model.ModelElementId);
+  public abstract java.util.List<java.lang.String> peersIn(java.lang.String);
+  public abstract java.lang.AutoCloseable onChange(java.lang.Runnable);
+  public abstract void leave(java.lang.String);
+}

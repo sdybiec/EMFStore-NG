@@ -70,7 +70,18 @@ class ThePublishedApiMovesOnlyWhenSaidSoTest {
             "repository-client",
             "repository-clientkit",
             "repository-clientkit-emf",
-            "repository-rcp/com.vellum.rcp.ui");
+            "repository-rcp/com.vellum.rcp.ui",
+            // The eight libraries the root POM's `central` profile publishes to Maven Central and nothing above
+            // pinned. Pinned by the owner's decision when Central publishing arrived (ledger, 2026-12-17): a
+            // version on Central can never be withdrawn, so a break in one should be a diff somebody read.
+            "repository-h2",
+            "repository-emf",
+            "repository-transport-hessian",
+            "repository-clientkit-jsonld",
+            "repository-clientkit-testkit",
+            "repository-cli",
+            "repository-clientkit-cli",
+            "vellum-sdk-emf-swt-editor");
 
     /**
      * The surfaces this project has told adopters are <b>stable</b>, which is a strictly stronger claim than
@@ -101,8 +112,10 @@ class ThePublishedApiMovesOnlyWhenSaidSoTest {
                             + "which is the opposite of a surface to keep stable — com.vellum.sdk.feature "
                             + "deliberately omits it for the same reason."),
             new Unpinned("repository-server",
-                    "a client never links the server (ADR 0001), and no feature publishes it. It ships sources "
-                            + "for operators reading a stack trace, not for anybody compiling against it."),
+                    "a client never links the server (ADR 0001), and no feature publishes it. It is on Maven "
+                            + "Central because repository-h2, repository-emf, the Hessian transport and the CLI "
+                            + "depend on it, and it ships sources for operators reading a stack trace, not for "
+                            + "anybody compiling against it."),
             new Unpinned("repository-rcp/com.vellum.emf.ui",
                     "an eclipse-plugin, so its target/classes exists only after `-Ptycho verify`. Pinning it "
                             + "would move this guard out of the ordinary build and into the Tycho tier, where it "
@@ -728,6 +741,15 @@ class ThePublishedApiMovesOnlyWhenSaidSoTest {
                     .filter(p -> !hasSegment(p, "third-party"))
                     .toList()) {
                 String text = Files.readString(pom, StandardCharsets.UTF_8);
+                if (pom.getParent().equals(root)) {
+                    // The root declares a source plugin only in its `central` profile, which ships the sources of
+                    // every module that profile publishes. So the candidates are those modules, not the root.
+                    String central = centralProfileOf(text);
+                    if (central != null && declaresPlugin(central, "<artifactId>maven-source-plugin</artifactId>")) {
+                        modules.addAll(publishedToCentral(root, text, central));
+                    }
+                    text = text.replace(central == null ? "" : central, "");
+                }
                 for (String plugin : List.of("<artifactId>maven-source-plugin</artifactId>",
                         "<artifactId>tycho-source-plugin</artifactId>")) {
                     if (declaresPlugin(text, plugin)) {
@@ -737,6 +759,47 @@ class ThePublishedApiMovesOnlyWhenSaidSoTest {
             }
         }
         return new ArrayList<>(modules);
+    }
+
+    /** The root POM's {@code central} profile, from its {@code <profile>} to its {@code </profile>}, or null. */
+    private static String centralProfileOf(String rootPom) {
+        int id = rootPom.indexOf("<id>central</id>");
+        if (id < 0) {
+            return null;
+        }
+        int start = rootPom.lastIndexOf("<profile>", id);
+        int end = rootPom.indexOf("</profile>", id);
+        return start < 0 || end < 0 ? null : rootPom.substring(start, end + "</profile>".length());
+    }
+
+    /**
+     * The jar modules of the default reactor that the {@code central} profile publishes: every {@code <module>}
+     * the root lists whose artifactId its {@code excludeArtifacts} does not name. POM-packaged modules carry no
+     * sources, so they are not candidates.
+     */
+    private static List<String> publishedToCentral(Path root, String rootPom, String central) throws IOException {
+        java.util.Set<String> excluded = new java.util.HashSet<>();
+        java.util.regex.Matcher artifact = java.util.regex.Pattern.compile("<artifact>([^<]+)</artifact>")
+                .matcher(central);
+        while (artifact.find()) {
+            excluded.add(artifact.group(1).trim());
+        }
+        String modulesBlock = rootPom.substring(rootPom.indexOf("<modules>"), rootPom.indexOf("</modules>"));
+        java.util.regex.Matcher module = java.util.regex.Pattern.compile("<module>([^<]+)</module>")
+                .matcher(modulesBlock.replaceAll("(?s)<!--.*?-->", ""));
+        List<String> published = new ArrayList<>();
+        while (module.find()) {
+            String dir = module.group(1).trim();
+            String pom = Files.readString(root.resolve(dir).resolve("pom.xml"), StandardCharsets.UTF_8);
+            String own = pom.replaceAll("(?s)<parent>.*?</parent>", "");
+            java.util.regex.Matcher id = java.util.regex.Pattern.compile("<artifactId>([^<]+)</artifactId>")
+                    .matcher(own);
+            String artifactId = id.find() ? id.group(1).trim() : dir;
+            if (!excluded.contains(artifactId) && !own.contains("<packaging>pom</packaging>")) {
+                published.add(dir);
+            }
+        }
+        return published;
     }
 
     /** Whether {@code text} declares {@code plugin} outside {@code pluginManagement}. */
