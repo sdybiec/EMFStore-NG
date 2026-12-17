@@ -47825,3 +47825,19 @@ held walks the model once. The worker split and a browser are untested. The Sapw
 with Sapwood's maintainers.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 20 ledger entries ago.
+
+## 2026-12-17 — The spike's move-index workaround removed
+
+**At the owner's request**, after Sapwood merged its fix (issue #74, PR #75, `3ec1765`): a moved object is now in its
+new list when the old container's REMOVE is delivered, as on Java EMF, recorded by a new conformance scenario,
+`notifications/observed-index`. The spike's recorder no longer takes a move's new index from the ADD that follows; it
+reads it during the REMOVE, as the desktop's recorder does. An index of -1 there, which only a Sapwood older than the
+fix produces, is now reported as unhandled instead of recorded as 0.
+
+**Checked both ways.** Against Sapwood `3ec1765`, all 40 spike tests pass. Against `a93524a`, the commit before the
+fix, eight fail: the `moves` and `move-to-the-end` parity scripts, the loop gate, the convergence gate and four of the
+six write-back-by-changes seeds. So the spike now depends on the fix and says so, instead of recording a wrong index.
+
+**What this cannot say.** The spike is in no workflow, so nothing pins its Sapwood beyond the README's note.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 21 ledger entries ago.

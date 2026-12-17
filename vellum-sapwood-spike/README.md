@@ -23,7 +23,8 @@ npx vitest run
 ```
 
 Read at Sapwood `d09fb9c`; widened (below) against `ec48ea2`, which has Sapwood's fixes for the first two
-differences listed at the end.
+differences listed at the end. **Needs Sapwood `3ec1765` or later** since the move-index workaround was removed:
+against an older Sapwood the recorder reports every move between lists as unhandled, and eight tests fail.
 
 ## What is here
 
@@ -145,5 +146,7 @@ a false failure in the testkit's reload check (element order compared), fixed th
 changed, and `src/writeback.ts`'s `writeBackChanges` applies only those. On the phase-4 benchmark one remote edit at
 100,000 elements costs **1.6 ms to update and 0.3 ms to write back**, against 7.0 s and 1.8 s from the whole state.
 The gate (`test/writeback.test.ts`, *write-back by changes*) keeps three Sapwood-backed users equal to their workspaces
-from changes alone over six seeds. It found the recorder recording a move to the end of a list at index 0 (fixed;
-parity script `move-to-the-end`).
+from changes alone over six seeds. It found the recorder recording a move to the end of a list at index 0, because
+Sapwood delivered the old container's REMOVE before the object was in its new list. Fixed in Sapwood (issue #74, PR
+#75); the recorder's workaround, which took the index from the following ADD, is gone, and parity script
+`move-to-the-end` holds the result to the desktop.
