@@ -294,7 +294,13 @@ class EveryDocumentedRouteRefusesAnUnissuedSessionTest {
                 .header("Content-Type", "application/json")
                 .method(op.method().toUpperCase(java.util.Locale.ROOT), body)
                 .build();
-        return HttpClient.newHttpClient()
+        // HTTP/1.1, as every cleartext client Vellum ships uses (see CleartextHttpVersion in the Hessian transport).
+        // The JDK's default offers an h2c upgrade on a connection's first request, and this probe opens a new
+        // connection for every route, so every request took the upgrade: the one interaction CleartextHttpVersion
+        // records as unreliable against this server. The v1.0.0 release run lost a request to it, unanswered
+        // until the 30 s idle timeout, and 33 local runs did not reproduce it. This test's subject is the session
+        // check on each route, not the transport, so it uses the transport the real clients use.
+        return HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()
                 .send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
                 .statusCode();
     }

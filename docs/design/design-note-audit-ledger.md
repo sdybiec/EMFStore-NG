@@ -47945,3 +47945,33 @@ release that uses it. Two dispatches on the development branch test what can be 
 unticked, a full rehearsal; one ticked, which must stop at the gate because the branch is not `main`.
 
 **Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 2 ledger entries ago.
+
+## 2026-12-17 — The first dispatched release stopped at verify, on an h2c upgrade in a test
+
+The owner started the v1.0.0 release by dispatch, the path added in the entry before last: run 50137848135, on
+`main` at `643ab959`, publish ticked. The gate passed (versions, `main`, a new tag). Verify failed on 1 of 1734 tests,
+`EveryDocumentedRouteRefusesAnUnissuedSessionTest`: one request got no answer for 30 s, the server's idle timeout,
+then `EOF reached while reading` from the JDK's HTTP/2 reader. Publish was skipped, so **no tag was created and
+nothing was published**: the ordering the dispatch path was built with (tag after verify, before deploy) held on its
+first real run.
+
+**What the exception did not say** was which route. The test now rethrows with the route and the elapsed time. With
+that in place it passed 33 times locally, 25 of them with every core busy (2.6 to 3.4 s each), so the route was not
+found.
+
+**What the evidence does say.** The test built a default `HttpClient` per request, and the JDK's default offers an
+`h2c` upgrade on a connection's first request, so every one of its requests took the upgrade. `CleartextHttpVersion`
+in the Hessian transport records that interaction as unreliable against this server, order- and timing-dependent,
+and never reproduced on demand; every cleartext Java client Vellum ships pins HTTP/1.1 because of it, and
+`HessianPortCompressionTest` pins its own client for the same reason. A hang that appears once on GitHub's runner
+and never locally fits that record.
+
+**The change.** The probe's client is pinned to HTTP/1.1, the transport the real clients use. That is a choice about
+which transport this test exercises, not about what it asserts: its subject is the session check on every route,
+and its three assertions are unchanged. It was raised with the owner before it was made.
+
+**What this cannot say.** That the hang was the h2c upgrade: it is the best-supported reading, not a reproduction.
+And the hazard itself is untouched: the cleartext connectors still offer `h2c`, so a third-party client that requests
+the upgrade over plain HTTP can still meet it. Vellum's own clients and browsers do not.
+
+**Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 3 ledger entries ago.
