@@ -169,7 +169,17 @@ class EveryDocumentedRouteRefusesAnUnissuedSessionTest {
         int refusedForTheSession = 0;
         for (Operation op : operations) {
             String name = port.label() + " " + op.method() + " " + op.path();
-            int status = send(base, op);
+            int status;
+            long started = System.nanoTime();
+            try {
+                status = send(base, op);
+            } catch (java.io.IOException noAnswer) {
+                // The run that added this saw one request on GitHub's runner get no answer for 30 s, the
+                // server's idle timeout, and could not say which: the exception named only the JDK's HTTP/2
+                // reader. The route is the first thing a diagnosis needs, so it goes in the message.
+                throw new java.io.IOException(name + " got no answer after "
+                        + (System.nanoTime() - started) / 1_000_000 + " ms", noAnswer);
+            }
             // A 5xx is recorded whatever the route's security, and that ordering matters: this branch used to
             // sit inside the guarded arm, so a PUBLIC route faulting was not recorded at all. Both ports'
             // POST /login answered 500 to `{}` for exactly as long as that hole existed, which is the worst
