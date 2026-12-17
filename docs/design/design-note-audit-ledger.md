@@ -47752,6 +47752,16 @@ transpiled engine and web clients only where a row named them. Documents only; n
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 17 ledger entries ago.
 
+## 2026-12-17 — metamodel-aware-merging's index row catches up with step 4
+
+The previous entry was checked against `91ea11b` and found this row matching. Main's containment-loop work of
+2026-12-16 then built step 4's first item and updated the note's status line, but not its index row or the rendered
+index, which still said only steps 1 and 2 were built. Both now name step 4's first item: the merge drops a move that
+would close a loop, and the server refuses one. Step 4's other two items stay open. The rendered index is re-locked.
+Documents only; the docs-tagged tests pass.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 18 ledger entries ago.
+
 ## 2026-12-17 — ADR 0022 phase 4: the second copy, measured
 
 **Measured in the spike** (`measure/two-copies.measure.ts`), at 10,000 and 100,000 elements, three runs per size.
@@ -47775,7 +47785,7 @@ applied is needed before write-back is usable on a large model; ADR 0022 §11f s
 **What it cannot say.** Node, not a browser; both copies in one heap, not a worker and a main thread; JavaScript heap
 only; one metamodel and one shape of model. The timings are one container's, comparable within the table only.
 
-**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 18 ledger entries ago.
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 19 ledger entries ago.
 
 ## 2026-12-17 — An update that says what it changed; write-back by it
 
@@ -47814,4 +47824,4 @@ elements to the changes, and recorded here as not shown necessary.
 held walks the model once. The worker split and a browser are untested. The Sapwood difference above is not yet raised
 with Sapwood's maintainers.
 
-**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 19 ledger entries ago.
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 20 ledger entries ago.
