@@ -47918,3 +47918,30 @@ rewrite (see "Releasing" in `CLAUDE.md`).
 repository is shown only by the example apps, which sit inside it.
 
 **Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 1 ledger entries ago.
+
+## 2026-12-17 — A release can be started by dispatch, and creates its own tag
+
+Asked for by the owner after this sandbox could not create `v1.0.0`: `git push` of a tag and the REST API's tag
+endpoint both answered HTTP 403 through the session's proxy, while branch pushes worked. The owner pointed at
+Tessera (`EMF-Model-Partitioning`), whose release workflow has a manual run that creates its tag through the
+release it makes, and asked for the same here.
+
+`release.yml`'s dispatch gains a `publish` input, off by default, so a dispatch stays a rehearsal unless it is
+ticked. Ticked, the run refuses at the gate unless it is on `main` and the tag does not exist; after verify passes
+it creates the annotated tag on the commit it checked out, before the Maven deploy, so nothing is published
+without a tag and a red build leaves none; then it publishes exactly as a pushed tag does, with
+`gh release create --verify-tag`. Tessera's form, a tag created by the release object itself, was not copied:
+this workflow's release is a draft, and a draft's tag does not exist until someone publishes it, which would put
+the tag after the irreversible deploy instead of before it.
+
+One consequence was found by reading rather than by running: a tag pushed with the workflow's own token starts no
+other workflow. That is what stops this run from starting a second release, and it would also have skipped
+`supply-chain`'s tag run (scan, sign, gate). The step therefore dispatches `supply-chain` on the new tag, which
+that token is allowed to do, and the job gains `actions: write`. `RELEASING.md` documents the path and
+`CLAUDE.md`'s sandbox note now points at it.
+
+**What this cannot say.** A workflow runs only on GitHub, so the publishing half is proven only by the first real
+release that uses it. Two dispatches on the development branch test what can be tested without publishing: one
+unticked, a full rehearsal; one ticked, which must stop at the gate because the branch is not `main`.
+
+**Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 2 ledger entries ago.

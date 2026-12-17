@@ -408,7 +408,9 @@ Three things bite in order:
   `gh release create` — a rehearsal cannot prove a publish without publishing — but it covers everything else.
 
 **A tag cannot be pushed from the agent sandbox.** The proxy answers `git push` of a tag with HTTP 403 while
-branch pushes work normally; hand the tag to someone who can push it. And when any push fails, run
+branch pushes work normally, and refuses the REST API's tag endpoint too. So a release from here is a dispatch:
+the release workflow, on `main`, with **publish** ticked, creates the tag itself (see `RELEASING.md`). Ask the
+owner before starting one, because its deploy cannot be undone. And when any push fails, run
 `git push --verbose` immediately: the default output says `send-pack: unexpected disconnect` and never mentions
 the 403, which turns a refusal into four pointless retries.
 
