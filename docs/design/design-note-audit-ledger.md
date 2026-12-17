@@ -47975,3 +47975,35 @@ And the hazard itself is untouched: the cleartext connectors still offer `h2c`, 
 the upgrade over plain HTTP can still meet it. Vellum's own clients and browsers do not.
 
 **Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 3 ledger entries ago.
+
+## 2026-12-17 — Vellum 1.0.0 is released, the first release by dispatch
+
+At the owner's request, the release workflow was dispatched on `main` at `b7e980e9` with tag `v1.0.0` and publish
+ticked: [run 50154118979](https://github.com/sdybiec/EMFStore-NG/actions/runs/50154118979). It is the first release
+since v0.2.2 (2026-10-01) and the first run of the publishing half of `release.yml` since the dispatch path was added.
+
+**What the run did, in order.** Gate: versions agree on 1.0.0, the run is on `main`, the tag is new. Verify: the full
+reactor, green. Publish: the annotated tag `v1.0.0` ("Vellum 1.0.0", tagger `github-actions[bot]`) on `b7e980e9`,
+created before anything was published; then `supply-chain` started on the tag
+([run 50156227919](https://github.com/sdybiec/EMFStore-NG/actions/runs/50156227919), green); the Maven artifacts to
+GitHub Packages; the SDK p2 repository and both products; a draft release with seven assets, the p2 repository and
+the workbench and minimal products for Linux, macOS and Windows, which the collect step checked per platform.
+
+**What a person did.** The owner pasted the notes drafted in the release-preparation entry into the draft and
+published it at 21:18 UTC. This session could do neither: the proxy refuses edits to releases (HTTP 403), as it
+refuses tag pushes.
+
+**The release took two runs.** The first, on `643ab959`, stopped at verify on the h2c upgrade recorded two entries
+back, with no tag and nothing published; `b7e980e9` is that fix merged. Of everything the dispatch path added, the
+ordering was tested by that failure and the publishing half by this success.
+
+**What ships and what does not.** Maven artifacts, the p2 repository and the products. No JavaScript package is on
+a registry, by the owner's decision in the release-preparation entry; `@vellum/sapwood` also waits on Sapwood's own
+publication. The Windows anchor stays `b6f0dd23`, the plain reactor: the workbench and its UI tests were last green
+on Windows at `5d391eea`, and nothing in this release changed that.
+
+**What this cannot say.** That the published artifacts work for someone depending on them from outside this
+repository: no run here has resolved Vellum 1.0.0 from GitHub Packages or the attached p2 zip. The release notes
+were drafted from the merge history and these entries, not from a check against the artifacts.
+
+**Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 4 ledger entries ago.
