@@ -298,3 +298,129 @@ function setFeatureMap(
   }
   return 1;
 }
+
+/** What an update changed, as `update(policy, { withChanges: true })` reports it (`ElementChanges` in @vellum/client). */
+export interface Changes {
+  elements: WireElement[];
+  absent: string[];
+}
+
+/**
+ * Write-back by the elements an update changed, not the whole project (ADR 0022 §11f: from the state, one remote edit at
+ * 100,000 elements cost 6.4 s to read and 1.5 s to write back). The same steps as {@link writeBack}, over the changed
+ * elements only:
+ *
+ * <ol>
+ *   <li>find or create each changed element — by the resource's id lookup, so a known one costs a map read;</li>
+ *   <li>place its containment lists; a child that moved is in the changes, and so are both its parents;</li>
+ *   <li>detach what is absent and still attached;</li>
+ *   <li>put a changed element that nothing now contains at the top of the resource;</li>
+ *   <li>set values and reference membership, then order every many-valued reference by moves alone.</li>
+ * </ol>
+ *
+ * <p>An id the model has never held makes the resource search every object; the first such miss in a call builds one
+ * index of the model instead, so a call walks the model at most once, and only when the changes create something.
+ */
+export function writeBackChanges(resource: Resource, pkg: EPackage, changes: Changes): WriteBackReport {
+  const report: WriteBackReport = { created: 0, detached: 0, changedFeatures: 0 };
+  let index: Map<string, EObject> | null = null;
+  const find = (id: string): EObject | null => {
+    if (index) return index.get(id) ?? null;
+    const found = resource.getEObject(id);
+    if (found) return found;
+    index = new Map();
+    for (const root of resource.contents.toArray()) {
+      for (const object of [root, ...root.eAllContents()]) if (!isMapEntry(object)) index.set(idOf(object), object);
+    }
+    return null;
+  };
+
+  // 1. Find or create.
+  const touched = new Map<string, EObject>();
+  for (const element of changes.elements) {
+    let object = find(element.id);
+    if (!object) {
+      object = create(classOf(pkg, element.type));
+      resource.setID(object, element.id);
+      (index as Map<string, EObject> | null)?.set(element.id, object);
+      report.created++;
+    }
+    touched.set(element.id, object);
+  }
+  const absent = new Set(changes.absent);
+  const strays = new Map<string, EObject>();
+  const obj = (id: string, through?: EStructuralFeature): EObject => {
+    const found = touched.get(id) ?? strays.get(id) ?? find(id);
+    if (found) return found;
+    if (through instanceof EReference && !through.containment && through.eReferenceType) {
+      // A reference to an element neither the model nor the changes hold: a pending delete left it, as in writeBack.
+      const standIn = create(through.eReferenceType);
+      resource.setID(standIn, id);
+      strays.set(id, standIn);
+      return standIn;
+    }
+    throw new Error(`write-back: the changes name ${id}, which neither they nor the model hold`);
+  };
+
+  // 2. Containment, for the changed elements.
+  for (const element of changes.elements) {
+    const owner = touched.get(element.id)!;
+    for (const feature of owner.eClass().eAllStructuralFeatures) {
+      if (!(feature instanceof EReference) || !feature.containment || isMapFeature(feature) || !stored(owner, feature)) continue;
+      report.changedFeatures += setReference(owner, feature, (element.references[(feature as EStructuralFeature).name as string] ?? []).map((id) => obj(id)), true);
+    }
+  }
+
+  // 3. What is absent and still attached leaves; usually its parent's list in step 2 has already taken it out.
+  for (const id of absent) {
+    const object = find(id);
+    if (!object || object.eResource() !== resource) continue;
+    const container = object.eContainer();
+    if (container) {
+      const feature = object.eContainmentFeature()!;
+      if (feature.many) (container.eGet(feature) as EList<EObject>).remove(object);
+      else container.eUnset(feature);
+    } else {
+      resource.contents.remove(object);
+    }
+    report.detached++;
+  }
+
+  // 4. A changed element no longer in the resource is a root: nothing in the changes contains it. Either its old
+  //    parent was changed and let it go, or its old parent is absent and took it along when it left — a child another
+  //    user's delete of its parent left behind, which the merge keeps at the top (ADR 0022 §11a).
+  for (const object of touched.values()) {
+    if (object.eResource() === resource) continue;
+    const container = object.eContainer();
+    if (container) {
+      const feature = object.eContainmentFeature()!;
+      if (feature.many) (container.eGet(feature) as EList<EObject>).remove(object);
+      else container.eUnset(feature);
+    }
+    resource.contents.add(object);
+    report.changedFeatures++;
+  }
+
+  // 5. Values and membership, then order by moves.
+  for (const element of changes.elements) {
+    const owner = touched.get(element.id)!;
+    for (const feature of owner.eClass().eAllStructuralFeatures) {
+      if (!stored(owner, feature)) continue;
+      const name = feature.name as string;
+      if (isMapFeature(feature)) report.changedFeatures += setMap(owner, feature, element.maps[name] as MapCell[] | undefined);
+      else if (feature.isFeatureMap) report.changedFeatures += setFeatureMap(owner, feature, element.featureMaps[name] ?? [], obj);
+      else if (feature instanceof EAttribute) report.changedFeatures += setAttribute(owner, feature, element);
+      else if (feature instanceof EReference && !feature.containment) {
+        report.changedFeatures += setReference(owner, feature, (element.references[name] ?? []).map((id) => obj(id, feature)), false);
+      }
+    }
+  }
+  for (const element of changes.elements) {
+    const owner = touched.get(element.id)!;
+    for (const feature of owner.eClass().eAllStructuralFeatures) {
+      if (!(feature instanceof EReference) || !feature.many || isMapFeature(feature) || !stored(owner, feature)) continue;
+      report.changedFeatures += order(owner.eGet(feature) as EList<EObject>, (element.references[(feature as EStructuralFeature).name as string] ?? []).map((id) => obj(id, feature)));
+    }
+  }
+  return report;
+}

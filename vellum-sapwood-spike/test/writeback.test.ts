@@ -14,7 +14,8 @@ import {
 import { expectConvergence, type ConvergenceEditContext } from "@vellum/testkit";
 import { idOf, isMapEntry, projectOf, type WireElement } from "../src/model.js";
 import { VellumRecorder } from "../src/recorder.js";
-import { differsFrom, writeBack } from "../src/writeback.js";
+import { differsFrom, writeBack, writeBackChanges, type Changes } from "../src/writeback.js";
+import { MemoryVellumServer, openTestWorkspace } from "@vellum/testkit";
 import { Model, SCHEMA, engine, metamodel, server, user, sync } from "./support.js";
 
 /**
@@ -140,6 +141,63 @@ describe("ADR 0022 phase 3: write-back", () => {
     expect(rebuilds).toBeGreaterThan(24);
     expect(writes).toBeGreaterThan(100);
   });
+});
+
+describe("ADR 0022 phase 3: write-back by changes", () => {
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    it(`keeps each user's model equal to its workspace from an update's changes alone (seed ${seed})`, { timeout: 120_000 }, async () => {
+      let a = seed >>> 0;
+      const random = () => {
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      const pick = <T,>(items: readonly T[]) => (items.length === 0 ? undefined : items[Math.floor(random() * items.length)]);
+      const backend = new MemoryVellumServer({ engine: engine(), conformance: "refuse" });
+      const seeded = projectOf(new Model(pkg).resource) as Project;
+      backend.seedProject("big", seeded as never, { schema: SCHEMA });
+      const users = await Promise.all([0, 1, 2].map(async () => {
+        const app = new App(pkg);
+        app.follow(seeded); // the first open is a whole write-back; every later one is by changes
+        return { app, ws: await openTestWorkspace({ projectId: "big", server: backend, engine: engine() }) };
+      }));
+      let byChanges = 0;
+      let named = 0;
+      for (let step = 0; step < 60; step++) {
+        const u = users[Math.floor(random() * users.length)]!;
+        const project = (await u.ws.facade.project()) as Project;
+        randomEdit(u.app, { project, user: 0, random, pick });
+        expect(u.app.recorder.unhandled).toEqual([]);
+        const ops = u.app.recorder.take();
+        if (ops.length > 0) await u.ws.facade.edit(ops);
+        { const d = differsFrom(u.app.resource, (await u.ws.facade.project()) as Project); if (d) throw new Error(`step ${step}: an edit the workspace recorded differently: ${d} OPS ${JSON.stringify(ops)}`); }
+        if (random() < 0.6) {
+          const syncer = users[Math.floor(random() * users.length)]!;
+          // RETRY-POLICY: none needed. One test thread drives every user in turn, so nothing else commits between
+          // this user's update and its commit; the loop only takes a second pass after a commit that left edits.
+          for (let attempt = 0; attempt < 3; attempt++) {
+            const out = await syncer.ws.facade.update("PreferLocal", { withChanges: true });
+            const changes = out.changes as Changes;
+            named += changes.elements.length + changes.absent.length;
+            syncer.app.recorder.suspended(() => writeBackChanges(syncer.app.resource, pkg, changes));
+            expect(syncer.app.recorder.take(), `step ${step}: write-back was recorded`).toEqual([]);
+            const now = (await syncer.ws.facade.project()) as Project;
+            { const d = differsFrom(syncer.app.resource, now); if (d) throw new Error(`step ${step}: after applying only the changes: ${d} CHANGES ${JSON.stringify(changes)}`); }
+            if (out.status !== "UP_TO_DATE") byChanges++;
+            if (!(await syncer.ws.facade.hasPending())) break;
+            const committed = await syncer.ws.facade.commit("edit", { withChanges: true });
+            // A commit removes references to elements its batch deletes, and says which elements that touched.
+            syncer.app.recorder.suspended(() => writeBackChanges(syncer.app.resource, pkg, committed.changes as Changes));
+            { const d = differsFrom(syncer.app.resource, (await syncer.ws.facade.project()) as Project); if (d) throw new Error(`step ${step}: after a commit's changes: ${d}`); }
+            if (committed.status === "COMMITTED") break;
+          }
+        }
+      }
+      expect(byChanges).toBeGreaterThan(10);
+      expect(named).toBeLessThan(byChanges * seeded.elements.length * 4);
+    });
+  }
 });
 
 /** One user action, made through Sapwood's API on the written-back model, chosen by the run's seeded numbers. */

@@ -37,6 +37,10 @@
       { "op": "add", "target": "lib", "feature": "items", "value": { "ref": "i1" }, "index": 0 },
       { "op": "move", "target": "lib", "feature": "items", "from": 0, "to": 2 }
     ] },
+    { "name": "move-to-the-end", "steps": [
+      { "op": "add", "target": "i2", "feature": "children", "value": { "ref": "i1" } },
+      { "op": "add", "target": "lib", "feature": "items", "value": { "ref": "i1" } }
+    ] },
     { "name": "create-subtree", "steps": [
       { "op": "create", "class": "Item", "as": "n0", "attributes": { "title": "new", "copies": 2 } },
       { "op": "create", "class": "Item", "as": "n1", "attributes": { "title": "inner" } },

@@ -388,6 +388,63 @@ owner's decision; a test on the real engine reproduces it without Sapwood.
 names it beside the convergence run; the convergence run compares the live model to the workspace on every edit,
 which covers much of it but was not built as one); generated classes; a second metamodel; and any cost.
 
+### 11f. As run: phase 4, the measurements (2026-12-17)
+
+`vellum-sapwood-spike/measure/`: a library shaped like the spike's metamodel in use, three runs per size each in its
+own process, heap read after a full collection, on Node 22 in one 4-core container.
+
+| Elements | Engine copy | Sapwood copy | Open workspace | Rebuild Sapwood model | Update | Read whole project | Write-back |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 27.3 MB | 9.5 MB | 0.54 s | 0.22 s | 9 ms | 0.53 s | 0.13 s |
+| 100,000 | 271.5 MB | 95.1 MB | 5.4 s | 4.8 s | 12.6 ms | 6.4 s | 1.5 s |
+
+**On option D (§5):** the second copy costs about a third of what the engine's own copy does (0.95 KB an element
+against 2.7 KB), so one copy would save that third. That is the case for D in numbers, and it is not decisive: the
+engine's copy is the larger cost, and D does nothing about it.
+
+**On write-back (§11e):** working from the whole state is what hurts. After one remote edit at 100,000 elements the
+update itself takes 12.6 ms; reading the project takes 6.4 s and the write-back 1.5 s, to change one attribute. The
+read is the engine encoding the whole model, the cost the opt-in `mergedProject` removed from every update on
+2026-12-10. **An update that says what it applied is therefore a precondition for write-back on a large model**, which
+is what §8's phase 3 asked for in the first place; the state-based write-back stays right for a reload and a first
+open, where the whole model is wanted anyway.
+
+**Not measured:** a browser (this is Node); the worker split, where the engine's copy would be in a worker and the
+Sapwood copy on the main thread (here both are in one heap); memory outside the JavaScript heap; other metamodels.
+
+### 11g. An update that says what it changed (2026-12-17)
+
+At the owner's decision, after §11f. `update(policy, { withChanges: true })`, `resolve` and `commit` in
+`@vellum/client` now return `changes`: every element the call may have changed in the working project, as the
+workspace holds it, and the ids it no longer holds. The engine encodes just those (`WorkspaceSession.elementsJson`, new
+and optional; without it the host reads the project and picks them out). The ids are every element named by the
+incoming operations, the pending edits before the merge, and the pending edits after it; for a commit, by its removal
+of references to deleted elements, the one change a commit makes to the working project. The working project is the
+base plus pending, so an element none of those name cannot have changed: over-inclusive, never short. A refused
+commit leaves its removals pending, and the next update's changes name them.
+
+The spike's `writeBackChanges` applies only those elements. **One remote edit at 100,000 elements now costs 1.6 ms to
+update and 0.3 ms to write back**, where reading the whole project and writing it back cost 7.0 s and 1.8 s (three
+runs each, one process per run; the changes path is the second update of its run, so it is also the warmer one, and
+both paths took one attribute).
+
+**What the gates found on the way**: the commit's reference cleanup changed the working project without saying so,
+which is why `commit` reports changes too; a child left behind by another user's delete of its parent had to be put at
+the top even while still inside its detached parent; and a defect in the spike's recorder, a move to the end of a list
+recorded at index 0, because Sapwood delivers the old container's REMOVE before the object is in its new list, where
+Java EMF has it in both. The recorder now takes the index from the ADD that completes the move; a new parity script
+holds it to the desktop's operations.
+
+**Tests**: a testkit test on the real engine applies only the reported changes to a mirror over random edits by
+another user and its own, six seeds; the spike's write-back-by-changes gate does the same with three Sapwood-backed
+users against a strict server, six seeds. Faults caught: pending edits before or after the merge left out, the
+commit's cleanup not reported, the move index left at the REMOVE's guess, an orphan left in its detached parent.
+**Not shown necessary**: collecting the references inside a created or deleted subtree; left in, as it can only add
+elements, never drop one.
+
+**Not established**: a change larger than one attribute (a big paste or delete scales with its size, and the first
+unknown id makes write-back walk the model once); the worker split; a browser.
+
 ## 12. References
 
 - Sapwood: `README.md`, `docs/spec/sapwood-spec.md` (the vision, *Notifications, adapters and change recording*,

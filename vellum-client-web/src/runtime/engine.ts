@@ -95,6 +95,12 @@ export interface WorkspaceSession {
    * does. Optional: an engine without it merges as before, and the loop reaches the server, which refuses it.
    */
   useSchema?(schemaJson: string): void;
+  /**
+   * The named elements of the current workspace project as `{"elements": [...], "absent": [ids]}`: how the host
+   * answers `update(policy, { withChanges: true })` without encoding the whole project. Optional: without it the host
+   * reads the whole project and picks the elements out, which gives the same answer at the old cost.
+   */
+  elementsJson?(idsJson: string): string;
   /** Dry-run reconcile on a copy (no mutation): returns the would-be merge result JSON (`{status, conflicts, …}`). */
   previewIncoming(incomingJson: string, policy: string): string;
   /** The unresolved-conflict inbox from the last aborted reconcile, as JSON (`[{ local, incoming }]`); empty otherwise. */

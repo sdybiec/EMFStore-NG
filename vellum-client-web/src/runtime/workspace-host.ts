@@ -177,13 +177,27 @@ export type DriftCheck = {
  * nothing that called `update` read it. Ask for it, or read `project()`, when you need the state.
  */
 export type UpdateOutcome =
-  | { status: "UP_TO_DATE"; version: string; mergedProject?: unknown }
-  | ({ version: string } & Omit<MergeOutput, "mergedProject"> & { mergedProject?: unknown });
+  | { status: "UP_TO_DATE"; version: string; mergedProject?: unknown; changes?: ElementChanges }
+  | ({ version: string } & Omit<MergeOutput, "mergedProject"> & { mergedProject?: unknown; changes?: ElementChanges });
+
+/**
+ * What an {@link WorkspaceHost.update} or {@link WorkspaceHost.resolve} changed in the working project, asked for with
+ * `{ withChanges: true }`: every element it may have changed, as the workspace now holds it, and the ids of those it no
+ * longer holds. Over-inclusive by design — it names every element an incoming, prior pending or rebased pending
+ * operation names, so an element listed may be unchanged — and complete: an element not listed was not changed. An app
+ * keeping a live model of its own (ADR 0022) applies these instead of reading the whole project.
+ */
+export interface ElementChanges {
+  elements: unknown[];
+  absent: string[];
+}
 
 /** What an {@link WorkspaceHost.update} or {@link WorkspaceHost.resolve} returns besides its outcome. */
 export interface UpdateOptions {
   /** Include the whole merged project as `mergedProject`. Off by default: it costs a full encoding of the model. */
   withProject?: boolean;
+  /** Include {@link ElementChanges}: the elements the call may have changed. Costs a read of the pending edits. */
+  withChanges?: boolean;
 }
 
 /** The result of an {@link WorkspaceHost.previewUpdate} — a dry run; the workspace is untouched. */
@@ -229,8 +243,18 @@ export interface CommitStatus {
 
 /** The result of an {@link WorkspaceHost.commit}. */
 export type CommitOutcome =
-  | { status: "NOTHING_TO_COMMIT"; version: string }
-  | { status: "COMMITTED"; version: string };
+  | { status: "NOTHING_TO_COMMIT"; version: string; changes?: ElementChanges }
+  | { status: "COMMITTED"; version: string; changes?: ElementChanges };
+
+/** What a {@link WorkspaceHost.commit} returns besides its outcome. */
+export interface WorkspaceCommitOptions {
+  /**
+   * Include {@link ElementChanges}: the elements the commit changed in the working project, which are those its removal
+   * of references to deleted elements touched — the only change a commit makes to what the workspace holds. On a
+   * refused commit those removals stay pending, and the next `update` with changes names them.
+   */
+  withChanges?: boolean;
+}
 
 /**
  * The result of {@link WorkspaceHost.commitWithRebase}: `phase: "commit"` once the local edits are on the server (or
@@ -466,8 +490,9 @@ export class WorkspaceHost {
     const span = await this.fetchUpdate(base);
     const head = span.version;
     if (head === base) {
-      return { status: "UP_TO_DATE", version: base };
+      return { status: "UP_TO_DATE", version: base, ...(options.withChanges ? { changes: { elements: [], absent: [] } } : {}) };
     }
+    const before = options.withChanges ? (JSON.parse(session.pending()) as unknown[]) : [];
     const out = JSON.parse(session.applyIncoming(JSON.stringify(span.operations), policy, head)) as MergeOutput;
     if (out.status === "MERGED") {
       this.abortedSpan = null;
@@ -475,7 +500,43 @@ export class WorkspaceHost {
     } else {
       this.abortedSpan = span.operations as unknown[]; // what a resolve will apply, if one follows
     }
-    return { version: head, ...this.withProjectIfAsked(session, out, options) };
+    return {
+      version: head,
+      ...this.withProjectIfAsked(session, out, options),
+      ...this.changesIfAsked(session, options, [span.operations as unknown[], before, out]),
+    };
+  }
+
+  /**
+   * The {@link ElementChanges} a merge made, when asked: the elements every operation it could have applied or undone
+   * names — the incoming span, the pending edits before, and the pending edits after (`mergedPending`). The working
+   * project is the base plus pending, so an element none of those name is the same before and after.
+   */
+  private changesIfAsked(
+    session: WorkspaceSession,
+    options: UpdateOptions,
+    [incoming, before, out]: [unknown[], unknown[], MergeOutput],
+  ): { changes?: ElementChanges } {
+    if (!options.withChanges) return {};
+    if (out.status !== "MERGED") return { changes: { elements: [], absent: [] } }; // nothing applied yet
+    return {
+      changes: this.changesNamedBy(session, [
+        incoming,
+        before,
+        (out as { mergedPending?: unknown[] }).mergedPending ?? (JSON.parse(session.pending()) as unknown[]),
+      ]),
+    };
+  }
+
+  /** The elements every operation in `batches` names, as the workspace now holds them, and those it does not. */
+  private changesNamedBy(session: WorkspaceSession, batches: unknown[][]): ElementChanges {
+    const ids = new Set<string>();
+    for (const ops of batches) collectElementIds(ops, ids);
+    const named = [...ids];
+    if (named.length === 0) return { elements: [], absent: [] };
+    if (session.elementsJson) return JSON.parse(session.elementsJson(JSON.stringify(named))) as ElementChanges;
+    const all = new Map(((JSON.parse(session.project()) as { elements: Array<{ id: string }> }).elements).map((e) => [e.id, e] as const));
+    return { elements: named.filter((id) => all.has(id)).map((id) => all.get(id)!), absent: named.filter((id) => !all.has(id)) };
   }
 
   /**
@@ -668,6 +729,8 @@ export class WorkspaceHost {
    */
   async resolve(policy: string, options: UpdateOptions = {}): Promise<UpdateOutcome> {
     const session = this.require();
+    const before = options.withChanges ? (JSON.parse(session.pending()) as unknown[]) : [];
+    const incoming = this.abortedSpan ?? [];
     const out = JSON.parse(session.resolve(policy)) as MergeOutput;
     if (out.status === "MERGED") {
       // The span the aborted update fetched is what the resolve applied; without it, save the whole base.
@@ -675,7 +738,11 @@ export class WorkspaceHost {
       this.abortedSpan = null;
       await this.flush(session.baseVersion(), span ?? undefined);
     }
-    return { version: session.baseVersion(), ...this.withProjectIfAsked(session, out, options) };
+    return {
+      version: session.baseVersion(),
+      ...this.withProjectIfAsked(session, out, options),
+      ...this.changesIfAsked(session, options, [incoming, before, out]),
+    };
   }
 
   /**
@@ -697,11 +764,11 @@ export class WorkspaceHost {
    * version, clears the pending log, and flushes the new snapshot. Returns `NOTHING_TO_COMMIT` when the workspace is
    * clean.
    */
-  async commit(message: string): Promise<CommitOutcome> {
+  async commit(message: string, options: WorkspaceCommitOptions = {}): Promise<CommitOutcome> {
     const session = this.require();
     const base = session.baseVersion();
     if (!session.hasPending()) {
-      return { status: "NOTHING_TO_COMMIT", version: base };
+      return { status: "NOTHING_TO_COMMIT", version: base, ...(options.withChanges ? { changes: { elements: [], absent: [] } } : {}) };
     }
     // A delete the app recorded without removing the references to the element leaves them naming nothing. The server
     // does not refuse that — its check is on edges a package adds — so it is resolved here, as the desktop resolves
@@ -731,7 +798,7 @@ export class WorkspaceHost {
     // The base moved by the batch the server applied.
     this.commitToken = null;
     await this.flush(receipt.version, changePackage.operations as unknown[]);
-    return { status: "COMMITTED", version: receipt.version };
+    return { status: "COMMITTED", version: receipt.version, ...(options.withChanges ? { changes: this.changesNamedBy(session, [scrubs]) } : {}) };
   }
 
   /**
@@ -1181,7 +1248,8 @@ export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
     conflicts: (): unknown => host.conflicts(),
     resolve: (policy: unknown, options?: unknown): Promise<UpdateOutcome> =>
       host.resolve(String(policy), (options ?? {}) as UpdateOptions),
-    commit: (message: unknown): Promise<CommitOutcome> => host.commit(String(message)),
+    commit: (message: unknown, options?: unknown): Promise<CommitOutcome> =>
+      host.commit(String(message), (options ?? {}) as WorkspaceCommitOptions),
     commitWithRebase: (message: unknown, policy?: unknown): Promise<CommitRebaseOutcome> =>
       host.commitWithRebase(String(message), policy === undefined ? undefined : String(policy)),
     syncLocked: (message: unknown, policy?: unknown): Promise<LockedSyncOutcome> =>
@@ -1203,4 +1271,69 @@ export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
         message === undefined ? undefined : String(message),
       ),
   };
+}
+
+/**
+ * Every element id `ops` names, into `into`: the element an operation is on, the targets of a reference, a reparent's
+ * child and both parents, a created or deleted subtree's elements and everything they reference, an element-valued map
+ * key or value, a feature-map entry's reference, and the same inside a composite. Attribute values are data, never ids.
+ */
+export function collectElementIds(ops: readonly unknown[], into: Set<string>): void {
+  const ref = (v: unknown) => {
+    if (typeof v === "string") into.add(v);
+  };
+  const cell = (v: unknown) => {
+    if (v && typeof v === "object") {
+      const c = v as { ref?: unknown; k?: unknown; v?: unknown };
+      ref(c.ref);
+      if (c.k === "ref") ref(c.v);
+    }
+  };
+  for (const raw of ops) {
+    const op = raw as Record<string, unknown>;
+    ref(op.element);
+    switch (op.op) {
+      case "reparent":
+        ref(op.child);
+        ref(op.oldParent);
+        ref(op.newParent);
+        break;
+      case "moveRef":
+        ref(op.value);
+        break;
+      case "multiRef":
+        for (const v of (op.values as unknown[]) ?? []) ref(v);
+        break;
+      case "singleRef":
+        ref(op.oldValue);
+        ref(op.newValue);
+        break;
+      case "createDelete":
+        for (const e of (op.elements as Array<Record<string, unknown>>) ?? []) {
+          ref(e.id);
+          for (const targets of Object.values((e.references as Record<string, unknown[]>) ?? {})) for (const t of targets) ref(t);
+          for (const entries of Object.values((e.featureMaps as Record<string, Array<{ value: unknown }>>) ?? {})) for (const en of entries) cell(en.value);
+          for (const entries of Object.values((e.maps as Record<string, Array<{ key: unknown; value: unknown }>>) ?? {})) {
+            for (const en of entries) {
+              cell(en.key);
+              cell(en.value);
+            }
+          }
+        }
+        break;
+      case "map":
+        cell(op.key);
+        cell(op.oldValue);
+        cell(op.newValue);
+        break;
+      case "featureMap":
+      case "moveFeatureMap":
+        cell(op.entryValue);
+        break;
+      case "composite":
+        ref(op.representative);
+        collectElementIds((op.subOperations as unknown[]) ?? [], into);
+        break;
+    }
+  }
 }

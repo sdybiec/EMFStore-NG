@@ -47761,3 +47761,67 @@ would close a loop, and the server refuses one. Step 4's other two items stay op
 Documents only; the docs-tagged tests pass.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 18 ledger entries ago.
+
+## 2026-12-17 — ADR 0022 phase 4: the second copy, measured
+
+**Measured in the spike** (`measure/two-copies.measure.ts`), at 10,000 and 100,000 elements, three runs per size.
+
+| Elements | Engine copy | Sapwood copy | Open workspace | Rebuild Sapwood | Update | Read project | Write-back |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 27.3 MB | 9.5 MB | 0.54 s | 0.22 s | 9 ms | 0.53 s | 0.13 s |
+| 100,000 | 271.5 MB | 95.1 MB | 5.4 s | 4.8 s | 12.6 ms | 6.4 s | 1.5 s |
+
+**A wrong turn, recorded.** The first run took three repeats in one process, and from the second repeat on the
+engine-copy figure was negative (−9.1 MB, −92 MB): something the previous repeat left was released while the next
+workspace opened, inside the reading. The Sapwood figure and every timing agreed with the separate-process runs, so
+only the engine figure was wrong. Run per process, all three readings of each copy agree to the decimal. A control,
+two heap readings with nothing released between, read 0.0 MB in every run.
+
+**What it says.** The second copy is about a third of the engine's, so option D would save that third and leave the
+engine's copy, the larger one, as it is. The cost that matters is write-back from the whole state: one remote edit at
+100,000 elements costs 12.6 ms to merge and about 8 s to read back and write back. An update that names what it
+applied is needed before write-back is usable on a large model; ADR 0022 §11f says so.
+
+**What it cannot say.** Node, not a browser; both copies in one heap, not a worker and a main thread; JavaScript heap
+only; one metamodel and one shape of model. The timings are one container's, comparable within the table only.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 19 ledger entries ago.
+
+## 2026-12-17 — An update that says what it changed; write-back by it
+
+**By the owner's decision**, after phase 4 measured whole-state write-back at about 8.6 s per remote edit on 100,000
+elements. `@vellum/client`'s `update` and `resolve` take `{ withChanges: true }` and `commit` takes
+`{ withChanges: true }` (`WorkspaceCommitOptions`; the name `CommitOptions` was taken by the endpoint). Each returns
+`changes: { elements, absent }`: every element the incoming operations, the pending edits before the merge or the
+pending edits after it name, encoded by the engine's new optional `WorkspaceSession.elementsJson(ids)` (first named `elements`, which clashed with a test engine's private field of that name and failed the client's typecheck in the sweep; renamed before any merge), and the ids the
+workspace no longer holds. For a commit, the elements its reference cleanup named. Published API additions only.
+
+**Measured** (three runs per size, one process each): one remote edit at 100,000 elements, 1.6 ms to update with
+changes and 0.3 ms to write back, against 7.0 s to read the project and 1.8 s to write back from it. At 10,000,
+1.5 ms and 0.3 ms against 0.54 s and 0.14 s. The changes path is the second update of its run, so it is also warmer;
+both took one attribute.
+
+**Wrong turns, recorded.** The first run of the spike's gate failed four of six seeds, for three reasons: the commit's
+removal of references to deleted elements changed the working project unreported (so `commit` reports changes too);
+the facade passed the option but the host's RPC table dropped it (`commit: (message) => ...`); and the spike's
+recorder recorded a move to the end of a list at index 0. That last is a Sapwood difference from Java EMF: the old
+container's REMOVE arrives before the object is in its new list. The recorder now takes the index from the ADD; the
+parity gate's existing `moves` script could not see it, since it returns the item to index 0, the old guess; a new
+script, `move-to-the-end`, matches the desktop's `newIndex: 2`. A fourth seed then failed on a child another user's
+delete of its parent left behind: write-back put changed elements at the top only when they had no container, and
+this one was still inside its detached parent.
+
+**Falsified.** Pending edits before the merge left out, and after it: each fails the testkit's mirror test (one seed
+of six each). The commit's cleanup not reported: fails the spike's gate. The move index left at the REMOVE's guess:
+fails `move-to-the-end` and two gate seeds. An orphan left in its detached parent: fails a gate seed. Collecting the
+references inside a created or deleted subtree was removed and **nothing failed**: it is kept, since it can only add
+elements to the changes, and recorded here as not shown necessary.
+
+**Counts moved.** `run-testkit-engine.mjs` 35 → 41 checks, browser total 416 → 422, manifest row
+`browser-total-is-what-ci-runs` re-anchored and replayed. Client 602 and testkit 240 tests pass.
+
+**What this cannot say.** Changes larger than one attribute were not timed; a call that meets an id the model never
+held walks the model once. The worker split and a browser are untested. The Sapwood difference above is not yet raised
+with Sapwood's maintainers.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 20 ledger entries ago.
