@@ -48007,3 +48007,33 @@ repository: no run here has resolved Vellum 1.0.0 from GitHub Packages or the at
 were drafted from the merge history and these entries, not from a check against the artifacts.
 
 **Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 4 ledger entries ago.
+
+## 2026-12-17 — The libraries can go to Maven Central, from 1.0.1
+
+Asked for by the owner after 1.0.0. Built on Tessera's form: a `central` profile in the root POM (sources and javadoc
+jars, GPG signatures, `central-publishing-maven-plugin` 0.12.0) and a dispatch-only `central.yml` that runs on a
+release tag, checks its four secrets, runs the release gate, skips a version Central already has, and uploads. The
+root POM gains the `url`, `developers` and `scm` Central requires, inherited by every module. RELEASING.md has the
+setup and a rehearsal; CLAUDE.md's Releasing section points at both.
+
+**What differs from Tessera, which is one module.** Vellum's reactor has thirty-one, and 1.0.0 deployed all of them
+to GitHub Packages, integration tests and samples included. Central takes eighteen: the parent POM and the libraries a
+consumer depends on. The rest are named once, in the profile's `excludeArtifacts`, an option of the plugin found in
+its `plugin.xml` rather than assumed. Javadoc runs with doclint off: Central requires the jar, not a doclint-clean
+one.
+
+**Why 1.0.1.** The workflow builds the tag's own commit, and `v1.0.0` predates the profile, so the first version on
+Central is the next one. The bump is `mvn -Pbump -Dnewversion=1.0.1 validate`, and the gate agrees on it.
+
+**What the rehearsal showed**, run locally with a throwaway key, dummy Portal credentials and `-DskipUpload=true`:
+the bundle holds exactly the eighteen artifacts, each library with its jar, sources, javadoc, `.asc` signatures and
+checksums (two also carry the `tests` jars other modules test against); a signature verifies against the key; the
+published POMs carry the name, description, url, scm and developers; and no published POM depends outside test scope
+on an artifact the bundle leaves out. The only internal artifacts the parent names that are not published are two
+`dependencyManagement` pins, which a consumer never resolves.
+
+**What this cannot say.** Nothing has been uploaded, so Central's own validation has not seen the bundle, and the
+four secrets this repository needs are not set from here: this session cannot read or write Actions secrets. A module
+added to the reactor later is published unless it is added to `excludeArtifacts`; nothing checks that yet.
+
+**Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 5 ledger entries ago.

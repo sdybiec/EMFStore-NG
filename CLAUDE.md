@@ -407,6 +407,11 @@ Three things bite in order:
 - Rehearse with `workflow_dispatch` (`DRY_RUN`) before tagging. It cannot cover `mvn deploy` or
   `gh release create` — a rehearsal cannot prove a publish without publishing — but it covers everything else.
 
+**Maven Central is a second, separate publish.** After a release, `.github/workflows/central.yml`, dispatched on the
+release *tag*, uploads the libraries the root POM's `central` profile does not exclude; `RELEASING.md` has the setup
+and a rehearsal that needs no upload. A module added to the reactor is published there unless it is added to that
+profile's `excludeArtifacts`, and Central versions can never be withdrawn.
+
 **A tag cannot be pushed from the agent sandbox.** The proxy answers `git push` of a tag with HTTP 403 while
 branch pushes work normally, and refuses the REST API's tag endpoint too. So a release from here is a dispatch:
 the release workflow, on `main`, with **publish** ticked, creates the tag itself (see `RELEASING.md`). Ask the
