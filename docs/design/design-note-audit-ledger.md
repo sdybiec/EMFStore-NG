@@ -47709,3 +47709,45 @@ never removed, an absent attribute never unset, stray references forgotten, the 
 cost are untested. The spike is in no workflow.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 16 ledger entries ago.
+
+## 2026-12-16 — Index rows and status lines checked against the code at `91ea11b`
+
+**Asked for by the owner,** after a question about what is left to build: every ADR and design note the indexes do
+not list as built, read against the tree at `91ea11b` (reading and `git grep` only, nothing run). Most rows match.
+Seven places said less than the code holds, and they are corrected here; none said more.
+
+- **partition-scoped-reads.** The index row said no read reaches a partition and four steps remain, and the status
+  line said one step was taken. All four are built (step 1 by addressable-partition-membership, FORMAT_5;
+  `PartitionScopedReads`; `RepositoryHttpClient.checkoutPartition`; `PartitionProxyResolver` and
+  `PartitionedCheckout`). The note's body already said steps 2–4 were built, so the note disagreed with itself, the
+  second time a status line here has. The "What is not" section is kept and headed with its date; the paragraph that
+  says "Step 1 is still not designed … Nothing above is built" is kept and followed by a dated correction, as that
+  note's own earlier correction was.
+- **join-merge-policy-seam.** "Tiers B and C remain sketches", but `TimeBasedLwwPolicy`, `LwwFeatures`,
+  `MergeResolution` and `SynthesizingMergePolicy` are in `repository-core` with tests, and ADR 0009 already says all
+  three tiers are complete. What is left is wiring B and C into the workbench and the kit, which nothing does.
+- **model-evolution.** §6 said no admin verb runs a migration and §7 listed the unrecorded metamodel and the lost
+  concurrent commit as open. The 2026-12-13 entry above built and fixed all three and did not update the note or the
+  index row. §6's row now says built; §6's paragraph and §7 keep their text under a dated note of what changed.
+  Still open: a production `ModelUpgrader`, `OperationMigrator`, maintenance mode as a quiesce, a client offline
+  across the cut.
+- **bidirectional-references.** The index row said the opposite dimension is "switched off"; the note itself says
+  option B made it reachable, and `EmfWorkspaceProject` passes `withMergeOpposites` on every EMF workspace.
+- **realtime-pubsub-notifications.** The status line said phases 3–5 are open; its own table says 3 and 4 are built,
+  and `EventSubscriber`'s coalescing and `ChannelReauthorization` are the code. Phase 1 (`DbTailNotificationTransport`)
+  and the optional phase 5 stay open; the index's "partly built" was right.
+- **adding-a-backend-database.** "Exactly one test class runs against PostgreSQL" is now four more, named in the
+  `postgres-dialect` job's `-Dtest` list. The note's table and the index row say so beside the old count.
+- **ADR 0021.** "Nothing built" holds for code, but phase 3's judgment was made on 2026-12-10; the status says which.
+- **Smaller.** server-metamodel-understanding's "nothing else does" gains a pointer to server-side migration, and
+  vellum-aware-generated-editor's index row says phase 7 was filed as EMF #120 rather than drafted.
+
+**Left as found, because they match:** ADRs 0002, 0007, 0009, 0011, 0015, 0017 and 0020; emfcloud-modelserver-api,
+tier-b-diagram, the-config-schema-fallback, the-durability-default, history-audit-projection, metamodel-aware-merging,
+reserved-settings-model, admin-operator-ui, testing-the-apparatus and finding-retention-defects.
+
+**What this cannot say.** The check read code and did not run it, so "built" here means present and tested, not
+measured. It did not look at docs-site pages drawn from these notes beyond what their guards check, and the
+transpiled engine and web clients only where a row named them. Documents only; no source changed.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 17 ledger entries ago.

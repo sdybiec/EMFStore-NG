@@ -3,7 +3,8 @@
 **Status:** **partly built** — the client edge shipped, the fleet bridge did not. `GET /projects/{p}/events`
 is live and READ-gated in `RepositoryHttpServer` (phase 2), the client kit consumes it via `SseCommitNotifier`,
 and `ReadOnlyFollowerTour` exercises it against a real server. `DbTailNotificationTransport` (phase 1) is still
-a sketch, and phases 3–5 are open; see §"What shipped, and what did not". ·
+a sketch; phases 3 and 4 are built (coalescing queues and async publish, and dropping subscriptions on READ
+revocation) and the optional phase 5 is open; see §"What shipped, and what did not". ·
 **Scope:** a fleet-capable, client-facing pub/sub binding for
 `NotificationTransport` that pushes "your project advanced" hints in real time, so clients pull promptly
 instead of polling on a timer · **Related:** spec §7.2 (update), §14.5 (notifications, audit); companions

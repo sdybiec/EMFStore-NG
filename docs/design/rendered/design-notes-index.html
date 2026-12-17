@@ -168,7 +168,7 @@
         </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../bidirectional-references.md">Bidirectional references</a></span><span class="src">bidirectional-references.md</span></div>
-          <p><strong>Mostly built, and unreached.</strong> The <code>eOpposite</code> name is already carried on every recorded reference operation, and a conflict dimension already reads it — and that dimension is switched off. Why <code>apply</code> not maintaining the inverse decides the options, the delete scan that has the scaling shape the EMF advice warns about, and four ways forward.</p>
+          <p><strong>Option B is built.</strong> The <code>eOpposite</code> name is carried on every recorded reference operation, and the conflict dimension that reads it, once switched off, now runs on every EMF workspace's merge. Why <code>apply</code> not maintaining the inverse decides the options, the delete scan that has the scaling shape the EMF advice warns about, and four ways forward.</p>
         </div>
       </div>
       <div class="table-wrap">
@@ -217,7 +217,9 @@
           The core point: the unbuilt full-fidelity path has a commute property to check, and <strong>a migration
           that only writes the new state has no claim to falsify</strong> &mdash; removals, class splits and new
           required features are absorbed in silence. Ends with what is built, what is designed and what is
-          neither, plus three consequences a future operator surface will own.</p>
+          neither. An operator can now run a migration an embedder registers, which records the target metamodel
+          and refuses to write when a commit lands during the run; maintenance mode is still an assertion and a
+          client offline across the cut is still not reconciled.</p>
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../operation-capture.md">Operation capture</a></span><span class="src">operation-capture.md</span> <span class="v built">built</span></div>
@@ -325,11 +327,11 @@
         </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../server-metamodel-understanding.md">How far the server should understand the metamodel</a></span><span class="src">server-metamodel-understanding.md</span> <span class="v prop">not built</span></div>
-          <p><strong>Not built.</strong> A proposal. The server already understands metamodels at its edges and through a neutral projection it validates against; this weighs six ways to go further and recommends keeping EMF off the commit path and doing metamodel evolution first: a versioned schema, recorded on every change, and uploads checked for compatibility.</p>
+          <p><strong>Not built.</strong> A proposal. The server already understands metamodels at its edges and through a neutral projection it validates against; this weighs six ways to go further and recommends keeping EMF off the commit path and doing metamodel evolution first: a versioned schema, recorded on every change, and uploads checked for compatibility. Since written, the server can run a migration an embedder registers (model-evolution &sect;6).</p>
         </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../join-merge-policy-seam.md">The JoinMergePolicy seam</a></span><span class="src">join-merge-policy-seam.md</span></div>
-          <p>An opt-in, per-feature convergent-merge policy (CvRDT-on-selected-features) that resolves selected features by a semilattice join instead of flagging a conflict — the auto-resolution complement to the detection engines above.</p>
+          <p>An opt-in, per-feature convergent-merge policy (CvRDT-on-selected-features) that resolves selected features by a semilattice join instead of flagging a conflict — the auto-resolution complement to the detection engines above. All three tiers are built in <code>repository-core</code> (value joins, last-writer-wins by commit time, value-synthesizing joins); only the first is wired into the workbench.</p>
         </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../reserved-settings-model.md">The reserved settings model</a></span><span class="src">reserved-settings-model.md</span> <span class="v prop">partly built</span></div>
@@ -351,7 +353,7 @@
           per-project serialization into global. Weighs what is portable by construction &mdash; one guarded
           file owns all 25 tables' DDL, no dialect abstraction to unpick, three dialect-sensitive statements in
           the whole server &mdash; against what is portable only because nothing checks: <strong>70 test files
-          hard-code H2 and exactly one test class runs against PostgreSQL</strong>. Carries the defect the
+          hard-code H2 and exactly one test class runs against PostgreSQL</strong> (four do now, in the <code>postgres-dialect</code> CI job). Carries the defect the
           question found, an H2-only <code>MERGE</code> that made the metamodel catalog unusable on PostgreSQL,
           and why the existing guard could not see it: <strong>a guard's scope is a claim, and it is the claim
           least likely to be re-read</strong>. Then SQLite worked through concretely, including why the
@@ -639,7 +641,7 @@
         </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../partition-scoped-reads.md">Partition-scoped reads</a></span><span class="src">partition-scoped-reads.md</span></div>
-          <p>§14.4 against the build: every type partitioning names exists and no read reaches one. What is built, what is not, and the order the four remaining steps have to arrive in — plus the skew and index-cost measurements step 1 was waiting on, the rule that settles the feature from one number — a dominant partition of share <code>s</code> caps the saving at <code>1/s²</code> — and the consumer's answers to it: 0.029% and 11,090 effective partitions, which overturns this note's own worst row, and a fan-out of 3 everywhere but the model root, whose partition points at all 21,828 of the others.</p>
+          <p>§14.4 against the build: written as the ask when no read reached a partition, it now records all four steps as built — addressable membership, a server read that answers one partition, a transport verb and client API, and proxies in the EMF mapper — and the publish path — plus the skew and index-cost measurements step 1 was waiting on, the rule that settles the feature from one number — a dominant partition of share <code>s</code> caps the saving at <code>1/s²</code> — and the consumer's answers to it: 0.029% and 11,090 effective partitions, which overturns this note's own worst row, and a fan-out of 3 everywhere but the model root, whose partition points at all 21,828 of the others.</p>
         </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../addressable-partition-membership.md">Addressable partition membership</a></span><span class="src">addressable-partition-membership.md</span></div>
