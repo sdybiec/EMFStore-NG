@@ -9,8 +9,23 @@ stores unchanged.
 
 ## Install
 
+Not yet on a registry: no Vellum JavaScript package is published, and a release ships the Java artifacts
+only. Build it from a checkout of this repository and depend on it by path, as the example apps do.
+The builds are ordered, because each adapter links the client's built output:
+
 ```bash
-npm install @vellum/svelte @vellum/client svelte
+# in the Vellum checkout
+npm --prefix vellum-client-web ci && npm --prefix vellum-client-web run build
+npm --prefix vellum-svelte-web ci && npm --prefix vellum-svelte-web run build
+```
+
+Then add them to your app's `package.json`, with `svelte` from npm as usual:
+
+```json
+"dependencies": {
+    "@vellum/client": "file:<checkout>/vellum-client-web",
+    "@vellum/svelte": "file:<checkout>/vellum-svelte-web"
+}
 ```
 
 `svelte` is a peer dependency (4 or 5); `@vellum/client` is the core. For the full API surface, see the

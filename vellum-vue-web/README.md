@@ -9,8 +9,23 @@ framework-neutral: one core drives React hooks, Svelte stores, and Vue composabl
 
 ## Install
 
+Not yet on a registry: no Vellum JavaScript package is published, and a release ships the Java artifacts
+only. Build it from a checkout of this repository and depend on it by path, as the example apps do.
+The builds are ordered, because each adapter links the client's built output:
+
 ```bash
-npm install @vellum/vue @vellum/client vue
+# in the Vellum checkout
+npm --prefix vellum-client-web ci && npm --prefix vellum-client-web run build
+npm --prefix vellum-vue-web ci && npm --prefix vellum-vue-web run build
+```
+
+Then add them to your app's `package.json`, with `vue` from npm as usual:
+
+```json
+"dependencies": {
+    "@vellum/client": "file:<checkout>/vellum-client-web",
+    "@vellum/vue": "file:<checkout>/vellum-vue-web"
+}
 ```
 
 `vue` is a peer dependency (3.4+); `@vellum/client` is the core. For the full API surface, see the
