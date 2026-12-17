@@ -39,6 +39,7 @@ differences listed at the end.
 | `test/parity.test.ts` | The same scripts on a Sapwood model; the operations must equal the fixtures, in order. |
 | `src/writeback.ts` | Phase 3: makes the Sapwood model hold the workspace's project, recorder paused. |
 | `test/writeback.test.ts` | Its tests and the phase-3 gate: the testkit's convergence run with Sapwood-backed users. |
+| `measure/two-copies.measure.ts`, `vitest.measure.config.mjs` | Phase 4: the second copy's memory and time, at 10,000 and 100,000 elements. |
 | `test/wider.test.ts` | Past the gate: creates, deletes, every attribute kind, maps and moves, with the author's model checked against head; two-user merges of the same; a control. |
 
 ## What it found
@@ -118,3 +119,22 @@ converges**, every version passing the server's validator. Five injected faults 
 a false failure in the testkit's reload check (element order compared), fixed there.
 
 **Not covered:** a separate live-against-plain property test, generated classes, a second metamodel, and cost.
+
+## Phase 4: the measurements (2026-12-17)
+
+`SIZES=<n> REPEATS=1 npx vitest run --config vitest.measure.config.mjs`, three processes per size, Node 22 on a
+4-core container; heap after a full collection. Medians, and the three readings agreed closely:
+
+| Elements | Engine copy | Sapwood copy | Open workspace | Rebuild Sapwood model | Update | Read whole project | Write-back |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 27.3 MB | 9.5 MB | 0.54 s | 0.22 s | 9 ms | 0.53 s | 0.13 s |
+| 100,000 | 271.5 MB | 95.1 MB | 5.4 s | 4.8 s | 12.6 ms | 6.4 s | 1.5 s |
+
+- **The second copy is about a third of the engine's**, 0.95 KB an element against 2.7 KB. Option D (one copy) would
+  save that third and no more: the engine's own copy is the larger cost.
+- **Write-back from the whole state is the cost that hurts.** One remote edit at 100,000 elements: the update takes
+  12.6 ms, then reading the project takes 6.4 s and the write-back 1.5 s, to change one attribute. At 10,000 it is
+  0.66 s against 9 ms. An update that says what it applied, so write-back touches only those elements, is needed before
+  this is usable on a large model.
+- **Not measured:** a browser (this is Node), the worker split (both copies here are in one process), heap outside
+  JavaScript, and any model but this one.

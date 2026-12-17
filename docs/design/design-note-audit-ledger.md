@@ -47709,3 +47709,28 @@ never removed, an absent attribute never unset, stray references forgotten, the 
 cost are untested. The spike is in no workflow.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 16 ledger entries ago.
+
+## 2026-12-17 — ADR 0022 phase 4: the second copy, measured
+
+**Measured in the spike** (`measure/two-copies.measure.ts`), at 10,000 and 100,000 elements, three runs per size.
+
+| Elements | Engine copy | Sapwood copy | Open workspace | Rebuild Sapwood | Update | Read project | Write-back |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 27.3 MB | 9.5 MB | 0.54 s | 0.22 s | 9 ms | 0.53 s | 0.13 s |
+| 100,000 | 271.5 MB | 95.1 MB | 5.4 s | 4.8 s | 12.6 ms | 6.4 s | 1.5 s |
+
+**A wrong turn, recorded.** The first run took three repeats in one process, and from the second repeat on the
+engine-copy figure was negative (−9.1 MB, −92 MB): something the previous repeat left was released while the next
+workspace opened, inside the reading. The Sapwood figure and every timing agreed with the separate-process runs, so
+only the engine figure was wrong. Run per process, all three readings of each copy agree to the decimal. A control,
+two heap readings with nothing released between, read 0.0 MB in every run.
+
+**What it says.** The second copy is about a third of the engine's, so option D would save that third and leave the
+engine's copy, the larger one, as it is. The cost that matters is write-back from the whole state: one remote edit at
+100,000 elements costs 12.6 ms to merge and about 8 s to read back and write back. An update that names what it
+applied is needed before write-back is usable on a large model; ADR 0022 §11f says so.
+
+**What it cannot say.** Node, not a browser; both copies in one heap, not a worker and a main thread; JavaScript heap
+only; one metamodel and one shape of model. The timings are one container's, comparable within the table only.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 17 ledger entries ago.
