@@ -48037,3 +48037,31 @@ four secrets this repository needs are not set from here: this session cannot re
 added to the reactor later is published unless it is added to `excludeArtifacts`; nothing checks that yet.
 
 **Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 5 ledger entries ago.
+
+## 2026-12-17 — Everything Central publishes is pinned or excused, and a new module cannot slip onto it
+
+The commit before this one put the `central` profile in the root POM, and `sbom-scan-sign` and the Windows reactor
+both failed on it, correctly: `ThePublishedApiMovesOnlyWhenSaidSoTest` requires every module that ships its sources
+to have its public signatures pinned or a recorded reason not to, and the profile ships sources for every library
+it publishes. Of the fourteen library jars, five were pinned and `repository-server` excused; eight were neither.
+The previous entry's "what this cannot say" named this gap from the other side, as nothing checking a module added
+later, without having seen that this guard was the check.
+
+**The owner's decision: pin all eight**, `repository-h2`, `-emf`, `-transport-hessian`, `-clientkit-jsonld`,
+`-clientkit-testkit`, `-cli`, `-clientkit-cli` and `vellum-sdk-emf-swt-editor`. A version on Central cannot be
+withdrawn, so a break in one should be a diff somebody read. None is an OSGi bundle, so the guard reads every public
+type in them, which is its rule for a jar with no manifest. The baseline grows by 1,089 lines and the guard's own
+summary reports **0 removals** in every module, the five already pinned unchanged. `repository-server` stays
+excused; its reason no longer says nothing publishes it, and now says Central carries it for the modules that
+depend on it.
+
+**The guard now reads the profile.** Its candidates had been "every POM declaring a source plugin outside
+`pluginManagement`", which made the root POM itself a candidate. It now expands the root's `central` profile into
+the reactor's jar modules that `excludeArtifacts` does not name. A decision about what the check asserts, raised
+with the owner before it was made. Falsified twice, each reverted from `HEAD`: unpinning `repository-clientkit-testkit`
+fails naming it, and dropping `repository-integration-tests` from `excludeArtifacts` fails naming that.
+
+**What this cannot say.** Pinned is not promised: only `com.vellum.ui.host` is promised stable, and nothing here
+changes that. The baseline's prose still describes the smaller set it was written for.
+
+**Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 6 ledger entries ago.

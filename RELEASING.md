@@ -106,7 +106,8 @@ client and server, H2 storage, the EMF adapter, the Hessian transport, the clien
 CLIs, the `vellum-sdk*` aggregates, `com.vellum.ui.host` and the SWT editor core: eighteen artifacts.
 The tests, samples, build tooling, the browser engine's transpile inputs, the server distribution and the
 workbench are listed in the profile's `excludeArtifacts`. A module added to the reactor is published
-unless it is added there too.
+unless it is added there too, and `ThePublishedApiMovesOnlyWhenSaidSoTest` then requires its public
+signatures to be pinned in `published-api.txt` or a reason recorded for not pinning them.
 
 **Central versions are permanent**, more so than GitHub Packages: a published version can never be
 changed, deleted or re-published. **The sources jars make the source public.** And the first version
