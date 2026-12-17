@@ -1,7 +1,9 @@
 # ADR 0022 — Sapwood as the browser's live model: Ecore itself, where the schema stops
 
-- **Status:** Rejected — its phase-1 spike passed three of the gate's four cases and failed the fourth (2026-12-13),
-  and this record said a failed gate withdraws it rather than patches it. §11 has what the spike found. It answered the
+- **Status:** Proposed — reopened by the owner on 2026-12-16, once all four of phase 1's gate cases passed (§11b).
+  It was rejected on 2026-12-13, when its spike passed three of the four and failed the containment loop, under its own
+  rule that a failed gate withdraws it rather than patches it; the loop was then closed at the merge and the server,
+  not in this record's adapter (§11b). Phase 1 is complete; phases 2 to 5 (§8) are not started. It answered the
   stop condition of
   [ADR 0021](0021-the-boundary-of-the-conformance-schema.md) (§4.5): when the browser needs EMF's runtime, the need
   is met with Ecore itself in the browser, decided in its own record. This is that record.
@@ -267,6 +269,124 @@ Sapwood can do; they do not say Sapwood is the right live model, which the faile
 **What is left standing.** The two problems §1 listed that are properties of one user's edit — half pairs, and the
 unique mark a plain-model app must remember — are solved by a live Ecore model and a recorder, shown here. Whether to
 pursue that without the containment claim, and how to close the loop at the merge, are decisions for a new record.
+
+### 11a. Widened past the gate (2026-12-16)
+
+The spike was extended to the shapes §11 says it did not reach, at the owner's request and with this record still
+rejected: creates with a subtree, deletes, integer, boolean, enum and unset attributes, a multi-valued string with
+moves, a string-to-string map, and two-user merges of each. Against Sapwood `ec48ea2`, which has Sapwood's fixes for
+the first two differences in §11 (Sapwood issues #40 and #41); the workaround for the first is gone and the recorder now
+decides a move from a delete at the REMOVE, as the desktop's does. The new check is the strongest the spike makes: for
+one user, **the author's Sapwood model, mapped as `EmfModelMapper` maps an EMF model, equals head** after the commit.
+
+**Every widened case passes**, two after a fix to the recorder:
+
+- *A value the model no longer counts as set.* Sapwood reports an unset enum as a SET to its first literal; the
+  recorder sent the literal and head held a value the mapper leaves out. It now records an attribute as absent
+  whenever `eIsSet` says so. The desktop's translator and mapper read as if they disagree the same way; that was not
+  checked.
+- *A change naming an object not yet in the model.* Building an item and pointing it at an existing one before adding
+  it made the existing item's opposite end notify while the new item had no ID, and the recorder threw out of the
+  app's own `eSet`. Such a change is now kept and recorded right after the item's create.
+
+**Two outcomes that are not the recorder's:**
+
+- *A deleted item's citations stay in the author's model.* Head is right (the workspace removes them at commit), but a
+  plain remove leaves references to the removed object, in Sapwood as in EMF, and Sapwood has no `EcoreUtil.delete`.
+  An app would need one, or a write-back, before its model and head agree after a delete.
+- *A child created under an item another user deletes lands with no container*: a second root beside the library.
+  A control writing the same operations by hand gets the same head, so this is the plain-model merge's outcome for any
+  client; no structural check flags it, because an element with no container is a root.
+
+Five faults injected into the recorder each failed at least one case. Still not established: write-back, a second
+metamodel, generated classes, cost, and anything the merge does with a live model in the loop.
+
+**On the containment loop**, asked of this record since: Sapwood knows the containment and refuses a cycle in its own
+model, but no Sapwood model ever holds this one. Each user's model holds only that user's valid move; the loop is made
+by the merge in the engine, on the plain model, and reaches the server from there. A Sapwood model would meet it only
+on write-back, after the server holds it. Using Sapwood's knowledge would mean the merge asking the live model before
+keeping a move, as the desktop merge asks the EMF model, and in the browser the engine and the live model are on
+different sides of an asynchronous boundary.
+
+### 11b. The loop case passes (2026-12-16)
+
+The owner decided to close the loop at the merge and then at the server (`metamodel-aware-merging.md`, decision 2 and
+§8 *Containment loops*). The browser's merge now receives the project's schema, knows which features contain, and drops
+a kept move that would close a loop, as the desktop's does on a live model; the server refuses a commit that leaves an
+element inside itself. Case 1 of the gate, the one case that failed, passes with no change to the spike's recorder,
+and is an ordinary test since. It passes because of the merge, not because of Sapwood, which is what §11 said it would
+take. Whether that reopens this record is the owner's decision; its status is unchanged here.
+
+### 11c. Reopened (2026-12-16)
+
+The owner reopened this record once its gate was met: the browser equivalents of the three gated cases pass with no
+operation written by hand, and a write to a derived feature produces none (§8, phase 1). Two things about that are
+worth stating plainly, because they change what the record claims:
+
+- **The gate was met partly outside this record.** The containment loop passes because the merge now reads the
+  project's schema and the server refuses a loop (§11b), which serves every browser app, Sapwood or not. §3.5's claim
+  that "opposites, uniqueness and containment are Sapwood's to keep" holds for the first two only: they are properties
+  of one user's edit, and the live model shapes it. Containment loops are the merge's to keep.
+- **The rule that withdrew it was applied, then superseded by a decision, not by a patch.** Nothing in the spike's
+  recorder changed to make case 1 pass; a decision about the merge (`metamodel-aware-merging.md`, decision 2) did.
+
+What reopening does not do: decide §6 with Sapwood's maintainers (their issue #42 is open, and their roadmap still
+names Vellum as the first adopter of their sync add-on), or start phase 2. Phase 2, the recorder parity gate against
+the desktop recorder, is the next step if this record goes ahead; §11a's widened cases are a start on its shapes but
+not the gate.
+
+### 11d. As run: phase 2, the recorder parity gate (2026-12-16)
+
+Eleven scripted edits run on the desktop recorder over a dynamic EMF model and on the spike's recorder over a Sapwood
+model of the same `.ecore`; the desktop's operations are kept as fixtures (`vellum-sapwood-spike/parity/`). **Ten match
+exactly, in order. One differs at one operation, and the defect is the desktop's:** unsetting a non-unsettable enum,
+the desktop records the enum's default as the new value, while its own model mapper leaves an unset attribute out of
+the element, so after the commit head holds the default and the author's replica does not count it as set. The spike
+records absent, which keeps head and replica equal; the difference is pinned, not matched. A second difference, the
+order of a link set on a new item before the item is added, was the spike's, and the spike now records it as the
+desktop does.
+
+Five faults injected into the spike's recorder each failed at least one script. The gate does not cover generated
+classes, a second metamodel or write-back's operations, and its fixtures are regenerated by hand, so a later change to
+the desktop recorder is caught only when they are. Whether to fix the desktop's unset-enum recording is a separate
+decision: it changes what the desktop records.
+
+**The owner decided to fix it, the same day.** The desktop recorder now records an attribute's old and new values as
+absent whenever EMF does not count the attribute as set, which is what its mapper has always written; an unsettable
+attribute set explicitly, even to its default, stays set. Regenerating the fixtures moved one more operation into
+agreement, an old value at its default that both recorders had written as the default, and the spike now records it as
+absent too. **All eleven scripts match exactly**, with nothing pinned
+(`AnAttributeAtItsDefaultIsRecordedAsUnsetTest` holds the desktop side).
+
+### 11e. As run: phase 3, write-back (2026-12-16)
+
+`vellum-sapwood-spike/src/writeback.ts` makes a Sapwood model hold exactly the workspace's `project()`: it creates
+what is missing, places every containment list (which also drops what the project no longer holds), sets attributes,
+multi-valued attributes, maps, the feature map and reference membership, and then orders every many-valued reference
+by moves alone, which do not touch the opposite end, so ordering one list cannot disturb another. A reference that a
+pending delete left behind points at a detached object, as a cut leaves it in EMF. The recorder gained
+`suspended()`, so nothing written back is recorded as an edit.
+
+**It works from the state, not from what an update applied**, which departs from §8's wording. The same function then
+serves an update, a reload and a model rebuilt from nothing, and needs no engine change; the price is a read of the
+whole project per call, which is phase 4's to measure. An update that names what it applied is the optimisation if
+that read proves too slow.
+
+**The gate passes**: the testkit's convergence run over its eight seeds, three users each, with a Sapwood-backed app
+whose model is written back before every edit and rebuilt from nothing about one edit in seven, every edit made
+through Sapwood's API and recorded by the spike, against a server refusing anything its metamodel rejects. Every user
+holds the head and every version passes the server's validator. Five faults in write-back and the recorder's pause
+(the order pass skipped, roots never removed, an absent attribute never unset, stray references forgotten, the
+recorder not paused) each fail a test.
+
+**It found a defect in the testkit, not in write-back.** The run reported a reload as changing a workspace when two
+users had each created an item at one position: the reload listed the same elements in another order. Element order
+is not part of a Vellum model (`ProjectDigest`), so the run's reload check now compares elements by id, at the
+owner's decision; a test on the real engine reproduces it without Sapwood.
+
+**Not established:** a live-against-plain property test of the kind that found the desktop's ordering defects (§8
+names it beside the convergence run; the convergence run compares the live model to the workspace on every edit,
+which covers much of it but was not built as one); generated classes; a second metamodel; and any cost.
 
 ## 12. References
 

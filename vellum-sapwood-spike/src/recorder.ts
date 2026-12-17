@@ -10,11 +10,11 @@ import {
   type FeatureMapEntry,
   type Notification,
 } from "@sapwood/core";
-import { idOf, stored, subtreeOf, wireEntry, wireValue } from "./model.js";
+import { idOf, isMapEntry, isMapFeature, nameIn, remember, stored, subtreeOf, wireCell, wireEntry, wireMapEntry, wireValue } from "./model.js";
 
 /**
  * Records a Sapwood model's notifications as Vellum operations: the spike's counterpart of the desktop's
- * `NotificationTranslator`, kept to the shapes ADR 0022's phase-1 gate needs.
+ * `NotificationTranslator`, kept to the shapes the spike's metamodel has.
  *
  * Every rule below is one the desktop translator states, except the first. On the desktop a derived, transient
  * feature has no storage in generated code and so sends nothing; in Sapwood a derived feature the class does not
@@ -33,27 +33,36 @@ export class VellumRecorder extends EContentAdapter {
   readonly unhandled: string[] = [];
   /** Children a containment REMOVE has recorded as a reparent, so the ADD that is its second half is not recorded. */
   private readonly reparented = new Map<string, string>();
-  /**
-   * A containment REMOVE whose object had not yet left its container when it was reported, held until the next
-   * notification says whether it was a move (an ADD of the same object to another containment) or a delete.
-   *
-   * The desktop translator needs no such thing: on Java EMF, by the time the old container's REMOVE is delivered the
-   * object already has its new container, so the REMOVE alone says which it was. On Sapwood the REMOVE arrives with
-   * the object still in its old container (observed in this spike, 2026-12-13). The delete's operations are built
-   * when the REMOVE arrives, because once the object has left the resource the resource no longer knows its ID.
-   */
-  private heldRemove: { child: string; owner: string; feature: string; index: number; asDelete: unknown[] } | null = null;
 
   /** Watches `resource` and everything it contains. */
   static on(resource: Resource): VellumRecorder {
     const recorder = new VellumRecorder();
     resource.eAdapters().add(recorder);
+    nameIn(resource);
+    for (const root of resource.contents) remember(root as EObject);
     return recorder;
+  }
+
+  /** While true, notifications are followed (so new children are watched) but nothing is recorded. */
+  private quiet = false;
+
+  /**
+   * Runs `write` without recording it: what ADR 0022's write-back applies is the workspace's state arriving in the
+   * model, not an edit of the user's, so recording it would send it back as one.
+   */
+  suspended<T>(write: () => T): T {
+    const was = this.quiet;
+    this.quiet = true;
+    try {
+      return write();
+    } finally {
+      this.quiet = was;
+      this.reparented.clear();
+    }
   }
 
   /** The operations recorded since the last call, and forgets them. */
   take(): unknown[] {
-    this.settleHeldRemove(null);
     const out = this.pending;
     this.pending = [];
     return out;
@@ -61,6 +70,7 @@ export class VellumRecorder extends EContentAdapter {
 
   override notifyChanged(n: Notification): void {
     super.notifyChanged(n); // follow containment, so new children are watched too
+    if (this.quiet) return;
     if (n.isTouch || n.eventType === EventType.REMOVING_ADAPTER || n.eventType === EventType.RESOLVE) return;
     const { notifier, feature } = n;
     if (notifier instanceof Resource || feature === null) {
@@ -68,7 +78,10 @@ export class VellumRecorder extends EContentAdapter {
       return;
     }
     const owner = notifier as EObject;
-    this.settleHeldRemove(n);
+    if (isMapEntry(owner)) {
+      this.mapEntry(owner, n);
+      return;
+    }
     if (!stored(owner, feature)) {
       // A member viewed through a feature map is recorded from the map's own notification, which follows it; any
       // other transient feature is not stored by Vellum, so a write to it changes nothing Vellum holds.
@@ -78,17 +91,89 @@ export class VellumRecorder extends EContentAdapter {
     if (this.reparented.size > 0 && !(feature instanceof EReference && feature.containment && n.eventType === EventType.ADD)) {
       this.reparented.clear();
     }
-    if (feature.isFeatureMap) this.featureMap(owner, n);
+    if (isMapFeature(feature)) this.map(owner, feature, n);
+    else if (feature.isFeatureMap) this.featureMap(owner, n);
     else if (feature instanceof EReference) this.reference(owner, feature, n);
-    else if (feature instanceof EAttribute && !feature.many && n.eventType === EventType.SET) {
-      this.emit({
-        op: "attribute",
-        element: idOf(owner),
-        feature: feature.name,
-        oldValue: wireValue(feature, n.oldValue),
-        newValue: wireValue(feature, n.newValue),
-      });
-    } else this.unhandled.push(`${eventTypeName(n.eventType)} on ${owner.eClass().name}.${feature.name}`);
+    else if (feature instanceof EAttribute) this.attribute(owner, feature, n);
+    else this.unhandled.push(`${eventTypeName(n.eventType)} on ${owner.eClass().name}.${feature.name}`);
+  }
+
+  private attribute(owner: EObject, attribute: EAttribute, n: Notification): void {
+    const element = idOf(owner);
+    const feature = attribute.name;
+    if (!attribute.many) {
+      if (n.eventType === EventType.SET || n.eventType === EventType.UNSET) {
+        // Recorded as absent whenever the model no longer counts the attribute as set: an unset, and a set to the
+        // default of a feature that is not unsettable. Vellum stores only what is set, as the mapper reads it
+        // (eIsSet), so writing the default would leave head holding a value the model does not. Found by this spike's
+        // eUnset of an enum, which Sapwood reports as a SET to the first literal.
+        const newValue = n.eventType === EventType.UNSET || !owner.eIsSet(attribute) ? null : wireValue(attribute, n.newValue);
+        // The old value likewise: absent when the model did not count it as set (Sapwood's wasSet follows eIsSet),
+        // as the base element the mapper wrote holds nothing for it.
+        const oldValue = n.wasSet ? wireValue(attribute, n.oldValue) : null;
+        this.emit({ op: "attribute", element, feature, oldValue, newValue });
+      } else this.unhandled.push(`${eventTypeName(n.eventType)} on the attribute ${owner.eClass().name}.${feature}`);
+      return;
+    }
+    const values = (v: unknown) => (Array.isArray(v) ? v : [v]).map((x) => wireValue(attribute, x));
+    switch (n.eventType) {
+      case EventType.ADD:
+      case EventType.ADD_MANY:
+        this.emit({ op: "multiAttr", element, feature, isAdd: true, index: Math.max(n.position, 0), values: values(n.newValue), unique: attribute.unique });
+        return;
+      case EventType.REMOVE:
+      case EventType.REMOVE_MANY:
+        this.emit({ op: "multiAttr", element, feature, isAdd: false, index: Math.max(n.position, 0), values: values(n.oldValue), unique: attribute.unique });
+        return;
+      case EventType.MOVE:
+        this.emit({ op: "moveAttr", element, feature, value: wireValue(attribute, n.newValue), oldIndex: n.oldValue as number, newIndex: n.position });
+        return;
+      default:
+        this.unhandled.push(`${eventTypeName(n.eventType)} on the attribute list ${owner.eClass().name}.${feature}`);
+    }
+  }
+
+  /** A put (an entry added) or a removal on a map-valued feature. The entry carries its key and value already. */
+  private map(owner: EObject, feature: EReference, n: Notification): void {
+    const element = idOf(owner);
+    const entries = (v: unknown) => (Array.isArray(v) ? v : [v]) as EObject[];
+    switch (n.eventType) {
+      case EventType.ADD:
+      case EventType.ADD_MANY:
+        for (const entry of entries(n.newValue)) {
+          const { key, value } = wireMapEntry(entry);
+          this.emit({ op: "map", element, feature: feature.name, key, oldValue: null, newValue: value });
+        }
+        return;
+      case EventType.REMOVE:
+      case EventType.REMOVE_MANY:
+        for (const entry of entries(n.oldValue)) {
+          const { key, value } = wireMapEntry(entry);
+          this.emit({ op: "map", element, feature: feature.name, key, oldValue: value, newValue: null });
+        }
+        return;
+      case EventType.MOVE:
+        return; // a map is unordered in Vellum, as on the desktop: moving an entry changes nothing it holds
+      default:
+        this.unhandled.push(`${eventTypeName(n.eventType)} on the map ${owner.eClass().name}.${feature.name}`);
+    }
+  }
+
+  /** A change on an entry that is in a map: its value, as the desktop records it. Its key is not handled. */
+  private mapEntry(entry: EObject, n: Notification): void {
+    const owner = entry.eContainer();
+    const via = entry.eContainmentFeature();
+    if (owner === null || via === null || !isMapFeature(via)) return; // an entry not yet in a map: its put records it
+    const valueFeature = entry.eClass().getEStructuralFeature("value")!;
+    if (n.feature !== valueFeature || (n.eventType !== EventType.SET && n.eventType !== EventType.UNSET)) {
+      this.unhandled.push(`${eventTypeName(n.eventType)} on a map entry's ${n.feature?.name}: only its value can change`);
+      return;
+    }
+    const { key } = wireMapEntry(entry);
+    this.emit({
+      op: "map", element: idOf(owner), feature: via.name, key,
+      oldValue: wireCell(valueFeature, n.oldValue), newValue: wireCell(valueFeature, n.newValue),
+    });
   }
 
   private featureMap(owner: EObject, n: Notification): void {
@@ -136,17 +221,8 @@ export class VellumRecorder extends EContentAdapter {
       }
       case EventType.ADD: {
         const added = n.newValue as EObject;
+        if (reference.containment) remember(added); // a new object: read its IDs while it is in the resource
         const addedId = idOf(added);
-        if (reference.containment && this.heldRemove?.child === addedId) {
-          // The second half of a move whose REMOVE was reported first: one reparent, not a delete and a create.
-          const held = this.heldRemove;
-          this.heldRemove = null;
-          this.emit({
-            op: "reparent", child: addedId, oldParent: held.owner, oldFeature: held.feature, oldIndex: held.index,
-            newParent: element, newFeature: feature, newIndex: position,
-          });
-          return;
-        }
         if (reference.containment && this.reparented.get(addedId) === `${element}.${feature}`) {
           this.reparented.delete(addedId); // the second half of a move the REMOVE already recorded
           return;
@@ -162,7 +238,9 @@ export class VellumRecorder extends EContentAdapter {
         const removed = n.oldValue as EObject;
         const removedId = idOf(removed);
         if (reference.containment) {
-          // By the time the remove is reported the object has its new container, if it has one: a move, not a delete.
+          // By the time the remove is reported the object has its new container, if it has one: a move, not a
+          // delete. Sapwood has done so since the fix for its issue #41, as Java EMF does; before it, this recorder
+          // held the REMOVE until the next notification said which it was.
           const parent = removed.eContainer();
           const via = removed.eContainmentFeature();
           if (parent && via && !(parent === owner && via === reference)) {
@@ -176,40 +254,21 @@ export class VellumRecorder extends EContentAdapter {
             return;
           }
         }
-        const unlink = {
+        this.emit({
           op: "multiRef", element, feature, bidirectional: opposite !== null, opposite,
           isAdd: false, index: position, values: [removedId], unique: reference.unique,
-        };
-        if (reference.containment) {
-          // Not yet known to be a move or a delete: hold it, with the delete's operations built while the ID is known.
-          this.heldRemove = {
-            child: removedId, owner: element, feature, index: position,
-            asDelete: [unlink, { op: "createDelete", isDelete: true, elements: subtreeOf(removed) }],
-          };
-          return;
-        }
-        this.emit(unlink);
+        });
+        // No new container: a delete, with everything it contains. References other objects hold to it are left as
+        // they are, as a plain removal leaves them in EMF; the workspace removes them when it commits.
+        if (reference.containment) this.emit({ op: "createDelete", isDelete: true, elements: subtreeOf(removed) });
         return;
       }
+      case EventType.MOVE:
+        this.emit({ op: "moveRef", element, feature, value: idOf(n.newValue as EObject), oldIndex: n.oldValue as number, newIndex: n.position });
+        return;
       default:
         this.unhandled.push(`${eventTypeName(n.eventType)} on ${owner.eClass().name}.${feature}`);
     }
-  }
-
-  /** Records a held REMOVE as the delete it was, unless `next` is the ADD that makes it a move. */
-  private settleHeldRemove(next: Notification | null): void {
-    if (!this.heldRemove) return;
-    const completes =
-      next !== null &&
-      next.eventType === EventType.ADD &&
-      next.feature instanceof EReference &&
-      next.feature.containment &&
-      next.newValue !== null &&
-      (next.newValue as EObject).eResource()?.getID(next.newValue as EObject) === this.heldRemove.child;
-    if (completes) return;
-    const held = this.heldRemove;
-    this.heldRemove = null;
-    for (const op of held.asDelete) this.emit(op);
   }
 
   private emit(op: unknown): void {

@@ -33,6 +33,7 @@ import com.humanfactor.emf.repository.validate.ConformanceDryRun;
 import com.humanfactor.emf.repository.validate.ConformanceSchema;
 import com.humanfactor.emf.repository.validate.ConformanceSchemaSource;
 import com.humanfactor.emf.repository.validate.ModelValidator;
+import com.humanfactor.emf.repository.validate.ContainmentLoops;
 import com.humanfactor.emf.repository.validate.UnstoredFeatureWrites;
 import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.validation.CommitValidator;
@@ -851,6 +852,18 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                                         schema.get(), resulting, cp, projectId, branchName, baseConformant);
                             }
                         }
+                        // A move that leaves an element inside itself, refused on every governed project whatever its
+                        // policy, as above and for the same reason: a containment loop makes replicas disagree. Only a
+                        // commit that moves something can close one, so no other commit pays for the state it is
+                        // judged on; one that does reuses a state computed above, or computes it here for the prepare.
+                        if (loopsCheckable(schema) && ContainmentLoops.movesAnything(cp.operations())) {
+                            if (resulting == null) {
+                                Project base = engine.resolve(projectId, expectedBase);
+                                cp.apply(base);
+                                resulting = base;
+                            }
+                            refuseContainmentLoops(schema, resulting, cp, projectId, branchName);
+                        }
                         // The reserved settings model's invariants (docs/design/reserved-settings-model.md): refused
                         // at commit, because a contradictory rule would change how merges resolve before anyone read
                         // it, so a warning after the fact is too late. Asked from the operations alone, so a commit
@@ -1097,6 +1110,27 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         }
     }
 
+    /** Whether {@code schema} carries the containment a loop is judged by: a governed project's own schema. */
+    private static boolean loopsCheckable(Optional<ModelValidator> schema) {
+        return schema.isPresent() && schema.get() instanceof ConformanceSchemaSource;
+    }
+
+    /**
+     * Refuses a commit whose moves leave an element inside itself ({@link ContainmentLoops}), on every project with a
+     * schema, whatever its conformance policy (decided 2026-12-16).
+     */
+    private void refuseContainmentLoops(Optional<ModelValidator> schema, Project resulting, ChangePackage cp,
+                                        String projectId, String branchName) {
+        List<Violation> loops = ContainmentLoops.closedBy(resulting, cp.operations(),
+                ((ConformanceSchemaSource) schema.get()).conformanceSchema());
+        if (!loops.isEmpty()) {
+            LOG.warn("commit rejected project={} branch={} reason={} violations={}",
+                    projectId, branchName, ContainmentLoops.CODE, loops.size());
+            throw new ValidationException("commit rejected: the change would leave an element inside itself, a "
+                    + "containment loop (" + loops.size() + " violation(s)): " + summarize(loops));
+        }
+    }
+
     private List<Violation> unstoredFeatureWrites(Optional<ModelValidator> schema, ChangePackage cp,
                                                   String projectId, VersionId expectedBase) {
         if (schema.isEmpty() || !(schema.get() instanceof ConformanceSchemaSource source)) {
@@ -1246,6 +1280,16 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         List<Violation> unstored = unstoredFeatureWrites(schema, changePackage, projectId, expectedBase);
         if (!unstored.isEmpty()) {
             return new ConformanceDryRun(true, true, unstored);
+        }
+        // Likewise a containment loop, judged as the commit judges it.
+        if (loopsCheckable(schema) && ContainmentLoops.movesAnything(changePackage.operations())) {
+            Project moved = engine.resolve(projectId, expectedBase);
+            changePackage.apply(moved);
+            List<Violation> loops = ContainmentLoops.closedBy(moved, changePackage.operations(),
+                    ((ConformanceSchemaSource) schema.get()).conformanceSchema());
+            if (!loops.isEmpty()) {
+                return new ConformanceDryRun(true, true, loops);
+            }
         }
         ConformancePosture chosen = conformancePolicy.postureFor(new WriterIdentity(owner, null), projectId);
         ConformancePosture posture = chosen == null ? ConformancePosture.OFF : chosen;

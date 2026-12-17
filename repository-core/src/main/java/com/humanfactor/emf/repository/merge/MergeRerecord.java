@@ -230,7 +230,8 @@ final class MergeRerecord {
             // and a live EMF model cannot hold the result. The incoming move is already head, so the kept local one is
             // the one that cannot stand. The merge's workspace is always its overlay, which answers from its own state
             // with the base's knowledge of containment (OverlayProject#closesContainmentCycle): yes over a live model
-            // for such a move, and no over a neutral one, which holds cycles by design.
+            // for such a move, and over a plain one when the merger was given the schema's containment
+            // (Merger#withContainment); no over a plain one without, which then holds the loop.
             if (ws.closesContainmentCycle(r.child(), r.newParent())) {
                 return null;
             }

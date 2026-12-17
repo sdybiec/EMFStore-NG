@@ -1,5 +1,6 @@
 import {
   EAttribute,
+  EEnumLiteral,
   EReference,
   isFeatureMapEntry,
   type EObject,
@@ -26,11 +27,64 @@ export interface WireElement {
   multiAttributes: Record<string, unknown[]>;
 }
 
-/** The element id Vellum knows `object` by: the ID its resource holds for it. */
+/**
+ * IDs already read, so an object that has left its resource can still be named. Since Sapwood's fix for issue #41 a
+ * deleted object has no container, and so no resource, by the time its container's REMOVE is delivered; the delete
+ * still has to name it. The desktop's `EmfElementIds` keeps the same kind of cache, for the same reason.
+ */
+const known = new WeakMap<EObject, string>();
+
+/** The resource the recorder watches: where an object that has not joined it yet is given its ID. */
+let home: Resource | null = null;
+
+/** Tells {@link idOf} which resource names objects that are not in one yet. */
+export function nameIn(resource: Resource): void {
+  home = resource;
+}
+
+/**
+ * The element id Vellum knows `object` by: the ID its resource holds for it, or held for it last. An object that is in
+ * no resource yet and has no ID is given one, in the watched resource, the first time it has to be named, which is what
+ * the desktop's `EmfElementIds.of` does: an app that points a new item at an existing one before adding it makes the
+ * existing item's opposite end name the new item first. Sapwood keeps an ID set for an object before it joins.
+ */
 export function idOf(object: EObject): string {
-  const id = object.eResource()?.getID(object);
+  let id = object.eResource()?.getID(object) ?? home?.getID(object) ?? known.get(object);
+  if (!id && home && object.eResource() === null) {
+    id = crypto.randomUUID();
+    home.setID(object, id);
+  }
   if (!id) throw new Error(`an object of ${object.eClass().name} has no ID in its resource: Vellum names every element`);
+  known.set(object, id);
   return id;
+}
+
+/** Reads the ID of `root` and of everything it contains, while they are in a resource, so {@link idOf} keeps them. */
+export function remember(root: EObject): void {
+  for (const object of [root, ...root.eAllContents()]) if (!isMapEntry(object)) idOf(object);
+}
+
+/** Whether `object` is an entry of a map-valued feature: stored as a cell on its owner, never as an element. */
+export function isMapEntry(object: EObject): boolean {
+  return object.eClass().instanceClassName === "java.util.Map$Entry";
+}
+
+/** Whether `feature` is a map-valued feature: a many-valued containment of `java.util.Map$Entry` entries. */
+export function isMapFeature(feature: EStructuralFeature): feature is EReference {
+  return feature instanceof EReference && feature.many && feature.containment
+    && feature.eReferenceType?.instanceClassName === "java.util.Map$Entry";
+}
+
+/** A map entry's key and value cell in Vellum's wire form. The spike's maps have data keys and data values. */
+export function wireMapEntry(entry: EObject): { key: unknown; value: unknown } {
+  const key = entry.eClass().getEStructuralFeature("key")!;
+  const value = entry.eClass().getEStructuralFeature("value")!;
+  return { key: wireValue(key, entry.eGet(key)), value: wireCell(value, entry.eGet(value)) };
+}
+
+/** A map cell: a data value, or null for an absent one. */
+export function wireCell(feature: EStructuralFeature, value: unknown): unknown {
+  return value === null || value === undefined ? null : { dat: wireValue(feature, value) };
 }
 
 /** Whether Vellum stores this feature on the element: not transient, and not a member viewed through a feature map. */
@@ -52,6 +106,8 @@ export function wireValue(feature: EStructuralFeature, value: unknown): unknown 
     case "EBooleanObject":
       return { k: "b", v: value };
     default:
+      // An enum is stored by its literal's name, as the desktop's EmfEnums.toStorable stores it.
+      if (value instanceof EEnumLiteral) return { k: "s", v: value.name };
       throw new Error(`the spike has no wire form for a value of ${type}`);
   }
 }
@@ -79,7 +135,10 @@ export function elementOf(object: EObject): WireElement {
     if (!stored(object, feature) || !object.eIsSet(feature)) continue;
     const name = feature.name as string;
     const value = object.eGet(feature);
-    if (feature.isFeatureMap) {
+    if (isMapFeature(feature)) {
+      const entries = [...(value as Iterable<EObject>)];
+      if (entries.length > 0) element.maps[name] = entries.map(wireMapEntry);
+    } else if (feature.isFeatureMap) {
       const entries = [...(value as Iterable<unknown>)].filter(isFeatureMapEntry) as FeatureMapEntry[];
       if (entries.length > 0) element.featureMaps[name] = entries.map(wireEntry);
     } else if (feature instanceof EReference) {
@@ -95,7 +154,7 @@ export function elementOf(object: EObject): WireElement {
 
 /** An object and everything it contains, parents first: what a create or delete carries. */
 export function subtreeOf(root: EObject): WireElement[] {
-  return [elementOf(root), ...[...root.eAllContents()].map(elementOf)];
+  return [elementOf(root), ...[...root.eAllContents()].filter((o) => !isMapEntry(o)).map(elementOf)];
 }
 
 /** A whole resource as a Vellum project. */

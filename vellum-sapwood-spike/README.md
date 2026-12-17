@@ -22,18 +22,24 @@ npx tsc -p tsconfig.json
 npx vitest run
 ```
 
-Read at Sapwood `d09fb9c`.
+Read at Sapwood `d09fb9c`; widened (below) against `ec48ea2`, which has Sapwood's fixes for the first two
+differences listed at the end.
 
 ## What is here
 
 | File | What it is |
 | --- | --- |
-| `model/plain.ecore` | The metamodel of `PlainModelClientsNeedTheSchemaTest`, as a file both sides read: items with a containment, a two-way `mentor`/`mentees` pair, and a library with a feature map whose member `held` is unique, plus a derived `count`. |
+| `model/plain.ecore` | The metamodel of `PlainModelClientsNeedTheSchemaTest`, as a file both sides read: items with a containment, a two-way `mentor`/`mentees` pair, and a library with a feature map whose member `held` is unique, plus a derived `count`. Widened with an integer, a boolean, an enum, a multi-valued string and a string-to-string map on items. |
 | `model/ProjectSchema.java` | Projects that file into the conformance schema with Vellum's own Java code (`EcoreSchemas`), so the server judges by the real rules. |
 | `model/plain.schema.json` | Its output. |
 | `src/model.ts` | A Sapwood resource as Vellum's flat element list: the counterpart of the desktop's `EmfModelMapper`, cut down. |
 | `src/recorder.ts` | Sapwood notifications as Vellum operations: the counterpart of the desktop's `NotificationTranslator`, cut down. |
 | `test/gate.test.ts` | The gate's four cases, and three controls writing the same edits as an app does today. |
+| `parity/scripts.json`, `parity/RecordDesktop.java`, `parity/desktop/` | Phase 2: eleven scripted edits, the desktop recorder run over each on a dynamic EMF model of the same `.ecore`, and what it recorded, kept as fixtures. Regenerate with `java -cp <clientkit-emf's classpath and target/classes> parity/RecordDesktop.java model/plain.ecore parity/scripts.json parity/desktop`. |
+| `test/parity.test.ts` | The same scripts on a Sapwood model; the operations must equal the fixtures, in order. |
+| `src/writeback.ts` | Phase 3: makes the Sapwood model hold the workspace's project, recorder paused. |
+| `test/writeback.test.ts` | Its tests and the phase-3 gate: the testkit's convergence run with Sapwood-backed users. |
+| `test/wider.test.ts` | Past the gate: creates, deletes, every attribute kind, maps and moves, with the author's model checked against head; two-user merges of the same; a control. |
 
 ## What it found
 
@@ -42,18 +48,73 @@ Read at Sapwood `d09fb9c`.
 | One `eSet` of one end of a two-way reference | **Passes.** Sapwood reports both ends (the far end first, as Java EMF does) and both are recorded. Setting it again to a new partner releases the old partner's end too. The control, one end written by hand, is refused as half a pair. |
 | Two users add the same item to a unique feature-map member | **Passes.** The map's notification is recorded with `unique` read from the member's declaration; the merge absorbs the second add. The control, without the mark, has its second sync refused. |
 | A write to a derived feature | **Passes, by the recorder's rule.** Sapwood stores an uncomputed derived feature and notifies; the recorder drops any write to a transient feature. The control, written by hand, is refused. |
-| Two users each move an item under the other | **Fails.** Each user's move is recorded correctly, as one `reparent`, but the loop is made by the merge, which runs in the engine on the plain model and never asks the Sapwood model anything. Head holds `i1` and `i2` inside each other. |
+| Two users each move an item under the other | **Fails.** Each user's move is recorded correctly, as one `reparent`, but the loop is made by the merge, which runs in the engine on the plain model and never asks the Sapwood model anything. Head holds `i1` and `i2` inside each other. **Passes since 2026-12-16**, with no change here: the workspace now gives its merges the project's schema, and the merge drops the move that would close the loop (ADR 0022 §11b). |
+
+## Widened (2026-12-16)
+
+Past the gate's shapes, with no operation written by hand and, for one user, the strongest check the spike makes: **the
+author's model, mapped as the desktop maps an EMF model, equals what the server holds.**
+
+| Case | Outcome |
+| --- | --- |
+| Create an item with attributes, tags, a note and a child, then cite an existing item from it | **Passes.** One create carrying the subtree, then the containment add, then both ends of the pair. |
+| Set, change and unset an integer, a boolean and an enum; add, move and remove tags | **Passes, after a fix.** Sapwood reports an unset enum as a SET to its first literal; the recorder sent that literal and head held a value the model does not count as set. It now records an attribute as absent whenever the model's `eIsSet` says so, the mapper's own rule. |
+| Put, change and remove map entries | **Passes.** An entry's value change is recorded from the entry's own notification, as on the desktop. |
+| Delete an item that holds a child and is cited | **Passes for head; the author's model differs.** One unlink and one delete of the subtree; the workspace removes the citation when it commits. The author's model keeps it: a plain remove leaves references to the removed object, in Sapwood as in EMF, and Sapwood has no `EcoreUtil.delete`. |
+| Build an item, point it at an existing one, then add it | **Passes, after a fix.** The first version threw out of the app's own `eSet`: the existing item's end notifies while the new item has no ID. Such a change is now kept until the item's create and recorded right after it. |
+| Two users create items; add the same tag; put map entries with different and the same key | **Pass.** Both creates land; a unique tag is held once; different keys both land and the same key keeps the later sync's value. |
+| One user deletes an item the other cites offline | **Passes.** The citation does not reach head. |
+| One user creates a child under an item the other deletes | **Lands with no container**, a second root beside the library that nobody made. Not a recorder finding: the hand-written control gets the same head, so it is the plain-model merge's outcome. |
+
+Five faults injected into the recorder (a default recorded as a value, attribute moves, map value changes, kept changes
+never released, deletes recorded as unlinks only) each failed at least one case.
 
 Three differences from Java EMF met on the way, each worked around here and recorded for Sapwood:
 
 - **Proxies to Ecore's own types do not resolve.** An `.ecore` read by `@sapwood/xmi` keeps `eType` proxies to
   `http://www.eclipse.org/emf/2002/Ecore#//EString` and the like, and `resolveAll` cannot resolve them: a resource
   set finds a proxy's resource only among the resources it holds, never through its package registry by namespace
-  URI. `test/support.ts` binds them by hand.
+  URI. `test/support.ts` bound them by hand. **Fixed in Sapwood (issue #40, PR #43); the workaround is gone.**
 - **A containment REMOVE is delivered before the object has its new container.** On Java EMF the object is already
   in its new container when the old one's REMOVE is delivered (checked here against EMF itself), and the desktop
   translator relies on that to tell a move from a delete. Sapwood's order of notifications matches Java EMF's; the
-  model's state while one is delivered does not. The recorder holds the REMOVE until the next notification says which
-  it was.
+  model's state while one is delivered does not. The recorder held the REMOVE until the next notification said which
+  it was. **Fixed in Sapwood (issue #41, PR #44); the recorder now decides at the REMOVE, as the desktop's does.**
 - **A derived feature with no computed body is stored and notifies**, where generated Java EMF code for one has no
   storage and sends nothing. Sapwood's specification says so; a recorder has to filter it.
+
+## Phase 2: the recorder parity gate (2026-12-16)
+
+Eleven scripts (attributes of every kind, a unique multi-valued string, a map, each end of the two-way pair, moves,
+a created subtree, a reference set on a new item before it is added, a deleted subtree, the feature map, a derived
+write), each run on the desktop recorder and on this one. **All eleven record exactly the same operations in the same
+order** — since the desktop fix below; before it, ten did and the eleventh differed at one operation, the desktop's.
+
+- **Unsetting an enum.** The desktop recorded the enum's default (`good`) as the new value; this recorder recorded
+  absent. The desktop's own model mapper leaves an attribute that is not set out of the element, so after that commit
+  the desktop's head held `condition = good` and the desktop's model did not count it as set: head and the author's
+  replica disagreed. **Fixed on the desktop the same day**: both recorders now record an attribute that is not set as
+  absent, old value and new, and all eleven scripts match with nothing pinned.
+- **A reference set on a new item before the item is added.** Both recorders now give the new item its ID at that
+  moment and record the link before the create. This recorder used to hold the link back until the create; the
+  desktop's order commits cleanly, so the recorder was changed to match it.
+
+Five faults injected into the recorder (the unique mark dropped from adds, attribute moves dropped, reference moves
+dropped, the desktop's enum default, the feature map's unique mark dropped) each failed at least one script.
+
+**Not covered:** generated classes, a second metamodel, operations from write-back, and anything the scripts do not
+name. The fixtures are recorded by hand, so a change to the desktop recorder does not fail this gate until they are
+regenerated.
+
+## Phase 3: write-back (2026-12-16)
+
+`src/writeback.ts` brings a Sapwood model to exactly what the workspace holds, with the recorder paused
+(`recorder.suspended`). It works from the workspace's whole `project()` rather than from a list of what an update
+applied, so one function serves an update, a reload and a rebuild from nothing; the cost of that read is unmeasured.
+
+The gate is the testkit's convergence run over its eight seeds, with each user's app a Sapwood model written back
+before every edit, rebuilt from nothing about one edit in seven, and edited only through Sapwood's API: **every seed
+converges**, every version passing the server's validator. Five injected faults each fail a test. The run also found
+a false failure in the testkit's reload check (element order compared), fixed there.
+
+**Not covered:** a separate live-against-plain property test, generated classes, a second metamodel, and cost.

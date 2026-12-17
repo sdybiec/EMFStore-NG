@@ -1559,6 +1559,7 @@ public final class com.humanfactor.emf.repository.merge.MergeResult$Status exten
 public final class com.humanfactor.emf.repository.merge.Merger {
   public com.humanfactor.emf.repository.merge.Merger();
   public com.humanfactor.emf.repository.merge.Merger(com.humanfactor.emf.repository.conflict.ConflictDetector);
+  public com.humanfactor.emf.repository.merge.Merger withContainment(com.humanfactor.emf.repository.model.ContainmentFacts);
   public com.humanfactor.emf.repository.merge.MergeResult merge(com.humanfactor.emf.repository.model.Project, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, com.humanfactor.emf.repository.merge.HeadlessMergePolicy);
   public com.humanfactor.emf.repository.merge.MergeResult merge(com.humanfactor.emf.repository.model.Project, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, com.humanfactor.emf.repository.merge.HeadlessMergePolicy, java.time.Instant, java.time.Instant);
   public com.humanfactor.emf.repository.merge.MergeResult merge(com.humanfactor.emf.repository.model.Project, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, com.humanfactor.emf.repository.merge.HeadlessMergePolicy, java.time.Instant, java.time.Instant);
@@ -1642,6 +1643,10 @@ public final class com.humanfactor.emf.repository.model.ContainmentEdges$Edge ex
   public java.lang.String feature();
   public com.humanfactor.emf.repository.model.ModelElementId child();
   public java.lang.String via();
+}
+public interface com.humanfactor.emf.repository.model.ContainmentFacts {
+  public static final com.humanfactor.emf.repository.model.ContainmentFacts NONE;
+  public abstract boolean containsThrough(java.lang.String, java.lang.String);
 }
 public interface com.humanfactor.emf.repository.model.ContainmentPolicy {
   public abstract boolean isContainment(java.lang.String);
@@ -1746,6 +1751,7 @@ public final class com.humanfactor.emf.repository.model.OverlayDiff {
 }
 public final class com.humanfactor.emf.repository.model.OverlayProject implements com.humanfactor.emf.repository.model.Project {
   public com.humanfactor.emf.repository.model.OverlayProject(com.humanfactor.emf.repository.model.Project);
+  public com.humanfactor.emf.repository.model.OverlayProject(com.humanfactor.emf.repository.model.Project, com.humanfactor.emf.repository.model.ContainmentFacts);
   public com.humanfactor.emf.repository.model.Project base();
   public java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> writtenIds();
   public java.util.Set<com.humanfactor.emf.repository.model.ModelElementId> removedIds();
@@ -2597,10 +2603,11 @@ public final class com.humanfactor.emf.repository.validate.ConformanceDryRun ext
   public boolean enforced();
   public java.util.List<com.humanfactor.emf.repository.validate.Violation> violations();
 }
-public final class com.humanfactor.emf.repository.validate.ConformanceSchema {
+public final class com.humanfactor.emf.repository.validate.ConformanceSchema implements com.humanfactor.emf.repository.model.ContainmentFacts {
   public com.humanfactor.emf.repository.validate.ConformanceSchema(java.lang.String, java.util.Map<java.lang.String, com.humanfactor.emf.repository.validate.ConformanceSchema$SchemaClass>, java.util.Set<java.lang.String>);
   public java.lang.String metamodelId();
   public com.humanfactor.emf.repository.validate.ConformanceSchema$SchemaClass classNamed(java.lang.String);
+  public boolean containsThrough(java.lang.String, java.lang.String);
   public boolean isAmbiguous(java.lang.String);
   public java.util.Set<java.lang.String> classNames();
   public java.util.Set<java.lang.String> ambiguousNames();
@@ -2679,6 +2686,11 @@ public final class com.humanfactor.emf.repository.validate.ConformanceSchemaCode
 }
 public interface com.humanfactor.emf.repository.validate.ConformanceSchemaSource extends com.humanfactor.emf.repository.validate.ModelValidator {
   public abstract com.humanfactor.emf.repository.validate.ConformanceSchema conformanceSchema();
+}
+public final class com.humanfactor.emf.repository.validate.ContainmentLoops {
+  public static final java.lang.String CODE;
+  public static boolean movesAnything(java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>);
+  public static java.util.List<com.humanfactor.emf.repository.validate.Violation> closedBy(com.humanfactor.emf.repository.model.Project, java.util.List<com.humanfactor.emf.repository.operation.AbstractOperation>, com.humanfactor.emf.repository.model.ContainmentFacts);
 }
 public interface com.humanfactor.emf.repository.validate.ModelValidator {
   public abstract java.util.List<com.humanfactor.emf.repository.validate.Violation> validate(com.humanfactor.emf.repository.model.Project);

@@ -157,19 +157,21 @@ public final class MergeCoreBundle {
   /**
    * <b>What a governed server would say to a commit</b>: applies {@code opsJson} to {@code baseJson} and judges the
    * result against the schema, with the same two rule sets the server runs — {@code SchemaModelValidator} over the
-   * state the commit would produce, and {@code UnstoredFeatureWrites} over the operations themselves. For a test
+   * state the commit would produce, {@code UnstoredFeatureWrites} over the operations themselves, and {@code
+   * ContainmentLoops} over the moves among them. For a test
    * server that should refuse what production refuses (the testkit's {@code MemoryVellumServer}), and for an app
    * that wants to know before it sends.
    *
-   * <p>The two sets are returned apart because the server treats them apart: a write to a feature the class does
-   * not store is refused on every governed project, while a state violation is refused or only recorded by the
-   * project's conformance policy.
+   * <p>The sets are returned apart because the server treats them apart: a write to a feature the class does not
+   * store, and a move that leaves an element inside itself, are refused on every governed project, while a state
+   * violation is refused or only recorded by the project's conformance policy.
    *
    * <p>Not reproduced: the server's structural trust boundary on ids ({@code CommitValidator}, which lives in the
    * server module and is not transpiled). On a governed project the state rules report a dangling reference in the
    * result all the same.
    *
-   * @return {@code {"project": <the resulting project>, "violations": [...], "unstoredWrites": [...]}}, each
+   * @return {@code {"project": <the resulting project>, "violations": [...], "unstoredWrites": [...],
+   *     "containmentLoops": [...]}}, each
    *     violation {@code {code, element, feature, message}}
    */
   public static String judgeCommitJson(String baseJson, String opsJson, String schemaJson) {
@@ -189,7 +191,9 @@ public final class MergeCoreBundle {
         "violations", encodeViolations(
             new com.humanfactor.emf.repository.validate.SchemaModelValidator(schema).validate(resulting)),
         "unstoredWrites", encodeViolations(
-            com.humanfactor.emf.repository.validate.UnstoredFeatureWrites.in(schema, ops, types::get))));
+            com.humanfactor.emf.repository.validate.UnstoredFeatureWrites.in(schema, ops, types::get)),
+        "containmentLoops", encodeViolations(
+            com.humanfactor.emf.repository.validate.ContainmentLoops.closedBy(resulting, ops, schema))));
   }
 
   private static java.util.List<Object> encodeViolations(

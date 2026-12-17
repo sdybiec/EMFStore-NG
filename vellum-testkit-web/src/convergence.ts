@@ -19,7 +19,8 @@ import { openTestWorkspace, type TestWorkspace } from "./workspace.js";
  * <h2>What is checked</h2>
  * <ul>
  *   <li><b>Nothing is refused.</b> No edit is rejected when it is recorded, and no sync is refused by the server.</li>
- *   <li><b>A reload changes nothing.</b> A user who reloads holds the same version, project and pending edits.</li>
+ *   <li><b>A reload changes nothing.</b> A user who reloads holds the same version, the same elements and the same
+ *       pending edits. Elements are matched by id: the order of the element list is not part of a model.</li>
  *   <li><b>Everyone drains.</b> Syncing in turn brings every user to the head with nothing pending.</li>
  *   <li><b>Everyone agrees.</b> Each user's project is the server's head.</li>
  *   <li><b>Every version is well-formed</b>, not only the last: no dangling reference, no repeated entry, and — given
@@ -196,10 +197,12 @@ export async function runConvergence(options: ConvergenceOptions): Promise<Conve
   }
   let operations = 0;
 
+  // Elements are compared by id, not by their place in the list: element order is not part of a model (Vellum's
+  // ProjectDigest holds elements as an identity set), and a correct reload can list them in another order.
   const observe = async (ws: TestWorkspace) =>
     JSON.stringify({
       version: await ws.facade.baseVersion(),
-      project: canonical(await ws.facade.project()),
+      project: [...elementsById(await ws.facade.project())].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
       pending: await ws.facade.pending(),
     });
 

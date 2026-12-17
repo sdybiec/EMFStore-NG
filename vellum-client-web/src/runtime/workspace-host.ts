@@ -86,6 +86,12 @@ export interface SyncEndpoint {
    * most versions legitimately have none.
    */
   stateDigest(projectId: string, version: string): Promise<string | null>;
+  /**
+   * The project's conformance schema (`GET /projects/{id}/conformanceSchema`), or `null` for a project shared without
+   * a metamodel. The host hands it to its session before the session's first merge, so the merge knows which features
+   * contain. Optional, because this interface is a public extension point: an endpoint without it merges as before.
+   */
+  conformanceSchema?(projectId: string): Promise<unknown | null>;
   /** Materializes the full project state at head — `{ project, version }` — for a fresh checkout. */
   checkout(projectId: string, branch: string): Promise<{ project: unknown; version: string }>;
   /** Materializes the full project state at a specific past `version` — `{ project, version }`. */
@@ -455,6 +461,7 @@ export class WorkspaceHost {
    */
   async update(policy: string, options: UpdateOptions = {}): Promise<UpdateOutcome> {
     const session = this.require();
+    await this.tellSchema(session);
     const base = session.baseVersion();
     const span = await this.fetchUpdate(base);
     const head = span.version;
@@ -498,6 +505,7 @@ export class WorkspaceHost {
    */
   async previewUpdate(policy: string): Promise<PreviewOutcome> {
     const session = this.require();
+    await this.tellSchema(session);
     const base = session.baseVersion();
     const head = await this.deps.endpoint.headOf(this.deps.projectId, this.branch);
     if (head === base) {
@@ -1116,6 +1124,27 @@ export class WorkspaceHost {
 
   private header(baseVersion: string): PendingLogHeader {
     return { projectId: this.deps.projectId, baseVersion, commitToken: this.commitToken };
+  }
+
+  /** Sessions already given the project's schema, or found to have none: it is fetched once per session. */
+  private readonly schemaTold = new WeakSet<WorkspaceSession>();
+
+  /**
+   * Gives `session` the project's conformance schema before its first merge, so the merge knows which features
+   * contain and drops a local move that would close a containment loop. Asked only where a merge can follow, which is
+   * only online: an update has to reach the server anyway, so the schema need not be stored for offline use. A fetch
+   * that fails is tried again before the next merge; the merge goes ahead without it, as every merge did before.
+   */
+  private async tellSchema(session: WorkspaceSession): Promise<void> {
+    if (this.schemaTold.has(session) || !session.useSchema || !this.deps.endpoint.conformanceSchema) return;
+    let schema: unknown;
+    try {
+      schema = await this.deps.endpoint.conformanceSchema(this.deps.projectId);
+    } catch {
+      return;
+    }
+    this.schemaTold.add(session);
+    if (schema !== null && schema !== undefined) session.useSchema(JSON.stringify(schema));
   }
 
   private require(): WorkspaceSession {
