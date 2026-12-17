@@ -47879,3 +47879,42 @@ true when written.
 and Vellum 1.0.0 is unreleased.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 23 ledger entries ago.
+
+## 2026-12-17 — Windows green at `b6f0dd23`, the Maven reactor on GitHub's runner, tested
+
+Recorded as part of the 1.0.0 release preparation, at the owner's request. `windows-build` ran on pull request #39 at
+`b6f0dd23` and passed: [run 49968985492](https://github.com/sdybiec/EMFStore-NG/actions/runs/49968985492). `b6f0dd23`
+is on `main`, the second parent of the #39 merge `d4b33276`, and the two commits have the same tree
+(`903b46fd`), so this green is a green of what `main` holds.
+
+**What it ran.** `mvn -B -ntp -e verify` on `windows-latest` (image `windows-2025-vs2026`), JDK 21.0.13: the plain
+Maven reactor. Its counts come from the run's own log, summed over the 21 per-module surefire summaries: 5101 tests
+run, 0 failures, 0 errors, 101 skipped. So this green is tested, not built.
+
+**What it does not cover.** The same scope as `7cbf501`, the anchor it replaces: no Tycho build, no workbench and no
+UI tests. The workbench was last green on Windows at `5d391eea`. The owner's own Windows run of the single Tycho
+reactor (2026-12-14 and 2026-12-15) did not finish green: it stopped first on a pointer check in a native-input test,
+which led to the display-wake change, and then on a full disk on that machine. So this entry moves the plain-reactor
+anchor only.
+
+**Why the anchor moves.** `b6f0dd23` is a descendant of `7cbf501` and the later green of the same scope, and it is the
+tree a 1.0.0 tag would name. `WindowsGapIsDerivedTest.LAST_GREEN` moves from `7cbf501` to `b6f0dd23`.
+
+**Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 0 ledger entries ago.
+
+## 2026-12-17 — Release preparation: the JavaScript packages are not on a registry
+
+The owner decided the JavaScript packages stay unpublished for now, so 1.0.0 ships the Maven artifacts, the SDK p2
+repository and the workbench products, which is what `release.yml` already publishes. Four READMEs contradicted that:
+`vellum-client-web`, `vellum-react-web`, `vellum-svelte-web` and `vellum-vue-web` each began their Install section with
+`npm install @vellum/...`, which would fail for anyone who tried it. Each now says the package is not yet on a registry
+and shows the use the example apps already make of it: build it in a checkout, client first, and depend on it with a
+`file:` path. The published docs site needed no change; none of its pages tells a reader to install from npm.
+
+The new text names no version, on purpose: a version literal in prose is a release surface that the bump does not
+rewrite (see "Releasing" in `CLAUDE.md`).
+
+**What this cannot say.** It changes no code and no check. Whether the `file:` instructions work outside this
+repository is shown only by the example apps, which sit inside it.
+
+**Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 1 ledger entries ago.

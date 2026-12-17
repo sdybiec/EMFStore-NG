@@ -6,8 +6,23 @@ Thin **React bindings** for the Vellum browser client (ADR 0015 phase 4) — hoo
 
 ## Install
 
+Not yet on a registry: no Vellum JavaScript package is published, and a release ships the Java artifacts
+only. Build it from a checkout of this repository and depend on it by path, as the example apps do.
+The builds are ordered, because each adapter links the client's built output:
+
 ```bash
-npm install @vellum/react @vellum/client react
+# in the Vellum checkout
+npm --prefix vellum-client-web ci && npm --prefix vellum-client-web run build
+npm --prefix vellum-react-web ci && npm --prefix vellum-react-web run build
+```
+
+Then add them to your app's `package.json`, with `react` from npm as usual:
+
+```json
+"dependencies": {
+    "@vellum/client": "file:<checkout>/vellum-client-web",
+    "@vellum/react": "file:<checkout>/vellum-react-web"
+}
 ```
 
 `react` is a peer dependency (18 or 19); `@vellum/client` is the core. For the full API surface, see the

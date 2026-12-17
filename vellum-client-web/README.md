@@ -13,8 +13,20 @@ a breaking change.
 
 ## Install
 
+Not yet on a registry: no Vellum JavaScript package is published, and a release ships the Java artifacts
+only. Build it from a checkout of this repository and depend on it by path, as the example apps do:
+
 ```bash
-npm install @vellum/client
+# in the Vellum checkout
+npm --prefix vellum-client-web ci && npm --prefix vellum-client-web run build
+```
+
+Then add it to your app's `package.json`:
+
+```json
+"dependencies": {
+    "@vellum/client": "file:<checkout>/vellum-client-web"
+}
 ```
 
 Requires a host with `fetch` (every modern browser; Node ≥ 18). The realtime channels use the browser's `EventSource`

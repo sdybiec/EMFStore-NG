@@ -180,7 +180,13 @@ class WindowsGapIsDerivedTest {
      * narrower than 5d391eea: no Tycho build, no workbench bundles, no UI tests. The ledger entry headed with it says
      * so; a later single-reactor green on Windows is what would cover the workbench again.
      */
-    static final String LAST_GREEN = "`7cbf501`";
+    /*
+     * And then b6f0dd23, a descendant of 7cbf501 on main (the second parent of the #39 merge, d4b33276, with the same
+     * tree): windows-build, `mvn -B -ntp -e verify` on windows-latest, the plain Maven reactor, 5101 run, 0 failures,
+     * 0 errors, 101 skipped, summed from the run's own log. The same scope as 7cbf501, so still narrower than
+     * 5d391eea; recorded for the 1.0.0 release, whose tag names this tree.
+     */
+    static final String LAST_GREEN = "`b6f0dd23`";
 
     /** The heading of the entry that recorded the last green Windows run — the anchor the gap is measured from. */
     static final String ANCHOR = "Windows green at " + LAST_GREEN;
