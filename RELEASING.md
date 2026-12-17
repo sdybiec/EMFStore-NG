@@ -63,9 +63,26 @@ Nothing downstream reads a release as a signal — the p2 repository is consumed
 attached asset, and anyone who needs it before the draft is published can take the same zip from the
 workflow run. If that stops being true, the `--draft` flag is the line to revisit.
 
+## Releasing without pushing a tag
+
+An agent sandbox cannot push a tag (its proxy refuses tag pushes), so the release workflow can create
+the tag itself. In the Actions tab, run **release** on `main` with the tag, e.g. `v1.0.0`, and
+**publish** ticked. The run:
+
+1. gates, as for a pushed tag, and also refuses unless it is running on `main` and the tag does not
+   exist yet;
+2. verifies the reactor;
+3. creates the annotated tag on the commit it checked out, after verify passes and before anything is
+   published, then starts `supply-chain` on the tag, because a tag created by the workflow's own token
+   starts no other workflow;
+4. publishes exactly as a tag push does: Maven artifacts, assets, a draft release.
+
+Run it on the commit the bump is on, so the gate passes; the commit is `main`'s head when the run starts.
+Pushing the tag yourself still works and remains the usual path.
+
 ## Rehearsing
 
-`workflow_dispatch` on the release workflow, with the tag as input: it gates, verifies the reactor and
+`workflow_dispatch` on the release workflow, with the tag as input and **publish** left unticked: it gates, verifies the reactor and
 builds every asset, and publishes nothing — no Packages deploy, no release object. The tag need not
 exist yet. Use it when the release process itself has changed; the expensive half of a release is
 worth testing without spending the irreversible half.

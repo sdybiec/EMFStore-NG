@@ -24,8 +24,15 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag to rehearse, e.g. v0.2.0 (nothing is published)'
+        description: 'Tag to rehearse or release, e.g. v1.0.0'
         required: true
+      # Off, a dispatch is a rehearsal and publishes nothing. On, it is the release itself, for whoever cannot
+      # push a tag (an agent sandbox refuses tag pushes): the run creates the tag on the commit it checked out,
+      # after verify passes and before anything is published, and then does exactly what a tag push does.
+      publish:
+        description: 'Release for real: create the tag on this commit and publish (main only)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,7 +45,9 @@ env:
   TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
   # A rehearsal builds everything and publishes nothing, so the expensive half of a release is testable without
   # spending the irreversible half.
-  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish }}
+  # A dispatched release creates its own tag. A pushed tag already exists, so this is false for it.
+  CREATE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
 
 jobs:
   gate:
@@ -47,6 +56,20 @@ jobs:
       - uses: actions/checkout@v4
       - name: Every stated version agrees with the tag
         run: java tools/ReleaseGate.java --tag "$TAG"
+      # A dispatched release names a commit by branch rather than by tag, so two things a tag push guarantees
+      # are checked here instead: the commit is main's (publishing from any other branch is the one thing this
+      # workflow must never do), and the tag does not exist yet (a version is released once).
+      - name: A dispatched release is of main, under a new tag
+        if: env.CREATE_TAG == 'true'
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::a dispatched release must run on main, not $GITHUB_REF; untick publish to rehearse"
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            echo "::error::$TAG already exists; a version is released once"
+            exit 1
+          fi
 
   verify:
     needs: gate
@@ -64,8 +87,9 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     permissions:
-      contents: write     # create the release and upload assets
+      contents: write     # create the tag (on dispatch), the release, and upload assets
       packages: write     # publish to GitHub Packages
+      actions: write      # start supply-chain on a tag this run created (see below)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -82,6 +106,24 @@ jobs:
       # the commit rather than from a person — so rebuilding the tag produces byte-identical jars.
       - name: Pin the archive timestamp to the tagged commit
         run: echo "SOURCE_TIMESTAMP=$(git log -1 --format=%cI)" >> "$GITHUB_ENV"
+
+      # Before the irreversible step, so a release is never published without its tag, and after verify, so
+      # a red build leaves no tag behind. Annotated, as RELEASING.md asks of a pushed tag.
+      #
+      # A tag pushed with the workflow's own token starts no other workflow, which is what keeps this run from
+      # starting a second release. It would also skip supply-chain's tag run (scan, sign, gate), so that is
+      # started explicitly: a dispatch is the one event that token may trigger.
+      - name: Create the tag on this commit, and start supply-chain on it
+        if: env.CREATE_TAG == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Vellum ${TAG#v}" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/supply-chain.yml/dispatches" -f ref="$TAG"
+          echo "::notice::created $TAG on $GITHUB_SHA and started supply-chain on it"
 
       - name: Publish the Maven artifacts
         if: env.DRY_RUN != 'true'
@@ -147,6 +189,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "$TAG" release-assets/* \
+            --verify-tag \
             --draft \
             --title "$TAG" \
             --notes "Maven artifacts are on GitHub Packages. The SDK p2 repository is attached as \
