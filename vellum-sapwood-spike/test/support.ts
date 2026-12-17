@@ -18,8 +18,8 @@ import { MemoryVellumServer, openTestWorkspace, type EngineBundle, type TestWork
 import { loadEngineBundle } from "@vellum/testkit/engine";
 // @ts-expect-error - plain .mjs guard shared by every harness; no types are published for it, on purpose.
 import { BUNDLE_DIR, requireFreshEngineBundle } from "../../vellum-engine-mergecore/parity/freshness.mjs";
-import { projectOf } from "../src/model.js";
-import { VellumRecorder } from "../src/recorder.js";
+import { projectOf } from "../../vellum-sapwood-web/src/model.js";
+import { VellumRecorder } from "../../vellum-sapwood-web/src/recorder.js";
 
 export const PROJECT = "plain";
 const MODEL = (name: string) => fileURLToPath(new URL(`../model/${name}`, import.meta.url));

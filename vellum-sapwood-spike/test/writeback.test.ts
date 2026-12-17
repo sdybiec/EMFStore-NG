@@ -12,9 +12,9 @@ import {
   type Resource,
 } from "@sapwood/core";
 import { expectConvergence, type ConvergenceEditContext } from "@vellum/testkit";
-import { idOf, isMapEntry, projectOf, type WireElement } from "../src/model.js";
-import { VellumRecorder } from "../src/recorder.js";
-import { differsFrom, writeBack, writeBackChanges, type Changes } from "../src/writeback.js";
+import { idOf, isMapEntry, projectOf, type WireElement } from "../../vellum-sapwood-web/src/model.js";
+import { VellumRecorder } from "../../vellum-sapwood-web/src/recorder.js";
+import { differsFrom, writeBack, writeBackChanges, type Changes } from "../../vellum-sapwood-web/src/writeback.js";
 import { MemoryVellumServer, openTestWorkspace } from "@vellum/testkit";
 import { Model, SCHEMA, engine, metamodel, server, user, sync } from "./support.js";
 

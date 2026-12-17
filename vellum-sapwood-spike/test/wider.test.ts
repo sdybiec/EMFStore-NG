@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { create, type EObject, type EPackage } from "@sapwood/core";
 import { conformanceProblems, structuralProblems } from "@vellum/testkit";
-import { projectOf } from "../src/model.js";
+import { projectOf } from "../../vellum-sapwood-web/src/model.js";
 import { PROJECT, SCHEMA, engine, metamodel, server, sync, user, type Model } from "./support.js";
 
 /**
