@@ -32,7 +32,7 @@ export class VellumRecorder extends EContentAdapter {
   /** Notifications this recorder has no rule for. */
   readonly unhandled: string[] = [];
   /** Children a containment REMOVE has recorded as a reparent, so the ADD that is its second half is not recorded. */
-  private readonly reparented = new Map<string, string>();
+  private readonly reparented = new Map<string, { at: string; op: { newIndex: number } }>();
 
   /** Watches `resource` and everything it contains. */
   static on(resource: Resource): VellumRecorder {
@@ -223,8 +223,14 @@ export class VellumRecorder extends EContentAdapter {
         const added = n.newValue as EObject;
         if (reference.containment) remember(added); // a new object: read its IDs while it is in the resource
         const addedId = idOf(added);
-        if (reference.containment && this.reparented.get(addedId) === `${element}.${feature}`) {
-          this.reparented.delete(addedId); // the second half of a move the REMOVE already recorded
+        const move = this.reparented.get(addedId);
+        if (reference.containment && move?.at === `${element}.${feature}`) {
+          // The second half of a move the REMOVE already recorded, and the first moment its new index is known: in
+          // Sapwood the object has its new container when the old one's REMOVE is delivered but is not yet in the new
+          // list (in Java EMF it is in both), so the REMOVE could only guess. Found by the write-back gate: a move to
+          // the end of a list was recorded at index 0.
+          move.op.newIndex = position;
+          this.reparented.delete(addedId);
           return;
         }
         if (reference.containment) this.emit({ op: "createDelete", isDelete: false, elements: subtreeOf(added) });
@@ -245,12 +251,14 @@ export class VellumRecorder extends EContentAdapter {
           const via = removed.eContainmentFeature();
           if (parent && via && !(parent === owner && via === reference)) {
             const there = parent.eGet(via);
+            // Where it already is, if the new list holds it; else the ADD that follows sets it (above).
             const newIndex = via.many ? Math.max([...(there as Iterable<EObject>)].indexOf(removed), 0) : 0;
-            this.reparented.set(removedId, `${idOf(parent)}.${via.name}`);
-            this.emit({
+            const op = {
               op: "reparent", child: removedId, oldParent: element, oldFeature: feature, oldIndex: position,
               newParent: idOf(parent), newFeature: via.name, newIndex,
-            });
+            };
+            this.reparented.set(removedId, { at: `${idOf(parent)}.${via.name}`, op });
+            this.emit(op);
             return;
           }
         }

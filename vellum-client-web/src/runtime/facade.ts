@@ -2,6 +2,7 @@ import type {
   UpdateOutcome,
   UpdateOptions,
   CommitOutcome,
+  WorkspaceCommitOptions,
   CommitRebaseOutcome,
   MergeBranchOutcome,
   PreviewOutcome,
@@ -156,9 +157,14 @@ export class WorkspaceFacade {
     return this.rpc.call<PreviewOutcome>("previewUpdate", policy);
   }
 
-  /** Sends the pending edits to the server and confirms the commit locally (`WorkspaceSdk.commit`). */
-  commit(message: string): Promise<CommitOutcome> {
-    return this.rpc.call<CommitOutcome>("commit", message);
+  /**
+   * Sends the pending edits to the server and confirms the commit locally (`WorkspaceSdk.commit`). With
+   * `{ withChanges: true }` the outcome names the elements the commit changed in the working project.
+   */
+  commit(message: string, options?: WorkspaceCommitOptions): Promise<CommitOutcome> {
+    return options === undefined
+      ? this.rpc.call<CommitOutcome>("commit", message)
+      : this.rpc.call<CommitOutcome>("commit", message, options);
   }
 
   /**

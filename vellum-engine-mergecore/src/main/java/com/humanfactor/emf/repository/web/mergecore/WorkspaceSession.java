@@ -213,6 +213,29 @@ public final class WorkspaceSession {
     return Json.write(WireCodec.encodeProject(projectSpace.project()));
   }
 
+  /**
+   * The named elements of the current workspace project, in WireCodec JSON: {@code {"elements": [...], "absent":
+   * [...]}}, each id either encoded or listed as absent. What a host hands an app after an update so the app can bring
+   * its own live model up to date by the elements that changed instead of reading the whole project (ADR 0022 §11f:
+   * at 100,000 elements the whole read was 6.4 s against a 12.6 ms merge).
+   */
+  public String elements(String idsJson) {
+    Project project = projectSpace.project();
+    List<Object> encoded = new ArrayList<>();
+    List<Object> absent = new ArrayList<>();
+    for (Object raw : (List<?>) Json.parse(idsJson)) {
+      String id = (String) raw;
+      ModelElementId key = ModelElementId.fromString(id);
+      if (project.contains(key)) {
+        encoded.add(WireCodec.encodeElement(project.element(key)));
+      } else {
+        absent.add(id);
+      }
+    }
+    Map<String, Object> out = Json.obj("elements", encoded, "absent", absent);
+    return Json.write(out);
+  }
+
   /** The current pending (uncommitted local) operations, in WireCodec JSON. */
   public String pending() {
     return Json.write(WireCodec.encodeOps(projectSpace.pendingOperations()));
