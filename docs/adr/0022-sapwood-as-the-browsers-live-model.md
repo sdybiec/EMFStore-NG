@@ -154,6 +154,11 @@ Sapwood is a separate project with its own decisions; these are requests, not co
    notification order, its resource IDs and its feature maps under a real recorder before its 1.0, and would need
    the gaps it lists (feature-map members with opposites, among them) either closed or known.
 
+**Answered (2026-12-17).** Sapwood accepted its ADR 0049: an app synced by Vellum uses Sapwood's core and not the sync
+add-on, and Vellum owns the pending queue, the merge, the conflict decisions and the server for it (§6.1). The
+protocol's change format need not carry Vellum's operations (§6.2). The adapter lives here (§6.3). Vellum is not the
+sync add-on's first adopter; Sapwood's specification now says so (§6.4). See §11i.
+
 ## 7. Consequences
 
 - **Two copies of the model in the browser**: the engine's, in the worker, and Sapwood's, where the UI can bind to
@@ -201,8 +206,11 @@ Each phase has a gate, and none is started by this record.
 
 ## 9. Decisions this record leaves open
 
-1. Whether Sapwood agrees to §6.1, and what its specification then says about Vellum.
-2. Whether the Sapwood Protocol's change format and Vellum's operations converge, or stay two formats with a mapping.
+1. ~~Whether Sapwood agrees to §6.1, and what its specification then says about Vellum.~~ Settled 2026-12-17: it does
+   (Sapwood ADR 0049), and its specification says Vellum uses the core and syncs through Vellum (§11i).
+2. ~~Whether the Sapwood Protocol's change format and Vellum's operations converge, or stay two formats with a
+   mapping.~~ Settled with 1: they stay two, and no mapping is needed, since a Vellum-backed app never speaks the
+   protocol.
 3. Whether step 4 of the merging note is still built for plain-model apps, in part or at all.
 4. Whether the adapter records from notifications permanently, or moves to Sapwood's change recorder once it exists
    and is shown to carry order and old values.
@@ -445,6 +453,39 @@ elements, never drop one.
 
 **Not established**: a change larger than one attribute (a big paste or delete scales with its size, and the first
 unknown id makes write-back walk the model once); the worker split; a browser.
+
+### 11h. Phase 5, built unpublished (2026-12-17)
+
+At the owner's decision, ahead of phase 5's preconditions: Sapwood is not published (`0.0.0`), Vellum 1.0.0 is not
+released (§3.7), and Sapwood has not answered §6.1 (its issue #42). `vellum-sapwood-web` is the package phase 5 names,
+built so that publishing is the only step left: `@vellum/sapwood`, `private`, in no workflow and no release, reaching
+Sapwood by path as the spike does. The spike's mapper, recorder and write-back moved into it, and the spike's gates run
+against those sources. New: `SapwoodBinding`, which opens a resource from a workspace and then records, updates,
+commits and reloads, writing back by the elements each call names (§11g); a guide (`GUIDE.md`, in the package rather
+than on the published docs site, which documents only what can be installed); and an example, two librarians with one
+offline, run as a test.
+
+**Tests**: four binding tests against the real engine and a refusing server, and the example. Faults caught: an
+update's changes not applied, a commit's not applied, a reload recorded as an edit. **Not built**: a browser example
+app (nothing bundles Sapwood for a browser yet), and the move of an existing example app onto it that §8 names; both
+wait for a published Sapwood.
+
+### 11i. Sapwood agrees on sync ownership (2026-12-17)
+
+Sapwood's issue #42, raised under §6, had no answer for most of this record's life. At the owner's direction it was
+raised again as a proposed decision record in Sapwood's own format (Sapwood PR #77), and the owner then accepted it
+there (Sapwood PR #78, which closed #42). **Sapwood ADR 0049**: an app synced by Vellum uses `@sapwood/core` (and
+`@sapwood/xmi` for metamodels), not the sync add-on; Vellum owns the pending queue, the merge, the conflict decisions
+and the server; the adapter lives in Vellum's repository; and Vellum is not the sync add-on's first adopter, which
+Sapwood's specification and phase 2 roadmap now say. Nothing in Sapwood's sync add-on, protocol or reference server
+changed.
+
+The record also names what Vellum relies on: the order of Sapwood's notifications and the model's state while each is
+delivered, as Sapwood's conformance scenarios `notifications/observed-container` and `notifications/observed-index`
+record it, and asks that a change to those traces come with a note to Vellum.
+
+**Phase 5's preconditions after this**: Sapwood published (still `0.0.0`) and Vellum 1.0.0 released (§3.7) remain;
+§6 is no longer one of them. §9.1 and §9.2 are settled; §9.3 to §9.5 stay open.
 
 ## 12. References
 

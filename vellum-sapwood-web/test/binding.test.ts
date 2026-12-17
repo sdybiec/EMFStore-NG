@@ -1,0 +1,87 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { create, type EClass, type EEnum, type EList, type EObject, type EPackage } from "@sapwood/core";
+import { SapwoodBinding, differsFrom, projectOf } from "../src/index.js";
+import { emptyResource, find, librarian, metamodel, seedProject, server } from "./support.js";
+
+/**
+ * SapwoodBinding against the real engine and a server that refuses anything its metamodel rejects: every edit made
+ * through Sapwood's own API, every sync through the binding, and after each one the model must be what the workspace
+ * holds and the two librarians must end up holding the same library.
+ */
+
+let pkg: EPackage;
+beforeAll(async () => {
+  pkg = await metamodel();
+});
+
+const f = (o: EObject, name: string) => o.eClass().getEStructuralFeature(name)!;
+const list = (o: EObject, name: string) => o.eGet(f(o, name)) as EList<EObject>;
+type Project = Parameters<typeof differsFrom>[1];
+
+describe("SapwoodBinding", () => {
+  it("opens over an empty resource and fills it with what the workspace holds", async () => {
+    const seeded = seedProject(pkg) as Project;
+    const { binding } = await librarian(pkg, server(seeded));
+    expect(differsFrom(binding.resource, seeded)).toBeNull();
+    expect(await binding.record()).toEqual([]); // filling it was not an edit
+  });
+
+  it("carries one librarian's edits to the other, and their concurrent edits to both", async () => {
+    const backend = server(seedProject(pkg));
+    const ana = await librarian(pkg, backend);
+    const bob = await librarian(pkg, backend);
+
+    // Ana: a title, a condition, and a two-way pair set from one end.
+    const a0 = find(ana.binding, "i0");
+    a0.eSet(f(a0, "title"), "Dune");
+    a0.eSet(f(a0, "condition"), (f(a0, "condition").eType as EEnum).getEEnumLiteral("worn"));
+    find(ana.binding, "i1").eSet(f(a0, "mentor"), a0);
+    expect(await ana.binding.sync("Ana's edits")).toEqual({ update: "UP_TO_DATE", commit: "COMMITTED" });
+
+    // Bob, offline meanwhile: a new item under i2, and i1 moved under i0.
+    const b2 = find(bob.binding, "i2");
+    const fresh = create(pkg.getEClassifier("Item") as EClass);
+    fresh.eSet(f(b2, "title"), "Foundation");
+    list(b2, "children").add(fresh);
+    list(find(bob.binding, "i0"), "children").add(find(bob.binding, "i1"));
+    expect(await bob.binding.sync("Bob's edits")).toEqual({ update: "MERGED", commit: "COMMITTED" });
+
+    // Bob's model holds Ana's edits as well as his own, and is exactly what his workspace holds.
+    expect(find(bob.binding, "i0").eGet(f(a0, "title"))).toBe("Dune");
+    expect(find(bob.binding, "i1").eGet(f(a0, "mentor"))).toBe(find(bob.binding, "i0"));
+    expect(differsFrom(bob.binding.resource, (await bob.ws.facade.project()) as Project)).toBeNull();
+
+    // Ana catches up; both now hold the server's head.
+    expect((await ana.binding.sync("nothing")).update).toBe("MERGED");
+    const head = backend.state("library") as Project;
+    expect(differsFrom(ana.binding.resource, head)).toBeNull();
+    expect(differsFrom(bob.binding.resource, head)).toBeNull();
+  });
+
+  it("follows a commit that removes references to what its batch deletes", async () => {
+    const backend = server(seedProject(pkg));
+    const ana = await librarian(pkg, backend);
+    const i0 = find(ana.binding, "i0");
+    const i1 = find(ana.binding, "i1");
+    i1.eSet(f(i1, "mentor"), i0);
+    await ana.binding.sync("a pair");
+    // A plain remove, as an app's Cut does: i1 still names i0 as its mentor until the commit removes it.
+    list(find(ana.binding, "lib"), "items").remove(i0);
+    expect(await ana.binding.sync("delete i0")).toEqual({ update: "UP_TO_DATE", commit: "COMMITTED" });
+    expect(i1.eIsSet(f(i1, "mentor"))).toBe(false);
+    expect(differsFrom(ana.binding.resource, backend.state("library") as Project)).toBeNull();
+  });
+
+  it("rebuilds from the workspace when it reopens", async () => {
+    const backend = server(seedProject(pkg));
+    const ana = await librarian(pkg, backend);
+    const i2 = find(ana.binding, "i2");
+    i2.eSet(f(i2, "title"), "pending, not committed");
+    await ana.binding.record();
+    ana.ws.dispose();
+    const reopened = await ana.ws.reopen();
+    const binding = await SapwoodBinding.open(emptyResource(pkg), pkg, reopened.facade);
+    expect(find(binding, "i2").eGet(f(i2, "title"))).toBe("pending, not committed");
+    expect(differsFrom(binding.resource, projectOf(ana.binding.resource) as Project)).toBeNull();
+  });
+});

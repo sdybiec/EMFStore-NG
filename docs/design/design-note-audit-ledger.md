@@ -47841,3 +47841,41 @@ six write-back-by-changes seeds. So the spike now depends on the fix and says so
 **What this cannot say.** The spike is in no workflow, so nothing pins its Sapwood beyond the README's note.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 21 ledger entries ago.
+
+## 2026-12-17 — ADR 0022 phase 5, built unpublished
+
+**At the owner's decision**, though none of phase 5's preconditions holds (Sapwood unpublished, Vellum 1.0.0
+unreleased, Sapwood issue #42 unanswered). `vellum-sapwood-web` (`@vellum/sapwood`, `private`) takes the spike's
+mapper, recorder and write-back by `git mv`, adds `SapwoodBinding` (open, record, update, commit, sync, reload), a
+guide in the package, and a two-librarians example run as a test. It is in no workflow and reaches Sapwood by path, so
+no gate here runs it; `--list` is unchanged. The spike's 40 tests run against the moved sources and pass.
+
+**No `test` script**, as in the spike: `InvocationInventoryTest` requires every `test` entry point to be reached by a
+workflow or exempted with a reason, and an exemption would change what that guard asserts. The package runs with
+`npx vitest run`.
+
+**A wrong turn, recorded.** The first commit took the package's `node_modules` with it (714 files): every other
+package carries its own `.gitignore`, and the new one had none. Caught before the push and removed by amending the
+unpushed commit.
+
+**Falsified.** An update's changes not applied: the cross-librarian test and the example fail. A commit's not applied:
+the reference-cleanup test fails. A reload recorded as an edit: all five fail.
+
+**What this cannot say.** Nothing ran in a browser. Publishing it needs Sapwood on a registry and a dependency in place
+of the path; the guide then moves to the docs site.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 22 ledger entries ago.
+
+## 2026-12-17 — Sapwood agrees on sync ownership; ADR 0022 updated
+
+**Settled on Sapwood's side, at the owner's direction.** Sapwood issue #42 (ADR 0022 §6) was raised again as a proposed
+decision record, Sapwood PR #77, and accepted in Sapwood PR #78, which closed #42. Sapwood ADR 0049: an app synced by
+Vellum uses Sapwood's core and not the sync add-on; Vellum owns sync for it; Vellum is not the add-on's first adopter.
+ADR 0022 records the answer under §6, settles §9.1 and §9.2, and adds §11i; the `@vellum/sapwood` README drops it from
+the reasons the package is unpublished. Earlier entries that call #42 open are left as they were written: they were
+true when written.
+
+**What this cannot say.** It changes nothing that runs. Two of phase 5's preconditions remain: Sapwood is unpublished
+and Vellum 1.0.0 is unreleased.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 23 ledger entries ago.
