@@ -432,8 +432,9 @@ both paths took one attribute).
 which is why `commit` reports changes too; a child left behind by another user's delete of its parent had to be put at
 the top even while still inside its detached parent; and a defect in the spike's recorder, a move to the end of a list
 recorded at index 0, because Sapwood delivers the old container's REMOVE before the object is in its new list, where
-Java EMF has it in both. The recorder now takes the index from the ADD that completes the move; a new parity script
-holds it to the desktop's operations.
+Java EMF has it in both. The recorder took the index from the ADD that completes the move until Sapwood fixed the
+order (its issue #74, PR #75, merged 2026-12-17); the workaround is now removed, the recorder reads the index during the
+REMOVE as the desktop's does, and a new parity script holds it to the desktop's operations.
 
 **Tests**: a testkit test on the real engine applies only the reported changes to a mirror over random edits by
 another user and its own, six seeds; the spike's write-back-by-changes gate does the same with three Sapwood-backed
