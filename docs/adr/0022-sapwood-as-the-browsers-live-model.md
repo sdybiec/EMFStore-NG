@@ -446,6 +446,22 @@ elements, never drop one.
 **Not established**: a change larger than one attribute (a big paste or delete scales with its size, and the first
 unknown id makes write-back walk the model once); the worker split; a browser.
 
+### 11h. Phase 5, built unpublished (2026-12-17)
+
+At the owner's decision, ahead of phase 5's preconditions: Sapwood is not published (`0.0.0`), Vellum 1.0.0 is not
+released (§3.7), and Sapwood has not answered §6.1 (its issue #42). `vellum-sapwood-web` is the package phase 5 names,
+built so that publishing is the only step left: `@vellum/sapwood`, `private`, in no workflow and no release, reaching
+Sapwood by path as the spike does. The spike's mapper, recorder and write-back moved into it, and the spike's gates run
+against those sources. New: `SapwoodBinding`, which opens a resource from a workspace and then records, updates,
+commits and reloads, writing back by the elements each call names (§11g); a guide (`GUIDE.md`, in the package rather
+than on the published docs site, which documents only what can be installed); and an example, two librarians with one
+offline, run as a test.
+
+**Tests**: four binding tests against the real engine and a refusing server, and the example. Faults caught: an
+update's changes not applied, a commit's not applied, a reload recorded as an edit. **Not built**: a browser example
+app (nothing bundles Sapwood for a browser yet), and the move of an existing example app onto it that §8 names; both
+wait for a published Sapwood.
+
 ## 12. References
 
 - Sapwood: `README.md`, `docs/spec/sapwood-spec.md` (the vision, *Notifications, adapters and change recording*,

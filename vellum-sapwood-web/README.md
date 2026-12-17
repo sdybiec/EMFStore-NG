@@ -35,6 +35,6 @@ git clone https://github.com/sdybiec/Sapwood ../../sapwood && (cd ../../sapwood 
 # This repository provisioned as CLAUDE.md says: the engine bundle and the client and testkit dists, fresh.
 npm install
 npm run typecheck
-npm test
+npx vitest run        # no `test` script, as in the spike: a package no workflow runs declares no gate entry point
 npm run example
 ```

@@ -5,6 +5,8 @@ through a testkit workspace on the real engine against an in-memory server set t
 rejects. It answers one question: with a live Ecore model in the browser, do the cases a plain-model app gets wrong
 come out right with **no operation written by hand**?
 
+**Its code has moved** to [`@vellum/sapwood`](../vellum-sapwood-web/README.md) (ADR 0022 phase 5, unpublished): the mapper, the recorder and write-back live there, and every gate here runs against those sources.
+
 **It is a spike.** It is in no workflow and no sweep, it depends on a Sapwood checkout beside this repository, and its
 recorder covers only the shapes the gate needs. What it found is in
 [ADR 0022](../docs/adr/0022-sapwood-as-the-browsers-live-model.md), under *As run*, and in the design ledger.
@@ -33,12 +35,12 @@ against an older Sapwood the recorder reports every move between lists as unhand
 | `model/plain.ecore` | The metamodel of `PlainModelClientsNeedTheSchemaTest`, as a file both sides read: items with a containment, a two-way `mentor`/`mentees` pair, and a library with a feature map whose member `held` is unique, plus a derived `count`. Widened with an integer, a boolean, an enum, a multi-valued string and a string-to-string map on items. |
 | `model/ProjectSchema.java` | Projects that file into the conformance schema with Vellum's own Java code (`EcoreSchemas`), so the server judges by the real rules. |
 | `model/plain.schema.json` | Its output. |
-| `src/model.ts` | A Sapwood resource as Vellum's flat element list: the counterpart of the desktop's `EmfModelMapper`, cut down. |
-| `src/recorder.ts` | Sapwood notifications as Vellum operations: the counterpart of the desktop's `NotificationTranslator`, cut down. |
+| `../vellum-sapwood-web/src/model.ts` | A Sapwood resource as Vellum's flat element list: the counterpart of the desktop's `EmfModelMapper`, cut down. |
+| `../vellum-sapwood-web/src/recorder.ts` | Sapwood notifications as Vellum operations: the counterpart of the desktop's `NotificationTranslator`, cut down. |
 | `test/gate.test.ts` | The gate's four cases, and three controls writing the same edits as an app does today. |
 | `parity/scripts.json`, `parity/RecordDesktop.java`, `parity/desktop/` | Phase 2: eleven scripted edits, the desktop recorder run over each on a dynamic EMF model of the same `.ecore`, and what it recorded, kept as fixtures. Regenerate with `java -cp <clientkit-emf's classpath and target/classes> parity/RecordDesktop.java model/plain.ecore parity/scripts.json parity/desktop`. |
 | `test/parity.test.ts` | The same scripts on a Sapwood model; the operations must equal the fixtures, in order. |
-| `src/writeback.ts` | Phase 3: makes the Sapwood model hold the workspace's project, recorder paused. |
+| `../vellum-sapwood-web/src/writeback.ts` | Phase 3: makes the Sapwood model hold the workspace's project, recorder paused. |
 | `test/writeback.test.ts` | Its tests and the phase-3 gate: the testkit's convergence run with Sapwood-backed users. |
 | `measure/two-copies.measure.ts`, `vitest.measure.config.mjs` | Phase 4: the second copy's memory and time, at 10,000 and 100,000 elements. |
 | `test/wider.test.ts` | Past the gate: creates, deletes, every attribute kind, maps and moves, with the author's model checked against head; two-user merges of the same; a control. |

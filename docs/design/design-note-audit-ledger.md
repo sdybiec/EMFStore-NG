@@ -47841,3 +47841,27 @@ six write-back-by-changes seeds. So the spike now depends on the fix and says so
 **What this cannot say.** The spike is in no workflow, so nothing pins its Sapwood beyond the README's note.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 21 ledger entries ago.
+
+## 2026-12-17 — ADR 0022 phase 5, built unpublished
+
+**At the owner's decision**, though none of phase 5's preconditions holds (Sapwood unpublished, Vellum 1.0.0
+unreleased, Sapwood issue #42 unanswered). `vellum-sapwood-web` (`@vellum/sapwood`, `private`) takes the spike's
+mapper, recorder and write-back by `git mv`, adds `SapwoodBinding` (open, record, update, commit, sync, reload), a
+guide in the package, and a two-librarians example run as a test. It is in no workflow and reaches Sapwood by path, so
+no gate here runs it; `--list` is unchanged. The spike's 40 tests run against the moved sources and pass.
+
+**No `test` script**, as in the spike: `InvocationInventoryTest` requires every `test` entry point to be reached by a
+workflow or exempted with a reason, and an exemption would change what that guard asserts. The package runs with
+`npx vitest run`.
+
+**A wrong turn, recorded.** The first commit took the package's `node_modules` with it (714 files): every other
+package carries its own `.gitignore`, and the new one had none. Caught before the push and removed by amending the
+unpushed commit.
+
+**Falsified.** An update's changes not applied: the cross-librarian test and the example fail. A commit's not applied:
+the reference-cleanup test fails. A reload recorded as an edit: all five fail.
+
+**What this cannot say.** Nothing ran in a browser. Publishing it needs Sapwood on a registry and a dependency in place
+of the path; the guide then moves to the docs site.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 22 ledger entries ago.
