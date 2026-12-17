@@ -47865,3 +47865,17 @@ the reference-cleanup test fails. A reload recorded as an edit: all five fail.
 of the path; the guide then moves to the docs site.
 
 **Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 22 ledger entries ago.
+
+## 2026-12-17 — Sapwood agrees on sync ownership; ADR 0022 updated
+
+**Settled on Sapwood's side, at the owner's direction.** Sapwood issue #42 (ADR 0022 §6) was raised again as a proposed
+decision record, Sapwood PR #77, and accepted in Sapwood PR #78, which closed #42. Sapwood ADR 0049: an app synced by
+Vellum uses Sapwood's core and not the sync add-on; Vellum owns sync for it; Vellum is not the add-on's first adopter.
+ADR 0022 records the answer under §6, settles §9.1 and §9.2, and adds §11i; the `@vellum/sapwood` README drops it from
+the reasons the package is unpublished. Earlier entries that call #42 open are left as they were written: they were
+true when written.
+
+**What this cannot say.** It changes nothing that runs. Two of phase 5's preconditions remain: Sapwood is unpublished
+and Vellum 1.0.0 is unreleased.
+
+**Windows is green** — last green `7cbf501` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 23 ledger entries ago.

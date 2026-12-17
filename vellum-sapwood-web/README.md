@@ -5,11 +5,11 @@ model in the browser through Sapwood's API, and Vellum records, merges and store
 EMF model's. This is phase 5 of [ADR 0022](../docs/adr/0022-sapwood-as-the-browsers-live-model.md), built ahead of its
 preconditions and **not published**.
 
-**Why unpublished.** ADR 0022 publishes this package once Sapwood is published (it is `0.0.0`, on no registry), after
-Vellum 1.0.0 (§3.7), and once Sapwood has answered who owns sync for a Vellum-backed app (its issue #42; ADR 0022 §6.1
-and §9.1). None of those holds yet. Until they do, the package is `private`, in no workflow and in no release, like the
-spike it grew from, and it reaches Sapwood by path: a checkout beside this repository, built, or `SAPWOOD_DIR`. It needs
-Sapwood `3ec1765` or later. When the preconditions hold, publishing is the step left: the package, a
+**Why unpublished.** ADR 0022 publishes this package once Sapwood is published (it is `0.0.0`, on no registry) and
+after Vellum 1.0.0 (§3.7). Neither holds yet. (A third precondition, who owns sync for a Vellum-backed app, is settled:
+Sapwood's ADR 0049 says Vellum does; ADR 0022 §11i.) Until they hold, the package is `private`, in no workflow and in
+no release, like the spike it grew from, and it reaches Sapwood by path: a checkout beside this repository, built, or
+`SAPWOOD_DIR`. It needs Sapwood `3ec1765` or later. When they hold, publishing is the step left: the package, a
 `@sapwood/core` dependency in place of the path, and the guide moved to the docs site.
 
 ## What is here
