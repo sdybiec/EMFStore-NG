@@ -79,7 +79,7 @@ class MergeCasesPageIsTheFixturesTest {
         f.put("Values that have to arrive exactly", new String[] {
             "Not conflicts: these exist so that a decimal, a timestamp or an awkward string is the same value on "
                     + "the desktop, on the wire and in the browser. Each merges two unrelated edits.",
-            "attribute-"});
+            "attribute-", "create-with-long-"});
         return f;
     }
 
