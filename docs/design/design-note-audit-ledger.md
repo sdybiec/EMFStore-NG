@@ -48363,4 +48363,31 @@ refused (HTTP 403, "not permitted for this session type"), so the notes were han
 was resolved from Central into an empty project, as was done for 1.0.1. The 429 has one sample and is not evidence
 of anything about the gate.
 
-**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 6 ledger entries ago.
+
+## 2026-12-18 — Resolving conflicts element by element in the browser
+
+Asked: Bindery's browser Vellum engine resolved an Update's conflicts only all one way (keep mine or keep theirs for
+everything), while its desktop engine lets a person choose element by element through
+`EmfWorkspaceProject.resolveKeepingTheirs`. The browser engine had no such call.
+
+**What changed.** `WorkspaceSession.resolveKeepingTheirs(idsJson)` re-merges the remembered incoming span with a
+policy that keeps the server's side of each decision whose local operations write one of the named elements, and the
+local side of the rest — the same rule as the desktop's, so a decision is taken as a whole and naming one element of a
+cluster keeps theirs for all of it. `WorkspaceHost.resolveKeepingTheirs` and `WorkspaceFacade.resolveKeepingTheirs`
+carry it over resolve's own rebase-and-journal path, and both mutating-method lists name it. The session method is
+optional in `engine.ts`; the host refuses the call on an engine without it rather than fall back to a policy.
+
+**What ran.** Built `repository-core` and the J2CL engine bundle; `vellum-client-web` typecheck and
+`test:no-artifacts` (595), `vellum-sapwood-web` typecheck and tests (9, two new on the real engine: two conflicting
+titles, theirs kept for one, mine for the other, committed and read back by a fresh workspace). The four parity gates
+agree (32/32, 32/32, 32/32, conflicts).
+
+**Falsified, each reverted from HEAD.** The engine's rule answering "theirs" for nothing, and for everything: each
+failed the real-engine test. The host passing no IDs to the engine, and the facade passing the wrong ones: each
+failed its unit test.
+
+**What it does not say.** The per-element rule is only as fine as the merge's decisions: two elements in one cluster
+cannot be split, which `conflicts()` already shows by grouping them. Deleted-by-them elements keep the merge's own
+behavior either way, as on the desktop. Nothing here ran on Windows.
+
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 7 ledger entries ago.
