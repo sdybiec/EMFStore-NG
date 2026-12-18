@@ -82,6 +82,31 @@ final class NativeInput {
     }
 
     /**
+     * A left click at {@code at}, as {@link #click}, pressed only if {@code stillAimed} holds in the same turn of the
+     * event loop as the press. A control whose contents can move, such as a tree that a refresh scrolls, can carry
+     * what the point was measured on away between measuring and pressing; this refuses to click whatever took its
+     * place.
+     *
+     * @return whether it pressed; false when {@code stillAimed} no longer held, and nothing was pressed
+     */
+    static boolean clickIfStillAimed(Control target, Point at, String what, BooleanSupplier stillAimed) {
+        pointAt(target, at, what);
+        Boolean pressed = WorkbenchBotTest.onUiThread((Result<Boolean>) () -> {
+            if (!stillAimed.getAsBoolean()) {
+                return null;
+            }
+            return post(target.getDisplay(), SWT.MouseDown, at.x, at.y, 1)
+                    && post(target.getDisplay(), SWT.MouseUp, at.x, at.y, 1);
+        });
+        if (pressed == null) {
+            return false;
+        }
+        Assume.assumeTrue("the display refused to post a native mouse click — on X11, no XTest on this server",
+                pressed);
+        return true;
+    }
+
+    /**
      * Moves the pointer to {@code at} and waits until SWT reports {@code target} under it, pressing nothing. The
      * shared first half of {@link #click} and {@link #drag}; a failure says what is in the way instead.
      */
