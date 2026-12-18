@@ -48424,3 +48424,31 @@ none of its 60 checks reads either package, and nothing else in the repository d
 measurements were not rerun.
 
 **Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 8 ledger entries ago.
+
+## 2026-12-18 — The Model Explorer click test presses only when the wanted row is under the point
+
+Asked: "Fix it separately" (pull request 54's `workbench` failure). On pull request 54,
+`NativeClicksInTheModelExplorerBindTheHistoryBrowserTest` failed twice in a row, the run and its one re-run, with
+*"a native click did not select the row for 'explorer-click-b' … selection is explorer-click-a [SHARED]"*. The same
+class passed on main at `06977a7` and on pull request 55, which contains pull request 54's commits, and all three runs
+ran the workbench classes in the same order, this one 64th of 182. Pull request 54 changed only the ledger and
+`vellum-sapwood-web`, which the workbench never loads.
+
+**What changed.** `clickRowFor` measured the second row once, by an index found before scrolling, and pressed without
+checking what lay under the point. Now the row is found by its text at each measurement; `aimAt` measures until two
+readings half a second apart agree and the row at the point (`Tree.getItem`) is the wanted one; and the new
+`NativeInput.clickIfStillAimed` presses only if that still holds, in the same turn of the event loop as the press,
+measuring again otherwise, at most five times. A failure now names the row at the clicked point, the visible area and
+both scrollbars.
+
+**What ran.** Locally under xvfb, the full workbench reactor limited to this class: it passed. Falsified on the
+committed fix by making the aim check always false: the class failed at once with *"kept moving away from where it was
+measured, 5 times"*, naming the row at the point (`explorer-click-a` at `{60, 12}`), the visible area
+(`{0, 0, 256, 387}`) and both overlay bars at 6 px. Restored from HEAD.
+
+**What it does not say.** The cause is inferred, not observed: the failing runs kept no record of what lay under the
+point. If the click is landing on an overlay scrollbar that swelled over the row (the 2026-12-11 entry), the aim check
+will not see it, since `Tree.getItem` reports the row beneath the bar; the new failure message then shows the bars'
+sizes. The runner's failure could not be reproduced here, so whether this fixes it is for the `workbench` job to show.
+
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 9 ledger entries ago.
