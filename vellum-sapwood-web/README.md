@@ -6,10 +6,10 @@ EMF model's. This is phase 5 of [ADR 0022](../docs/adr/0022-sapwood-as-the-brows
 preconditions and **not published**.
 
 **Why unpublished.** ADR 0022's three preconditions for publishing it now hold (§11j): Sapwood is published, as
-`@emf-sapwood/core` and `@emf-sapwood/xmi` 0.1.0 on npm; Vellum 1.0.0 is released; and Sapwood's ADR 0049 says Vellum
+`@emf-sapwood/core` and `@emf-sapwood/xmi` on npm; Vellum 1.0.0 is released; and Sapwood's ADR 0049 says Vellum
 owns sync for a Vellum-backed app (§11i). It stays `private` because it depends on `@vellum/client`, which is itself
 kept off npm by decision, so it is in no workflow and no release, like the spike it grew from. It depends on Sapwood
-from npm, pinned at `0.1.0`; no Sapwood checkout is needed. When `@vellum/client` is published, publishing this is
+from npm, pinned at `0.2.0` (ADR 0022 §11l); no Sapwood checkout is needed. When `@vellum/client` is published, publishing this is
 the step left: the package, and the guide moved to the docs site.
 
 ## What is here

@@ -526,6 +526,16 @@ is kept off npm by a separate decision (2026-12-17); publishing it waits on that
 §9.5 stay open. And §10's limits still hold where §11 did not test them: Sapwood's own conformance suite was not run
 here, and EMF's core transpiled was never tried as an alternative.
 
+### 11l. Sapwood 0.2.0 (2026-12-18)
+
+Sapwood published 0.2.0 of its packages, which now also include `@emf-sapwood/edit`, `@emf-sapwood/change` and
+`@emf-sapwood/storage`. `@vellum/sapwood` and the spike moved from `@emf-sapwood/core` and `@emf-sapwood/xmi` at
+exactly `0.1.0` to exactly `0.2.0`. No code changed. Bindery's browser Vellum engine needed this move: it uses this
+binding with Bindery's other browser packages, which moved to Sapwood 0.2.0, and an app that loads two copies of
+Sapwood's core can't mix their objects (the spike's §11j failure). Run against the published packages: the binding's
+typecheck, its four tests and its example pass, and so do the spike's typecheck and its 40 gate tests. The
+measurements were not rerun. This changes nothing that §11k decided.
+
 ## 12. References
 
 - Sapwood: `README.md`, `docs/spec/sapwood-spec.md` (the vision, *Notifications, adapters and change recording*,
