@@ -71,7 +71,14 @@ function stringAttr(element: WireElement, feature: string): string {
 
 function numberAttr(element: WireElement, feature: string): number {
   const value = element.attributes?.[feature];
-  return value && typeof value.v === "number" ? value.v : 0;
+  if (value && typeof value.v === "number") return value.v;
+  // A long travels as its decimal string (the engine's WireCodec: a JSON number cannot hold every long).
+  return value && typeof value.v === "string" && /^-?\d+$/.test(value.v) ? Number(value.v) : 0;
+}
+
+/** A long in Vellum's wire form: `l` with its decimal string, as the engine's WireCodec writes and reads it. */
+function longValue(n: number): { k: "l"; v: string } {
+  return { k: "l", v: String(n) };
 }
 
 /** True when this element is a `File` node. */
@@ -128,7 +135,7 @@ function fileElement(id: string, name: string, blobHash: string, size: number, c
     attributes: {
       [NAME]: { k: "s", v: name },
       [BLOB_HASH]: { k: "s", v: blobHash },
-      [SIZE]: { k: "l", v: size },
+      [SIZE]: longValue(size),
       [CONTENT_TYPE]: { k: "s", v: contentType },
     },
     references: {},
@@ -168,7 +175,7 @@ export function replaceFileOps(current: Attachment, newHash: string, newSize: nu
     { op: "attribute", element: current.id, feature: BLOB_HASH, oldValue: { k: "s", v: current.blobHash }, newValue: { k: "s", v: newHash } },
   ];
   if (current.size !== newSize) {
-    ops.push({ op: "attribute", element: current.id, feature: SIZE, oldValue: { k: "l", v: current.size }, newValue: { k: "l", v: newSize } });
+    ops.push({ op: "attribute", element: current.id, feature: SIZE, oldValue: longValue(current.size), newValue: longValue(newSize) });
   }
   return ops;
 }
