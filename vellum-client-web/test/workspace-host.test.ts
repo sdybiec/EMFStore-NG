@@ -584,6 +584,39 @@ describe("WorkspaceHost — async stores around the session", () => {
     expect(reopened.project()).toEqual(host.project());
   });
 
+  it("resolveKeepingTheirs hands the engine the IDs as JSON and rebases as resolve does", async () => {
+    const asked: string[] = [];
+    class KeepingBundle extends FakeBundle {
+      override openSession(baseJson: string, projectId: string, baseVersion: string): WorkspaceSession {
+        const session = super.openSession(baseJson, projectId, baseVersion) as FakeSession & WorkspaceSession;
+        session.resolveKeepingTheirs = (idsJson: string) => {
+          asked.push(idsJson);
+          return session.resolve("PreferIncoming");
+        };
+        return session;
+      }
+    }
+    const store = new MemoryWorkspaceStore();
+    const log = new MemoryPendingLogStore();
+    const endpoint = new FakeEndpoint();
+    const host = new WorkspaceHost({ bundle: new KeepingBundle(), store, pendingLog: log, endpoint, projectId: "proj" });
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "local" }]);
+    endpoint.head = "v1";
+    endpoint.incoming = [{ op: "remote" }];
+    expect(await host.update("AbortOnHardConflict")).toMatchObject({ status: "ABORTED" });
+    expect(await host.resolveKeepingTheirs(["e1", "e2"])).toMatchObject({ status: "MERGED", version: "v1" });
+    expect(asked).toEqual(['["e1","e2"]']);
+    expect(host.baseVersion()).toBe("v1");
+    expect(log.readHeader()?.baseVersion).toBe("v1");
+  });
+
+  it("resolveKeepingTheirs fails on an engine that resolves only by policy", async () => {
+    const { host } = makeHost();
+    await host.open({ elements: [] }, "v0");
+    await expect(host.resolveKeepingTheirs(["e1"])).rejects.toThrow("only by policy");
+  });
+
   it("conflicts is empty and resolve is UP_TO_DATE when nothing is pending", async () => {
     const { host } = makeHost();
     await host.open({ elements: [] }, "v0");

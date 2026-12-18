@@ -230,6 +230,17 @@ export class WorkspaceFacade {
       : this.rpc.call<UpdateOutcome>("resolve", policy, options);
   }
 
+  /**
+   * Resolves the pending conflicts element by element: keeps the server's side of each conflict whose local edits
+   * write one of `theirs` (element IDs) and the local side of every other; a conflict cluster ({@link conflicts}) is
+   * taken as a whole. Returns the same shape as {@link update}.
+   */
+  resolveKeepingTheirs(theirs: readonly string[], options?: UpdateOptions): Promise<UpdateOutcome> {
+    return options === undefined
+      ? this.rpc.call<UpdateOutcome>("resolveKeepingTheirs", [...theirs])
+      : this.rpc.call<UpdateOutcome>("resolveKeepingTheirs", [...theirs], options);
+  }
+
   /** The current working project (base snapshot + pending applied). */
   project<T = unknown>(): Promise<T> {
     return this.rpc.call<T>("project");

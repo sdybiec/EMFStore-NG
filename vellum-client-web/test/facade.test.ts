@@ -131,6 +131,19 @@ describe("WorkspaceFacade", () => {
     ]);
   });
 
+  it("resolveKeepingTheirs passes the element IDs, and the options when given", async () => {
+    const rpc = new FakeRpc({
+      resolveKeepingTheirs: { status: "MERGED", version: "v2", decisionCount: 1, mergedPending: [] },
+    });
+    const ws = new WorkspaceFacade(rpc);
+    expect(await ws.resolveKeepingTheirs(["e1", "e2"])).toMatchObject({ status: "MERGED", version: "v2" });
+    await ws.resolveKeepingTheirs([], { withChanges: true });
+    expect(rpc.calls.map((c) => [c.method, ...c.args])).toEqual([
+      ["resolveKeepingTheirs", ["e1", "e2"]],
+      ["resolveKeepingTheirs", [], { withChanges: true }],
+    ]);
+  });
+
   describe("sync (update-then-commit)", () => {
     it("commits after a clean update (UP_TO_DATE)", async () => {
       const rpc = new FakeRpc({
