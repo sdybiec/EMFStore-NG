@@ -58,8 +58,15 @@ export class VellumRecorder extends EContentAdapter {
     } finally {
       this.quiet = was;
       this.reparented.clear();
+      // What the write placed in the resource has its IDs now: read them while it is there, so a later delete of it
+      // names the element the workspace holds, not a new ID made for it once it has left the resource.
+      const placed = this.placed.splice(0);
+      if (!was) for (const object of placed) if (object.eResource() !== null) remember(object);
     }
   }
+
+  /** Objects a suspended write placed in the resource, to be remembered once it is done. */
+  private readonly placed: EObject[] = [];
 
   /**
    * The operations recorded since the last {@link take}, without forgetting them: for an app that shows what is not
@@ -78,7 +85,10 @@ export class VellumRecorder extends EContentAdapter {
 
   override notifyChanged(n: Notification): void {
     super.notifyChanged(n); // follow containment, so new children are watched too
-    if (this.quiet) return;
+    if (this.quiet) {
+      this.notePlaced(n);
+      return;
+    }
     if (n.isTouch || n.eventType === EventType.REMOVING_ADAPTER || n.eventType === EventType.RESOLVE) return;
     const { notifier, feature } = n;
     if (notifier instanceof Resource || feature === null) {
@@ -104,6 +114,15 @@ export class VellumRecorder extends EContentAdapter {
     else if (feature instanceof EReference) this.reference(owner, feature, n);
     else if (feature instanceof EAttribute) this.attribute(owner, feature, n);
     else this.unhandled.push(`${eventTypeName(n.eventType)} on ${owner.eClass().name}.${feature.name}`);
+  }
+
+  /** While quiet: notes what a containment or resource ADD, ADD_MANY or SET placed, for {@link suspended}. */
+  private notePlaced(n: Notification): void {
+    const containing = n.notifier instanceof Resource || (n.feature instanceof EReference && n.feature.containment);
+    if (!containing) return;
+    const values = n.eventType === EventType.ADD_MANY ? (n.newValue as Iterable<unknown>)
+      : n.eventType === EventType.ADD || n.eventType === EventType.SET ? [n.newValue] : [];
+    for (const value of values ?? []) if (value && typeof value === "object" && "eClass" in value) this.placed.push(value as EObject);
   }
 
   private attribute(owner: EObject, attribute: EAttribute, n: Notification): void {
