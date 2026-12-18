@@ -48363,8 +48363,6 @@ refused (HTTP 403, "not permitted for this session type"), so the notes were han
 was resolved from Central into an empty project, as was done for 1.0.1. The 429 has one sample and is not evidence
 of anything about the gate.
 
-**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 6 ledger entries ago.
-
 ## 2026-12-18 — Attachments in the browser: File nodes beside a Sapwood model, and longs on the wire
 
 Asked: Bindery's browser Vellum engine is adding attachment content (Bindery's SH-05), the way its desktop engine
@@ -48405,6 +48403,28 @@ refuse it, desktop or browser.
 
 **Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 7 ledger entries ago.
 
+## 2026-12-18 — `@vellum/sapwood` and the spike move to Sapwood 0.2.0
+
+**Why.** Sapwood published 0.2.0. Bindery's browser packages are moving to it, and Bindery's browser Vellum engine
+uses `@vellum/sapwood` beside them. With the binding still pinned at exactly 0.1.0, that engine would load two copies
+of Sapwood's core, and an object made by one is not an `EObject` to the other: the failure ADR 0022 §11j met in the
+spike. So the binding moves first, and Bindery's pin follows it.
+
+**What changed.** `vellum-sapwood-web/package.json` and `vellum-sapwood-spike/package.json` depend on
+`@emf-sapwood/core` and `@emf-sapwood/xmi` at exactly `0.2.0`, with both lockfiles regenerated. No code changed. The
+READMEs and ADR 0022 (§11l) say so.
+
+**What ran.** On this branch with main merged in (the File-node entry above): after rebuilding the engine bundle, the
+server dist and the client and testkit dists, the binding's typecheck, its 8 tests (main's `test/file-nodes.test.ts`
+and the example among them) and its example, and the spike's typecheck and 40 gate tests, all against the published
+0.2.0 packages. All passed.
+
+**What it does not say.** Neither package is in any workflow or in the sweep, so no sweep was run for this change:
+none of its 60 checks reads either package, and nothing else in the repository depends on Sapwood. The spike's
+measurements were not rerun.
+
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 8 ledger entries ago.
+
 ## 2026-12-18 — CI: one Maven cache per job; and 1.1.0 is published
 
 **Two things since the last entry.** First, the owner published both halves the previous entry left open: the
@@ -48438,4 +48458,4 @@ visible from the second run of each job after this lands, since the first run of
 and downloads everything. It cannot prevent a 429 on a download that is really needed. The docs guards pass and the
 workflow runner still lists 60 checks.
 
-**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 8 ledger entries ago.
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 9 ledger entries ago.
