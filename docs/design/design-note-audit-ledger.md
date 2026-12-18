@@ -48327,6 +48327,42 @@ committed code, the new test fails.
 
 **Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 5 ledger entries ago.
 
+## 2026-12-18 — Vellum 1.1.0 is tagged and deployed; Central and the GitHub release wait on the owner
+
+**Why 1.1.0.** The only user-facing change since 1.0.1 is PR #46: workbench attachments are kept on disk and
+streamed, and Commit and Sync now upload them. In 1.0.x each built a fresh attachment service with an empty cache,
+so attached content never reached the server. #46 also added public API to `repository-clientkit`, which is on Maven
+Central (`LocalBlobFolder`, and streaming methods on `BlobService` and `BlobTransport`); the API record shows
+additions only. So a minor version.
+
+**What ran, in order.**
+- The bump, `ed1ccc37` (`mvn -Pbump -Dnewversion=1.1.0 validate`, 81 files); `ReleaseGate --tag v1.1.0` agreed. Before
+  the sweep the workbench's `target/` directories were cleared and everything the sweep reads rebuilt at 1.1.0;
+  `staleArtifacts([])` printed `[]`. Full sweep on `ed1ccc37`: `all 60 check(s) pass`. PR #48, CI green on all seven
+  jobs.
+- At the owner's word, merged by me through the REST API with a merge commit: `main` is `4fed61a5`, which states
+  1.1.0; the gate agreed again on it.
+- `release.yml` on `main` with publish ticked, run 50353571390: gate, verify and publish all succeeded. It created
+  `v1.1.0` on `4fed61a5`, deployed to GitHub Packages, and left a draft release with 7 assets (the SDK p2 repository and
+  the full and minimal workbench for Linux, macOS and Windows).
+- `central.yml` on the tag, run 50357310942: deployment `be2d6f6f-3609-4ab1-b126-356ef342551c`, "Vellum 1.1.0",
+  validated, awaiting the owner's Publish.
+- `ci.yml` on the tag, run 50355648944. **Attempt 1 failed the `java` job** with no test failing: Maven Central
+  answered HTTP 429 while resolving `maven-toolchains-plugin:3.2.0`, so every image step was skipped. One re-run of
+  that job passed. **This was the first tag since the gate became `ci.yml`, so the first run of its image steps**:
+  SBOM, Trivy, build, smoke test, push, and keyless signing with the SBOM attestation all succeeded.
+
+**What it found.** Central's upload log warned that the organization has reached its monthly File Count and Release
+Count publishing limits, with a grace period through 2027-01-07, and is at 75 of 80 on Release Size. Three releases in
+two days did that. A further release this month may be refused once the grace period ends; that is a constraint on
+release cadence, not a defect here.
+
+**What it does not say.** At the time of writing, 1.1.0 does not resolve from Maven Central (the owner has not pressed
+Publish), and the GitHub release is still a draft without its notes: this session's attempt to edit the draft was
+refused (HTTP 403, "not permitted for this session type"), so the notes were handed to the owner to paste. Nothing
+was resolved from Central into an empty project, as was done for 1.0.1. The 429 has one sample and is not evidence
+of anything about the gate.
+
 ## 2026-12-18 — Attachments in the browser: File nodes beside a Sapwood model, and longs on the wire
 
 Asked: Bindery's browser Vellum engine is adding attachment content (Bindery's SH-05), the way its desktop engine
@@ -48365,4 +48401,4 @@ gates and the default reactor. The real server's default conformance records a r
 `unknown-type` finding rather than refusing it, which is what the new test runs under; a server set to refuse would
 refuse it, desktop or browser.
 
-**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 6 ledger entries ago.
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 7 ledger entries ago.
