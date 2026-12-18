@@ -9,15 +9,7 @@
     "noEmit": true,
     "types": [
       "node"
-    ],
-    "paths": {
-      "@sapwood/core": [
-        "../../sapwood/packages/core/dist/index.d.ts"
-      ],
-      "@sapwood/xmi": [
-        "../../sapwood/packages/xmi/dist/index.d.ts"
-      ]
-    }
+    ]
   },
   "include": [
     "../vellum-sapwood-web/src",

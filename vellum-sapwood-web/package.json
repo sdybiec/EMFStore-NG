@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "EPL-2.0",
-  "description": "A Sapwood live model synced through a Vellum workspace (ADR 0022). Unpublished until Sapwood is published: outside every workflow and release; see README.md.",
+  "description": "A Sapwood live model synced through a Vellum workspace (ADR 0022). Unpublished, as @vellum/client is: outside every workflow and release; see README.md.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
@@ -11,6 +11,10 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "example": "vitest run example"
+  },
+  "dependencies": {
+    "@emf-sapwood/core": "0.1.0",
+    "@emf-sapwood/xmi": "0.1.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

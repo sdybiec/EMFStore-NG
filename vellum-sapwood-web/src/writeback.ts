@@ -10,7 +10,7 @@ import {
   type EStructuralFeature,
   type FeatureMap,
   type Resource,
-} from "@sapwood/core";
+} from "@emf-sapwood/core";
 import { idOf, isMapEntry, isMapFeature, projectOf, stored, type WireElement } from "./model.js";
 
 /**

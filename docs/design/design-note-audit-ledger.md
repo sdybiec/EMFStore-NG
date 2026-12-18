@@ -48236,3 +48236,47 @@ the folder tests that use the byte-refusing transport; `addFetched` not checking
 keeps the in-memory form. The Vellum web kit is untouched.
 
 **Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 1 ledger entries ago.
+
+## 2026-12-18 — `@vellum/sapwood` and the spike take Sapwood from npm
+
+Sapwood's JavaScript packages are published, under the scope `@emf-sapwood` rather than the `@sapwood` this branch
+had been importing: `core`, `xmi`, `validation` and `sync`, each at `0.1.0` on npm. ADR 0022 §11j records what that
+settles; this entry records the switch.
+
+**What changed.** Both `vellum-sapwood-web` and `vellum-sapwood-spike` depend on `@emf-sapwood/core` and
+`@emf-sapwood/xmi` at exactly `0.1.0`. The `paths` mappings in both `tsconfig.json` files and the aliases in both
+vitest configs, which reached `../../sapwood/packages/*/dist`, are gone, and so are the spike lockfile's two entries
+for that checkout. Thirteen source and test files had their imports renamed and nothing else. The two READMEs and the
+guide no longer tell anyone to clone Sapwood beside this repository.
+
+**What ran.** With the local Sapwood checkout moved aside, so that nothing but the published packages could be
+resolved: the binding typechecks, its four tests and its example pass; the spike typechecks and its 40 tests pass.
+**What it found**: the spike first failed all 40 with `notifier.eContents is not a function`. Its tests import the
+binding's sources, which resolved `@emf-sapwood/core` from the binding's `node_modules` while the tests resolved it
+from the spike's, so two copies of the core were loaded and an `EObject` from one was not one to the other. The path
+mappings had hidden this by sending both to the same checkout. The spike's vitest config now resolves both packages
+to the binding's copy, the one an app would load. It is the spike's two-package layout, not a defect in Sapwood or
+in the binding.
+
+**What it does not say.** Phase 4's measurements were not rerun against the published packages. Nothing here runs in
+CI or the sweep: both packages are in no workflow, as before. And `@vellum/sapwood` is still unpublished, because it
+depends on `@vellum/client`, which stays off npm by the owner's decision.
+
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 2 ledger entries ago.
+
+## 2026-12-18 — ADR 0022 is accepted
+
+The owner accepted ADR 0022, Sapwood as the browser's live model, after the switch to Sapwood's published packages
+(the entry above). Its status line, the ADR index, ADR 0021's note on it and the merging note's step 4 section now say
+so, and the record gains §11k, which says what acceptance decides and what it leaves.
+
+**What it decides.** A browser app that wants EMF's semantics edits a Sapwood model, `@vellum/sapwood` records and
+writes back, and Vellum keeps sync, the merge and durability.
+
+**What it does not change.** No code changed in this commit. `@vellum/sapwood` stays `private` and in no workflow:
+publishing it waits on the separate decision keeping `@vellum/client` off npm. The record's §9.3 to §9.5 stay open,
+the first of them being whether the merging note's step 4 is still built for plain-model apps. And the record's own
+§10 limits stand where its phases did not test them: Sapwood's conformance suite was not run here, and a transpiled
+EMF core was never tried as the alternative.
+
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 3 ledger entries ago.

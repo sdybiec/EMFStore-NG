@@ -7,7 +7,7 @@ import {
   type EStructuralFeature,
   type FeatureMapEntry,
   type Resource,
-} from "@sapwood/core";
+} from "@emf-sapwood/core";
 
 /**
  * A Sapwood model as Vellum's flat element list: the spike's counterpart of `EmfModelMapper` on the desktop, kept to

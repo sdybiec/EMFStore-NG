@@ -12,8 +12,8 @@ import {
   type EObject,
   type FeatureMap,
   type Resource,
-} from "@sapwood/core";
-import { ecoreFormat } from "@sapwood/xmi";
+} from "@emf-sapwood/core";
+import { ecoreFormat } from "@emf-sapwood/xmi";
 import { MemoryVellumServer, openTestWorkspace, type EngineBundle, type TestWorkspace } from "@vellum/testkit";
 import { loadEngineBundle } from "@vellum/testkit/engine";
 // @ts-expect-error - plain .mjs guard shared by every harness; no types are published for it, on purpose.

@@ -1,4 +1,4 @@
-import { create, type EClass, type EList, type EObject, type EPackage, type Resource } from "@sapwood/core";
+import { create, type EClass, type EList, type EObject, type EPackage, type Resource } from "@emf-sapwood/core";
 import { MemoryVellumServer, openTestWorkspace, type EngineBundle } from "@vellum/testkit";
 import { SapwoodBinding } from "../src/index.js";
 

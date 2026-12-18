@@ -1,9 +1,12 @@
 # ADR 0022 — Sapwood as the browser's live model: Ecore itself, where the schema stops
 
-- **Status:** Proposed — reopened by the owner on 2026-12-16, once all four of phase 1's gate cases passed (§11b).
-  It was rejected on 2026-12-13, when its spike passed three of the four and failed the containment loop, under its own
-  rule that a failed gate withdraws it rather than patches it; the loop was then closed at the merge and the server,
-  not in this record's adapter (§11b). Phase 1 is complete; phases 2 to 5 (§8) are not started. It answered the
+- **Status:** Accepted — by the owner on 2026-12-18, once every phase (§8) was built and every precondition of
+  phase 5 held (§11j, §11k). §9.3 to §9.5 stay open: acceptance decides the route, not those three. It was
+  proposed on 2026-12-11; rejected on 2026-12-13, when its spike passed three of the four gate cases and failed the
+  containment loop, under its own rule that a failed gate withdraws it rather than patches it; and reopened by the
+  owner on 2026-12-16, once the loop was closed at the merge and the server, not in this record's adapter, and all
+  four passed (§11b). All five phases are built (§11b, §11d to §11h); phase 5's package is unpublished because
+  `@vellum/client` is, not because of a precondition of this record's (§11j). It answered the
   stop condition of
   [ADR 0021](0021-the-boundary-of-the-conformance-schema.md) (§4.5): when the browser needs EMF's runtime, the need
   is met with Ecore itself in the browser, decided in its own record. This is that record.
@@ -486,6 +489,42 @@ record it, and asks that a change to those traces come with a note to Vellum.
 
 **Phase 5's preconditions after this**: Sapwood published (still `0.0.0`) and Vellum 1.0.0 released (§3.7) remain;
 §6 is no longer one of them. §9.1 and §9.2 are settled; §9.3 to §9.5 stay open.
+
+### 11j. Sapwood published; the preconditions hold (2026-12-18)
+
+Sapwood's JavaScript packages are published on npm under a new scope: `@emf-sapwood/core`, `@emf-sapwood/xmi`,
+`@emf-sapwood/validation` and `@emf-sapwood/sync`, each at `0.1.0`. Vellum 1.0.0 was released on 2026-12-17, and
+1.0.1 after it. With §11i, **every precondition phase 5 named now holds**: Sapwood published, Vellum 1.0.0 released
+(§3.7), and sync ownership settled. The table in §2 describes Sapwood as it was read, at `0.0.0`, and is left as
+written.
+
+`@vellum/sapwood` and the spike now depend on `@emf-sapwood/core` and `@emf-sapwood/xmi` at exactly `0.1.0` from npm,
+in place of the path mappings into a Sapwood checkout. The imports were renamed and nothing else in the code changed.
+Run with the local Sapwood checkout moved aside, so only the published packages could be reached: the binding's four
+tests and its example pass, and the spike's 40 gate tests pass (phase 1's cases, the parity gate, write-back and
+convergence). The spike first failed all 40 with `eContents is not a function`: it imports the binding's sources,
+which resolved Sapwood from the binding's `node_modules` while the tests resolved it from the spike's, so two copies of
+the core were loaded and an object made by one was not an `EObject` to the other. The spike's test config now
+resolves both to the binding's copy. An app has one copy, so this was the spike's layout and not a Sapwood defect.
+The measurements were not rerun.
+
+**What is still not done**: publishing `@vellum/sapwood`. It depends on `@vellum/client`, which the owner has
+decided to keep off npm for now (2026-12-17), so it stays `private`, in no workflow and no release. §9.3 to §9.5 stay
+open, and this record stays Proposed until the owner decides it.
+
+### 11k. Accepted (2026-12-18)
+
+The owner accepted this record on 2026-12-18. What it decides: a browser app that wants EMF's semantics edits a
+Sapwood model; `@vellum/sapwood`, in this repository, records its notifications as Vellum operations and writes
+merges back; Vellum keeps sync, the merge and durability (§6.1, agreed by Sapwood's ADR 0049). The evidence it set out
+to gather is in §11 to §11j: phase 1's four cases, widened to deletes, creates, maps and more attribute kinds; the
+recorder parity gate against the desktop's fixtures; write-back under the convergence harness; the measurements; and
+the package, its guide and its example, tested against Sapwood's published `0.1.0`.
+
+**What acceptance does not change.** `@vellum/sapwood` stays `private` and in no workflow, because `@vellum/client`
+is kept off npm by a separate decision (2026-12-17); publishing it waits on that one, not on this record. §9.3 to
+§9.5 stay open. And §10's limits still hold where §11 did not test them: Sapwood's own conformance suite was not run
+here, and EMF's core transpiled was never tried as an alternative.
 
 ## 12. References
 

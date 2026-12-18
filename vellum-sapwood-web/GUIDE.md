@@ -7,7 +7,7 @@ a `SapwoodBinding` does the Vellum side. *Unpublished: see [README.md](README.md
 ## Open
 
 ```ts
-import { ResourceSet } from "@sapwood/core";
+import { ResourceSet } from "@emf-sapwood/core";
 import { SapwoodBinding } from "@vellum/sapwood";
 
 const set = new ResourceSet();
