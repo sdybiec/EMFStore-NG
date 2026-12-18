@@ -48175,3 +48175,22 @@ evidence; the shape (same longest job, one fewer build of the engine per run) is
 then they are the same steps, moved as text, with the same condition.
 
 **Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 10 ledger entries ago.
+
+## 2026-12-18 — Windows green at `8777d1e3`, the Maven reactor on GitHub's runner, tested
+
+Recorded at the owner's request. The `windows` job of `ci.yml` ran on the push of `8777d1e3`, the merge of pull
+request #44, and passed: [run 50209101631](https://github.com/sdybiec/EMFStore-NG/actions/runs/50209101631). It is the
+first Windows green from a push to `main` rather than from a pull request, and `8777d1e3` is `main` itself.
+
+**What it ran.** `mvn -B -ntp -e verify` on `windows-latest` (image `windows-2025-vs2026`), JDK 21.0.13: the plain
+Maven reactor, the step `windows-build.yml`'s job ran, moved into `ci.yml` unchanged. Its counts come from the run's
+own log, summed over the 21 per-module surefire summaries: 5101 tests run, 0 failures, 0 errors, 101 skipped, the
+same as at `b6f0dd23`. So this green is tested, not built.
+
+**What it does not cover.** The same scope as `b6f0dd23`, the anchor it replaces: no Tycho build, no workbench and no
+UI tests, which were last green on Windows at `5d391eea`.
+
+**Why the anchor moves.** `8777d1e3` is a descendant of `b6f0dd23` on `main` and the later green of the same scope,
+and the first one the single gate produced. `WindowsGapIsDerivedTest.LAST_GREEN` moves from `b6f0dd23` to `8777d1e3`.
+
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 0 ledger entries ago.
