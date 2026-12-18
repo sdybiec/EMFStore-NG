@@ -48280,3 +48280,28 @@ the first of them being whether the merging note's step 4 is still built for pla
 EMF core was never tried as the alternative.
 
 **Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 3 ledger entries ago.
+
+## 2026-12-18 — `@vellum/sapwood`: custom data types travel as their factory string
+
+Asked: Bindery is building its browser Vellum engine on `@vellum/sapwood`, against a pinned commit of this repository,
+and its first test failed on sharing: `the spike has no wire form for a value of Attachment`. Bindery's test library
+has an `Attachment` attribute, a data type its own metamodel declares.
+
+**The defect.** `wireValue` (in `src/model.ts`) knew `EString`, `EInt`, `EBoolean` and enums, and refused anything
+else, so any model with a data type of its own could not be shared or recorded. The desktop sends such a value as its
+factory string (`EmfEnums.toStorable`: `EFactory.convertToString`, the text XMI stores) and reads it back through
+`createFromString`.
+
+**The fix.** A data type the app's metamodel declares (not an enum, not one of Ecore's) now travels the same way:
+`wireValue` writes `{k: "s", v: <factory string>}` and the write-back's `valueOf` reads it back through the factory.
+Ecore's other value types (`ELong`, `EDouble` and the rest) still fail as before; nothing asked for them yet.
+
+**Checks.** A new test, `test/custom-datatypes.test.ts`, gives a metamodel a `Code` data type whose values are
+objects, so only the factory can turn them into text and back: the wire form is the factory string, a binding opened
+on a workspace holding it reads the objects back, and an edit syncs to the server as text. The package's other five
+tests and its typecheck pass, and the spike's 40 tests pass against these sources. With either half of the fix taken
+out of the committed code (`wireValue`'s branch, or `valueOf`'s), the new test fails.
+
+**What it does not say.** Nothing here runs in CI or the sweep: `@vellum/sapwood` is in no workflow, as before.
+
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 4 ledger entries ago.
