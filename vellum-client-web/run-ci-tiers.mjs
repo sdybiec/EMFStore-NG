@@ -3,10 +3,10 @@
  *
  *   node vellum-client-web/run-ci-tiers.mjs                       # the 45 that need nothing but a checkout
  *   node vellum-client-web/run-ci-tiers.mjs --all                 # + the 3 needing Postgres or a P2 platform
- *   node vellum-client-web/run-ci-tiers.mjs --workflow=browser-e2e
+ *   node vellum-client-web/run-ci-tiers.mjs --workflow=browser   # one job of ci.yml
  *   node vellum-client-web/run-ci-tiers.mjs --list                # resolve and print, run nothing
  *
- * The list comes from {@link ./ci-tiers.mjs}, which reads the six workflow files. Nothing here enumerates checks,
+ * The list comes from {@link ./ci-tiers.mjs}, which reads the jobs of `.github/workflows/ci.yml`. Nothing here enumerates checks,
  * and that is the whole point: the hand-copied list this replaces ran a tier CI does not and skipped one CI does.
  *
  * <h2>Sequential, deliberately</h2>
@@ -55,7 +55,7 @@ const only = (args.find((a) => a.startsWith("--workflow=")) ?? "").split("=")[1]
 
 const workflows = only ? WORKFLOWS.filter((w) => w.name === only) : WORKFLOWS;
 if (only && workflows.length === 0) {
-  console.error(`no workflow named "${only}". Known: ${WORKFLOWS.map((w) => w.name).join(", ")}`);
+  console.error(`no job named "${only}". Known: ${WORKFLOWS.map((w) => w.name).join(", ")}`);
   process.exit(2);
 }
 
@@ -75,13 +75,13 @@ if (listOnly) {
     const unresolved = (t.wantsEnv ?? []).length ? `\t[env unresolved ${t.wantsEnv.join(",")}]` : "";
     console.log(`${t.workflow}\t${t.kind}\t${t.cwd}\t${t.label}${want}${carries}${unresolved}`);
   }
-  console.log(`\n${resolved.length} check(s) across ${workflows.length} workflow(s); `
+  console.log(`\n${resolved.length} check(s) across ${workflows.length} job(s); `
     + `${skipped.length} skipped — probed for, not found`);
   process.exit(0);
 }
 
 const logs = mkdtempSync(join(tmpdir(), "vellum-tiers-"));
-console.log(`running ${tiers.length} of ${resolved.length} check(s) across ${workflows.length} workflow(s); `
+console.log(`running ${tiers.length} of ${resolved.length} check(s) across ${workflows.length} job(s); `
   + `logs in ${logs}`);
 for (const t of skipped) {
   console.log(`SKIP  ${t.label.slice(0, 46).padEnd(46)}         probed for ${t.requires.needs}, not found`);

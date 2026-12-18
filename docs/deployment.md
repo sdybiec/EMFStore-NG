@@ -301,7 +301,7 @@ docker run --rm -p 8080:8080 -p 8081:8081 vellum:dev
 curl -fsS http://localhost:8080/healthz     # {"status":"alive"}
 ```
 
-> **Why this is now tested.** The image build in `supply-chain.yml` used to be gated on
+> **Why this is now tested.** The image build in `ci.yml`'s `java` job (then `supply-chain.yml`) used to be gated on
 > `if: startsWith(github.ref, 'refs/tags/')`, so it ran only on a release tag. The Dockerfile went stale
 > through the reactor split and stayed broken for months — the one step that would have caught it was the one
 > step that never ran on an ordinary commit, and it would have failed at the moment it mattered most. The

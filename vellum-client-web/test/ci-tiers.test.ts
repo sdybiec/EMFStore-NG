@@ -30,14 +30,15 @@ describe("ci-tiers", () => {
   const tiers: Tier[] = ciTiers();
 
   it("resolves both invocation forms, because the two workflows do not agree on one", () => {
-    // transpiled-engine runs `node <repo-relative path>`; browser-e2e goes through npm scripts. A resolver that
+    // The engine gates run `node <repo-relative path>`; the browser tiers go through npm scripts. Both sit in the
+    // `browser` job of ci.yml (until 2026-12-18 the transpiled-engine and browser-e2e workflows). A resolver that
     // handled one form would silently cover half the tiers and report a clean run over it.
-    const direct = tiers.filter((t) => t.workflow === "transpiled-engine");
+    const direct = tiers.filter((t) => t.workflow === "browser" && t.cwd === ".");
     // One browser-e2e check is not a browser tier: vellum-client-web's suites that need the built artifacts, run
     // there because that workflow builds them (test/freshness.test.ts says which). Named, so nothing else slips by.
-    const floor = tiers.filter((t) => t.workflow === "browser-e2e" && t.cwd === "vellum-client-web");
+    const floor = tiers.filter((t) => t.workflow === "browser" && t.cwd === "vellum-client-web");
     expect(floor.map((t) => t.command)).toEqual(["test:artifacts"]);
-    const scripted = tiers.filter((t) => t.workflow === "browser-e2e" && !floor.includes(t));
+    const scripted = tiers.filter((t) => t.workflow === "browser" && t.cwd === "vellum-client-web/e2e");
     expect(direct.length).toBeGreaterThanOrEqual(7);
     expect(scripted.length).toBeGreaterThanOrEqual(15);
     expect(direct.every((t) => t.kind === "node")).toBe(true);
@@ -60,7 +61,7 @@ describe("ci-tiers", () => {
   it("does not resolve installs and builds as checks", () => {
     // web-ci runs `npm ci` then `run build` then `run typecheck` then `test` for ten packages. The first two fall
     // out with no exclusion list: `ci` names no script, `build` names one that is not a verifying verb.
-    const webCi = tiers.filter((t) => t.workflow === "web-ci");
+    const webCi = tiers.filter((t) => t.workflow === "web");
     expect(webCi.length).toBeGreaterThanOrEqual(16);
     // `test:no-artifacts` is vellum-client-web's suite minus the two files that need built artifacts and a JDK.
     expect(webCi.every((t) => ["typecheck", "test", "test:no-artifacts"].includes(t.command))).toBe(true);
@@ -80,7 +81,7 @@ describe("ci-tiers", () => {
     // rcp-resolve writes one mvn invocation as `run: >` with the goal on its own line. A line-wise reader sees
     // `mvn -B -e -ntp -DskipTests` with no goal, decides it is not a check, and says so by saying nothing --
     // which is also how it would treat a real check it had stopped understanding.
-    const rcp = tiers.filter((t) => t.workflow === "rcp-resolve");
+    const rcp = tiers.filter((t) => t.workflow === "workbench");
     expect(rcp.length).toBeGreaterThanOrEqual(3);
     expect(rcp.some((t) => t.kind === "python")).toBe(true);
   });
@@ -98,7 +99,8 @@ describe("ci-tiers", () => {
     // counting them: this used to be `toHaveLength(2)`, which failed the moment supply-chain gained a check it
     // was entirely right to gain. A total is a roster with one number in it, and this file exists to argue
     // against rosters.
-    const supply = tiers.filter((t) => t.workflow === "supply-chain");
+    // The three jobs the supply-chain workflow became on 2026-12-18.
+    const supply = tiers.filter((t) => ["java", "postgres", "checks"].includes(t.workflow));
     expect(supply.filter((t) => t.requires !== null)).toHaveLength(1);
     const unaffected = supply.filter((t) => t.requires === null).map((t) => t.label);
     expect(unaffected.some((c) => c.includes("verify"))).toBe(true);
@@ -129,7 +131,7 @@ describe("ci-tiers", () => {
 
   it("carries a step's env block, because a probe and an in-process gate check different things", () => {
     // The defect this replaces: the runner spawned with process.env alone, so the Postgres tier ran without the
-    // POSTGRES_URL that supply-chain.yml sets in the step. The test is gated inside the JVM on
+    // POSTGRES_URL that ci.yml sets in the step. The test is gated inside the JVM on
     // @EnabledIfEnvironmentVariable, so all five cases self-skipped, Maven exited 0, and the check printed PASS.
     //
     // Starting a database here made the REPORT worse rather than better. With the port closed the tier was
@@ -281,7 +283,7 @@ describe("ci-tiers", () => {
       /expected at least 7/,
     );
     // And the floor is a bound on a real workflow too, not only on an empty file.
-    expect(() => tiersOf({ name: "greedy", file: ".github/workflows/browser-e2e.yml", minimum: 999 })).toThrow(
+    expect(() => tiersOf({ name: "greedy", file: ".github/workflows/ci.yml", job: "browser", minimum: 999 })).toThrow(
       /expected at least 999/,
     );
   });
@@ -292,7 +294,7 @@ describe("ci-tiers", () => {
     // what makes two readers of one file survivable rather than merely duplicated.
     const counts = declaredCounts();
     // The map counts browser tiers, which all run from the e2e package; `test:artifacts` does not.
-    const browser = tiers.filter((t) => t.workflow === "browser-e2e" && t.cwd === "vellum-client-web/e2e");
+    const browser = tiers.filter((t) => t.workflow === "browser" && t.cwd === "vellum-client-web/e2e");
     const total = browser.reduce((sum, t) => {
       const row = counts.get(t.label);
       expect(row, `no published count for ${t.label}`).toBeDefined();

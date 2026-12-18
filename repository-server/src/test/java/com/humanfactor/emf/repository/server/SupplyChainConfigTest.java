@@ -15,7 +15,7 @@ class SupplyChainConfigTest {
 
     @Test
     void ciWorkflowDeclaresSbomScanAndSign() throws Exception {
-        String wf = Files.readString(TestRepoRoot.get().resolve(".github/workflows/supply-chain.yml"));
+        String wf = Files.readString(TestRepoRoot.get().resolve(".github/workflows/ci.yml"));
         assertTrue(wf.contains("cyclonedx:makeAggregateBom"), "workflow must generate an SBOM");
         assertTrue(wf.contains("trivy") || wf.contains("Trivy"), "workflow must run a vulnerability scan");
         assertTrue(wf.contains("exit-code: \"1\""), "the vuln scan must GATE the build (fail on findings)");

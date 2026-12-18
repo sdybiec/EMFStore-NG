@@ -1,0 +1,560 @@
+# The pull-request gate: one workflow, seven jobs. Every check `run-ci-tiers.mjs --list` names runs here, and the
+# reasoning behind each step is in docs/design/ci.md under the pointer beside it. It runs on every pull request, on
+# every push to main (so a merge is tested), on release tags (which sign and publish the image), and by hand.
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A newer push supersedes a pull request's run; a run on main or a tag finishes what it starts, because a tag's
+  # run publishes and signs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The desktop package devDepends on electron, whose postinstall fetches a ~100 MB binary the unit tests never
+  # launch (they run entirely on fakes). Skip that download so the install stays fast.
+  ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+jobs:
+  # The Linux reactor with its tests, then the SBOM, the vulnerability scan and the image; signing on tags only.
+  java:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write   # keyless cosign (OIDC)
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # Why: docs/design/ci.md, "supply-chain.yml §4".
+      - name: Set up JDK 17, with a JDK 21 toolchain
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            17
+          cache: maven
+
+      - name: Build + test
+        run: mvn -B -e verify
+
+      # --- SBOM per build (CycloneDX, via the CI-only Maven profile) ---
+      - name: Generate SBOM
+        run: mvn -B -Pci cyclonedx:makeAggregateBom
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: target/bom.json
+
+      # Why: docs/design/ci.md, "supply-chain.yml §5".
+      - name: Vulnerability scan (Trivy, gate on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"      # FAIL the build — this gates the release
+          ignore-unfixed: true
+
+      # Why: docs/design/ci.md, "supply-chain.yml §6".
+      - name: The image name, lowercased
+        run: echo "IMAGE=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+
+      # Why: docs/design/ci.md, "supply-chain.yml §7".
+      - name: Build image
+        run: |
+          docker build -f deploy/Dockerfile \
+            --build-arg SOURCE_DATE_EPOCH="$(git log -1 --pretty=%ct)" \
+            -t "$IMAGE:${{ github.sha }}" .
+
+      # Why: docs/design/ci.md, "supply-chain.yml §8".
+      - name: Smoke-test image
+        run: |
+          docker run -d --name vellum-smoke -p 8080:8080 \
+            "$IMAGE:${{ github.sha }}"
+          for _ in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/healthz; then
+              echo "image answered /healthz"
+              docker rm -f vellum-smoke
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::the image did not answer /healthz within 60s"
+          docker logs vellum-smoke
+          exit 1
+
+      # --- Sign, attest, and publish (release only) ---
+      - name: Install cosign
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: sigstore/cosign-installer@v3
+
+      - name: Push image
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          docker tag "$IMAGE:${{ github.sha }}" \
+                     "$IMAGE:${{ github.ref_name }}"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE:${{ github.ref_name }}"
+
+      - name: Sign image + attach SBOM attestation (keyless)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          COSIGN_EXPERIMENTAL: "1"
+        run: |
+          IMG="$IMAGE:${{ github.ref_name }}"
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMG")
+          cosign sign --yes "$DIGEST"
+          cosign attest --yes --predicate target/bom.json --type cyclonedx "$DIGEST"
+
+  # The fleet-shared JDBC stores against a real PostgreSQL.
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        # Docker Hub's official image through its public.ecr.aws mirror: Docker Hub refused GitHub's runners' anonymous
+        # pulls for over an hour on 2026-12-16 (429s and auth errors), failing this job before any test ran.
+        image: public.ecr.aws/docker/library/postgres:16
+        env:
+          POSTGRES_DB: vellum
+          POSTGRES_USER: vellum
+          POSTGRES_PASSWORD: vellum
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U vellum"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # Why: docs/design/ci.md, "supply-chain.yml §10".
+      - name: Set up JDK 17, with a JDK 21 toolchain
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            17
+          cache: maven
+
+      # Why: docs/design/ci.md, "supply-chain.yml §11".
+      - name: 'Postgres: fleet-shared JDBC stores against a real PostgreSQL'
+        env:
+          POSTGRES_URL: jdbc:postgresql://localhost:5432/vellum
+          POSTGRES_USER: vellum
+          POSTGRES_PASSWORD: vellum
+        # Why: docs/design/ci.md, "supply-chain.yml §12".
+        run: mvn -B -ntp -Ppostgres-it -pl repository-server -am -Dtest=PostgresStoreIntegrationTest,PostgresPartitionedReadIntegrationTest,PostgresCachedPartitionedReadIntegrationTest,PostgresVersionsStoreTest -Dsurefire.failIfNoSpecifiedTests=false test
+
+  # The quick tree-wide checks: the replay skip rule, the docs site, and the release gate. Each runs even if one before it failed.
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 'Replay: the incremental skip rule decides correctly'
+        run: python3 docs/design/tools/replay-falsifications.py --self-test
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 'Docs site: builds strict, and its guards refuse every injected fault'
+        if: ${{ !cancelled() }}
+        run: python3 docs-site/build.py
+
+      - name: 'Release: every stated version agrees'
+        if: ${{ !cancelled() }}
+        run: java tools/ReleaseGate.java
+
+      - name: 'Release: the version gate detects its own injections'
+        if: ${{ !cancelled() }}
+        run: java tools/ReleaseGate.java --self-test
+
+  # The workbench: manifest lint, the codegen module, then the Tycho build, its bytecode scans and its UI tests.
+  workbench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Split-package / manifest-hygiene lint
+        id: lint
+        run: python3 repository-rcp/tools/check-split-packages.py
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Codegen module tests (templates, precompiled classes, sample regeneration, content types)
+        if: ${{ !cancelled() }}
+        run: mvn -B -e -ntp -f repository-rcp/emf-codegen/pom.xml test
+
+      # Why: docs/design/ci.md, "rcp-resolve.yml §5".
+      - name: Install the reactor into the local repository
+        if: ${{ !cancelled() && steps.lint.outcome == 'success' }}
+        run: mvn -B -e -ntp -DskipTests install
+
+      # Why: docs/design/ci.md, "rcp-resolve.yml §6".
+      - name: Tycho resolve + compile, one reactor (split-package / import guard)
+        run: mvn -B -e -ntp -DskipTests -Ptycho verify
+
+      # Why: docs/design/ci.md, "rcp-resolve.yml §7".
+      - name: Workbench bytecode scans (display-thread call graph, listener marshalling, ghosts)
+        if: ${{ !cancelled() }}
+        run: mvn -B -e -ntp -Ptycho -f repository-rcp/pom.xml verify -pl workbench-scan-tests
+
+      # Why: docs/design/ci.md, "rcp-resolve.yml §8".
+      - name: Install xvfb
+        if: ${{ !cancelled() }}
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
+      # Why: docs/design/ci.md, "rcp-resolve.yml §9".
+      - name: Workbench UI tests (SWTBot, under xvfb)
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a mvn -B -e -ntp -Ptycho -f repository-rcp/pom.xml verify
+
+      # Why: docs/design/ci.md, "rcp-resolve.yml §10".
+      - name: Workbench UI tests with live models off (the off-switch)
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a mvn -B -e -ntp -Ptycho -f repository-rcp/pom.xml verify -Dvellum.structuredSpaces=false
+
+  # The same reactor as `java`, on Windows, for the platform-specific failures only it can show.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # Why: docs/design/ci.md, "windows-build.yml §5".
+      - name: Set up JDK 17, with a JDK 21 toolchain
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            17
+          cache: maven
+
+      # Why: docs/design/ci.md, "windows-build.yml §6".
+      - name: Build + test
+        run: mvn -B -ntp -e verify
+
+      # Why: docs/design/ci.md, "windows-build.yml §7".
+      - name: Upload surefire reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports-windows
+          path: "**/target/surefire-reports/**"
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # The JavaScript packages over fakes: install, build, typecheck and test each.
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: |
+            vellum-client-web/package-lock.json
+            vellum-client-web/e2e/package-lock.json
+            vellum-react-web/package-lock.json
+            vellum-svelte-web/package-lock.json
+            vellum-vue-web/package-lock.json
+            vellum-desktop/package-lock.json
+            vellum-example-spa/package-lock.json
+            vellum-example-spa-svelte/package-lock.json
+            vellum-example-spa-vue/package-lock.json
+            vellum-create-app/package-lock.json
+            vellum-testkit-web/package-lock.json
+
+      # Why: docs/design/ci.md, "web-ci.yml §3".
+      - name: '@vellum/client — install, build, typecheck, test'
+        run: |
+          npm --prefix vellum-client-web ci
+          npm --prefix vellum-client-web/e2e ci
+          npm --prefix vellum-client-web run build
+          npm --prefix vellum-client-web run typecheck
+          npm --prefix vellum-client-web run test:no-artifacts
+
+      # The testkit links @vellum/client's dist, so it installs after it. Its own suite is the conformance contract
+      # plus the drift self-test that shows the contract can fail.
+      - name: '@vellum/testkit — install, build, typecheck, test'
+        run: |
+          npm --prefix vellum-testkit-web ci
+          npm --prefix vellum-testkit-web run build
+          npm --prefix vellum-testkit-web run typecheck
+          npm --prefix vellum-testkit-web test
+
+      # @vellum/react's dist is linked by the example SPA, so build it before that package below.
+      - name: '@vellum/react — install, build, typecheck, test'
+        run: |
+          npm --prefix vellum-react-web ci
+          npm --prefix vellum-react-web run build
+          npm --prefix vellum-react-web run typecheck
+          npm --prefix vellum-react-web test
+
+      # Why: docs/design/ci.md, "web-ci.yml §4".
+      - name: '@vellum/svelte — install, build, typecheck, test'
+        run: |
+          npm --prefix vellum-svelte-web ci
+          npm --prefix vellum-svelte-web run build
+          npm --prefix vellum-svelte-web run typecheck
+          npm --prefix vellum-svelte-web test
+
+      - name: '@vellum/vue — install, build, typecheck, test'
+        run: |
+          npm --prefix vellum-vue-web ci
+          npm --prefix vellum-vue-web run build
+          npm --prefix vellum-vue-web run typecheck
+          npm --prefix vellum-vue-web test
+
+      - name: '@vellum/desktop — install, typecheck, test'
+        run: |
+          npm --prefix vellum-desktop ci
+          npm --prefix vellum-desktop run typecheck
+          npm --prefix vellum-desktop test
+
+      - name: '@vellum/example-rubric-spa — install, typecheck, test'
+        run: |
+          npm --prefix vellum-example-spa ci
+          npm --prefix vellum-example-spa run typecheck
+          npm --prefix vellum-example-spa test
+
+      - name: '@vellum/example-rubric-spa-svelte — install, typecheck, test'
+        run: |
+          npm --prefix vellum-example-spa-svelte ci
+          npm --prefix vellum-example-spa-svelte run typecheck
+          npm --prefix vellum-example-spa-svelte test
+
+      - name: '@vellum/example-rubric-spa-vue — install, typecheck, test'
+        run: |
+          npm --prefix vellum-example-spa-vue ci
+          npm --prefix vellum-example-spa-vue run typecheck
+          npm --prefix vellum-example-spa-vue test
+
+      # Why: docs/design/ci.md, "web-ci.yml §5".
+      - name: 'create-vellum-app — install, test (drift guards)'
+        run: |
+          npm --prefix vellum-create-app ci
+          npm --prefix vellum-create-app test
+
+  # Everything that needs the transpiled engine, built once: engine parity and soak, the live-server browser tiers, and the starter template.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # Why: docs/design/ci.md, "browser-e2e.yml §3".
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: |
+            vellum-client-web/package-lock.json
+            vellum-client-web/e2e/package-lock.json
+            vellum-testkit-web/package-lock.json
+
+      # Why: docs/design/ci.md, "browser-e2e.yml §4".
+      - name: Build the server dist
+        run: mvn -B -ntp -DskipTests -pl repository-dist -am package
+
+      - name: Build the transpiled J2CL engine bundle
+        run: mvn -B -ntp -Pweb-engine-mergecore -pl vellum-engine-mergecore package
+
+      # Why: docs/design/ci.md, "transpiled-engine.yml §4".
+      - name: 'Parity: one-shot merge (mergeJson)'
+        if: ${{ !cancelled() }}
+        run: node vellum-engine-mergecore/parity/run-parity.mjs
+
+      - name: 'Parity: behind the Worker RPC boundary + write lock'
+        if: ${{ !cancelled() }}
+        run: node vellum-engine-mergecore/parity/run-parity-worker.mjs
+
+      - name: 'Parity: stateful session loop (record → applyIncoming)'
+        if: ${{ !cancelled() }}
+        run: node vellum-engine-mergecore/parity/run-parity-session.mjs
+
+      - name: 'Parity: offline client loop over async stores (incl. reload)'
+        if: ${{ !cancelled() }}
+        run: node vellum-engine-mergecore/parity/run-parity-store.mjs
+
+      - name: 'Parity: conflict / resolve verbs'
+        if: ${{ !cancelled() }}
+        run: node vellum-engine-mergecore/parity/run-parity-conflicts.mjs
+
+      # Why: docs/design/ci.md, "transpiled-engine.yml §5".
+      - name: 'Parity: metamodel conformance verdicts'
+        if: ${{ !cancelled() }}
+        run: node vellum-engine-mergecore/parity/run-parity-conformance.mjs
+
+      # the engine-soak tier last: it is the long pole at 101 s, and a parity divergence is the more basic failure — if the
+      # transpiled engine does not reproduce the goldens, the engine-soak tier's convergence result is not the interesting news.
+      - name: 'Engine-soak — torture harness (soak: 79 seeded scenarios)'
+        if: ${{ !cancelled() }}
+        run: node vellum-client-web/torture/engine-soak.mjs --soak
+
+      # Why: docs/design/ci.md, "transpiled-engine.yml §6".
+      - name: 'Engine-soak — replay + shrink self-test (planted fault)'
+        if: ${{ !cancelled() }}
+        run: node vellum-client-web/torture/engine-soak.mjs --selftest-shrink
+
+      # @vellum/client must be BUILT, not just installed: the harness and the testkit both import its dist/.
+      - name: '@vellum/client — install + build'
+        run: |
+          npm --prefix vellum-client-web ci
+          npm --prefix vellum-client-web run build
+
+      # Why: docs/design/ci.md, "browser-e2e.yml §5".
+      - name: '@vellum/testkit — install'
+        run: npm --prefix vellum-testkit-web ci
+
+      - name: 'e2e harness — install + Chromium'
+        run: |
+          npm --prefix vellum-client-web/e2e ci
+          npm --prefix vellum-client-web/e2e exec -- playwright install --with-deps chromium
+
+      # Why: docs/design/ci.md, "browser-e2e.yml §6".
+      - name: '@vellum/client — the suites that need built artifacts'
+        run: npm --prefix vellum-client-web run test:artifacts
+
+      # Why: docs/design/ci.md, "browser-e2e.yml §7".
+      - name: '@vellum/react + @vellum/svelte + @vellum/vue — install + build'
+        run: |
+          for adapter in vellum-react-web vellum-svelte-web vellum-vue-web; do
+            npm --prefix "$adapter" ci
+            npm --prefix "$adapter" run build
+          done
+
+      # Why: docs/design/ci.md, "browser-e2e.yml §8".
+      - name: Browser-storage — real-browser multi-actor soak
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:browser-storage:soak
+
+      - name: Multi-process — multi-browser-process soak
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:multi-process:soak
+
+      - name: 'Conformance: endpoint contract (live RepositoryEndpoint, two sessions)'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:endpoint-contract
+
+      - name: 'Conformance: gateway contract (catalog / ACL / history)'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:gateway-contract
+
+      - name: 'Conformance: blob contract (attachment transport)'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:blob-contract
+
+      - name: 'Conformance: realtime contract (live EventSource + WebSocket)'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:realtime-contract
+
+      # Why: docs/design/ci.md, "browser-e2e.yml §9".
+      - name: 'Conformance: CORS exposure (cross-origin reads, real browser)'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:cors-exposure
+
+      # Why: docs/design/ci.md, "browser-e2e.yml §10".
+      - name: 'Testkit: a test workspace on the real engine'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:testkit-engine
+
+      # Why: docs/design/ci.md, "browser-e2e.yml §11".
+      - name: 'Live loop: the transpiled engine against a real server'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e test
+
+      - name: 'Live: tag write path'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:tags
+
+      - name: 'Live: project settings in a real browser'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:project-settings
+
+      - name: 'Adapters: Svelte + Vue bindings, offline edit → commit'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:adapters
+
+      - name: 'Adapters: Svelte + Vue bindings, online catalog + live SSE'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:adapters:online
+
+      # The declaration publish path. Added because the route's browser half was proven in shape (wire-shape
+      # tests against a mock) and not in traffic, which the ledger recorded as owed.
+      - name: 'Live: the declaration publish path'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:declaration
+
+      # Why: docs/design/ci.md, "browser-e2e.yml §12".
+      - name: 'example SPA — install'
+        if: ${{ !cancelled() }}
+        run: |
+          npm --prefix vellum-example-spa ci
+          npm --prefix vellum-example-spa-svelte ci
+          npm --prefix vellum-example-spa-vue ci
+
+      - name: 'SPA: offline editor through its UI (proxy)'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:spa
+
+      - name: 'SPA: server-serves-UI (the packaged-desktop shape)'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:spa:server-ui
+
+      - name: 'SPA: two clients, live auto-update over SSE'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:spa:two-client
+
+      - name: 'SPA: same-attribute conflict through the UI'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:spa:conflict
+
+      - name: 'SPA: two-user presence ("also here")'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:spa:presence
+
+      # Enforces a floor of 12 checks (3 frameworks × scaffold/build/test/typecheck), so a FRAMEWORKS map that
+      # quietly lost an entry fails rather than reporting a shorter green — nobody reads the count here now.
+      - name: 'create-vellum-app — scaffold, build, typecheck, test all three templates'
+        if: ${{ !cancelled() }}
+        run: |
+          npm --prefix vellum-create-app ci
+          npm --prefix vellum-create-app run verify

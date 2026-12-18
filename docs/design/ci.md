@@ -5,6 +5,13 @@ workflow files can be read for what they run. Each section is one comment block,
 number its `# Why:` pointer names, followed by the line it was written above. Nothing here is executed; the
 workflows are the authority on what CI does, and this note on why.
 
+**The file names below are the workflows these comments were written in.** On 2026-12-18 (CI simplification, phase
+2) the six gate workflows became the jobs of one, `.github/workflows/ci.yml`, and the pointers moved with their
+steps, so a `# Why:` in `ci.yml` can name `supply-chain.yml`. The mapping: `supply-chain.yml` → the `java`,
+`postgres` and `checks` jobs; `rcp-resolve.yml` → `workbench`; `windows-build.yml` → `windows`; `web-ci.yml` →
+`web`; `transpiled-engine.yml`, `browser-e2e.yml` and `starter-template.yml` → `browser`. The comments are kept as
+written, so some describe a workflow-level trigger or concurrency setting that now belongs to `ci.yml` as a whole.
+
 ## browser-e2e.yml
 
 ### browser-e2e.yml §1

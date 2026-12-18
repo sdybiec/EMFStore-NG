@@ -33,7 +33,7 @@ reviewed.
 The version lives in more places than Maven's own poms — the transpiled engine's coordinates and the
 server image's tag among them — which is why the bump is one command rather than `versions:set`. The
 gate knows every place and names each one that disagrees; it has a `--self-test` that breaks each
-surface in memory and checks it notices, and it runs on every ordinary build through `supply-chain`,
+surface in memory and checks it notices, and it runs on every ordinary build through `ci.yml`'s `checks` job,
 so it is not first exercised on the one commit where being wrong is least recoverable.
 
 ## What the tag push does, and what cannot be undone
@@ -73,7 +73,7 @@ the tag itself. In the Actions tab, run **release** on `main` with the tag, e.g.
    exist yet;
 2. verifies the reactor;
 3. creates the annotated tag on the commit it checked out, after verify passes and before anything is
-   published, then starts `supply-chain` on the tag, because a tag created by the workflow's own token
+   published, then starts `ci` on the tag, because a tag created by the workflow's own token
    starts no other workflow;
 4. publishes exactly as a tag push does: Maven artifacts, assets, a draft release.
 

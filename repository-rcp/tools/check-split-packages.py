@@ -55,7 +55,7 @@ from rule 3's -- the bnd-wrapped jar stays on the compile classpath, so an unimp
 as `Access restriction: The method 'X.m(..)' is not API` rather than `Unresolved requirement`. That
 message names a method and never the word "package", which is why it is written down here.
 
-Exit non-zero on any violation. Intended to run in CI (see .github/workflows/rcp-resolve.yml)
+Exit non-zero on any violation. Intended to run in CI (the workbench job of .github/workflows/ci.yml)
 and to be runnable by hand: `python3 repository-rcp/tools/check-split-packages.py`.
 """
 from __future__ import annotations

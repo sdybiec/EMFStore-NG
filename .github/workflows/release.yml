@@ -68,7 +68,7 @@ jobs:
     permissions:
       contents: write     # create the tag (on dispatch), the release, and upload assets
       packages: write     # publish to GitHub Packages
-      actions: write      # start supply-chain on a tag this run created (see below)
+      actions: write      # start ci on a tag this run created (see below)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -85,7 +85,7 @@ jobs:
         run: echo "SOURCE_TIMESTAMP=$(git log -1 --format=%cI)" >> "$GITHUB_ENV"
 
       # Why: docs/design/ci.md, "release.yml §5".
-      - name: Create the tag on this commit, and start supply-chain on it
+      - name: Create the tag on this commit, and start ci on it
         if: env.CREATE_TAG == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -94,8 +94,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$TAG" -m "Vellum ${TAG#v}" "$GITHUB_SHA"
           git push origin "refs/tags/$TAG"
-          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/supply-chain.yml/dispatches" -f ref="$TAG"
-          echo "::notice::created $TAG on $GITHUB_SHA and started supply-chain on it"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/dispatches" -f ref="$TAG"
+          echo "::notice::created $TAG on $GITHUB_SHA and started ci on it"
 
       - name: Publish the Maven artifacts
         if: env.DRY_RUN != 'true'

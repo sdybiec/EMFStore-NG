@@ -111,7 +111,7 @@ Each adapter / app is its own package — `npm install && npm test` in its direc
 `vellum-example-spa` (the reference SPA, with Svelte and Vue ports beside it) · `@vellum/testkit` (the testing
 kit) · `create-vellum-app` (the starter
 template — `npm test` for its drift guards, `npm run verify` to scaffold, build and test all three templates for
-real). The **`web-ci`** workflow runs every package's typecheck + vitest on a PR;
+real). The **`web`** job of the `ci` workflow runs every package's typecheck + vitest on a PR;
 the opt-in real-browser + live-server exercises (a JDK + the transpiled engine + real Chromium) live in
 [`vellum-client-web/e2e`](vellum-client-web/e2e). The transpiled merge-core bundle is a Maven build
 (`mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package`).

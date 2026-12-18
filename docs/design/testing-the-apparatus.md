@@ -81,7 +81,7 @@ never in the registry. Nothing currently *requires* the next control to have one
 
 A gate is unreachable if the command, profile, environment variable or workflow that runs it does not run it.
 
-The sharpest case: the `postgres-dialect` job in [`supply-chain.yml`](../../.github/workflows/supply-chain.yml)
+The sharpest case: the `postgres-dialect` job in `supply-chain.yml` (now the `postgres` job of [`ci.yml`](../../.github/workflows/ci.yml))
 provisions a real PostgreSQL 16 service, sets `POSTGRES_URL`, and could not work — its `mvn` line passed a
 property Surefire 3 ignores, so with `-am` the reactor failed on the first module with no matching test, before
 reaching the test the job exists to run. The gate had been documented as the only check on dialect-sensitive SQL,

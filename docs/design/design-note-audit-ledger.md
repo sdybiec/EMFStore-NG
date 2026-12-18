@@ -48111,3 +48111,39 @@ was written above, which is the context it had, and nothing was rewritten. ci.md
 `LedgerCoverageTest`'s count, placed by this entry.
 
 **Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 8 ledger entries ago.
+
+## 2026-12-18 — CI simplification, phase 2: one gate workflow with seven jobs
+
+The second phase of the plan, with the owner's two decisions: the gate runs on every push to `main` as well as on
+pull requests, and the six gate workflows become one. `.github/workflows/ci.yml` has seven jobs: `java` (the Linux
+reactor, SBOM, scan and image, signing on tags), `postgres`, `checks` (replay skip rule, docs site, release gate),
+`workbench` (manifest lint, codegen, the Tycho build, its scans and UI tests), `windows`, `web` and `browser`. The
+`browser` job is `transpiled-engine`, `browser-e2e` and `starter-template` in one, so the engine bundle, the client
+and the adapters are built once instead of three times. `supply-chain`, `rcp-resolve`, `windows-build`, `web-ci`,
+`transpiled-engine`, `starter-template` and `browser-e2e` are gone. Six workflows run on demand and are not gates:
+`release`, `central`, `docs-pages`, `desktop-installers`, `flake-hunt`; the release workflow now starts `ci` on a
+tag it creates, where it used to start `supply-chain`.
+
+**How the jobs were written.** Not retyped: a script lifted each old job's steps as text, with their conditions and
+`# Why:` pointers, and regrouped them; within a merged job a later check runs even if an earlier one failed, as the
+separate jobs did, and the workbench's Tycho steps still wait on the manifest lint, as `needs:` made them.
+
+**What shows no check was lost.** `run-ci-tiers.mjs` now reads the jobs of `ci.yml` instead of six files, and its
+`--list` gives the same 60 checks, identical in kind, directory, command and annotations, to the list at phase 1;
+only the group name changed, from workflow to job. `windows` is left out of it for the reason `release` is. Every
+check that read a workflow file by name was moved to `ci.yml`: `BrowserTierCountsTest`, `ContainerBuildTest`,
+`SupplyChainConfigTest`, `SurefirePropertyNamesTest`, `ci-tiers.test.ts`, `freshness.test.ts` (which now reads the
+`web` and `browser` jobs separately, so its ordering check cannot be satisfied by another job's step) and
+`check-split-packages.py`. Two manifest rows that injected into `supply-chain.yml` were retargeted and replayed red.
+
+**The one change to what a check asserts.** `GateWorkflowTriggersTest` required a gate's push filter to match every
+branch. By the owner's decision the gate fires on pushes to `main`, the default branch, and on `v*` tags, so that is
+its rule now; `release.yml` stays tag-only, and the matcher test that proves a literal name matches only itself is
+unchanged. Falsified by narrowing `ci.yml`'s branch filter to `[release]` with the replay tool, which watched the
+test fail naming `main`; recorded here and not as a manifest row, because the manifest is at its 375-row budget.
+
+**What this cannot say.** That `ci.yml` behaves on GitHub as its parts did: only its first runs can show that, and
+the pull request for this is the first. Older design notes and ledger entries keep the old workflow names; the
+verification map, CLAUDE.md and ci.md carry the mapping from each old name to its job.
+
+**Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 9 ledger entries ago.

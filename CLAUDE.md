@@ -40,7 +40,7 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
   One sweep lost both tiers at 10.0 s and 6.8 s with a correct `toolchains.xml` already in place, written two
   days earlier; the cause was the jar guard below, and the band is what made the wrong diagnosis look settled.
 - **A `repository-core` (or `-client`, `-server`, `-clientkit`, `-clientkit-emf`, …) jar older than its sources in
-  `~/.m2`** → the **partial** workbench build (`-Ptycho -f repository-rcp/pom.xml`, which is what `rcp-resolve`
+  `~/.m2`** → the **partial** workbench build (`-Ptycho -f repository-rcp/pom.xml`, which is what the `workbench` job
   runs after its install) refuses in seconds. This is a **fourth** freshness guard, now in
   `repository-rcp/workbench-sdk-jars`: an `<uptodate>` of each module's sources against the jar Maven *resolved*,
   plus a check that the jar is a bundle. **From the root it cannot fire** — `mvn -Ptycho clean verify` puts those
@@ -81,7 +81,7 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
          su postgres -c 'psql -c "CREATE DATABASE vellum OWNER vellum"'; }
   ```
 
-  The credentials are `supply-chain.yml`'s (`vellum`/`vellum`/`vellum`); the runner supplies a matching default
+  The credentials are `ci.yml`'s `postgres` job's (`vellum`/`vellum`/`vellum`); the runner supplies a matching default
   URL, so nothing needs exporting by hand. And `--list`'s skip count does **not** catch this one: the port
   probe passes, which is the ci-tiers comment's own warning that a probe and an in-process gate check
   different things.
@@ -136,7 +136,7 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
 - **A stale `repository-dist`** → **every browser tier that reads the server dist** refuses in under a second
   with `STALE: the server dist is older than its sources`, naming the file that aged it. That was **fourteen**
   when this line was written and **fifteen** at the sweep that found the paragraph below; the number is
-  whatever `browser-e2e` currently holds minus the one tier that builds what it reads, so don't maintain it —
+  whatever the `browser` job currently holds minus the one tier that builds what it reads, so don't maintain it —
   this is the fourth hand-maintained count on this branch to go stale, after the 51 checks, the `it/torture/`
   files and the typed Windows line. This is a **second** freshness guard, separate from the engine bundle's,
   and it bites a different change: the bundle guard watches `repository-core`/`repository-client`, this one
@@ -151,7 +151,7 @@ for p in client react svelte vue testkit; do npm --prefix vellum-$p-web run buil
   `VersioningEngine.java` — a file whose content had not changed at all. The guard compares timestamps and
   cannot tell a content revert from an edit, which is correct and is not going to change. **So rebuild the
   dist after any inject-and-revert round, before any sweep.** Two further things about that run are worth
-  knowing: the condition **repaired itself mid-sweep**, because the `supply-chain` `verify` tier at position 48
+  knowing: the condition **repaired itself mid-sweep**, because the `java` job's `verify` tier at position 48
   rebuilds the reactor while the browser tiers refuse at positions 9–24 — so one sweep held both states, and
   the refusals were accurate when they happened. And the cheap check beforehand is
   `node -e 'import("./vellum-client-web/e2e/harness.mjs").then(h=>console.log(h.staleArtifacts([])))'`, which
@@ -190,8 +190,15 @@ not `verify`.**
 
 ## Running the checks
 
-CI is **6 gate workflows** (`release.yml` is a seventh file and is not a gate), and the number of checks in them
-is whatever `--list` says — **59 at the commit that added the testkit's real-engine suite to `browser-e2e`**, from 58 at
+**CI is one gate workflow, `.github/workflows/ci.yml`, with seven jobs** (`java`, `postgres`, `checks`,
+`workbench`, `windows`, `web`, `browser`), since 2026-12-18; `release`, `central`, `docs-pages`,
+`desktop-installers` and `flake-hunt` run on demand and are not gates. It runs on every pull request, every push to
+`main`, release tags and by hand. Until then the gate was **6 workflows**, and everything below that names
+`supply-chain`, `rcp-resolve`, `browser-e2e`, `web-ci`, `transpiled-engine`, `starter-template` or `windows-build`
+means the job it became: `java`/`postgres`/`checks`, `workbench`, `browser`, `web`, `browser`, `browser`,
+`windows`. That consolidation replaced checks rather than adding any, so the count below did not move.
+
+The number of checks in the gate is whatever `--list` says — **59 at the commit that added the testkit's real-engine suite to `browser-e2e`**, from 58 at
 the commit that removed the in-place merge and its two off-switch runs, from 60
 at the commit that added the merge-overlay runs to `supply-chain` and `rcp-resolve`, from 58 at the commit that added
 the project-settings browser tier to `browser-e2e`, from 57 at the commit that added
@@ -235,7 +242,7 @@ The runner derives the list from the workflow YAML:
 ```
 node vellum-client-web/run-ci-tiers.mjs --list
 node vellum-client-web/run-ci-tiers.mjs --all
-node vellum-client-web/run-ci-tiers.mjs --workflow=browser-e2e
+node vellum-client-web/run-ci-tiers.mjs --workflow=browser    # one job of ci.yml
 ```
 
 A check is skipped only when a **probe** says the machine lacks what it needs — a TCP connect, not a flag
@@ -350,8 +357,8 @@ owner says so, by merging the pull request or by asking for the fast-forward abo
 
 **Then publish the docs from it.** The `docs-pages` workflow publishes `docs-site/` to
 https://sdybiec.github.io/EMFStore-NG/, on dispatch only and from `main` only, so the site shows only swept commits.
-Dispatch it on `main` after each fast-forward. It is not push-triggered, because no workflow here is: see the
-workflow's own header.
+Dispatch it on `main` after each fast-forward. It is dispatch-only by design, unlike `ci.yml`, which runs on every
+push to `main`: see the workflow's own header.
 
 A ledger or document commit made after the sweep waits for the next one. That is the rule working: `main` holds
 only what a sweep has seen. If the ancestry check fails, `main` has moved some other way. Stop and ask; never force
