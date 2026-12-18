@@ -1,5 +1,6 @@
 import {
   EAttribute,
+  EDataType,
   EEnum,
   EReference,
   create,
@@ -11,7 +12,7 @@ import {
   type FeatureMap,
   type Resource,
 } from "@emf-sapwood/core";
-import { idOf, isMapEntry, isMapFeature, projectOf, stored, type WireElement } from "./model.js";
+import { factoryOf, idOf, isCustomDataType, isMapEntry, isMapFeature, projectOf, stored, type WireElement } from "./model.js";
 
 /**
  * ADR 0022 phase 3, write-back: makes a Sapwood resource hold exactly the Vellum project it is given, so that after
@@ -225,13 +226,17 @@ function order(list: EList<EObject>, targets: EObject[]): number {
   return changed;
 }
 
-/** A value of `feature` from its wire form: `{k, v}`, and an enum by its literal's name. */
+/** A value of `feature` from its wire form: `{k, v}`, an enum by its literal's name, and a custom data type by its factory string. */
 function valueOf(feature: EStructuralFeature, wire: unknown): unknown {
   const v = (wire as { v: unknown }).v;
   if (feature.eType instanceof EEnum) {
     const literal = feature.eType.getEEnumLiteral(v as string);
     if (!literal) throw new Error(`write-back: ${feature.eType.name} has no literal ${String(v)}`);
     return literal;
+  }
+  if (isCustomDataType(feature) && typeof v === "string") {
+    const dataType = feature.eType as EDataType;
+    return factoryOf(dataType).createFromString(dataType, v);
   }
   return v;
 }
