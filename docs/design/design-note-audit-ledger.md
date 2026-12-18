@@ -48364,6 +48364,32 @@ was resolved from Central into an empty project, as was done for 1.0.1. The 429 
 of anything about the gate.
 
 
+## 2026-12-18 — Sapwood binding: a delete names the element the workspace holds
+
+Asked: while building element-by-element conflict resolution for Bindery's browser Vellum engine, a Bindery test had
+Bob delete a book and Ana retitle it, and expected a conflict. Ana's update merged cleanly instead, and the book
+survived on the server.
+
+**What it found.** The delete never reached the server. `VellumRecorder` names a deleted element from IDs it has
+already read, because Sapwood detaches the element before the container's REMOVE is delivered. It read them only for
+elements an app added or touched. An element the binding itself loaded — on open (`reload`) or from an update's
+write-back — was unknown, so `idOf` gave it a fresh UUID, and the workspace committed a delete of an element that does
+not exist. The existing test of deletes passed because it touched the element (a `mentor` reference) before removing
+it, which made the recorder read its ID.
+
+**What changed.** While a write is suspended, the recorder notes what containment and resource ADD, ADD_MANY and SET
+notifications place, and remembers their IDs once the write is done.
+
+**What ran.** Engine bundle rebuilt; `vellum-sapwood-web` typecheck and tests (9, two new: deleting a loaded element
+nothing touched, and one an update brought in, each reaching the server). `vellum-client-web` `test:no-artifacts`
+(592).
+
+**Falsified, each from HEAD.** The recorder as it was before the fix, and the fix with the remembering step removed:
+each failed both new tests.
+
+**What it does not say.** Elements placed by any other path than a suspended write (an app's own resource-level
+`contents.add` of a root, say) are named as before. Nothing here ran on Windows.
+
 ## 2026-12-18 — Resolving conflicts element by element in the browser
 
 Asked: Bindery's browser Vellum engine resolved an Update's conflicts only all one way (keep mine or keep theirs for
@@ -48390,4 +48416,4 @@ failed its unit test.
 cannot be split, which `conflicts()` already shows by grouping them. Deleted-by-them elements keep the merge's own
 behavior either way, as on the desktop. Nothing here ran on Windows.
 
-**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 7 ledger entries ago.
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 8 ledger entries ago.
