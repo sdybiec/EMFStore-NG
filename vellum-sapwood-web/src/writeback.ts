@@ -49,7 +49,24 @@ export interface WriteBackReport {
 
 type Project = { elements: WireElement[] };
 
-export function writeBack(resource: Resource, pkg: EPackage, target: Project): WriteBackReport {
+/**
+ * The id prefix of a project's File nodes, which name the blobs attachments use (`EmfProjectWithFiles.FILE_ID_PREFIX`
+ * on the desktop). They sit beside the domain model, belong to no class of its metamodel, and so are never written into
+ * the Sapwood resource. Known by id, not by type, because a domain metamodel may define a class named File.
+ */
+export const FILE_ID_PREFIX = "file:";
+
+/** Whether `id` names a File node rather than a domain element. */
+export function isFileNode(id: string): boolean {
+  return id.startsWith(FILE_ID_PREFIX);
+}
+
+function domainOnly(target: Project): Project {
+  return target.elements.some((e) => isFileNode(e.id)) ? { elements: target.elements.filter((e) => !isFileNode(e.id)) } : target;
+}
+
+export function writeBack(resource: Resource, pkg: EPackage, project: Project): WriteBackReport {
+  const target = domainOnly(project);
   const report: WriteBackReport = { created: 0, detached: 0, changedFeatures: 0 };
   const wanted = new Map(target.elements.map((e) => [e.id, e] as const));
 
@@ -151,7 +168,7 @@ export function writeBack(resource: Resource, pkg: EPackage, target: Project): W
 export function differsFrom(resource: Resource, target: Project): string | null {
   const key = (e: unknown) => JSON.stringify(canonical(e));
   const mine = new Map(projectOf(resource).elements.map((e) => [e.id, key(e)] as const));
-  const theirs = new Map(target.elements.map((e) => [e.id, key(e)] as const));
+  const theirs = new Map(domainOnly(target).elements.map((e) => [e.id, key(e)] as const));
   for (const id of new Set([...mine.keys(), ...theirs.keys()])) {
     if (mine.get(id) !== theirs.get(id)) return `${id}: model has ${mine.get(id) ?? "nothing"}, workspace has ${theirs.get(id) ?? "nothing"}`;
   }
@@ -326,7 +343,11 @@ export interface Changes {
  * <p>An id the model has never held makes the resource search every object; the first such miss in a call builds one
  * index of the model instead, so a call walks the model at most once, and only when the changes create something.
  */
-export function writeBackChanges(resource: Resource, pkg: EPackage, changes: Changes): WriteBackReport {
+export function writeBackChanges(resource: Resource, pkg: EPackage, update: Changes): WriteBackReport {
+  const changes: Changes = {
+    elements: update.elements.filter((e) => !isFileNode(e.id)),
+    absent: update.absent.filter((id) => !isFileNode(id)),
+  };
   const report: WriteBackReport = { created: 0, detached: 0, changedFeatures: 0 };
   let index: Map<string, EObject> | null = null;
   const find = (id: string): EObject | null => {
