@@ -1,18 +1,4 @@
-# Publishes the docs site (docs-site/) to GitHub Pages, at https://sdybiec.github.io/EMFStore-NG/.
-#
-# WHEN IT RUNS. On dispatch only, and only from `main`. `main` moves solely by fast-forward to a commit a full
-# sweep passed on (CLAUDE.md, "The `main` branch"), and this is dispatched after each such move, so the published
-# site never shows a commit no sweep has seen. Not on push: no workflow here fires on a push since 2026-09-16, a
-# recorded decision to stop spending Actions minutes per commit, and GateWorkflowTriggersTest holds any workflow
-# with a branch-filtered push trigger to firing on every branch, which a deploy must not do. Dispatch-only is the
-# shape flake-hunt and desktop-installers already have.
-#
-# WHAT IT PUBLISHES. Exactly what supply-chain's docs-site job checks: docs-site/build.py builds strict, refuses
-# each injected fault, and only then writes the site it built to --site-dir. A site that fails its own guards is
-# never uploaded.
-#
-# BEFORE THE FIRST RUN, once, by hand: Settings → Pages → Build and deployment → Source: "GitHub Actions". The
-# workflow's token cannot enable Pages, and without that step deploy-pages fails naming it.
+# Why: docs/design/ci.md, "docs-pages.yml §1".
 name: docs-pages
 
 on:

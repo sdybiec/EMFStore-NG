@@ -1139,7 +1139,7 @@ browser — not a reimplementation, but the real `repository-core` merge engine 
   the `desktop-installers` CI workflow, pending only the code-signing certificates).
 - **`vellum-example-spa`** — a Rubric-driven reference SPA over the adapters + the offline engine.
 
-**Verified.** Unit suites run under vitest, gated in CI by the `web-ci` workflow — **373 tests** as measured
+**Verified.** Unit suites run under vitest, gated in CI by the `web` job of the `ci` workflow — **373 tests** as measured
 on 2026-08-27 (client 278, react 13, svelte 15, vue 15, desktop 32, example SPA 20); run
 `npm --prefix <package> test` for the current figure. The **merge-algebra parity** gate runs
 19 golden fixtures spanning every operation family through the transpiled engine and asserts byte-for-byte
@@ -1161,6 +1161,6 @@ runtime behind `ModelUpgrader`, the Tessera fragmentation strategy behind `Fragm
 a domain `EValidator` behind the injected `Diagnostician`, and a live directory behind
 `DirectoryBinder`. The two frontends this Maven reactor does not itself contain both **exist in
 separate trees**: the RCP workbench UIs (the Merge Wizard, the History Browser, the commit/update
-dialogs) live in the Tycho-only `repository-rcp` tree, compiled by the `rcp-resolve` CI; and
+dialogs) live in the Tycho-only `repository-rcp` tree, compiled by the `workbench` job of the `ci` workflow; and
 browser-based editing (Tier B) — a v1 non-goal in §1.2 — has since been built as the offline-first
 browser tier (ADR 0015; see [Browser tier](#browser-tier-adr-0015)).

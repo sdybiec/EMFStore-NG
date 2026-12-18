@@ -65,7 +65,7 @@ class SurefirePropertyNamesTest {
         List<Path> files = invokers();
         // Anti-vacuity: if the walk found nothing, every assertion below is empty by construction.
         assertTrue(files.size() >= 5, "expected to find the workflows and scripts, found " + files.size());
-        assertTrue(files.stream().anyMatch(p -> p.toString().endsWith("supply-chain.yml")),
+        assertTrue(files.stream().anyMatch(p -> p.toString().endsWith("ci.yml")),
                 "the workflow whose Postgres job this guard exists for is not in the scanned set: " + files);
 
         List<String> offenders = new ArrayList<>();

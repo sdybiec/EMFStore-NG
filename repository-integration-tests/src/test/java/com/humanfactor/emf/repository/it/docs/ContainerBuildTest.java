@@ -129,10 +129,10 @@ class ContainerBuildTest {
      * fails at the moment it matters most.
      */
     @Test void theImageBuildIsNotGatedOnAReleaseTag() {
-        String workflow = read(repoRoot().resolve(".github/workflows/supply-chain.yml"));
+        String workflow = read(repoRoot().resolve(".github/workflows/ci.yml"));
 
         int step = workflow.indexOf("- name: Build image");
-        assertTrue(step > 0, "supply-chain.yml must still build the image");
+        assertTrue(step > 0, "ci.yml must still build the image");
 
         // Everything up to the next step declaration is this step's body.
         int next = workflow.indexOf("      - name:", step + 10);

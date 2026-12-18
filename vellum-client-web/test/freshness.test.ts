@@ -455,39 +455,46 @@ describe("engineBundleStaleness, over a built bundle", () => {
 });
 
 /**
- * **Two suites need built artifacts, so they run in `browser-e2e`, and this checks that they still do.**
+ * **Two suites need built artifacts, so they run in the `browser` job, and this checks that they still do.**
  * `server-dist-checkout.test.ts` reads the built server dist; `require-prereqs.test.ts` fakes a missing artifact but
  * needs the real server dist, engine bundle and `java` for its "ready" cases. `web-ci` builds no Java and runs
- * `test:no-artifacts`, which excludes exactly those two; `browser-e2e` runs `test:artifacts` after building both
+ * `test:no-artifacts`, which excludes exactly those two; the `browser` job runs `test:artifacts` after building both
  * artifacts and installing the e2e package. Either half could go without the other noticing — an exclusion nobody
  * else runs, or a run before the builds — and the suites would stop running anywhere while every job stayed green.
- * This file runs in `web-ci`, so it is the side that can see both.
+ * This file runs in the `web` job, so it is the side that can see both.
  */
-describe("the suites that need built artifacts, split between two workflows", () => {
-  const workflow = (name: string): string => readFileSync(join(REPO_ROOT, ".github", "workflows", name), "utf8");
+describe("the suites that need built artifacts, split between two jobs", () => {
+  // One job of ci.yml, from its `  name:` line to the next job's, so an order check reads that job alone.
+  const job = (name: string): string => {
+    const lines = readFileSync(join(REPO_ROOT, ".github", "workflows", "ci.yml"), "utf8").split("\n");
+    const start = lines.indexOf(`  ${name}:`);
+    expect(start, `ci.yml has no ${name} job`).toBeGreaterThanOrEqual(0);
+    const next = lines.findIndex((l, i) => i > start && /^  [A-Za-z0-9_-]+:\s*$/.test(l));
+    return lines.slice(start, next < 0 ? lines.length : next).join("\n");
+  };
   const scripts = JSON.parse(readFileSync(join(REPO_ROOT, "vellum-client-web", "package.json"), "utf8")).scripts;
   const moved = ["test/server-dist-checkout.test.ts", "test/require-prereqs.test.ts"];
 
-  it("excludes exactly those suites from what web-ci runs", () => {
+  it("excludes exactly those suites from what the web job runs", () => {
     for (const file of moved) expect(existsSync(join(REPO_ROOT, "vellum-client-web", file)), `${file} is gone`).toBe(true);
     expect(scripts["test:no-artifacts"]).toBe(`vitest run ${moved.map((f) => `--exclude ${f}`).join(" ")}`);
-    expect(workflow("web-ci.yml")).toContain("npm --prefix vellum-client-web run test:no-artifacts");
-    expect(workflow("web-ci.yml")).not.toMatch(/npm --prefix vellum-client-web (run )?test\s*$/m);
+    expect(job("web")).toContain("npm --prefix vellum-client-web run test:no-artifacts");
+    expect(job("web")).not.toMatch(/npm --prefix vellum-client-web (run )?test\s*$/m);
   });
 
-  it("runs them in browser-e2e, after the builds and the e2e install they need", () => {
+  it("runs them in the browser job, after the builds and the e2e install they need", () => {
     expect(scripts["test:artifacts"]).toBe(`vitest run ${moved.join(" ")}`);
-    const e2e = workflow("browser-e2e.yml");
+    const e2e = job("browser");
     const runs = e2e.indexOf("npm --prefix vellum-client-web run test:artifacts");
-    expect(runs, "browser-e2e no longer runs them").toBeGreaterThanOrEqual(0);
+    expect(runs, "the browser job no longer runs them").toBeGreaterThanOrEqual(0);
     for (const prerequisite of [
       "mvn -B -ntp -DskipTests -pl repository-dist -am package",
       "mvn -B -ntp -Pweb-engine-mergecore -pl vellum-engine-mergecore package",
       "npm --prefix vellum-client-web/e2e ci",
     ]) {
       const at = e2e.indexOf(prerequisite);
-      expect(at, `browser-e2e no longer runs ${prerequisite}`).toBeGreaterThanOrEqual(0);
-      expect(runs, `browser-e2e runs them before ${prerequisite}`).toBeGreaterThan(at);
+      expect(at, `the browser job no longer runs ${prerequisite}`).toBeGreaterThanOrEqual(0);
+      expect(runs, `the browser job runs them before ${prerequisite}`).toBeGreaterThan(at);
     }
   });
 });

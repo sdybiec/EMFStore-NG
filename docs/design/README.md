@@ -709,6 +709,9 @@ same six-point structural contract (identity, type, features, containment, order
   that this tree does not use (*unasserted workload*, *closure guard*). Vocabulary, not coverage: it points at
   the three notes below rather than restating them.
 
+- **[ci.md](ci.md)** — (**reference**) *Why the CI workflows are shaped as they are.* The reasoning that used to
+  live in comments inside `.github/workflows/*.yml`, word for word, one section per comment block, each named by the
+  `# Why:` pointer left in the workflow. The workflows say what CI runs; this says why.
 - **[verification-map.md](verification-map.md)** — (**reference**) the complete verification surface in one table: what CI runs on
   every PR, what is gated behind a system property, an environment variable or a Maven profile (with the exact
   invocation for each), and what substantial tiers — the RCP workbench suite, every live-server browser exercise,

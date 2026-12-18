@@ -59,7 +59,10 @@ class GateWorkflowTriggersTest {
      * Narrowing one of them to save CI minutes is therefore a change to what this check asserts, and belongs in
      * the ledger as a decision rather than in a commit as a tweak.
      *
-     * <h2>The set is EMPTY as of 2026-09-16, and that is a recorded decision rather than decay</h2>
+     * <h2>The set was EMPTY from 2026-09-16 to 2026-12-18, and that was a recorded decision rather than decay</h2>
+     * Superseded by the constant's own comment: the repository went public, Actions minutes stopped costing, and
+     * one gate workflow fires on pushes to the default branch again. What follows is the earlier state, kept
+     * because the floor it explains still applies.
      * Every gate lost its {@code push:} trigger that day to stop spending included Actions minutes per commit.
      * Nothing in this repository now runs CI on a push, and because the default branch <em>is</em> the working
      * branch and pull requests are not in use, nothing runs on a pull request either until one is opened.
@@ -93,7 +96,20 @@ class GateWorkflowTriggersTest {
      * branch <em>is</em> the working branch, so with no pull request open the tier does not run at all, and it
      * is the one tier {@code ci-tiers.mjs} cannot substitute for locally.
      */
-    private static final Set<String> GATES = Set.of();
+    /*
+     * ci.yml since 2026-12-18, by the owner's decision (ledger, "CI simplification, phase 2"): the six gate
+     * workflows became the jobs of one, and that one fires on pushes to the DEFAULT BRANCH, so a merge is tested,
+     * and on release tags, where its java job signs the image. Not on every branch: a branch is gated by its pull
+     * request. So its rule is not EVERY_BRANCH but DEFAULT_BRANCH, checked below with the same matcher.
+     */
+    private static final Set<String> GATES = Set.of("ci.yml");
+
+    /**
+     * The repository's default branch (CLAUDE.md, "The {@code main} branch": created at {@code 42a43aaa} and the
+     * default). The 2026-09 defect was a filter naming a branch that did not exist; this one names the branch the
+     * merges land on, and the matcher test below still proves a literal matches only itself.
+     */
+    private static final String DEFAULT_BRANCH = "main";
 
     /**
      * Deliberately tag-only: these fire on {@code v*} and must not fire on a branch. Exempt from the branch
@@ -103,9 +119,10 @@ class GateWorkflowTriggersTest {
      * {@code supply-chain.yml} joined on 2026-09-16 when its branch half was removed to stop paying for the
      * whole reactor per commit; its tag half stays because a release must still be scanned, signed and gated.
      * For that file the check runs in the opposite direction from release.yml's — a {@code branches:} filter
-     * reappearing there would silently restore the per-commit cost the removal bought.
+     * reappearing there would silently restore the per-commit cost the removal bought. It left this set on
+     * 2026-12-18, when its jobs moved into {@code ci.yml}, which fires on tags itself.
      */
-    private static final Set<String> TAG_ONLY = Set.of("release.yml", "supply-chain.yml");
+    private static final Set<String> TAG_ONLY = Set.of("release.yml");
 
     /**
      * Branch names a gate's filter must all match. The slashed one is the whole point: {@code '*'} does not
@@ -125,11 +142,11 @@ class GateWorkflowTriggersTest {
         //
         // First: the parser must still work. Every assertion here is built on `byFile`, so a scan that finds
         // nothing agrees with everything — and the hand-written parser in this class is exactly the kind of
-        // thing that stops matching after a YAML reshuffle. release.yml and supply-chain.yml both declare a
+        // thing that stops matching after a YAML reshuffle. release.yml and ci.yml both declare a
         // push trigger and are not going to stop, so requiring them proves the reader still reads.
         assertTrue(byFile.size() >= 2,
                 "the push-trigger parser found " + byFile.size() + " workflow(s), so it has probably stopped "
-                        + "matching: at least release.yml and supply-chain.yml declare push triggers. A parser "
+                        + "matching: at least release.yml and ci.yml declare push triggers. A parser "
                         + "that finds nothing passes every check below it. Found: " + byFile.keySet());
 
         // Second: everything GATES names must be there. Empty is legal (see the class javadoc — every gate's
@@ -155,14 +172,27 @@ class GateWorkflowTriggersTest {
             Push push = entry.getValue();
 
             if (TAG_ONLY.contains(file)) {
-                // The exemption, verified rather than assumed. Both members fire on tags and must NOT name a
-                // branch filter: release.yml because publishing from a branch is the thing it must never do,
-                // supply-chain.yml because its branch half was removed by decision on 2026-09-16 and a filter
-                // creeping back would silently restore the per-commit cost that removal bought.
+                // The exemption, verified rather than assumed. release.yml fires on tags and must NOT name a branch
+                // filter, because publishing from a branch is the thing it must never do.
                 assertFalse(push.branches().isPresent(),
                         file + " declares a branch filter, so it would fire on branch pushes: "
                                 + push.branches().orElse(List.of()));
                 assertTrue(push.tags().isPresent(), file + " must fire on tags");
+                continue;
+            }
+
+            if (GATES.contains(file)) {
+                // The gate: on the default branch, so a merge is tested, and on release tags, so a release is
+                // scanned and signed. A branch filter that missed the default branch would gate nothing.
+                if (push.branches().isEmpty()
+                        || push.branches().get().stream().noneMatch(p -> matches(p, DEFAULT_BRANCH))) {
+                    wrong.add(file + " must fire on pushes to " + DEFAULT_BRANCH + ", the default branch; its "
+                            + "branch filter is " + push.branches().orElse(List.of()));
+                }
+                if (push.tags().isEmpty() || push.tags().get().stream().noneMatch(p -> matches(p, "v1.0.1"))) {
+                    wrong.add(file + " must fire on release tags (v*), where its java job signs the image; its "
+                            + "tag filter is " + push.tags().orElse(List.of()));
+                }
                 continue;
             }
 

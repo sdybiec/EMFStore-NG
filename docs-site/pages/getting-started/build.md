@@ -61,7 +61,7 @@ The gate is six workflows. The runner reads their checks from the workflow files
 ```bash
 node vellum-client-web/run-ci-tiers.mjs --list                    # what would run, and what this machine lacks
 node vellum-client-web/run-ci-tiers.mjs --all                     # every check
-node vellum-client-web/run-ci-tiers.mjs --workflow=rcp-resolve    # one workflow
+node vellum-client-web/run-ci-tiers.mjs --workflow=workbench    # one job of ci.yml
 ```
 
 A check is skipped only when a probe finds the machine lacks what it needs, such as a reachable PostgreSQL, so

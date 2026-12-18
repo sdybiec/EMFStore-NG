@@ -1,19 +1,4 @@
-# Vellum desktop installers — the phase-5 native-packaging toolchain step (ADR 0015, Option D).
-#
-# Produces the per-OS installers that bundle a JRE + the vellum-server dist + the production SPA alongside the Electron
-# shell (see vellum-desktop/). The Linux build runs on Linux and can also be produced by hand; the **macOS and Windows
-# installers must be built on their own OS** — a jlink JRE is native to the JDK that produces it (no cross-linking), and
-# code-signing/notarization need each platform's native toolchain. This workflow is that per-OS runner.
-#
-# Signing is driven entirely by repository secrets and is optional: with them set, the job produces a **signed**
-# (and, on macOS, **notarized**) installer; without them, the same job produces an unsigned installer, so the pipeline
-# is runnable end to end before any certificate exists. Secrets consumed (all optional):
-#   macOS   MAC_CSC_LINK (base64 of a Developer-ID .p12) + MAC_CSC_KEY_PASSWORD;
-#           APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID  (notarization — see build/notarize.cjs)
-#   Windows WIN_CSC_LINK (base64 of an Authenticode .pfx) + WIN_CSC_KEY_PASSWORD
-#
-# Expensive (three OS runners, a full Maven reactor build, an Electron download each), so it never runs on push or
-# tags: manual dispatch only, matching the repo's cost-aware CI policy.
+# Why: docs/design/ci.md, "desktop-installers.yml §1".
 name: desktop-installers
 
 on:
@@ -96,10 +81,7 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        # bash on every runner, so the guard below is one spelling. An EMPTY CSC_LINK is not "no certificate" to
-        # electron-builder: it resolves the value as a path, lands on the project directory, and fails with
-        # "<project dir> not a file" — which is what the first run of this workflow did on macOS, 2026-12-12. With
-        # no secret configured the variables must be absent, not blank, for the build to come out unsigned.
+        # Why: docs/design/ci.md, "desktop-installers.yml §2".
         shell: bash
         run: |
           if [ -z "$CSC_LINK" ]; then unset CSC_LINK CSC_KEY_PASSWORD; fi

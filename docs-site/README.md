@@ -11,7 +11,7 @@ python3 -m venv .venv && .venv/bin/pip install -r docs-site/requirements.txt
 .venv/bin/mkdocs serve -f docs-site/mkdocs.yml      # live preview at http://127.0.0.1:8000
 ```
 
-`build.py` is the 57th gate check, in `supply-chain`'s `docs-site` job. It provisions its pinned MkDocs in a
+`build.py` is the 57th gate check, in the `checks` job of `ci.yml`. It provisions its pinned MkDocs in a
 virtualenv under `~/.cache/vellum`, outside the tree, so the first run needs PyPI. It builds into a temporary
 directory. Don't build by hand with `-q`: it hides warnings, and in strict mode a hidden warning does not fail the
 build.

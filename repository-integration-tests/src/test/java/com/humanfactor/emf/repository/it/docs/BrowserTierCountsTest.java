@@ -59,7 +59,7 @@ class BrowserTierCountsTest {
     private static final Path REPO = Path.of("..").toAbsolutePath().normalize();
     private static final Path MAP = REPO.resolve("docs/design/verification-map.md");
     private static final Path WEB = REPO.resolve("vellum-client-web");
-    private static final Path WORKFLOW = REPO.resolve(".github/workflows/browser-e2e.yml");
+    private static final Path WORKFLOW = REPO.resolve(".github/workflows/ci.yml");
     private static final Path SCRIPTS = WEB.resolve("e2e/package.json");
 
     /** The same shape {@code declared-count.mjs} reads, deliberately spelled the same way. */
@@ -223,7 +223,7 @@ class BrowserTierCountsTest {
         return calling;
     }
 
-    /** The npm scripts {@code browser-e2e} runs against the e2e package, in workflow order. */
+    /** The npm scripts CI runs against the e2e package (the {@code browser} job of {@code ci.yml}), in workflow order. */
     private static List<String> workflowScripts() {
         List<String> scripts = new ArrayList<>();
         Pattern named = Pattern.compile("npm --prefix vellum-client-web/e2e run ([\\w:.-]+)");

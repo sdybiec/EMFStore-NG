@@ -60,7 +60,7 @@ const REPO = resolve(here, "..");
 /**
  * The workflows that run checks, and the fewest each may resolve to.
  *
- * Whether a check can run here is **not** decided per workflow. `supply-chain` alone mixes the full reactor, a
+ * Whether a check can run here is **not** decided per job. The old `supply-chain` workflow alone mixed the full reactor, a
  * check needing a live PostgreSQL, and self-tests that run anywhere — so a per-workflow flag would skip
  * two runnable checks to avoid one that is not, and a per-check roster would be the hand-maintained list this file
  * exists to delete. The requirement is read off the invocation instead; see {@link REQUIREMENTS}.
@@ -68,27 +68,46 @@ const REPO = resolve(here, "..");
  * ## `release` is absent, and that is a decision rather than an oversight
  *
  * `.github/workflows/release.yml` runs `mvn -B -ntp verify`, which is a verifying goal, so the parser below would
- * happily resolve it as a check. It is left out because **it is the same check**: supply-chain already runs the
+ * happily resolve it as a check. It is left out because **it is the same check**: the `java` job already runs the
  * full reactor, and a release runs it again on its own commit precisely so that publishing does not trust another
  * invocation's history. Listing it would add a second identical `mvn verify` to every local `--all`, buying no
  * coverage and several minutes.
  *
  * The rest of that workflow is publishing — `deploy`, `gh release create` — which this file never treats as a
  * check, and one thing that genuinely is a gate: `tools/ReleaseGate.java`. That is why the gate also runs in
- * supply-chain, where it is picked up here like any other check. **A release-only gate is one that first speaks
+ * the `checks` job, where it is picked up here like any other check. **A release-only gate is one that first speaks
  * on the day its findings are least actionable.**
  *
  * Written down because the failure this file exists to end is a list that quietly covers what somebody thought
  * of. An omission with a reason is a different object from an omission.
  */
 export const WORKFLOWS = [
-  { name: "transpiled-engine", file: ".github/workflows/transpiled-engine.yml", minimum: 7 },
-  { name: "browser-e2e", file: ".github/workflows/browser-e2e.yml", minimum: 15 },
-  { name: "web-ci", file: ".github/workflows/web-ci.yml", minimum: 16 },
-  { name: "starter-template", file: ".github/workflows/starter-template.yml", minimum: 1 },
-  { name: "rcp-resolve", file: ".github/workflows/rcp-resolve.yml", minimum: 3 },
-  { name: "supply-chain", file: ".github/workflows/supply-chain.yml", minimum: 5 },
+  // One gate workflow since CI phase 2 (ledger, 2026-12-18), so each entry is a JOB of it: `job` names the block
+  // under `jobs:` whose steps are read. `windows` is absent for the reason `release` is: it runs the same
+  // `mvn verify` as `java`, on another OS, and a second identical run here buys nothing.
+  { name: "browser", file: ".github/workflows/ci.yml", job: "browser", minimum: 25 },
+  { name: "web", file: ".github/workflows/ci.yml", job: "web", minimum: 16 },
+  { name: "workbench", file: ".github/workflows/ci.yml", job: "workbench", minimum: 3 },
+  { name: "java", file: ".github/workflows/ci.yml", job: "java", minimum: 1 },
+  { name: "postgres", file: ".github/workflows/ci.yml", job: "postgres", minimum: 1 },
+  { name: "checks", file: ".github/workflows/ci.yml", job: "checks", minimum: 3 },
 ];
+
+/**
+ * The text of one job under `jobs:`, from its `  name:` line to the next job's, or the whole file when `job` is
+ * absent. A job that is not there is an error, not an empty list: an empty list runs clean.
+ */
+function jobText(text, file, job) {
+  if (!job) return text;
+  const lines = text.split("\n");
+  const start = lines.findIndex((l) => l === `  ${job}:`);
+  if (start < 0) throw new Error(`${file} has no job named "${job}"`);
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^  [A-Za-z0-9_-]+:\s*$/.test(lines[i])) { end = i; break; }
+  }
+  return lines.slice(start, end).join("\n");
+}
 
 /**
  * What a check needs beyond a checkout — detected from the invocation, then **probed** rather than assumed.
@@ -113,7 +132,7 @@ const REQUIREMENTS = [
   {
     flag: "-Ppostgres-it",
     needs: "a PostgreSQL service on 127.0.0.1:5432",
-    // supply-chain publishes postgres:16 on 5432 and points POSTGRES_URL at it. Probed, not assumed: this is the
+    // ci.yml's postgres job publishes postgres:16 on 5432 and points POSTGRES_URL at it. Probed, not assumed: this is the
     // one requirement that survived being tested, and it survived because it was tested.
     probe: () => tcpOpen("127.0.0.1", 5432),
   },
@@ -246,7 +265,7 @@ function steps(text) {
     // `- run:` is a step with no name. The first version of this regex required `run:` to start the line, so
     // that form was invisible: the step did not exist as far as this scanner was concerned, and only the
     // per-workflow `minimum` floor would have noticed, and only if the loss crossed it. No gate workflow uses
-    // the form today (`release.yml:61` does, and it is not a gate), so widening it changes nothing about what
+    // the form today (`release.yml`'s verify job does, and it is not a gate), so widening it changes nothing about what
     // runs here -- which is exactly why it is worth doing before a gate workflow adopts it.
     const run = /^(\s*)(?:-\s*)?run:\s*(\|-?|>-?)?\s*(.*)$/.exec(raw);
     if (!run) continue;
@@ -325,7 +344,7 @@ function flagsIn(group) {
  * The environment a check runs in: the step's own `env:` block, with the real environment on top.
  *
  * <p>Dropping the block is how this runner reported `PASS` over a test that asserted nothing. The PostgreSQL
- * tier is gated inside the JVM on `@EnabledIfEnvironmentVariable(POSTGRES_URL)`, which `supply-chain.yml` sets
+ * tier is gated inside the JVM on `@EnabledIfEnvironmentVariable(POSTGRES_URL)`, which `ci.yml`'s `postgres` job sets
  * in the step. Spawning with `process.env` alone left it unset, so all five tests self-skipped, Maven exited 0
  * and the check printed PASS — and it printed PASS *more* confidently once a database was running here, because
  * the port probe then succeeded and moved the tier out of the honest SKIP list. **A probe and an in-process gate
@@ -339,7 +358,7 @@ export function envFor(tier) {
 
 /** The checks one workflow runs, in the order it runs them. */
 export function tiersOf(workflow) {
-  const text = readFileSync(join(REPO, workflow.file), "utf8");
+  const text = jobText(readFileSync(join(REPO, workflow.file), "utf8"), workflow.file, workflow.job);
   const found = [];
   for (const { name, command, env, wantsEnv } of steps(text)) {
     // A `&&` chain is several commands sharing a line, and the interesting half is rarely the first.
@@ -351,7 +370,7 @@ export function tiersOf(workflow) {
 
   if (found.length < workflow.minimum) {
     throw new Error(
-      `${workflow.file} resolved to ${found.length} check(s), expected at least ${workflow.minimum}. Either the `
+      `${workflow.file}${workflow.job ? ` (job ${workflow.job})` : ""} resolved to ${found.length} check(s), expected at least ${workflow.minimum}. Either the `
         + "workflow lost them or this file stopped parsing it -- and an empty list runs clean, which is the one "
         + "outcome that must never be mistaken for a pass.",
     );

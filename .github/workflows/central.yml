@@ -1,15 +1,4 @@
-# Publish a released version's libraries to Maven Central, where anyone resolves them with no repository entry and
-# no token (RELEASING.md, "Publish to Maven Central").
-#
-# Run it on a release TAG (Actions -> central -> Run workflow -> Use workflow from: Tags -> vX.Y.Z), after the
-# release workflow has created that tag. It publishes exactly what the tag holds: it refuses any other ref, runs the
-# same gate as the release, skips a version Central already has, and builds the root POM's `central` profile, which
-# signs the libraries with sources and javadoc jars and uploads them through the Central Portal. Which modules go is
-# decided by that profile's `excludeArtifacts`, not here.
-#
-# Dispatch only, like Tessera's, because CENTRAL VERSIONS ARE PERMANENT: a published version can never be changed,
-# deleted or re-published, and the sources jar makes the source public. The validated deployment then waits in the
-# Portal for someone to press Publish, unless `auto_publish` is ticked.
+# Why: docs/design/ci.md, "central.yml §1".
 name: central
 
 on:

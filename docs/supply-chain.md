@@ -13,7 +13,7 @@ offline local build (`mvn -o`) never has to resolve it:
 mvn -Pci cyclonedx:makeAggregateBom     # → target/bom.json
 ```
 
-The [`supply-chain` workflow](../.github/workflows/supply-chain.yml) runs this on every build and uploads
+The `java` job of the [`ci` workflow](../.github/workflows/ci.yml) runs this on every build and uploads
 `bom.json` as an artifact, so there is a machine-readable record of exactly what each release contains — the
 input to vulnerability tracking and license compliance.
 
