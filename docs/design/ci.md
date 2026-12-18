@@ -1266,3 +1266,26 @@ The whole point of this job is to see failures that cannot be reproduced on the 
 is developed on. A red run whose only evidence is a truncated console line costs a round trip to
 somebody with a Windows box; the reports carry the stack traces and the standard output that go with
 them. `if: failure()` so a green run uploads nothing.
+
+## The Maven cache
+
+Written 2026-12-18, not moved from a workflow comment. Above: `Maven repository cache, this job's own`, in each of
+`ci.yml`'s five Maven jobs.
+
+ONE CACHE PER JOB, BECAUSE A SHARED ONE IS SAVED BY WHICHEVER JOB FINISHES FIRST. Until this date each job set
+`cache: maven` on `actions/setup-java`, whose key is the OS and a hash of every `pom.xml`, and nothing else. So the
+four Linux jobs shared one key, and a cache is written once per key, by the first job to finish without one. The
+jobs need different sets: `postgres` builds `repository-server` and its upstream with `-Ppostgres-it`, `java` the
+whole reactor, `workbench` adds Tycho and p2, `browser` the engine bundle. Whichever saved first, the others
+restored a set that lacked what only they use, and downloaded it from Maven Central on every run. Three runs on
+2026-12-18 failed on Central answering HTTP 429 for exactly such downloads, one of them a `postgres` job that had
+restored the cache and still had to fetch the PostgreSQL driver's POM. The day's three releases, each a version bump
+that changes every `pom.xml` and so the key, made every job miss at once.
+
+The key is now the OS, the job's name and the POM hash, so each job saves and restores its own set. `restore-keys`
+falls back to the same job's newest cache when the POMs change, so a version bump costs the few artifacts that
+changed rather than the whole repository. This project's own artifacts, `com/humanfactor`, are left out: the jobs
+build or install them, and restoring an older version's would only make the freshness guards' job harder.
+
+What this does not do: it cannot stop Central from rate-limiting a runner that does need to download, such as a
+first run after a dependency changes. It only stops jobs downloading what they had already fetched.
