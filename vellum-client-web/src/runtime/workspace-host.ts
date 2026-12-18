@@ -728,10 +728,32 @@ export class WorkspaceHost {
    * {@link update}.
    */
   async resolve(policy: string, options: UpdateOptions = {}): Promise<UpdateOutcome> {
+    return this.resolving((session) => session.resolve(policy), options);
+  }
+
+  /**
+   * Resolves the pending conflicts element by element, as the desktop's `EmfWorkspaceProject.resolveKeepingTheirs`:
+   * keeps the server's side of each conflict whose local operations write one of `theirs` (element IDs), and the local
+   * side of every other. A conflict cluster ({@link conflicts}) is taken as a whole, so naming any element of it keeps
+   * the server's side for all of it. Otherwise as {@link resolve}.
+   */
+  async resolveKeepingTheirs(theirs: readonly string[], options: UpdateOptions = {}): Promise<UpdateOutcome> {
+    return this.resolving((session) => {
+      if (session.resolveKeepingTheirs === undefined) {
+        throw new Error("this engine resolves conflicts only by policy");
+      }
+      return session.resolveKeepingTheirs(JSON.stringify([...theirs]));
+    }, options);
+  }
+
+  private async resolving(
+    merge: (session: WorkspaceSession) => string,
+    options: UpdateOptions,
+  ): Promise<UpdateOutcome> {
     const session = this.require();
     const before = options.withChanges ? (JSON.parse(session.pending()) as unknown[]) : [];
     const incoming = this.abortedSpan ?? [];
-    const out = JSON.parse(session.resolve(policy)) as MergeOutput;
+    const out = JSON.parse(merge(session)) as MergeOutput;
     if (out.status === "MERGED") {
       // The span the aborted update fetched is what the resolve applied; without it, save the whole base.
       const span = this.abortedSpan;
@@ -1221,7 +1243,7 @@ export class WorkspaceHost {
 }
 
 /** The host verbs that mutate the workspace / touch the server and must run under the write lock (see {@link createWorkspaceHostEngine}). */
-export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "share", "checkout", "checkoutVersion", "record", "update", "resolve", "commit", "commitWithRebase", "syncLocked", "revert", "clearStuckCommit", "forget", "createBranch", "mergeFrom"];
+export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "share", "checkout", "checkoutVersion", "record", "update", "resolve", "resolveKeepingTheirs", "commit", "commitWithRebase", "syncLocked", "revert", "clearStuckCommit", "forget", "createBranch", "mergeFrom"];
 
 /**
  * Builds the worker {@link EngineHost} over a {@link WorkspaceHost}: the high-level SDK verb table `serveEngine`
@@ -1248,6 +1270,8 @@ export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
     conflicts: (): unknown => host.conflicts(),
     resolve: (policy: unknown, options?: unknown): Promise<UpdateOutcome> =>
       host.resolve(String(policy), (options ?? {}) as UpdateOptions),
+    resolveKeepingTheirs: (theirs: unknown, options?: unknown): Promise<UpdateOutcome> =>
+      host.resolveKeepingTheirs((theirs as unknown[]).map(String), (options ?? {}) as UpdateOptions),
     commit: (message: unknown, options?: unknown): Promise<CommitOutcome> =>
       host.commit(String(message), (options ?? {}) as WorkspaceCommitOptions),
     commitWithRebase: (message: unknown, policy?: unknown): Promise<CommitRebaseOutcome> =>

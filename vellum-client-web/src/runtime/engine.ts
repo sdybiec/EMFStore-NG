@@ -107,6 +107,13 @@ export interface WorkspaceSession {
   conflicts(): string;
   /** Resolve the pending conflicts by re-merging the remembered incoming span under `policy`; returns the merge-result JSON. */
   resolve(policy: string): string;
+  /**
+   * Resolve the pending conflicts element by element: keeps the server's side of each conflict whose local operations
+   * write one of the element IDs in `idsJson` (a JSON array of strings), and the local side of the rest; a conflict
+   * cluster is taken as a whole. Returns the merge-result JSON, as {@link resolve}. Optional: an engine without it
+   * resolves only by policy.
+   */
+  resolveKeepingTheirs?(idsJson: string): string;
   /** The current workspace project, in WireCodec JSON. */
   project(): string;
   /** The current pending (uncommitted local) operations, in WireCodec JSON. */
@@ -137,7 +144,7 @@ export const MERGE_CORE_NAMESPACE = "vellum.MergeCoreBundle";
 export const MERGE_CORE_MUTATING_METHODS: readonly string[] = ["merge"];
 
 /** The session verbs that mutate the workspace and must run under its exclusive write lock (see {@link createWorkspaceSessionEngine}). */
-export const WORKSPACE_SESSION_MUTATING_METHODS: readonly string[] = ["recordAll", "applyIncoming", "resolve", "revert"];
+export const WORKSPACE_SESSION_MUTATING_METHODS: readonly string[] = ["recordAll", "applyIncoming", "resolve", "resolveKeepingTheirs", "revert"];
 
 /**
  * Fetches the transpiled `MergeCoreBundle` from a loaded Closure runtime. In a real Web Worker the bundle is brought in

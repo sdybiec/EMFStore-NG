@@ -5,6 +5,8 @@ import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.merge.DanglingEdges;
 import com.humanfactor.emf.repository.merge.Decision;
+import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
+import com.humanfactor.emf.repository.merge.MergeChoice;
 import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.merge.RecordedOperations;
@@ -12,11 +14,13 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.Canonization;
+import com.humanfactor.emf.repository.operation.FeatureTouch;
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -146,14 +150,51 @@ public final class WorkspaceSession {
   }
 
   /**
+   * Resolves the pending conflicts element by element, as the desktop's {@code
+   * EmfWorkspaceProject.resolveKeepingTheirs} does: re-merges the remembered incoming span, keeping the server's side
+   * of each decision whose local operations write one of the element IDs in {@code idsJson} (a JSON array of
+   * strings), and the local side of every other. A decision is taken as a whole, so naming any element of a cluster
+   * {@link #conflicts} reports takes the server's side for the whole cluster. A no-op (returns {@code UP_TO_DATE})
+   * when there is nothing to resolve. Returns the reconcile result in the same merge JSON shape as {@link #resolve}.
+   */
+  public String resolveKeepingTheirs(String idsJson) {
+    if (pendingIncoming == null) {
+      return reply("UP_TO_DATE", 0, projectSpace.pendingOperations());
+    }
+    Set<String> ids = new HashSet<>();
+    for (Object each : (List<?>) Json.parse(idsJson)) {
+      ids.add(String.valueOf(each));
+    }
+    HeadlessMergePolicy keeping =
+        decision -> takesTheirs(decision, ids) ? MergeChoice.ACCEPT_INCOMING : MergeChoice.ACCEPT_LOCAL;
+    return reconcile(pendingIncoming, keeping, pendingHead);
+  }
+
+  /** Whether a decision's local operations write one of {@code ids}. */
+  private static boolean takesTheirs(Decision decision, Set<String> ids) {
+    for (AbstractOperation op : decision.localOperations()) {
+      for (FeatureTouch touch : op.involvedFeatures()) {
+        if (ids.contains(touch.element().value())) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
    * The shared reconcile step (spec §7.2/§9): merge the incoming span against local under the policy, and either rebase
    * onto {@code headVersion} (on MERGED, clearing the inbox) or remember the span + head + decisions as the conflict
    * inbox (on ABORTED). Returns the merge result JSON ({@code status, decisionCount, mergedProject, mergedPending}).
    */
   private String reconcile(List<AbstractOperation> incoming, String policy, String headVersion) {
+    return reconcile(incoming, MergeCoreBundle.policyFor(policy), headVersion);
+  }
+
+  private String reconcile(List<AbstractOperation> incoming, HeadlessMergePolicy policy, String headVersion) {
     Project workspace = projectSpace.project();
     List<AbstractOperation> local = projectSpace.pendingOperations();
-    MergeResult result = merger.merge(workspace, local, incoming, MergeCoreBundle.policyFor(policy));
+    MergeResult result = merger.merge(workspace, local, incoming, policy);
     String out = reply(result.status().name(), result.decisions().size(), result.mergedPending());
     if (result.isMerged()) {
       projectSpace.clearPending();
