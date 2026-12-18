@@ -1,0 +1,99 @@
+# Publish a released version's libraries to Maven Central, where anyone resolves them with no repository entry and
+# no token (RELEASING.md, "Publish to Maven Central").
+#
+# Run it on a release TAG (Actions -> central -> Run workflow -> Use workflow from: Tags -> vX.Y.Z), after the
+# release workflow has created that tag. It publishes exactly what the tag holds: it refuses any other ref, runs the
+# same gate as the release, skips a version Central already has, and builds the root POM's `central` profile, which
+# signs the libraries with sources and javadoc jars and uploads them through the Central Portal. Which modules go is
+# decided by that profile's `excludeArtifacts`, not here.
+#
+# Dispatch only, like Tessera's, because CENTRAL VERSIONS ARE PERMANENT: a published version can never be changed,
+# deleted or re-published, and the sources jar makes the source public. The validated deployment then waits in the
+# Portal for someone to press Publish, unless `auto_publish` is ticked.
+name: central
+
+on:
+  workflow_dispatch:
+    inputs:
+      auto_publish:
+        description: 'Publish as soon as Central validates it (otherwise press Publish in the Central Portal)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: central-${{ github.ref }}
+  cancel-in-progress: false      # never cancel a run that may be half-uploaded
+
+jobs:
+  central:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the ref and the publishing secrets
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
+          CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          if [ "$REF_TYPE" != "tag" ] || ! [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Run this on a release tag vX.Y.Z (Use workflow from: Tags), not '$REF_NAME'. Central versions are permanent, so only a tagged release is published."
+            exit 1
+          fi
+          missing=()
+          for name in CENTRAL_TOKEN_USERNAME CENTRAL_TOKEN_PASSWORD GPG_PRIVATE_KEY GPG_PASSPHRASE; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing repository secrets: ${missing[*]}. See RELEASING.md, \"Publish to Maven Central\"."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: maven
+          server-id: central
+          server-username: CENTRAL_TOKEN_USERNAME
+          server-password: CENTRAL_TOKEN_PASSWORD
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+
+      - name: Every stated version agrees with the tag
+        run: java tools/ReleaseGate.java --tag "$GITHUB_REF_NAME"
+
+      # Reproducible jars, pinned to the tagged commit exactly as release.yml pins them.
+      - name: Pin the archive timestamp to the tagged commit
+        run: echo "SOURCE_TIMESTAMP=$(git log -1 --format=%cI)" >> "$GITHUB_ENV"
+
+      - name: Publish
+        env:
+          CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
+          CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          AUTO_PUBLISH: ${{ inputs.auto_publish }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          pom="https://repo1.maven.org/maven2/com/humanfactor/emf/repository-core/$version/repository-core-$version.pom"
+          code=$(curl -sS --retry 6 --retry-all-errors --retry-max-time 180 -o /dev/null -w '%{http_code}' "$pom" || echo 000)
+          case "$code" in
+            200) echo "repository-core:$version is already on Maven Central; nothing to publish."; exit 0 ;;
+            404) echo "repository-core:$version is not on Maven Central." ;;
+            *)   echo "::error::Could not tell whether repository-core:$version is on Maven Central (HTTP $code); not publishing."; exit 1 ;;
+          esac
+          wait_until=VALIDATED
+          if [ "$AUTO_PUBLISH" = "true" ]; then wait_until=PUBLISHED; fi
+          echo "Publishing $version to Maven Central (autoPublish=$AUTO_PUBLISH, waiting until $wait_until)."
+          mvn -B -ntp -Pcentral -DskipTests -Dproject.build.outputTimestamp="$SOURCE_TIMESTAMP" \
+              -Dcentral.autoPublish="$AUTO_PUBLISH" -Dcentral.waitUntil="$wait_until" deploy
+          if [ "$AUTO_PUBLISH" != "true" ]; then
+            echo "::notice::Validated. Open https://central.sonatype.com/publishing/deployments and press Publish on 'Vellum $version'."
+          fi

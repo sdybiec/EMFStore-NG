@@ -47975,3 +47975,93 @@ And the hazard itself is untouched: the cleartext connectors still offer `h2c`, 
 the upgrade over plain HTTP can still meet it. Vellum's own clients and browsers do not.
 
 **Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 3 ledger entries ago.
+
+## 2026-12-17 — Vellum 1.0.0 is released, the first release by dispatch
+
+At the owner's request, the release workflow was dispatched on `main` at `b7e980e9` with tag `v1.0.0` and publish
+ticked: [run 50154118979](https://github.com/sdybiec/EMFStore-NG/actions/runs/50154118979). It is the first release
+since v0.2.2 (2026-10-01) and the first run of the publishing half of `release.yml` since the dispatch path was added.
+
+**What the run did, in order.** Gate: versions agree on 1.0.0, the run is on `main`, the tag is new. Verify: the full
+reactor, green. Publish: the annotated tag `v1.0.0` ("Vellum 1.0.0", tagger `github-actions[bot]`) on `b7e980e9`,
+created before anything was published; then `supply-chain` started on the tag
+([run 50156227919](https://github.com/sdybiec/EMFStore-NG/actions/runs/50156227919), green); the Maven artifacts to
+GitHub Packages; the SDK p2 repository and both products; a draft release with seven assets, the p2 repository and
+the workbench and minimal products for Linux, macOS and Windows, which the collect step checked per platform.
+
+**What a person did.** The owner pasted the notes drafted in the release-preparation entry into the draft and
+published it at 21:18 UTC. This session could do neither: the proxy refuses edits to releases (HTTP 403), as it
+refuses tag pushes.
+
+**The release took two runs.** The first, on `643ab959`, stopped at verify on the h2c upgrade recorded two entries
+back, with no tag and nothing published; `b7e980e9` is that fix merged. Of everything the dispatch path added, the
+ordering was tested by that failure and the publishing half by this success.
+
+**What ships and what does not.** Maven artifacts, the p2 repository and the products. No JavaScript package is on
+a registry, by the owner's decision in the release-preparation entry; `@vellum/sapwood` also waits on Sapwood's own
+publication. The Windows anchor stays `b6f0dd23`, the plain reactor: the workbench and its UI tests were last green
+on Windows at `5d391eea`, and nothing in this release changed that.
+
+**What this cannot say.** That the published artifacts work for someone depending on them from outside this
+repository: no run here has resolved Vellum 1.0.0 from GitHub Packages or the attached p2 zip. The release notes
+were drafted from the merge history and these entries, not from a check against the artifacts.
+
+**Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 4 ledger entries ago.
+
+## 2026-12-17 — The libraries can go to Maven Central, from 1.0.1
+
+Asked for by the owner after 1.0.0. Built on Tessera's form: a `central` profile in the root POM (sources and javadoc
+jars, GPG signatures, `central-publishing-maven-plugin` 0.12.0) and a dispatch-only `central.yml` that runs on a
+release tag, checks its four secrets, runs the release gate, skips a version Central already has, and uploads. The
+root POM gains the `url`, `developers` and `scm` Central requires, inherited by every module. RELEASING.md has the
+setup and a rehearsal; CLAUDE.md's Releasing section points at both.
+
+**What differs from Tessera, which is one module.** Vellum's reactor has thirty-one, and 1.0.0 deployed all of them
+to GitHub Packages, integration tests and samples included. Central takes eighteen: the parent POM and the libraries a
+consumer depends on. The rest are named once, in the profile's `excludeArtifacts`, an option of the plugin found in
+its `plugin.xml` rather than assumed. Javadoc runs with doclint off: Central requires the jar, not a doclint-clean
+one.
+
+**Why 1.0.1.** The workflow builds the tag's own commit, and `v1.0.0` predates the profile, so the first version on
+Central is the next one. The bump is `mvn -Pbump -Dnewversion=1.0.1 validate`, and the gate agrees on it.
+
+**What the rehearsal showed**, run locally with a throwaway key, dummy Portal credentials and `-DskipUpload=true`:
+the bundle holds exactly the eighteen artifacts, each library with its jar, sources, javadoc, `.asc` signatures and
+checksums (two also carry the `tests` jars other modules test against); a signature verifies against the key; the
+published POMs carry the name, description, url, scm and developers; and no published POM depends outside test scope
+on an artifact the bundle leaves out. The only internal artifacts the parent names that are not published are two
+`dependencyManagement` pins, which a consumer never resolves.
+
+**What this cannot say.** Nothing has been uploaded, so Central's own validation has not seen the bundle, and the
+four secrets this repository needs are not set from here: this session cannot read or write Actions secrets. A module
+added to the reactor later is published unless it is added to `excludeArtifacts`; nothing checks that yet.
+
+**Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 5 ledger entries ago.
+
+## 2026-12-17 — Everything Central publishes is pinned or excused, and a new module cannot slip onto it
+
+The commit before this one put the `central` profile in the root POM, and `sbom-scan-sign` and the Windows reactor
+both failed on it, correctly: `ThePublishedApiMovesOnlyWhenSaidSoTest` requires every module that ships its sources
+to have its public signatures pinned or a recorded reason not to, and the profile ships sources for every library
+it publishes. Of the fourteen library jars, five were pinned and `repository-server` excused; eight were neither.
+The previous entry's "what this cannot say" named this gap from the other side, as nothing checking a module added
+later, without having seen that this guard was the check.
+
+**The owner's decision: pin all eight**, `repository-h2`, `-emf`, `-transport-hessian`, `-clientkit-jsonld`,
+`-clientkit-testkit`, `-cli`, `-clientkit-cli` and `vellum-sdk-emf-swt-editor`. A version on Central cannot be
+withdrawn, so a break in one should be a diff somebody read. None is an OSGi bundle, so the guard reads every public
+type in them, which is its rule for a jar with no manifest. The baseline grows by 1,089 lines and the guard's own
+summary reports **0 removals** in every module, the five already pinned unchanged. `repository-server` stays
+excused; its reason no longer says nothing publishes it, and now says Central carries it for the modules that
+depend on it.
+
+**The guard now reads the profile.** Its candidates had been "every POM declaring a source plugin outside
+`pluginManagement`", which made the root POM itself a candidate. It now expands the root's `central` profile into
+the reactor's jar modules that `excludeArtifacts` does not name. A decision about what the check asserts, raised
+with the owner before it was made. Falsified twice, each reverted from `HEAD`: unpinning `repository-clientkit-testkit`
+fails naming it, and dropping `repository-integration-tests` from `excludeArtifacts` fails naming that.
+
+**What this cannot say.** Pinned is not promised: only `com.vellum.ui.host` is promised stable, and nothing here
+changes that. The baseline's prose still describes the smaller set it was written for.
+
+**Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 6 ledger entries ago.

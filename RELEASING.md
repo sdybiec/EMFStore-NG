@@ -86,3 +86,59 @@ Pushing the tag yourself still works and remains the usual path.
 builds every asset, and publishes nothing — no Packages deploy, no release object. The tag need not
 exist yet. Use it when the release process itself has changed; the expensive half of a release is
 worth testing without spending the irreversible half.
+
+## Publish to Maven Central
+
+Once the release workflow has created a tag, the same version's **libraries** can go to Maven Central,
+where anyone resolves them with no repository entry and no token. Run **central** (Actions → central →
+Run workflow) and pick the release's tag `vX.Y.Z` under *Use workflow from → Tags*. It refuses any ref
+that is not a `vX.Y.Z` tag, runs the same gate as the release, skips a version Central already has, and
+builds the root POM's `central` profile: each library's jar with a sources jar, a javadoc jar and GPG
+signatures, uploaded through the Central Portal (<https://central.sonatype.com>) with
+`central-publishing-maven-plugin`.
+
+The validated deployment then waits in the Portal: open *Publishing → Deployments* and press
+**Publish** on "Vellum X.Y.Z". Tick the workflow's `auto_publish` to skip that step. It reaches
+`repo1.maven.org` within about 30 minutes.
+
+**Only the libraries go.** GitHub Packages takes every module; Central takes the parent POM, the core,
+client and server, H2 storage, the EMF adapter, the Hessian transport, the client kits and testkit, both
+CLIs, the `vellum-sdk*` aggregates, `com.vellum.ui.host` and the SWT editor core: eighteen artifacts.
+The tests, samples, build tooling, the browser engine's transpile inputs, the server distribution and the
+workbench are listed in the profile's `excludeArtifacts`. A module added to the reactor is published
+unless it is added there too, and `ThePublishedApiMovesOnlyWhenSaidSoTest` then requires its public
+signatures to be pinned in `published-api.txt` or a reason recorded for not pinning them.
+
+**Central versions are permanent**, more so than GitHub Packages: a published version can never be
+changed, deleted or re-published. **The sources jars make the source public.** And the first version
+on Central is 1.0.1: the workflow builds the tag's own commit, and `v1.0.0` predates the `central`
+profile.
+
+### One-time setup
+
+The groupId `com.humanfactor.emf` publishes under the **`com.humanfactor`** namespace, already verified
+for ModelForge and used by Tessera, so the Portal account, namespace, user token and signing key are
+theirs. This repository needs the same four secrets (Settings → Secrets and variables → Actions):
+
+| Secret | Value |
+| --- | --- |
+| `CENTRAL_TOKEN_USERNAME` | the Portal user token's username (not your Portal login) |
+| `CENTRAL_TOKEN_PASSWORD` | the Portal user token's password |
+| `GPG_PRIVATE_KEY` | `gpg --armor --export-secret-keys KEY_ID` |
+| `GPG_PASSPHRASE` | that key's passphrase |
+
+The workflow checks all four first and names any that are missing.
+
+### Rehearse without uploading
+
+To see exactly what would be uploaded, build and sign the bundle locally with your own key and no
+upload:
+
+```sh
+mvn -Pcentral -DskipTests -DskipUpload=true deploy
+unzip -l target/central-publishing/central-bundle.zip
+```
+
+The plugin wants a `<server>` with id `central` in `~/.m2/settings.xml` even then; dummy credentials
+do. Check the list against the eighteen above, and that no published POM depends (outside test scope)
+on an artifact the bundle leaves out: such a POM would not resolve from Central.

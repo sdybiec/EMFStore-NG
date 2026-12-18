@@ -6,7 +6,7 @@
 
   <groupId>com.humanfactor.emf</groupId>
   <artifactId>repository-parent</artifactId>
-  <version>1.0.0</version>
+  <version>1.0.1</version>
   <packaging>pom</packaging>
 
   <name>Vellum (reactor parent)</name>
@@ -28,6 +28,23 @@
       <distribution>repo</distribution>
     </license>
   </licenses>
+
+  <!-- Maven Central requires a url, developers and scm in every published POM, and takes them by inheritance from
+       here (RELEASING.md, "Publish to Maven Central"). The same form as Tessera's. -->
+  <url>https://github.com/sdybiec/EMFStore-NG</url>
+  <developers>
+    <developer>
+      <id>sdybiec</id>
+      <name>Human Factor</name>
+      <organization>Human Factor</organization>
+      <url>https://github.com/sdybiec</url>
+    </developer>
+  </developers>
+  <scm>
+    <url>https://github.com/sdybiec/EMFStore-NG</url>
+    <connection>scm:git:https://github.com/sdybiec/EMFStore-NG.git</connection>
+    <developerConnection>scm:git:https://github.com/sdybiec/EMFStore-NG.git</developerConnection>
+  </scm>
 
   <modules>
     <!--
@@ -597,6 +614,122 @@ Import-Package:       ${bnd.optional.imports}*
   </build>
 
   <profiles>
+    <!--
+      MAVEN CENTRAL (RELEASING.md, "Publish to Maven Central"). Adds what Central requires beyond the jar, a sources
+      jar, a javadoc jar and GPG signatures, and replaces the deploy to GitHub Packages with an upload to the Central
+      Portal:
+
+        mvn -Pcentral -DskipTests deploy
+
+      `.github/workflows/central.yml` runs it on a release tag, with the Portal token as server `central` and the
+      signing key in the runner's keyring. To build and sign the bundle without uploading, add -DskipUpload=true;
+      it lands in target/central-publishing. Central versions are permanent.
+
+      ONLY THE LIBRARIES GO. GitHub Packages takes every module of the reactor; Central takes what a consumer
+      depends on: the parent POM, the core, client and server, their storage and transports, the client kits and
+      the SDK aggregates. `excludeArtifacts` names the rest, so one list here decides it and no module carries a
+      flag. Everything excluded is depended on by no published module, which the rehearsal in RELEASING.md checks:
+      a published POM naming an excluded artifact would not resolve from Central.
+    -->
+    <profile>
+      <id>central</id>
+      <properties>
+        <!-- false: a validated deployment waits in the Central Portal until "Publish" is clicked there.
+             true: it is published as soon as it validates. -->
+        <central.autoPublish>false</central.autoPublish>
+        <!-- How far the build waits: VALIDATED, or PUBLISHED with autoPublish. -->
+        <central.waitUntil>VALIDATED</central.waitUntil>
+      </properties>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-source-plugin</artifactId>
+            <version>${maven-source-plugin.version}</version>
+            <executions>
+              <execution>
+                <id>attach-sources</id>
+                <phase>package</phase>
+                <goals>
+                  <goal>jar-no-fork</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-javadoc-plugin</artifactId>
+            <version>3.11.2</version>
+            <executions>
+              <execution>
+                <id>attach-javadocs</id>
+                <goals>
+                  <goal>jar</goal>
+                </goals>
+              </execution>
+            </executions>
+            <configuration>
+              <!-- Central requires a javadoc jar, not a javadoc that passes doclint; the API reference is the docs
+                   site's job. -->
+              <doclint>none</doclint>
+              <quiet>true</quiet>
+            </configuration>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <version>3.2.8</version>
+            <executions>
+              <execution>
+                <id>sign-artifacts</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>sign</goal>
+                </goals>
+                <configuration>
+                  <!-- Read the passphrase from MAVEN_GPG_PASSPHRASE and hand it to gpg directly (no pinentry),
+                       which is what a CI runner needs. -->
+                  <bestPractices>true</bestPractices>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <version>0.12.0</version>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <autoPublish>${central.autoPublish}</autoPublish>
+              <waitUntil>${central.waitUntil}</waitUntil>
+              <deploymentName>Vellum ${project.version}</deploymentName>
+              <excludeArtifacts>
+                <!-- the server distribution, assembled for operators, not depended on -->
+                <artifact>repository-dist</artifact>
+                <!-- tests, samples and build tooling -->
+                <artifact>repository-integration-tests</artifact>
+                <artifact>repository-buildscan</artifact>
+                <artifact>repository-clientkit-samples</artifact>
+                <artifact>vellum-sdk-emf-sample-model</artifact>
+                <artifact>vellum-sdk-emf-sample-edit</artifact>
+                <artifact>vellum-sdk-emf-sample-editor</artifact>
+                <artifact>vellum-sdk-emf-sample</artifact>
+                <artifact>vellum-sdk-emf-goldenpaths-sample</artifact>
+                <!-- the browser engine's transpile inputs, consumed by the JS build -->
+                <artifact>vellum-engine-web</artifact>
+                <artifact>vellum-engine-proto</artifact>
+                <artifact>vellum-engine-mergecore</artifact>
+                <!-- the workbench, shipped as the p2 repository and the products -->
+                <artifact>repository-rcp</artifact>
+                <artifact>com.vellum.rcp.ui</artifact>
+              </excludeArtifacts>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+
     <!--
       THE SWT FRAGMENT PER OS/ARCH, which the `swt.fragment` property above promised and nothing provided.
 
