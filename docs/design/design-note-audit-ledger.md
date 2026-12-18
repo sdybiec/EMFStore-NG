@@ -48065,3 +48065,28 @@ fails naming it, and dropping `repository-integration-tests` from `excludeArtifa
 changes that. The baseline's prose still describes the smaller set it was written for.
 
 **Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 6 ledger entries ago.
+
+## 2026-12-18 — Vellum 1.0.1 is on Maven Central, and resolves from it alone
+
+The owner added the four Central secrets, and 1.0.1 went out in two runs. The release workflow, dispatched on `main`
+at `bb2a3cb4` with publish ticked ([run 50190329359](https://github.com/sdybiec/EMFStore-NG/actions/runs/50190329359)),
+passed gate, verify and publish: the `v1.0.1` tag, the Maven deploy to GitHub Packages, and a draft release with
+seven assets. Then `central.yml`, dispatched on the tag with `auto_publish` off
+([run 50193056243](https://github.com/sdybiec/EMFStore-NG/actions/runs/50193056243)), passed every step, uploaded the
+bundle as deployment "Vellum 1.0.1", and waited until Central reported it **validated**: the first time Central's own
+checks saw the bundle, which the rehearsal could not show. The owner pressed Publish in the Portal.
+
+**What was checked afterwards, and how.** `repository-core` 1.0.1 answers 200 on `repo1.maven.org` and its
+`maven-metadata.xml` names 1.0.1 as latest. Then the question the 1.0.0 entry left open: a throwaway project with a
+settings file that mirrors every repository to `repo1.maven.org`, and an empty local repository, depending on
+`vellum-sdk-emf`, `repository-server`, `repository-h2` and `repository-transport-hessian` at 1.0.1.
+`dependency:resolve` succeeded and fetched eleven of this project's artifacts, the parent POM and every library
+those four reach, with no other repository configured. So an outside project can resolve Vellum from Central alone.
+
+**What this cannot say.** That the resolved jars work for that project: resolution is not compilation, and nothing
+compiled or ran against them. Two of three direct POM lookups answered HTTP 429, Central's rate limit, not a miss.
+The GitHub release for `v1.0.1` was still a draft, with its placeholder notes, when this was written. The libraries
+not reached from those four, the client kits' JSON-LD layer, the testkit, both CLIs and the SWT editor core, were
+not resolved individually.
+
+**Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 7 ledger entries ago.
