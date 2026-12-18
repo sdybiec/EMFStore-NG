@@ -1289,3 +1289,22 @@ build or install them, and restoring an older version's would only make the fres
 
 What this does not do: it cannot stop Central from rate-limiting a runner that does need to download, such as a
 first run after a dependency changes. It only stops jobs downloading what they had already fetched.
+
+AND A JOB WITH NO CACHE OF ITS OWN STARTS FROM ANOTHER'S, AND A FAILED JOB STILL SAVES. Added the same day, after
+the first pull-request runs with the new keys. A pull request's run restores only caches saved on its own branch or
+on `main`, and `main`'s first run with the new keys was still going when three pull requests started theirs, so
+every Maven job of all three restored nothing and downloaded its whole repository from Central at once; two of them
+failed on HTTP 429 before building anything. Three changes:
+
+- `restore-keys` ends with `maven-<OS>-`, so a job with no cache of its own, as after a change of key, restores the
+  newest cache of any job on that OS and downloads only what it lacks. It still saves under its own key.
+- The cache is restored and saved as two steps (`actions/cache/restore`, `actions/cache/save`), and the save runs
+  whenever the job was not cancelled and did not restore its exact key. `actions/cache` saves only after a job
+  succeeds, so a job that kept failing, as `postgres` and `browser` did on `main` that week, kept no cache and
+  downloaded everything on every run. A failed job saves under its key plus `-partial-<run id>`, which the first
+  `restore-keys` entry (the full key as a prefix) restores, so a partial set helps the next run without taking the
+  key the complete set is saved under.
+- `.mvn/maven.config` raises Maven's retries of a refused download from 3 to 8, starting 10 s apart. Maven 3.9's
+  resolver already retries HTTP 429 and 503 and honors `Retry-After`; three tries were not enough that day. Measured
+  against a local server that refuses each file five times with 429: without the file, `dependency:get` failed after
+  four attempts; with it, it succeeded.

@@ -48459,3 +48459,29 @@ and downloads everything. It cannot prevent a 429 on a download that is really n
 workflow runner still lists 60 checks.
 
 **Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 9 ledger entries ago.
+
+## 2026-12-18 — CI: a job with no Maven cache of its own starts from another's, a failed job still saves, and Maven retries longer
+
+Asked: "make the recommended caching changes in a Vellum PR". After pull request 56 gave each job its own cache key,
+the first runs of pull requests 54 and 57 found no cache under the new keys: a pull request's run restores only what
+its own branch or `main` saved, and `main`'s first run with the new keys was still going. Every Maven job of three
+pull requests downloaded its whole repository from Central at once, and `browser` on 54 and `java` on 57 failed on
+HTTP 429 for `bnd-maven-plugin` before building anything.
+
+**What changed.** In `ci.yml`'s five Maven jobs the cache is restored by `actions/cache/restore`, with
+`maven-<OS>-` as a last `restore-keys` entry, and saved by `actions/cache/save` as the job's last step, whenever the
+job was not cancelled and did not restore its exact key; a failed job saves under its key plus
+`-partial-<run id>`. `.mvn/maven.config` sets `aether.connector.http.retryHandler.count=8` and
+`aether.connector.http.retryHandler.interval=10000`. `docs/design/ci.md`, "The Maven cache", says why.
+
+**What ran.** The workflow parses, and each of the five jobs ends with the save step. Against a local HTTP server
+that answers 429 with `Retry-After: 1` five times for each file before serving it, `mvn dependency:get` of a made-up
+artifact failed without `.mvn/maven.config` (four attempts per file: Maven 3.9.11's default of three retries), and
+succeeded with it, after ten refusals. With two refusals per file, it succeeded either way.
+
+**What it does not say.** The restore and save steps ran on no runner before this pull request's own CI: whether a
+cross-job fallback restores and a failed job's partial cache saves is for its runs to show. The retry settings exist
+in Maven's resolver from 1.9.16 (Maven 3.9.5); the runners' preinstalled Maven was not read from a log. Partial caches
+count against the repository's cache quota until GitHub evicts them.
+
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 10 ledger entries ago.
