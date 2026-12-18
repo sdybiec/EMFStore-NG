@@ -3,7 +3,7 @@
 **Status:** live index — every note in this directory is listed here or, for the Workbench drill-downs, in
 [vellum-rcp-index.md](vellum-rcp-index.md); checked both ways as of the audit sweep.
 
-Working notes that sit beside [`../EMFStore-NG-Specification.md`](../EMFStore-NG-Specification.md): each takes
+Working notes that sit beside [`../Vellum-Specification.md`](../Vellum-Specification.md): each takes
 one decision, records the options considered, and says what was built. The architectural *decisions* they turn
 on are recorded as [ADRs](../adr/); these notes are the companion detail.
 
@@ -954,7 +954,7 @@ The reference Tier A frontend. This family has its own sub-index:
   power loss* are different claims; and the fact most worth carrying elsewhere — **the synchronous contract
   chooses the browser's storage**, since IndexedDB is async-only and cannot honour it, which is why the log is on
   OPFS, why the engine runs in a Worker, and why a refused second sync handle doubles as the single-writer check.
-- **[../EMFStore-NG-Specification.md](../EMFStore-NG-Specification.md)** — (**built**) the master specification these notes
+- **[../Vellum-Specification.md](../Vellum-Specification.md)** — (**built**) the master specification these notes
   sit beside.
 - **[../adr/](../adr/)** — the architecture decision records the notes are the companion detail to.
 

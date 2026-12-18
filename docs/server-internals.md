@@ -3,7 +3,7 @@
 A firm mental model of how a request flows through the server, what each operation *costs* in terms of the
 tunables, and which pluggable **seam** owns that cost — so a developer or operator can reason from a symptom
 to a subsystem to a signal. Every cost claim below points to the metric that shows it (§13.3.1) and the
-benchmark that measures it (§14.9); this doc is the connective tissue over the [specification](EMFStore-NG-Specification.md)
+benchmark that measures it (§14.9); this doc is the connective tissue over the [specification](Vellum-Specification.md)
 and the [rendered diagrams](diagrams/README.md), not a replacement for them.
 
 ## The layers
@@ -98,7 +98,7 @@ decode), records `vellum_resolve_replay_depth`, then **replays** the intervening
 a deep copy of the snapshot state.
 
 **Sync** (§7.3) — locked update+commit: `acquireLock` → `update` (one call: head + span) → `commit` →
-`releaseLock`. Five client round-trips (the WAN cost — [`HighLatencyTransportBenchmarkTest`](EMFStore-NG-Specification.md#149-performance--concurrency-benchmarks)); server-side the lease shows as `vellum_lock_hold_seconds`.
+`releaseLock`. Five client round-trips (the WAN cost — [`HighLatencyTransportBenchmarkTest`](Vellum-Specification.md#149-performance--concurrency-benchmarks)); server-side the lease shows as `vellum_lock_hold_seconds`.
 
 ## The cost model
 

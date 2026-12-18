@@ -356,7 +356,7 @@ cost no Actions minutes. The sweep still comes first, because it covers more tha
 owner says so, by merging the pull request or by asking for the fast-forward above.
 
 **Then publish the docs from it.** The `docs-pages` workflow publishes `docs-site/` to
-https://sdybiec.github.io/EMFStore-NG/, on dispatch only and from `main` only, so the site shows only swept commits.
+https://sdybiec.github.io/Vellum/, on dispatch only and from `main` only, so the site shows only swept commits.
 Dispatch it on `main` after each fast-forward. It is dispatch-only by design, unlike `ci.yml`, which runs on every
 push to `main`: see the workflow's own header.
 

@@ -1,6 +1,6 @@
 # __APP_TITLE__
 
-An offline-first [Vellum](https://github.com/sdybiec/emfstore-ng) SPA, scaffolded by `create-vellum-app` for
+An offline-first [Vellum](https://github.com/sdybiec/Vellum) SPA, scaffolded by `create-vellum-app` for
 **__FRAMEWORK__**. It signs in to a Vellum server, lists the projects you can read, opens one into a local workspace
 backed by the browser's own storage, lets you edit it with the network off, and pushes your work back with the
 commit-first `commitWithRebase` loop.

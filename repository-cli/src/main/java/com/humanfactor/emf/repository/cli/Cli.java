@@ -281,7 +281,7 @@ public final class Cli {
                         new com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider()),
                 sessions, new com.humanfactor.emf.repository.security.AclAuthorizationStrategy());
         Cli cli = new Cli(server, sessions);
-        System.out.println("EMFStore-NG (Vellum) CLI — type 'help', or 'exit' to quit. Demo user: admin/admin");
+        System.out.println("Vellum CLI — type 'help', or 'exit' to quit. Demo user: admin/admin");
         try (var in = new java.io.BufferedReader(new java.io.InputStreamReader(System.in))) {
             String line;
             System.out.print("> ");

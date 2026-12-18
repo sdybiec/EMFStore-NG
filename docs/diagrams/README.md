@@ -1,7 +1,7 @@
-# EMFStore-NG — Rendered Diagrams
+# Vellum — Rendered Diagrams
 
 Pre-rendered SVGs of the Mermaid diagrams in
-[`../EMFStore-NG-Specification.md`](../EMFStore-NG-Specification.md). Regenerate
+[`../Vellum-Specification.md`](../Vellum-Specification.md). Regenerate
 from the spec's Mermaid blocks if the diagrams change. A few diagrams are sourced
 from the [design notes](../design/) instead of the spec — those are listed
 separately below.
@@ -10,7 +10,7 @@ separately below.
 
 The §14.9 performance & concurrency benchmarks at a glance, grouped by the dimension each
 stresses (full descriptions in
-[the spec](../EMFStore-NG-Specification.md#149-performance--concurrency-benchmarks)):
+[the spec](../Vellum-Specification.md#149-performance--concurrency-benchmarks)):
 
 ![Benchmark suite index — every benchmark grouped by dimension](benchmark-index.svg)
 

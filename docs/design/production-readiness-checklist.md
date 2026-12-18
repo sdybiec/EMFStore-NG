@@ -6,7 +6,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 
 > **P0 gates every release** — the two ⚠️ items (`PROD-01` blob format, `PROD-05` key DR) are the sharpest
 > risks and are deep-dived in the assessment note. **All 18 production-readiness items (P0 + P1 + P2) are
-> now ✅ done** — issues [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) closed, and all 58
+> now ✅ done** — issues [#1–#18](https://github.com/sdybiec/Vellum/issues) closed, and all 58
 > acceptance criteria beneath them are `[x]`.
 
 > ### ⚠️ What "done" was found to mean, and what it means now
@@ -89,31 +89,31 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 > [`CompositionSurfaceTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/CompositionSurfaceTest.java),
 > which pins the unwired set by equality so a new gap and a paid debt are both visible events.
 
-**Filed as GitHub issues** [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) (the id maps directly:
+**Filed as GitHub issues** [#1–#18](https://github.com/sdybiec/Vellum/issues) (the id maps directly:
 `PROD-NN` = issue `#NN`). Track status on the issues; this table is the index.
 
 ## Summary
 
 | ✔ | Id | Pri | Issue | Title | Depends on |
 |---|---|---|---|---|---|
-| [x] | PROD-01 | P0 | [#1](https://github.com/sdybiec/EMFStore-NG/issues/1) | Versioned, evolution-safe blob format ⚠️ **✅ done** | — |
-| [x] | PROD-02 | P0 | [#2](https://github.com/sdybiec/EMFStore-NG/issues/2) | Versioned DB schema migrations **✅ done** | — |
-| [x] | PROD-03 | P0 | [#3](https://github.com/sdybiec/EMFStore-NG/issues/3) | Structured logging + correlation ids **✅ done** | — |
-| [x] | PROD-04 | P0 | [#4](https://github.com/sdybiec/EMFStore-NG/issues/4) | Health/readiness endpoints + node drain **✅ done** | — |
-| [x] | PROD-05 | P0 | [#5](https://github.com/sdybiec/EMFStore-NG/issues/5) | Backup / restore / DR, incl. key DR ⚠️ **✅ done** | PROD-06 |
-| [x] | PROD-06 | P0 | [#6](https://github.com/sdybiec/EMFStore-NG/issues/6) | Configuration + secrets management **✅ done** | — |
-| [x] | PROD-07 | P1 | [#7](https://github.com/sdybiec/EMFStore-NG/issues/7) | Distributed tracing **✅ done** | PROD-03 |
-| [x] | PROD-08 | P1 | [#8](https://github.com/sdybiec/EMFStore-NG/issues/8) | Alerting / SLOs + security-event SIEM shipping **✅ done** | PROD-03 |
-| [x] | PROD-09 | P1 | [#9](https://github.com/sdybiec/EMFStore-NG/issues/9) | Retention execution + orphan-version GC **✅ done** | PROD-02 |
-| [x] | PROD-10 | P1 | [#10](https://github.com/sdybiec/EMFStore-NG/issues/10) | Tenant lifecycle (provision/suspend/delete via crypto-shred) **✅ done** | PROD-05, PROD-11 |
-| [x] | PROD-11 | P1 | [#11](https://github.com/sdybiec/EMFStore-NG/issues/11) | Admin job orchestration (campaigns) **✅ done** | — |
-| [x] | PROD-12 | P1 | [#12](https://github.com/sdybiec/EMFStore-NG/issues/12) | Resilience: retry/backoff/breakers, TLS/cert lifecycle, pool tuning **✅ done** | — |
-| [x] | PROD-13 | P1 | [#13](https://github.com/sdybiec/EMFStore-NG/issues/13) | API docs (OpenAPI) + deploy artifacts **✅ done** | PROD-06 |
-| [x] | PROD-14 | P2 | [#14](https://github.com/sdybiec/EMFStore-NG/issues/14) | Capacity / load-shedding + autoscaling signals **✅ done** | PROD-08 |
-| [x] | PROD-15 | P2 | [#15](https://github.com/sdybiec/EMFStore-NG/issues/15) | Chaos / fault-injection testing + read-replica story **✅ done** | PROD-07 |
-| [x] | PROD-16 | P2 | [#16](https://github.com/sdybiec/EMFStore-NG/issues/16) | Governance: audit WORM/retention, data residency, legal hold **✅ done** | PROD-09 |
-| [x] | PROD-17 | P2 | [#17](https://github.com/sdybiec/EMFStore-NG/issues/17) | Supply chain: SBOM, artifact signing, dependency/vuln scan **✅ done** | — |
-| [x] | PROD-18 | P2 | [#18](https://github.com/sdybiec/EMFStore-NG/issues/18) | Admin control UI / CLI **✅ done** | PROD-11, PROD-13 |
+| [x] | PROD-01 | P0 | [#1](https://github.com/sdybiec/Vellum/issues/1) | Versioned, evolution-safe blob format ⚠️ **✅ done** | — |
+| [x] | PROD-02 | P0 | [#2](https://github.com/sdybiec/Vellum/issues/2) | Versioned DB schema migrations **✅ done** | — |
+| [x] | PROD-03 | P0 | [#3](https://github.com/sdybiec/Vellum/issues/3) | Structured logging + correlation ids **✅ done** | — |
+| [x] | PROD-04 | P0 | [#4](https://github.com/sdybiec/Vellum/issues/4) | Health/readiness endpoints + node drain **✅ done** | — |
+| [x] | PROD-05 | P0 | [#5](https://github.com/sdybiec/Vellum/issues/5) | Backup / restore / DR, incl. key DR ⚠️ **✅ done** | PROD-06 |
+| [x] | PROD-06 | P0 | [#6](https://github.com/sdybiec/Vellum/issues/6) | Configuration + secrets management **✅ done** | — |
+| [x] | PROD-07 | P1 | [#7](https://github.com/sdybiec/Vellum/issues/7) | Distributed tracing **✅ done** | PROD-03 |
+| [x] | PROD-08 | P1 | [#8](https://github.com/sdybiec/Vellum/issues/8) | Alerting / SLOs + security-event SIEM shipping **✅ done** | PROD-03 |
+| [x] | PROD-09 | P1 | [#9](https://github.com/sdybiec/Vellum/issues/9) | Retention execution + orphan-version GC **✅ done** | PROD-02 |
+| [x] | PROD-10 | P1 | [#10](https://github.com/sdybiec/Vellum/issues/10) | Tenant lifecycle (provision/suspend/delete via crypto-shred) **✅ done** | PROD-05, PROD-11 |
+| [x] | PROD-11 | P1 | [#11](https://github.com/sdybiec/Vellum/issues/11) | Admin job orchestration (campaigns) **✅ done** | — |
+| [x] | PROD-12 | P1 | [#12](https://github.com/sdybiec/Vellum/issues/12) | Resilience: retry/backoff/breakers, TLS/cert lifecycle, pool tuning **✅ done** | — |
+| [x] | PROD-13 | P1 | [#13](https://github.com/sdybiec/Vellum/issues/13) | API docs (OpenAPI) + deploy artifacts **✅ done** | PROD-06 |
+| [x] | PROD-14 | P2 | [#14](https://github.com/sdybiec/Vellum/issues/14) | Capacity / load-shedding + autoscaling signals **✅ done** | PROD-08 |
+| [x] | PROD-15 | P2 | [#15](https://github.com/sdybiec/Vellum/issues/15) | Chaos / fault-injection testing + read-replica story **✅ done** | PROD-07 |
+| [x] | PROD-16 | P2 | [#16](https://github.com/sdybiec/Vellum/issues/16) | Governance: audit WORM/retention, data residency, legal hold **✅ done** | PROD-09 |
+| [x] | PROD-17 | P2 | [#17](https://github.com/sdybiec/Vellum/issues/17) | Supply chain: SBOM, artifact signing, dependency/vuln scan **✅ done** | — |
+| [x] | PROD-18 | P2 | [#18](https://github.com/sdybiec/Vellum/issues/18) | Admin control UI / CLI **✅ done** | PROD-11, PROD-13 |
 
 ---
 

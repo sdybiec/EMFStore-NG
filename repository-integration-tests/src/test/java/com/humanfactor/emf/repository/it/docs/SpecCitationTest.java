@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Every {@code spec §N.M} citation in the Java source must name a section that exists.
  *
  * <p>There are <b>two</b> specifications and both number their sections independently: this repository's
- * server-and-protocol spec ({@code docs/EMFStore-NG-Specification.md}) and the client-side
+ * server-and-protocol spec ({@code docs/Vellum-Specification.md}) and the client-side
  * {@code docs/design/vellum-offline-client.md}. Both have a §4, a §6, a §9 and a §10, so a citation that names no
  * document is ambiguous — and the codebase resolved it the wrong way in <b>61 javadoc citations across 45
  * files</b>, every
@@ -41,7 +41,7 @@ class SpecCitationTest {
     private static final Pattern HEADING = Pattern.compile("(?m)^#{2,6}\\s+([0-9]+(?:\\.[0-9]+)*)");
 
     @Test void everySpecCitationInTheSourceNamesASectionThatExists() {
-        Set<String> serverSpec = sectionsOf(repoRoot().resolve("docs/EMFStore-NG-Specification.md"));
+        Set<String> serverSpec = sectionsOf(repoRoot().resolve("docs/Vellum-Specification.md"));
         Set<String> offlineSpec = sectionsOf(repoRoot().resolve("docs/design/vellum-offline-client.md"));
         assertTrue(serverSpec.size() > 20 && offlineSpec.size() > 20,
                 "both specifications must parse into sections; got " + serverSpec.size() + " / " + offlineSpec.size());
@@ -70,9 +70,9 @@ class SpecCitationTest {
 
     /** The header that tells a reader the two documents exist must stay in the one they are most likely to open. */
     @Test void theServerSpecWarnsThatASecondSpecificationExists() {
-        String spec = read(repoRoot().resolve("docs/EMFStore-NG-Specification.md"));
+        String spec = read(repoRoot().resolve("docs/Vellum-Specification.md"));
         assertTrue(spec.contains("There are two specifications"),
-                "docs/EMFStore-NG-Specification.md must keep the note explaining that the offline-client "
+                "docs/Vellum-Specification.md must keep the note explaining that the offline-client "
                         + "specification numbers its own sections — without it, `offline-client spec §6.5` is "
                         + "just as confusing as the bare form it replaced.");
         assertTrue(spec.contains("design/vellum-offline-client.md"),

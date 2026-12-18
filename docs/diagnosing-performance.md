@@ -157,6 +157,6 @@ checkout span ≪ the client's wall time for the checkout? (Spans need vellum.tr
 
 Every symptom above maps to a §14.9 benchmark that reproduces it deterministically on a representative
 model, so a hypothesis can be checked before changing production config: run the named benchmark with
-`-Dvellum.bench=true` (see the [benchmark suite](EMFStore-NG-Specification.md#149-performance--concurrency-benchmarks)),
+`-Dvellum.bench=true` (see the [benchmark suite](Vellum-Specification.md#149-performance--concurrency-benchmarks)),
 confirm the signal moves as the model predicts, then apply the fix from the runbook and watch the same signal
 in production.

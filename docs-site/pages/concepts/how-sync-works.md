@@ -45,5 +45,5 @@ pending operations, is local, so work continues while offline and converges at t
   the network comes back.
 - [The checkout sequence](../../../docs/published/vellum-checkout-sequence.html): what a checkout does, step by
   step, from the request to the model in the workspace.
-- §7 of the [specification](../../../docs/EMFStore-NG-Specification.md) is the full protocol, with the cases these
+- §7 of the [specification](../../../docs/Vellum-Specification.md) is the full protocol, with the cases these
   diagrams leave out.

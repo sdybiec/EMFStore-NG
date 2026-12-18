@@ -39,8 +39,8 @@ implements, not a record of progress.
 > event-driven pull, admission, presence, speculative shadow, offline↔live transitions) and **§13.7–13.9**
 > (server removal and the secret-handling rules).
 
-> **Vellum** is the product brand for this system (codename *EMFStore-NG*, used
-> throughout this document for the technical design). Underneath, the library carries the
+> **Vellum** is the product brand and the name of this system. Until 2026-12-18 it also had a
+> codename, *EMFStore-NG*, which older history and the design ledger still use. Underneath, the library carries the
 > neutral `com.humanfactor.emf.repository` package identity (artifact `repository`) — a
 > descriptive name chosen to avoid reusing the existing Eclipse *EMFStore* project's name,
 > consistent with the sibling **Cambium** (`…emf.emodel`) and **Tessera**
@@ -129,10 +129,10 @@ implements, not a record of progress.
 
 ## 1. Purpose & Scope
 
-EMFStore-NG is a repository to **store, distribute, and collaborate** on EMF-based
+Vellum is a repository to **store, distribute, and collaborate** on EMF-based
 entities (models/data). It is an **operation-based Version Control System (VCS)** for
 models built on the Eclipse Modeling Framework. Unlike file-based VCS (Git, SVN)
-that manage the *textual serialization* of models, EMFStore-NG understands the
+that manage the *textual serialization* of models, Vellum understands the
 model **graph structure** and therefore performs change tracking, conflict
 detection, and merging on the **model level**. Invalid serializations or dangling
 links after a merge cannot occur.
@@ -216,7 +216,7 @@ client, Eclipse RCP for the merge and history UIs.
 > For a diagnosis-oriented view — the request lifecycles, the per-operation **cost model**, the memory
 > model, and the pluggable-**seam** catalog — see [`docs/server-internals.md`](server-internals.md).
 
-EMFStore-NG has two deployable components: a **standalone server** (the model
+Vellum has two deployable components: a **standalone server** (the model
 repository) and a **client** (embedded into a modeling application).
 
 ```mermaid
@@ -515,7 +515,7 @@ operation and appended to the ProjectSpace's pending-operation list.
 To capture *semantic* groupings (refactorings, higher-level editor commands), the
 tracker registers as a **command-stack listener**, following the command pattern.
 All primitive operations recorded during the execution of one editor command are
-wrapped into a single `CompositeOperation`. This decouples EMFStore-NG from the
+wrapped into a single `CompositeOperation`. This decouples Vellum from the
 modeling tool — no editor-specific code is required.
 
 This command-stack approach is the composite boundary for the **default**
@@ -1274,7 +1274,7 @@ the raw counters on `/metrics` let Prometheus compute the same ratios across a f
 
 Stored models evolve: when the Ecore **metamodel** changes across releases
 (attributes renamed/added/removed, classes restructured), previously stored
-instances become invalid against the newer metamodel. EMFStore-NG delegates model
+instances become invalid against the newer metamodel. Vellum delegates model
 upgrade to the **Cambium** framework (the `com.humanfactor.emf.emodel` / EModel
 engine — <https://github.com/sdybiec/EMF-Model-Evolution>), which migrates old
 instances up to the current version by **chaining one-step, delta-only migrators**
@@ -1686,7 +1686,7 @@ Format migration of the repository's own storage runs under maintenance mode
 ### 14.4 Large-model handling via partitioning (Tessera)
 
 The core assumes a project loads into memory and materializes as one resource. Large
-models break that. EMFStore-NG integrates the **Tessera** partitioning framework
+models break that. Vellum integrates the **Tessera** partitioning framework
 (`com.humanfactor.emf.partitioning` —
 <https://github.com/sdybiec/EMF-Model-Partitioning>), which splits a model into
 **disjoint, containment-based partitions** loaded lazily and evicted under a memory

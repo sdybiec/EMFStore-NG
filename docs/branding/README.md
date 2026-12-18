@@ -1,7 +1,7 @@
 # Vellum — Brand assets
 
-**Vellum** is the product brand for the operation-based EMF model repository (system
-codename *EMFStore-NG*). Brand on top, library underneath: the library carries the neutral
+**Vellum** is the product brand for the operation-based EMF model repository. Until
+2026-12-18 it also carried the codename *EMFStore-NG*, still the name in older history. Brand on top, library underneath: the library carries the neutral
 `com.humanfactor.emf.repository` package identity (artifact `repository`), a descriptive
 name chosen to avoid reusing the existing Eclipse *EMFStore* project's name.
 
