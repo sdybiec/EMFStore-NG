@@ -58,9 +58,9 @@ export function seedProject(pkg: EPackage): unknown {
   return projectOf(resource);
 }
 
-/** A server at its strictest, seeded with `project`. */
-export function server(project: unknown): MemoryVellumServer {
-  const backend = new MemoryVellumServer({ engine: engine(), conformance: "refuse" });
+/** A server seeded with `project`: at its strictest unless `conformance` says "record", the real server's default. */
+export function server(project: unknown, conformance: "record" | "refuse" = "refuse"): MemoryVellumServer {
+  const backend = new MemoryVellumServer({ engine: engine(), conformance });
   backend.seedProject("library", project as never, { schema: SCHEMA });
   return backend;
 }
