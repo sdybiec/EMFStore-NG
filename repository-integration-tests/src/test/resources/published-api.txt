@@ -3996,6 +3996,7 @@ public final class com.humanfactor.emf.repository.clientkit.ProjectSpaceView {
   public java.lang.String localName();
   public java.lang.String projectId();
   public com.humanfactor.emf.repository.clientkit.ProjectState state();
+  public java.util.Optional<java.nio.file.Path> attachmentFolder();
   public boolean isOpen();
   public java.util.Optional<com.humanfactor.emf.repository.client.ProjectSpace> openedSpace();
   public synchronized com.humanfactor.emf.repository.client.ProjectSpace open();
@@ -4238,10 +4239,14 @@ public final class com.humanfactor.emf.repository.clientkit.files.Attachment ext
 }
 public final class com.humanfactor.emf.repository.clientkit.files.BlobService {
   public com.humanfactor.emf.repository.clientkit.files.BlobService(com.humanfactor.emf.repository.clientkit.files.FileNodeStore, com.humanfactor.emf.repository.clientkit.files.BlobTransport);
+  public com.humanfactor.emf.repository.clientkit.files.BlobService(com.humanfactor.emf.repository.clientkit.files.FileNodeStore, com.humanfactor.emf.repository.clientkit.files.BlobTransport, com.humanfactor.emf.repository.clientkit.files.LocalBlobFolder);
   public static java.lang.String sha256(byte[]);
   public com.humanfactor.emf.repository.clientkit.files.Attachment attach(java.lang.String, java.lang.String, byte[], java.lang.String);
+  public com.humanfactor.emf.repository.clientkit.files.Attachment attach(java.lang.String, java.lang.String, java.io.InputStream, java.lang.String);
   public byte[] open(com.humanfactor.emf.repository.clientkit.files.Attachment);
   public com.humanfactor.emf.repository.clientkit.files.Attachment replace(com.humanfactor.emf.repository.clientkit.files.Attachment, byte[]);
+  public com.humanfactor.emf.repository.clientkit.files.Attachment replace(com.humanfactor.emf.repository.clientkit.files.Attachment, java.io.InputStream);
+  public java.io.InputStream openStream(com.humanfactor.emf.repository.clientkit.files.Attachment);
   public void remove(com.humanfactor.emf.repository.clientkit.files.Attachment);
   public java.util.List<com.humanfactor.emf.repository.clientkit.files.Attachment> list(java.lang.String);
   public long cacheBytes();
@@ -4255,6 +4260,8 @@ public final class com.humanfactor.emf.repository.clientkit.files.BlobService {
 public interface com.humanfactor.emf.repository.clientkit.files.BlobTransport {
   public abstract java.lang.String putBlob(byte[]);
   public abstract byte[] getBlob(java.lang.String);
+  public default java.lang.String putBlob(java.io.InputStream);
+  public default boolean getBlob(java.lang.String, java.io.OutputStream) throws java.io.IOException;
 }
 public final class com.humanfactor.emf.repository.clientkit.files.BlobUnavailableException extends java.lang.RuntimeException {
   public com.humanfactor.emf.repository.clientkit.files.BlobUnavailableException(java.lang.String);
@@ -4270,6 +4277,8 @@ public interface com.humanfactor.emf.repository.clientkit.files.FileNodeStore {
 public final class com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport implements com.humanfactor.emf.repository.clientkit.files.BlobTransport {
   public com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport(com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient);
   public java.lang.String putBlob(byte[]);
+  public java.lang.String putBlob(java.io.InputStream);
+  public boolean getBlob(java.lang.String, java.io.OutputStream);
   public byte[] getBlob(java.lang.String);
 }
 public final class com.humanfactor.emf.repository.clientkit.files.LocalBlobCache {
@@ -4284,6 +4293,33 @@ public final class com.humanfactor.emf.repository.clientkit.files.LocalBlobCache
   public long maxBytes();
   public synchronized void evict(java.lang.String);
   public synchronized void clear();
+}
+public final class com.humanfactor.emf.repository.clientkit.files.LocalBlobFolder {
+  public static final long DEFAULT_MAX_CACHE_BYTES;
+  public com.humanfactor.emf.repository.clientkit.files.LocalBlobFolder(java.nio.file.Path);
+  public com.humanfactor.emf.repository.clientkit.files.LocalBlobFolder(java.nio.file.Path, long);
+  public synchronized com.humanfactor.emf.repository.clientkit.files.LocalBlobFolder$Stored addPending(java.io.InputStream);
+  public synchronized boolean addFetched(java.lang.String, com.humanfactor.emf.repository.clientkit.files.LocalBlobFolder$Writer);
+  public synchronized java.io.InputStream open(java.lang.String);
+  public synchronized boolean contains(java.lang.String);
+  public synchronized boolean isPending(java.lang.String);
+  public synchronized java.util.Set<java.lang.String> pendingHashes();
+  public synchronized void uploaded(java.lang.String);
+  public synchronized long bytes();
+  public synchronized long cacheBytes();
+  public synchronized long clearCache();
+  public long maxCacheBytes();
+}
+public final class com.humanfactor.emf.repository.clientkit.files.LocalBlobFolder$Stored extends java.lang.Record {
+  public com.humanfactor.emf.repository.clientkit.files.LocalBlobFolder$Stored(java.lang.String, long);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.String hash();
+  public long size();
+}
+public interface com.humanfactor.emf.repository.clientkit.files.LocalBlobFolder$Writer {
+  public abstract boolean writeTo(java.io.OutputStream) throws java.io.IOException;
 }
 public final class com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore implements com.humanfactor.emf.repository.clientkit.files.FileNodeStore {
   public com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore(com.humanfactor.emf.repository.client.ProjectSpace);
