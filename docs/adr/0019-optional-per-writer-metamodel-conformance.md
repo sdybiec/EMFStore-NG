@@ -38,7 +38,7 @@
   [`docs/design/scoping-an-ecore-conformance-validator.md`](../design/scoping-an-ecore-conformance-validator.md)
   (§10's decision and §10's *trigger*, which is what this ADR answers),
   `ResolvesPerCommitBenchmarkTest` (what a governed commit costs),
-  spec [§14.1](../EMFStore-NG-Specification.md) (the trust boundary this sits in).
+  spec [§14.1](../Vellum-Specification.md) (the trust boundary this sits in).
 
 ---
 

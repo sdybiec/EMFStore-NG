@@ -1,6 +1,6 @@
 ---
 drawn_from:
-  docs/EMFStore-NG-Specification.md: 7b17316a1f978587
+  docs/Vellum-Specification.md: 8e874a63179234fc
   docs/design/the-conflict-inbox.md: 74721e800a2fdeee
   docs/design/sync-and-rebase.md: e85b3918a3700de1
   docs/design/customizing-conflict-detection.md: 391e44fe5f8af8fe
@@ -128,7 +128,7 @@ merge is tested against: what each person did, the policy, and what the model wa
 
 !!! contributors "For contributors"
 
-    This page is drawn from §8 and §9 of the [specification](../../../docs/EMFStore-NG-Specification.md) and from
+    This page is drawn from §8 and §9 of the [specification](../../../docs/Vellum-Specification.md) and from
     the notes on [the conflict inbox](../../../docs/design/the-conflict-inbox.md),
     [sync and the rebase loop](../../../docs/design/sync-and-rebase.md) and
     [customizing conflict detection](../../../docs/design/customizing-conflict-detection.md). They are in the source

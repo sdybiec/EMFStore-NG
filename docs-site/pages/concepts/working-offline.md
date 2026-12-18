@@ -1,6 +1,6 @@
 ---
 drawn_from:
-  docs/EMFStore-NG-Specification.md: 7b17316a1f978587
+  docs/Vellum-Specification.md: 8e874a63179234fc
   docs/design/the-pending-log.md: a88c634406c26263
   docs/design/vellum-offline-client.md: ea7b29d187f102ec
   docs/design/sync-and-rebase.md: e85b3918a3700de1
@@ -85,7 +85,7 @@ merge cases, which both must agree on.
 
 !!! contributors "For contributors"
 
-    This page is drawn from §7 of the [specification](../../../docs/EMFStore-NG-Specification.md) and from the
+    This page is drawn from §7 of the [specification](../../../docs/Vellum-Specification.md) and from the
     notes on [the pending log](../../../docs/design/the-pending-log.md),
     [the offline client](../../../docs/design/vellum-offline-client.md) and
     [sync and the rebase loop](../../../docs/design/sync-and-rebase.md). They are in the source repository, which

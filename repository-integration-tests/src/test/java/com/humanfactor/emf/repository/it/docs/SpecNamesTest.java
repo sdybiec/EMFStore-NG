@@ -47,7 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Tag("docs")
 class SpecNamesTest {
 
-    private static final Path SPEC = Path.of("docs/EMFStore-NG-Specification.md");
+    private static final Path SPEC = Path.of("docs/Vellum-Specification.md");
 
     /** Backticked identifiers shaped like a Java type. Short and all-caps forms are prose, not types. */
     private static final Pattern TYPE_NAME = Pattern.compile("`([A-Z][A-Za-z0-9]*)(?:<[^`]*>)?`");

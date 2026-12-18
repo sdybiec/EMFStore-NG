@@ -1,7 +1,7 @@
 # Vellum — Implementation Status
 
-Implementation of **Vellum** (system codename *EMFStore-NG*) — the design in
-[`docs/EMFStore-NG-Specification.md`](docs/EMFStore-NG-Specification.md), following
+Implementation of **Vellum** — the design in
+[`docs/Vellum-Specification.md`](docs/Vellum-Specification.md), following
 its phased plan (spec §17). Brand on top, `com.humanfactor.emf.repository` library
 identity underneath.
 

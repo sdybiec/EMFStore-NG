@@ -10,7 +10,7 @@ against the tree on 2026-12-16. It began as the ask, written down, plus the one 
 needed, and the consumer's answers to the two numbers those measurements could not supply — their partition
 skew, and their inter-partition fan-out.
 
-Spec [§14.4](../EMFStore-NG-Specification.md#144-large-model-handling-via-partitioning-tessera) says a
+Spec [§14.4](../Vellum-Specification.md#144-large-model-handling-via-partitioning-tessera) says a
 project is split into disjoint, containment-based partitions, that snapshots are stored
 file-per-partition, and that "materializing or resolving a version loads only the touched partitions
 — bounding checkout/resolve cost for large projects". This note records what of that is built, what

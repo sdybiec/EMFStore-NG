@@ -1,6 +1,6 @@
 # Vellum documentation
 
-Vellum (EMFStore-NG) is an operation-based, offline-capable version-control repository for EMF models.
+Vellum is an operation-based, offline-capable version-control repository for EMF models.
 This is the map of the documentation: an **ordered on-ramp** first, then the **full index** grouped by topic.
 
 New here? Don't read the docs top to bottom — pick the reading path for what you're doing and follow it.
@@ -9,15 +9,15 @@ New here? Don't read the docs top to bottom — pick the reading path for what y
 
 ### I'm new to Vellum — build the mental model
 
-1. **[Specification §1–§3](EMFStore-NG-Specification.md)** — what Vellum is, the domain (projects, versions,
+1. **[Specification §1–§3](Vellum-Specification.md)** — what Vellum is, the domain (projects, versions,
    branches, change packages), and the [architecture overview](diagrams/architecture-overview.svg). Stop at §3;
    the rest is reference.
 2. **[server-internals.md](server-internals.md)** — how a request flows through the layered seams, the **cost
    model** (what each operation costs in the tunables), and the **memory model** (the three heap pools). This
    is the single doc that ties the spec, the metrics, and the benchmarks together.
-3. **[Specification §6–§7](EMFStore-NG-Specification.md)** — the read path (checkout/resolve = snapshot +
+3. **[Specification §6–§7](Vellum-Specification.md)** — the read path (checkout/resolve = snapshot +
    replay) and the write path (the per-project commit critical section) in detail.
-4. **Run a benchmark** — pick one from [§14.9](EMFStore-NG-Specification.md#149-performance--concurrency-benchmarks)
+4. **Run a benchmark** — pick one from [§14.9](Vellum-Specification.md#149-performance--concurrency-benchmarks)
    (e.g. `SnapshotPolicyCurve` or `EndToEnd`) with `-Dvellum.bench=true` to see the cost model move. The
    [benchmark index](diagrams/benchmark-index.svg) shows what each one exercises.
 
@@ -43,7 +43,7 @@ New here? Don't read the docs top to bottom — pick the reading path for what y
    **[slos-and-alerting.md](slos-and-alerting.md)** (where the signals live).
 3. **[server-internals.md](server-internals.md)** — the model behind the router when the symptom doesn't fit a
    row cleanly.
-4. **Confirm offline** — reproduce with the [§14.9 benchmark](EMFStore-NG-Specification.md#149-performance--concurrency-benchmarks)
+4. **Confirm offline** — reproduce with the [§14.9 benchmark](Vellum-Specification.md#149-performance--concurrency-benchmarks)
    the router names before changing production config.
 
 ### I'm contributing to Vellum
@@ -53,7 +53,7 @@ New here? Don't read the docs top to bottom — pick the reading path for what y
 2. **[design/production-readiness.md](design/production-readiness.md)** +
    **[design/production-readiness-checklist.md](design/production-readiness-checklist.md)** — the PROD-NN
    backlog each operator doc traces back to.
-3. **[Specification](EMFStore-NG-Specification.md)** as reference, and **[diagrams/README.md](diagrams/README.md)**
+3. **[Specification](Vellum-Specification.md)** as reference, and **[diagrams/README.md](diagrams/README.md)**
    for every rendered figure with its source.
 4. **Working on the browser tier?** The offline-first SPA client is a separate track — start at
    **[ADR 0015](adr/0015-vellum-in-the-browser-offline-first-spas.md)** (the decision + the phase map), then the
@@ -67,7 +67,7 @@ New here? Don't read the docs top to bottom — pick the reading path for what y
 
 | Doc | What it covers |
 |---|---|
-| [EMFStore-NG-Specification.md](EMFStore-NG-Specification.md) | The complete specification — domain, protocol, persistence, metrics (§13.3.1), benchmarks (§14.9) |
+| [Vellum-Specification.md](Vellum-Specification.md) | The complete specification — domain, protocol, persistence, metrics (§13.3.1), benchmarks (§14.9) |
 | [server-internals.md](server-internals.md) | Request lifecycles, the cost model, the memory model, the SPI seam catalog |
 | [diagnosing-performance.md](diagnosing-performance.md) | Symptom → signal → fix router for performance & scaling problems |
 

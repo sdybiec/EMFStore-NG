@@ -22,9 +22,9 @@ merge simply cannot happen.
 
 | You want to… | Read |
 |---|---|
-| Read the guides | [**The docs site**](https://sdybiec.github.io/EMFStore-NG/) ([source](docs-site/README.md)) |
+| Read the guides | [**The docs site**](https://sdybiec.github.io/Vellum/) ([source](docs-site/README.md)) |
 | Find your way around the docs | [**Documentation index & reading paths**](docs/README.md) |
-| Understand the design end to end | [**Specification**](docs/EMFStore-NG-Specification.md) |
+| Understand the design end to end | [**Specification**](docs/Vellum-Specification.md) |
 | See the diagrams | [`docs/diagrams/`](docs/diagrams/README.md) |
 | Track what's built | [Implementation Status](IMPLEMENTATION.md) |
 
@@ -206,7 +206,7 @@ metamodel-neutral spine, `vellum-sdk-jsonld` for the JSON-LD binding). They are 
 right closure transitively — `repository-core`, `repository-client`, `repository-clientkit` and the binding —
 so an embedder writes one dependency rather than wiring the fine-grained modules by hand (ADR 0011).
 
-**Published since `v0.1.0`** to GitHub Packages at `https://maven.pkg.github.com/sdybiec/EMFStore-NG`. This
+**Published since `v0.1.0`** to GitHub Packages at `https://maven.pkg.github.com/sdybiec/Vellum`. This
 repository is private, so GitHub Packages needs authentication *even to read* — a token with `read:packages`
 and a matching `<server><id>github</id>…</server>` in `~/.m2/settings.xml` — and then a `<repository>` entry
 with that same id in the consuming build:
@@ -214,7 +214,7 @@ with that same id in the consuming build:
 ```xml
 <repository>
   <id>github</id>
-  <url>https://maven.pkg.github.com/sdybiec/EMFStore-NG</url>
+  <url>https://maven.pkg.github.com/sdybiec/Vellum</url>
 </repository>
 ```
 

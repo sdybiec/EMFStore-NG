@@ -76,7 +76,7 @@ naming the fault. The build must also check at least six drawn-from notes.
 
 ## Publishing
 
-The `docs-pages` workflow publishes the site to **https://sdybiec.github.io/EMFStore-NG/**. It runs
+The `docs-pages` workflow publishes the site to **https://sdybiec.github.io/Vellum/**. It runs
 `build.py --site-dir _site`, which writes the site only after every check above has passed, and deploys that. It
 runs on dispatch only and refuses any ref but `main`. `main` moves only to a commit a full sweep passed on, so the
 published site never shows an unswept commit. Pages is set to deploy from GitHub Actions in the repository's

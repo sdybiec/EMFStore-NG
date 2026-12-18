@@ -229,7 +229,7 @@ no secret configured the variables must be absent, not blank, for the build to c
 
 Above: `name: docs-pages`
 
-Publishes the docs site (docs-site/) to GitHub Pages, at https://sdybiec.github.io/EMFStore-NG/.
+Publishes the docs site (docs-site/) to GitHub Pages, at https://sdybiec.github.io/Vellum/.
 
 WHEN IT RUNS. On dispatch only, and only from `main`. `main` moves solely by fast-forward to a commit a full
 sweep passed on (CLAUDE.md, "The `main` branch"), and this is dispatched after each such move, so the published
@@ -846,7 +846,7 @@ Above: `- name: The image name, lowercased`
 
 --- The image name, lowercased, in ONE place ---
 `ghcr.io/${{ github.repository }}` is not a valid image reference for this repository: the owner/name is
-`sdybiec/EMFStore-NG` and OCI requires a lowercase repository path, so `docker build -t` refused it with
+`sdybiec/EMFStore-NG` (since 2026-12-18 `sdybiec/Vellum`, which needs the same lowercasing) and OCI requires a lowercase repository path, so `docker build -t` refused it with
 
     invalid tag "ghcr.io/sdybiec/EMFStore-NG:<sha>": repository name must be lowercase
 

@@ -385,7 +385,7 @@ class DocLinksTest {
         Set<String> found = new TreeSet<>();
         // Spelled with '/' before it meets the literals below, which can only be written one way.
         docs.forEach(p -> found.add(RepoPaths.slashed(repoRoot().relativize(p))));
-        for (String required : List.of("docs/design/README.md", "docs/EMFStore-NG-Specification.md")) {
+        for (String required : List.of("docs/design/README.md", "docs/Vellum-Specification.md")) {
             assertTrue(found.contains(required),
                     "the docs/ walk did not find " + required + ". Either it moved — in which case say so here — "
                             + "or the walk is no longer reaching the directory these checks were written for.");

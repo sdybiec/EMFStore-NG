@@ -11,8 +11,8 @@
 
   <name>Vellum (reactor parent)</name>
   <description>Vellum — an operation-based, offline-capable version control repository for
-    EMF models (system codename EMFStore-NG). Brand on top, com.humanfactor.emf.repository
-    library identity underneath. See docs/EMFStore-NG-Specification.md.
+    EMF models. Brand on top, com.humanfactor.emf.repository
+    library identity underneath. See docs/Vellum-Specification.md.
 
     Reactor parent (ADR 0001): manages dependency/plugin versions and aggregates the modules.
     The client/server/core boundaries are already ArchUnit-proven (ModuleBoundaryTest); this
@@ -31,7 +31,7 @@
 
   <!-- Maven Central requires a url, developers and scm in every published POM, and takes them by inheritance from
        here (RELEASING.md, "Publish to Maven Central"). The same form as Tessera's. -->
-  <url>https://github.com/sdybiec/EMFStore-NG</url>
+  <url>https://github.com/sdybiec/Vellum</url>
   <developers>
     <developer>
       <id>sdybiec</id>
@@ -41,9 +41,9 @@
     </developer>
   </developers>
   <scm>
-    <url>https://github.com/sdybiec/EMFStore-NG</url>
-    <connection>scm:git:https://github.com/sdybiec/EMFStore-NG.git</connection>
-    <developerConnection>scm:git:https://github.com/sdybiec/EMFStore-NG.git</developerConnection>
+    <url>https://github.com/sdybiec/Vellum</url>
+    <connection>scm:git:https://github.com/sdybiec/Vellum.git</connection>
+    <developerConnection>scm:git:https://github.com/sdybiec/Vellum.git</developerConnection>
   </scm>
 
   <modules>
@@ -251,13 +251,13 @@
   <distributionManagement>
     <repository>
       <id>github</id>
-      <name>GitHub Packages (sdybiec/EMFStore-NG)</name>
-      <url>https://maven.pkg.github.com/sdybiec/EMFStore-NG</url>
+      <name>GitHub Packages (sdybiec/Vellum)</name>
+      <url>https://maven.pkg.github.com/sdybiec/Vellum</url>
     </repository>
     <snapshotRepository>
       <id>github</id>
-      <name>GitHub Packages (sdybiec/EMFStore-NG)</name>
-      <url>https://maven.pkg.github.com/sdybiec/EMFStore-NG</url>
+      <name>GitHub Packages (sdybiec/Vellum)</name>
+      <url>https://maven.pkg.github.com/sdybiec/Vellum</url>
     </snapshotRepository>
   </distributionManagement>
 

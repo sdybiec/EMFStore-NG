@@ -48459,3 +48459,34 @@ and downloads everything. It cannot prevent a 429 on a download that is really n
 workflow runner still lists 60 checks.
 
 **Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 9 ledger entries ago.
+
+## 2026-12-18 — The repository is named Vellum, and the codename EMFStore-NG is retired
+
+At the owner's decision the GitHub repository is renamed from `sdybiec/EMFStore-NG` to `sdybiec/Vellum`, and the
+codename *EMFStore-NG* goes with it, so the product has one name wherever a reader or user meets it. The rename itself
+is done in GitHub's settings by the owner; this commit is the repository's half.
+
+**What changed.**
+- **Every URL naming the repository**: the root POM's `url`, `scm` and GitHub Packages `distributionManagement`; the
+  docs site's `site_url`, `repo_url` and `repo_name`; the docs-site address in `README.md`, `CLAUDE.md`,
+  `docs-site/README.md` and `docs/design/ci.md`; the issue links in the production-readiness checklist; the link in
+  `create-vellum-app`'s README template. The docs site moves to `https://sdybiec.github.io/Vellum/`.
+- **The specification** is `docs/Vellum-Specification.md`, renamed with `git mv`; every link to it, the three docs
+  tests that name it, and the two docs-site pages that record its hash follow. Its prose calls the system Vellum, and
+  its brand note says the codename was retired on this date.
+- **The codename elsewhere**: the POM description, `IMPLEMENTATION.md`, `docs/README.md`, the branding README, the
+  diagrams README, the CLI banner (now "Vellum CLI"), the footer of five rendered design pages, and one published
+  page. The rendered index's lock row moves with its source note.
+
+**What stays, and why.** This ledger's own mentions (it is append-only). Real paths in test fixtures and in
+`repository-rcp/README.md`'s quoted Eclipse errors, which record what a machine actually printed. And `ci.md`'s
+quoted `invalid tag "ghcr.io/sdybiec/EMFStore-NG:<sha>"`, now with a note that `Vellum` needs the same lowercasing.
+
+**What it does not do.** It renames nothing on GitHub. Published artifacts cannot change: Maven Central's 1.0.1 and
+1.1.0 POMs name `github.com/sdybiec/EMFStore-NG` for good and rely on GitHub's redirect; the 1.1.0 container image
+stays at `ghcr.io/sdybiec/emfstore-ng`, and the next tag's image goes to `ghcr.io/sdybiec/vellum`. The old docs-site
+address stops working when the repository is renamed; GitHub does not redirect Pages. Whether GitHub Packages
+redirects `maven.pkg.github.com/sdybiec/EMFStore-NG` was not checked. Docs guards and the strict docs-site build
+pass on this tree.
+
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 10 ledger entries ago.

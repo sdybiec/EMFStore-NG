@@ -6,9 +6,9 @@
 #   mkdocs build -f docs-site/mkdocs.yml     # into docs-site/site/ (strict: any broken link, anchor or code copy fails)
 site_name: Vellum
 site_description: Operation-based, offline-capable version control for EMF models.
-site_url: https://sdybiec.github.io/EMFStore-NG/
-repo_url: https://github.com/sdybiec/EMFStore-NG
-repo_name: sdybiec/EMFStore-NG
+site_url: https://sdybiec.github.io/Vellum/
+repo_url: https://github.com/sdybiec/Vellum
+repo_name: sdybiec/Vellum
 edit_uri: edit/main/docs-site/pages/
 copyright: Vellum · Eclipse Public License 2.0 · Eclipse and EMF are trademarks of the Eclipse Foundation.
 
