@@ -1,10 +1,12 @@
 # ADR 0022 — Sapwood as the browser's live model: Ecore itself, where the schema stops
 
-- **Status:** Proposed — reopened by the owner on 2026-12-16, once all four of phase 1's gate cases passed (§11b).
-  It was rejected on 2026-12-13, when its spike passed three of the four and failed the containment loop, under its own
-  rule that a failed gate withdraws it rather than patches it; the loop was then closed at the merge and the server,
-  not in this record's adapter (§11b). All five phases (§8) are built (§11b, §11d to §11h); phase 5's package is
-  unpublished because `@vellum/client` is, and no longer because of a precondition of this record's (§11j). It answered the
+- **Status:** Accepted — by the owner on 2026-12-18, once every phase (§8) was built and every precondition of
+  phase 5 held (§11j, §11k). §9.3 to §9.5 stay open: acceptance decides the route, not those three. It was
+  proposed on 2026-12-11; rejected on 2026-12-13, when its spike passed three of the four gate cases and failed the
+  containment loop, under its own rule that a failed gate withdraws it rather than patches it; and reopened by the
+  owner on 2026-12-16, once the loop was closed at the merge and the server, not in this record's adapter, and all
+  four passed (§11b). All five phases are built (§11b, §11d to §11h); phase 5's package is unpublished because
+  `@vellum/client` is, not because of a precondition of this record's (§11j). It answered the
   stop condition of
   [ADR 0021](0021-the-boundary-of-the-conformance-schema.md) (§4.5): when the browser needs EMF's runtime, the need
   is met with Ecore itself in the browser, decided in its own record. This is that record.
@@ -509,6 +511,20 @@ The measurements were not rerun.
 **What is still not done**: publishing `@vellum/sapwood`. It depends on `@vellum/client`, which the owner has
 decided to keep off npm for now (2026-12-17), so it stays `private`, in no workflow and no release. §9.3 to §9.5 stay
 open, and this record stays Proposed until the owner decides it.
+
+### 11k. Accepted (2026-12-18)
+
+The owner accepted this record on 2026-12-18. What it decides: a browser app that wants EMF's semantics edits a
+Sapwood model; `@vellum/sapwood`, in this repository, records its notifications as Vellum operations and writes
+merges back; Vellum keeps sync, the merge and durability (§6.1, agreed by Sapwood's ADR 0049). The evidence it set out
+to gather is in §11 to §11j: phase 1's four cases, widened to deletes, creates, maps and more attribute kinds; the
+recorder parity gate against the desktop's fixtures; write-back under the convergence harness; the measurements; and
+the package, its guide and its example, tested against Sapwood's published `0.1.0`.
+
+**What acceptance does not change.** `@vellum/sapwood` stays `private` and in no workflow, because `@vellum/client`
+is kept off npm by a separate decision (2026-12-17); publishing it waits on that one, not on this record. §9.3 to
+§9.5 stay open. And §10's limits still hold where §11 did not test them: Sapwood's own conformance suite was not run
+here, and EMF's core transpiled was never tried as an alternative.
 
 ## 12. References
 

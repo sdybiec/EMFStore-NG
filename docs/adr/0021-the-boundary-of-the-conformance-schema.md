@@ -99,7 +99,7 @@ clean-room TypeScript Ecore, as the browser's live model. It assesses the first 
 (2026-12-13) passed three of its four gate cases and the record was rejected under its own rule; the one that failed
 — a containment loop — is made by the merge, which no live model in the browser is asked about. *2026-12-16:* the merge
 now reads containment from the schema and the server refuses a loop; with all four cases passing the record was
-reopened, as Proposed.
+reopened, as Proposed. *2026-12-18:* the owner accepted it, with all five of its phases built (ADR 0022 §11k).
 
 **4.6 The boundary is published.** The table in §3, kept current, is to live in `ConformanceSchema`'s javadoc (§8,
 phase 1), where any design note that proposes a new field reads it.

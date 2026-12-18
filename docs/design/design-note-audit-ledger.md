@@ -48221,3 +48221,20 @@ CI or the sweep: both packages are in no workflow, as before. And `@vellum/sapwo
 depends on `@vellum/client`, which stays off npm by the owner's decision.
 
 **Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 1 ledger entries ago.
+
+## 2026-12-18 — ADR 0022 is accepted
+
+The owner accepted ADR 0022, Sapwood as the browser's live model, after the switch to Sapwood's published packages
+(the entry above). Its status line, the ADR index, ADR 0021's note on it and the merging note's step 4 section now say
+so, and the record gains §11k, which says what acceptance decides and what it leaves.
+
+**What it decides.** A browser app that wants EMF's semantics edits a Sapwood model, `@vellum/sapwood` records and
+writes back, and Vellum keeps sync, the merge and durability.
+
+**What it does not change.** No code changed in this commit. `@vellum/sapwood` stays `private` and in no workflow:
+publishing it waits on the separate decision keeping `@vellum/client` off npm. The record's §9.3 to §9.5 stay open,
+the first of them being whether the merging note's step 4 is still built for plain-model apps. And the record's own
+§10 limits stand where its phases did not test them: Sapwood's conformance suite was not run here, and a transpiled
+EMF core was never tried as the alternative.
+
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 2 ledger entries ago.

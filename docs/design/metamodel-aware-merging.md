@@ -666,6 +666,9 @@ merge on the plain model. ADR 0022 §11 has the detail. Step 4 as drafted is ope
 the owner reopened ADR 0022 as Proposed. Items 2 and 3 stay the live model's to keep for a Sapwood app, and open for a
 plain-model app.
 
+*2026-12-18:* the owner accepted ADR 0022 (its §11k). That settles the route for an app that wants EMF's semantics;
+whether step 4 is still built for plain-model apps stays open, as its §9.3.
+
 ### Writes to derived features: refused (2026-12-11)
 
 The fourth gap above is closed by a decision: the server refuses a commit that writes a feature its element's class
