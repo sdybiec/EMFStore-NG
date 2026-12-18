@@ -72,6 +72,33 @@ describe("SapwoodBinding", () => {
     expect(differsFrom(ana.binding.resource, backend.state("library") as Project)).toBeNull();
   });
 
+  it("deletes an element it loaded and never touched, by the ID the workspace holds", async () => {
+    const backend = server(seedProject(pkg));
+    const ana = await librarian(pkg, backend);
+    // Nothing reads i2's ID before the remove: only what the binding loaded can name it once it has left the resource.
+    list(find(ana.binding, "lib"), "items").remove(find(ana.binding, "i2"));
+    const ops = await ana.binding.record();
+    expect(JSON.stringify(ops)).toContain('"i2"');
+    await ana.binding.commit("delete i2");
+    const ids = (backend.state("library") as Project).elements.map((e) => e.id);
+    expect(ids).not.toContain("i2");
+    expect(differsFrom(ana.binding.resource, backend.state("library") as Project)).toBeNull();
+  });
+
+  it("deletes an element an update brought in, by the ID the workspace holds", async () => {
+    const backend = server(seedProject(pkg));
+    const ana = await librarian(pkg, backend);
+    const bob = await librarian(pkg, backend);
+    const fresh = create(pkg.getEClassifier("Item") as EClass);
+    list(find(bob.binding, "lib"), "items").add(fresh);
+    await bob.binding.commit("Bob adds an item");
+    const freshId = bob.binding.resource.getID(fresh)!;
+    expect(await ana.binding.update()).toBe("MERGED");
+    list(find(ana.binding, "lib"), "items").remove(ana.binding.resource.getEObject(freshId)!);
+    await ana.binding.commit("Ana deletes it");
+    expect((backend.state("library") as Project).elements.map((e) => e.id)).not.toContain(freshId);
+  });
+
   it("rebuilds from the workspace when it reopens", async () => {
     const backend = server(seedProject(pkg));
     const ana = await librarian(pkg, backend);
