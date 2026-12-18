@@ -45,16 +45,20 @@ jobs:
             21
             17
 
-      # Why: docs/design/ci.md, "The Maven cache". One cache per job, so no job restores another's narrower set.
+      # Why: docs/design/ci.md, "The Maven cache". One cache per job, so no job restores another's narrower set;
+      # falling back to any job's when this job has none, and saved at the end of the job, failed or not.
       - name: Maven repository cache, this job's own
-        uses: actions/cache@v4
+        id: m2
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.m2/repository
             !~/.m2/repository/com/humanfactor
           key: maven-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
+            maven-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
             maven-${{ runner.os }}-${{ github.job }}-
+            maven-${{ runner.os }}-
 
       - name: Build + test
         run: mvn -B -e verify
@@ -131,6 +135,18 @@ jobs:
           cosign attest --yes --predicate target/bom.json --type cyclonedx "$DIGEST"
 
   # The fleet-shared JDBC stores against a real PostgreSQL.
+
+      # Why: docs/design/ci.md, "The Maven cache". A failed job saves what it downloaded under a key of its own, so it
+      # never takes the key a complete set would be saved under.
+      - name: Save this job's Maven repository cache
+        if: ${{ !cancelled() && steps.m2.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/com/humanfactor
+          key: ${{ steps.m2.outputs.cache-primary-key }}${{ job.status != 'success' && format('-partial-{0}', github.run_id) || '' }}
+
   postgres:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -159,16 +175,20 @@ jobs:
             21
             17
 
-      # Why: docs/design/ci.md, "The Maven cache". One cache per job, so no job restores another's narrower set.
+      # Why: docs/design/ci.md, "The Maven cache". One cache per job, so no job restores another's narrower set;
+      # falling back to any job's when this job has none, and saved at the end of the job, failed or not.
       - name: Maven repository cache, this job's own
-        uses: actions/cache@v4
+        id: m2
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.m2/repository
             !~/.m2/repository/com/humanfactor
           key: maven-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
+            maven-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
             maven-${{ runner.os }}-${{ github.job }}-
+            maven-${{ runner.os }}-
 
       # Why: docs/design/ci.md, "supply-chain.yml §11".
       - name: 'Postgres: fleet-shared JDBC stores against a real PostgreSQL'
@@ -180,6 +200,18 @@ jobs:
         run: mvn -B -ntp -Ppostgres-it -pl repository-server -am -Dtest=PostgresStoreIntegrationTest,PostgresPartitionedReadIntegrationTest,PostgresCachedPartitionedReadIntegrationTest,PostgresVersionsStoreTest -Dsurefire.failIfNoSpecifiedTests=false test
 
   # The quick tree-wide checks: the replay skip rule, the docs site, and the release gate. Each runs even if one before it failed.
+
+      # Why: docs/design/ci.md, "The Maven cache". A failed job saves what it downloaded under a key of its own, so it
+      # never takes the key a complete set would be saved under.
+      - name: Save this job's Maven repository cache
+        if: ${{ !cancelled() && steps.m2.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/com/humanfactor
+          key: ${{ steps.m2.outputs.cache-primary-key }}${{ job.status != 'success' && format('-partial-{0}', github.run_id) || '' }}
+
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -224,16 +256,20 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # Why: docs/design/ci.md, "The Maven cache". One cache per job, so no job restores another's narrower set.
+      # Why: docs/design/ci.md, "The Maven cache". One cache per job, so no job restores another's narrower set;
+      # falling back to any job's when this job has none, and saved at the end of the job, failed or not.
       - name: Maven repository cache, this job's own
-        uses: actions/cache@v4
+        id: m2
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.m2/repository
             !~/.m2/repository/com/humanfactor
           key: maven-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
+            maven-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
             maven-${{ runner.os }}-${{ github.job }}-
+            maven-${{ runner.os }}-
 
       - name: Codegen module tests (templates, precompiled classes, sample regeneration, content types)
         if: ${{ !cancelled() }}
@@ -269,6 +305,18 @@ jobs:
         run: xvfb-run -a mvn -B -e -ntp -Ptycho -f repository-rcp/pom.xml verify -Dvellum.structuredSpaces=false
 
   # The same reactor as `java`, on Windows, for the platform-specific failures only it can show.
+
+      # Why: docs/design/ci.md, "The Maven cache". A failed job saves what it downloaded under a key of its own, so it
+      # never takes the key a complete set would be saved under.
+      - name: Save this job's Maven repository cache
+        if: ${{ !cancelled() && steps.m2.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/com/humanfactor
+          key: ${{ steps.m2.outputs.cache-primary-key }}${{ job.status != 'success' && format('-partial-{0}', github.run_id) || '' }}
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -284,16 +332,20 @@ jobs:
             21
             17
 
-      # Why: docs/design/ci.md, "The Maven cache". One cache per job, so no job restores another's narrower set.
+      # Why: docs/design/ci.md, "The Maven cache". One cache per job, so no job restores another's narrower set;
+      # falling back to any job's when this job has none, and saved at the end of the job, failed or not.
       - name: Maven repository cache, this job's own
-        uses: actions/cache@v4
+        id: m2
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.m2/repository
             !~/.m2/repository/com/humanfactor
           key: maven-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
+            maven-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
             maven-${{ runner.os }}-${{ github.job }}-
+            maven-${{ runner.os }}-
 
       # Why: docs/design/ci.md, "windows-build.yml §6".
       - name: Build + test
@@ -310,6 +362,18 @@ jobs:
           if-no-files-found: ignore
 
   # The JavaScript packages over fakes: install, build, typecheck and test each.
+
+      # Why: docs/design/ci.md, "The Maven cache". A failed job saves what it downloaded under a key of its own, so it
+      # never takes the key a complete set would be saved under.
+      - name: Save this job's Maven repository cache
+        if: ${{ !cancelled() && steps.m2.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/com/humanfactor
+          key: ${{ steps.m2.outputs.cache-primary-key }}${{ job.status != 'success' && format('-partial-{0}', github.run_id) || '' }}
+
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -419,16 +483,20 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # Why: docs/design/ci.md, "The Maven cache". One cache per job, so no job restores another's narrower set.
+      # Why: docs/design/ci.md, "The Maven cache". One cache per job, so no job restores another's narrower set;
+      # falling back to any job's when this job has none, and saved at the end of the job, failed or not.
       - name: Maven repository cache, this job's own
-        uses: actions/cache@v4
+        id: m2
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.m2/repository
             !~/.m2/repository/com/humanfactor
           key: maven-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
+            maven-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
             maven-${{ runner.os }}-${{ github.job }}-
+            maven-${{ runner.os }}-
 
       - name: Set up Node 20
         uses: actions/setup-node@v4
@@ -608,3 +676,14 @@ jobs:
         run: |
           npm --prefix vellum-create-app ci
           npm --prefix vellum-create-app run verify
+
+      # Why: docs/design/ci.md, "The Maven cache". A failed job saves what it downloaded under a key of its own, so it
+      # never takes the key a complete set would be saved under.
+      - name: Save this job's Maven repository cache
+        if: ${{ !cancelled() && steps.m2.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/com/humanfactor
+          key: ${{ steps.m2.outputs.cache-primary-key }}${{ job.status != 'success' && format('-partial-{0}', github.run_id) || '' }}
