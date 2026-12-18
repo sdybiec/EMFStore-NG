@@ -3,7 +3,8 @@
 - **Status:** Proposed — reopened by the owner on 2026-12-16, once all four of phase 1's gate cases passed (§11b).
   It was rejected on 2026-12-13, when its spike passed three of the four and failed the containment loop, under its own
   rule that a failed gate withdraws it rather than patches it; the loop was then closed at the merge and the server,
-  not in this record's adapter (§11b). Phase 1 is complete; phases 2 to 5 (§8) are not started. It answered the
+  not in this record's adapter (§11b). All five phases (§8) are built (§11b, §11d to §11h); phase 5's package is
+  unpublished because `@vellum/client` is, and no longer because of a precondition of this record's (§11j). It answered the
   stop condition of
   [ADR 0021](0021-the-boundary-of-the-conformance-schema.md) (§4.5): when the browser needs EMF's runtime, the need
   is met with Ecore itself in the browser, decided in its own record. This is that record.
@@ -486,6 +487,28 @@ record it, and asks that a change to those traces come with a note to Vellum.
 
 **Phase 5's preconditions after this**: Sapwood published (still `0.0.0`) and Vellum 1.0.0 released (§3.7) remain;
 §6 is no longer one of them. §9.1 and §9.2 are settled; §9.3 to §9.5 stay open.
+
+### 11j. Sapwood published; the preconditions hold (2026-12-18)
+
+Sapwood's JavaScript packages are published on npm under a new scope: `@emf-sapwood/core`, `@emf-sapwood/xmi`,
+`@emf-sapwood/validation` and `@emf-sapwood/sync`, each at `0.1.0`. Vellum 1.0.0 was released on 2026-12-17, and
+1.0.1 after it. With §11i, **every precondition phase 5 named now holds**: Sapwood published, Vellum 1.0.0 released
+(§3.7), and sync ownership settled. The table in §2 describes Sapwood as it was read, at `0.0.0`, and is left as
+written.
+
+`@vellum/sapwood` and the spike now depend on `@emf-sapwood/core` and `@emf-sapwood/xmi` at exactly `0.1.0` from npm,
+in place of the path mappings into a Sapwood checkout. The imports were renamed and nothing else in the code changed.
+Run with the local Sapwood checkout moved aside, so only the published packages could be reached: the binding's four
+tests and its example pass, and the spike's 40 gate tests pass (phase 1's cases, the parity gate, write-back and
+convergence). The spike first failed all 40 with `eContents is not a function`: it imports the binding's sources,
+which resolved Sapwood from the binding's `node_modules` while the tests resolved it from the spike's, so two copies of
+the core were loaded and an object made by one was not an `EObject` to the other. The spike's test config now
+resolves both to the binding's copy. An app has one copy, so this was the spike's layout and not a Sapwood defect.
+The measurements were not rerun.
+
+**What is still not done**: publishing `@vellum/sapwood`. It depends on `@vellum/client`, which the owner has
+decided to keep off npm for now (2026-12-17), so it stays `private`, in no workflow and no release. §9.3 to §9.5 stay
+open, and this record stays Proposed until the owner decides it.
 
 ## 12. References
 

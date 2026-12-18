@@ -9,7 +9,7 @@ import {
   type EObject,
   type FeatureMapEntry,
   type Notification,
-} from "@sapwood/core";
+} from "@emf-sapwood/core";
 import { idOf, isMapEntry, isMapFeature, nameIn, remember, stored, subtreeOf, wireCell, wireEntry, wireMapEntry, wireValue } from "./model.js";
 
 /**

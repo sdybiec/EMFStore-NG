@@ -10,7 +10,7 @@ import {
   type EPackage,
   type FeatureMap,
   type Resource,
-} from "@sapwood/core";
+} from "@emf-sapwood/core";
 import { expectConvergence, type ConvergenceEditContext } from "@vellum/testkit";
 import { idOf, isMapEntry, projectOf, type WireElement } from "../../vellum-sapwood-web/src/model.js";
 import { VellumRecorder } from "../../vellum-sapwood-web/src/recorder.js";

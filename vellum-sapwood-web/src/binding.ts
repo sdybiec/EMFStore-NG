@@ -1,4 +1,4 @@
-import type { EPackage, Resource } from "@sapwood/core";
+import type { EPackage, Resource } from "@emf-sapwood/core";
 import { VellumRecorder } from "./recorder.js";
 import { writeBack, writeBackChanges, type Changes, type WriteBackReport } from "./writeback.js";
 

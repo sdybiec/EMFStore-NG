@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { create, type EClass, type EEnum, type EList, type EObject, type EPackage } from "@sapwood/core";
+import { create, type EClass, type EEnum, type EList, type EObject, type EPackage } from "@emf-sapwood/core";
 import { SapwoodBinding, differsFrom, projectOf } from "../src/index.js";
 import { emptyResource, find, librarian, metamodel, seedProject, server } from "./support.js";
 

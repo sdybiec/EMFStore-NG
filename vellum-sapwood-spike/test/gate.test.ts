@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import type { EObject, EPackage } from "@sapwood/core";
+import type { EObject, EPackage } from "@emf-sapwood/core";
 import { conformanceProblems, structuralProblems } from "@vellum/testkit";
 import { PROJECT, SCHEMA, containmentLoops, engine, metamodel, server, sync, user } from "./support.js";
 

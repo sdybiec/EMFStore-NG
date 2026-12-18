@@ -6,6 +6,8 @@
   "description": "ADR 0022, phase 1: a Sapwood model's notifications recorded as Vellum operations, through a testkit workspace on the real engine. A spike, outside every gate; see README.md.",
   "type": "module",
   "dependencies": {
+    "@emf-sapwood/core": "0.1.0",
+    "@emf-sapwood/xmi": "0.1.0",
     "@vellum/client": "file:../vellum-client-web",
     "@vellum/testkit": "file:../vellum-testkit-web"
   },

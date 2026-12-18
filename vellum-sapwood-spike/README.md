@@ -7,17 +7,16 @@ come out right with **no operation written by hand**?
 
 **Its code has moved** to [`@vellum/sapwood`](../vellum-sapwood-web/README.md) (ADR 0022 phase 5, unpublished): the mapper, the recorder and write-back live there, and every gate here runs against those sources.
 
-**It is a spike.** It is in no workflow and no sweep, it depends on a Sapwood checkout beside this repository, and its
+**It is a spike.** It is in no workflow and no sweep, it depends on Sapwood from npm (`@emf-sapwood/*` 0.1.0), and its
 recorder covers only the shapes the gate needs. What it found is in
 [ADR 0022](../docs/adr/0022-sapwood-as-the-browsers-live-model.md), under *As run*, and in the design ledger.
 
 ## Running it
 
 ```sh
-# Sapwood checked out beside this repository, built:
-git clone https://github.com/sdybiec/Sapwood ../../sapwood   # i.e. a sibling of EMFStore-NG
-(cd ../../sapwood && npm ci && npm run build)
-
+# ../vellum-sapwood-web installed too: these tests import its sources, and resolve Sapwood from its node_modules
+# so that one copy of the core is loaded (vitest.config.mjs says why).
+(cd ../vellum-sapwood-web && npm install)
 # This repository provisioned as CLAUDE.md says: the engine bundle and the client and testkit dists, fresh.
 npm install
 npx tsc -p tsconfig.json
@@ -26,7 +25,8 @@ npx vitest run
 
 Read at Sapwood `d09fb9c`; widened (below) against `ec48ea2`, which has Sapwood's fixes for the first two
 differences listed at the end. **Needs Sapwood `3ec1765` or later** since the move-index workaround was removed:
-against an older Sapwood the recorder reports every move between lists as unhandled, and eight tests fail.
+against an older Sapwood the recorder reports every move between lists as unhandled, and eight tests fail. The
+published `@emf-sapwood/*` 0.1.0, which it now uses, is later.
 
 ## What is here
 
@@ -75,7 +75,7 @@ never released, deletes recorded as unlinks only) each failed at least one case.
 
 Three differences from Java EMF met on the way, each worked around here and recorded for Sapwood:
 
-- **Proxies to Ecore's own types do not resolve.** An `.ecore` read by `@sapwood/xmi` keeps `eType` proxies to
+- **Proxies to Ecore's own types do not resolve.** An `.ecore` read by `@emf-sapwood/xmi` keeps `eType` proxies to
   `http://www.eclipse.org/emf/2002/Ecore#//EString` and the like, and `resolveAll` cannot resolve them: a resource
   set finds a proxy's resource only among the resources it holds, never through its package registry by namespace
   URI. `test/support.ts` bound them by hand. **Fixed in Sapwood (issue #40, PR #43); the workaround is gone.**

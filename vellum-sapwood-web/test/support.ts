@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { EClass, EPackage, MemoryURIHandler, ResourceSet, URI, create, type EList, type EObject, type Resource } from "@sapwood/core";
-import { ecoreFormat } from "@sapwood/xmi";
+import { EClass, EPackage, MemoryURIHandler, ResourceSet, URI, create, type EList, type EObject, type Resource } from "@emf-sapwood/core";
+import { ecoreFormat } from "@emf-sapwood/xmi";
 import { MemoryVellumServer, openTestWorkspace, type EngineBundle, type TestWorkspace } from "@vellum/testkit";
 import { loadEngineBundle } from "@vellum/testkit/engine";
 // @ts-expect-error - plain .mjs guard shared by every harness; no types are published for it, on purpose.

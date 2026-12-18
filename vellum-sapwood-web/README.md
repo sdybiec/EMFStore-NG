@@ -5,12 +5,12 @@ model in the browser through Sapwood's API, and Vellum records, merges and store
 EMF model's. This is phase 5 of [ADR 0022](../docs/adr/0022-sapwood-as-the-browsers-live-model.md), built ahead of its
 preconditions and **not published**.
 
-**Why unpublished.** ADR 0022 publishes this package once Sapwood is published (it is `0.0.0`, on no registry) and
-after Vellum 1.0.0 (§3.7). Neither holds yet. (A third precondition, who owns sync for a Vellum-backed app, is settled:
-Sapwood's ADR 0049 says Vellum does; ADR 0022 §11i.) Until they hold, the package is `private`, in no workflow and in
-no release, like the spike it grew from, and it reaches Sapwood by path: a checkout beside this repository, built, or
-`SAPWOOD_DIR`. It needs Sapwood `3ec1765` or later. When they hold, publishing is the step left: the package, a
-`@sapwood/core` dependency in place of the path, and the guide moved to the docs site.
+**Why unpublished.** ADR 0022's three preconditions for publishing it now hold (§11j): Sapwood is published, as
+`@emf-sapwood/core` and `@emf-sapwood/xmi` 0.1.0 on npm; Vellum 1.0.0 is released; and Sapwood's ADR 0049 says Vellum
+owns sync for a Vellum-backed app (§11i). It stays `private` because it depends on `@vellum/client`, which is itself
+kept off npm by decision, so it is in no workflow and no release, like the spike it grew from. It depends on Sapwood
+from npm, pinned at `0.1.0`; no Sapwood checkout is needed. When `@vellum/client` is published, publishing this is
+the step left: the package, and the guide moved to the docs site.
 
 ## What is here
 
@@ -30,8 +30,6 @@ write-back and convergence gates, the measurements — and runs them against thi
 ## Running it
 
 ```sh
-# Sapwood beside this repository, built (or SAPWOOD_DIR pointing at one):
-git clone https://github.com/sdybiec/Sapwood ../../sapwood && (cd ../../sapwood && npm ci && npm run build)
 # This repository provisioned as CLAUDE.md says: the engine bundle and the client and testkit dists, fresh.
 npm install
 npm run typecheck

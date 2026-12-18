@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { it } from "vitest";
-import { ResourceSet, create, type EClass, type EList, type EObject, type EPackage, type FeatureMap } from "@sapwood/core";
+import { ResourceSet, create, type EClass, type EList, type EObject, type EPackage, type FeatureMap } from "@emf-sapwood/core";
 import { MemoryVellumServer, openTestWorkspace } from "@vellum/testkit";
 import { projectOf } from "../../vellum-sapwood-web/src/model.js";
 import { VellumRecorder } from "../../vellum-sapwood-web/src/recorder.js";

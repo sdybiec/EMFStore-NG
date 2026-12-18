@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { create, type EList, type EObject, type EPackage, type EStructuralFeature } from "@sapwood/core";
+import { create, type EList, type EObject, type EPackage, type EStructuralFeature } from "@emf-sapwood/core";
 import { Model, metamodel } from "./support.js";
 
 /**
