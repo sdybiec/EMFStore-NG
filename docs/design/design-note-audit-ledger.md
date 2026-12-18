@@ -48306,6 +48306,27 @@ out of the committed code (`wireValue`'s branch, or `valueOf`'s), the new test f
 
 **Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 4 ledger entries ago.
 
+## 2026-12-18 — `@vellum/sapwood`: `VellumRecorder.peek`, asked for by Bindery's element states
+
+Asked: Bindery's browser Vellum engine is adding element states (Bindery's SH-08: new, changed, conflict), as its
+desktop engine reports them from the operations the server hasn't received. The desktop records every edit as it is
+made, so its pending log already holds unsaved ones. The browser engine hands edits to the workspace only at Save
+(`SapwoodBinding.record`), so an element edited since then would show as clean: the recorder's queue was private, and
+`take()` empties it.
+
+**The change.** `VellumRecorder.peek()` returns a copy of the operations recorded since the last `take`, without
+forgetting them. Nothing else changes: `record()` still hands every one of them to the workspace, and the binding's
+other calls behave as before.
+
+**Checks.** A new test, `test/peek.test.ts`: an edit shows in `peek()` and not in the workspace's pending log;
+emptying the returned array changes nothing; `record()` then hands the same operation over and `peek()` is empty.
+The package's other six tests and its typecheck pass. With `peek` returning the queue itself, or nothing, in the
+committed code, the new test fails.
+
+**What it does not say.** Nothing here runs in CI or the sweep: `@vellum/sapwood` is in no workflow, as before.
+
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 5 ledger entries ago.
+
 ## 2026-12-18 — Vellum 1.1.0 is tagged and deployed; Central and the GitHub release wait on the owner
 
 **Why 1.1.0.** The only user-facing change since 1.0.1 is PR #46: workbench attachments are kept on disk and
@@ -48342,4 +48363,4 @@ refused (HTTP 403, "not permitted for this session type"), so the notes were han
 was resolved from Central into an empty project, as was done for 1.0.1. The 429 has one sample and is not evidence
 of anything about the gate.
 
-**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 5 ledger entries ago.
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 6 ledger entries ago.
