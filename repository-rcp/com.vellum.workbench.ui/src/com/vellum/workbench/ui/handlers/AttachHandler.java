@@ -50,13 +50,15 @@ public final class AttachHandler extends AbstractHandler {
 
         try {
             Path source = Path.of(picked);
-            byte[] bytes = Files.readAllBytes(source);
             String name = source.getFileName().toString();
             BlobService blobs = BlobActions.blobsFor(shell, project);
             if (blobs == null) {
                 return null;
             }
-            blobs.attach(folder, name, bytes, BlobActions.contentType(name));
+            // Streamed: with an attachment folder, the file goes straight to disk and is never held whole.
+            try (java.io.InputStream in = Files.newInputStream(source)) {
+                blobs.attach(folder, name, in, BlobActions.contentType(name));
+            }
             BlobActions.refreshNavigator(event);
             MessageDialog.openInformation(shell, "Attach", "Attached " + name + " — commit to upload.");
         } catch (IOException | RuntimeException failed) {

@@ -23,6 +23,26 @@ public final class HttpBlobTransport implements BlobTransport {
         return client.putBlob(bytes).hash();
     }
 
+    /** Streams the upload, never holding the whole blob in memory (spec §3.2). */
+    @Override
+    public String putBlob(java.io.InputStream in) {
+        return client.putBlob(in).hash();
+    }
+
+    /**
+     * Streams the download into {@code sink}, never holding the whole blob in memory (spec §3.2). A missing blob
+     * writes nothing: the server's 404 comes before any body.
+     */
+    @Override
+    public boolean getBlob(String hash, java.io.OutputStream sink) {
+        try {
+            client.getBlob(new BlobRef(hash), sink);
+            return true;
+        } catch (IllegalArgumentException absent) {
+            return false; // the 404 that getBlob(String) maps to null, below
+        }
+    }
+
     @Override
     public byte[] getBlob(String hash) {
         try {

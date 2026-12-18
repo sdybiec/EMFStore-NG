@@ -52,10 +52,16 @@ public final class OpenAttachmentHandler extends AbstractHandler {
             // `reporting`'s own note names the upload as the producer that does know a total. Nor
             // `abandonable`: there is no declared safe point inside one transport call, and a dialog offering a
             // stop that only stops listening is the button this design refuses to draw.
-            byte[] bytes = BackgroundWork.run(shell, "Downloading " + attachment.name() + "…",
-                    () -> blobs.open(attachment)); // throws if the blob is unavailable (not uploaded / offline)
             Path temp = Files.createTempFile("vellum-", "-" + attachment.name());
-            Files.write(temp, bytes);
+            // Streamed into the temp file: the content is never held whole in memory.
+            BackgroundWork.run(shell, "Downloading " + attachment.name() + "…", () -> {
+                try (java.io.InputStream in = blobs.openStream(attachment)) { // throws if unavailable
+                    Files.copy(in, temp, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+                return temp;
+            });
             BlobActions.openInDefaultApp(temp);
         } catch (IOException | RuntimeException failed) {
             MessageDialog.openError(shell, "Open Attachment",

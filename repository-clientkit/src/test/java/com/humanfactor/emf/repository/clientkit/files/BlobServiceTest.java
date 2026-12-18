@@ -232,7 +232,7 @@ class BlobServiceTest {
     // ---- fakes ---------------------------------------------------------------------------------------
 
     /** In-memory {@link FileNodeStore}: File nodes keyed by id, grouped by folder path. */
-    private static final class FakeFileNodeStore implements FileNodeStore {
+    static final class FakeFileNodeStore implements FileNodeStore {
         private final Map<ModelElementId, Attachment> nodes = new LinkedHashMap<>();
 
         @Override

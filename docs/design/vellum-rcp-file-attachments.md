@@ -90,6 +90,18 @@ class BlobService:                                  // repository-client
         structure.deleteFile(fileNode)                // a delete change; content stays until GC (§7)
 ```
 
+**In memory, or in a folder.** The sketch above is the in-memory form: `LocalBlobCache`, a byte-budgeted LRU of
+whole `byte[]` (64 MiB). A service built over a `LocalBlobFolder` keeps content on disk instead: attached content
+is hashed while it is streamed into `pending/` and survives a restart until `uploadPending` streams it to
+`putBlob(InputStream)` and moves it to `cache/`; fetched content is streamed into `cache/`, checked against its
+hash, and evicted least recently opened first past the folder's budget (1 GiB by default). The streaming calls
+(`attach`/`replace` with an `InputStream`, `openStream`) never hold a blob whole; the `byte[]` calls still work
+and go through the folder. The workbench builds one service per open project space
+(`BlobActions.serviceFor`), over `ProjectSpaceView.attachmentFolder()` — `attachments/` in the project's
+workspace slot — when the workspace is on disk, and Attach, Replace, Open, Commit and Sync all use that one
+service. (Before, Commit and Sync each built a fresh service with an empty cache, so content attached in the
+workbench was never uploaded.)
+
 ## 5. Attach & open flows
 
 ```mermaid
