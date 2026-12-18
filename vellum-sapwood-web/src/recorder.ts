@@ -61,6 +61,14 @@ export class VellumRecorder extends EContentAdapter {
     }
   }
 
+  /**
+   * The operations recorded since the last {@link take}, without forgetting them: for an app that shows what is not
+   * handed to the workspace yet, such as which elements unsaved edits touched. A copy; changing it changes nothing.
+   */
+  peek(): readonly unknown[] {
+    return [...this.pending];
+  }
+
   /** The operations recorded since the last call, and forgets them. */
   take(): unknown[] {
     const out = this.pending;
