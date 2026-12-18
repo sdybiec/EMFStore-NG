@@ -6,7 +6,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -221,7 +220,7 @@ public final class OverlayDiff {
         Map<String, Object> had = now.attributes();
         for (String f : keys(wanted, had)) {
             Object value = wanted.get(f);
-            if (!Objects.equals(value, had.get(f))) {
+            if (!same(value, had.get(f))) {
                 have.setAttribute(f, value);
             }
         }
@@ -301,12 +300,12 @@ public final class OverlayDiff {
             return; // not the same values yet; the next round brings them
         }
         for (int i = 0; i < want.size(); i++) {
-            if (Objects.equals(have.get(i), want.get(i))) {
+            if (same(have.get(i), want.get(i))) {
                 continue;
             }
             int from = -1;
             for (int j = i + 1; j < have.size(); j++) {
-                if (Objects.equals(have.get(j), want.get(i))) {
+                if (same(have.get(j), want.get(i))) {
                     from = j;
                     break;
                 }
@@ -323,9 +322,19 @@ public final class OverlayDiff {
         }
     }
 
+    /**
+     * {@code java.util.Objects.equals}, except that it never asks a value whether it equals null. The browser engine is this code
+     * transpiled by J2CL, where a boxed {@code long} is a Closure {@code goog.math.Long} whose {@code equals(null)}
+     * throws instead of returning false; an element created with a long value, compared with the nothing it had
+     * before, is the case that reached it ({@code create-with-long-attributes} in the merge-parity corpus).
+     */
+    static boolean same(Object a, Object b) {
+        return a == b || (a != null && b != null && a.equals(b));
+    }
+
     private static void putMissing(Map<Object, MapValue> have, Map<Object, MapValue> want) {
         for (Map.Entry<Object, MapValue> e : new LinkedHashMap<>(want).entrySet()) {
-            if (!Objects.equals(have.get(e.getKey()), e.getValue()) || !have.containsKey(e.getKey())) {
+            if (!same(have.get(e.getKey()), e.getValue()) || !have.containsKey(e.getKey())) {
                 have.put(e.getKey(), e.getValue());
             }
         }

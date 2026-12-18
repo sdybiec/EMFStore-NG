@@ -2,7 +2,7 @@
 
 <!-- GENERATED from vellum-client-web/parity/merge/*.json by MergeCasesPageIsTheFixturesTest. Do not edit: the test compares this file with what it renders. -->
 
-Every case below is one of the **32 merge fixtures** this project's merge is held to: a starting model, what you did, what someone else did, a policy, and the outcome. The desktop merge produces each outcome and the browser's engine has to reproduce it exactly, so this is what your users will get, on either client.
+Every case below is one of the **33 merge fixtures** this project's merge is held to: a starting model, what you did, what someone else did, a policy, and the outcome. The desktop merge produces each outcome and the browser's engine has to reproduce it exactly, so this is what your users will get, on either client.
 
 **How to read a case.** *You* are the person merging: your edits are still local. *They* have already committed, so their edits are at the server and arrive when you update. The *policy* is what you asked the merge to do when the two collide:
 
@@ -455,3 +455,16 @@ An independent merge over strings and chars that exercise Json.writeString — e
 | **Result** | Merged. Nothing collided, so the policy decided nothing. |
 | **The model afterwards** | `text.editedLocal` is "a\"b"; `text.editedIncoming` is "a\\b" |
 | **Left for you to commit** | set `text.editedLocal` to "a\"b" (was "a") |
+
+### `create-with-long-attributes`
+
+Incoming creates an element holding long values, and sets a long that was unset — the shape of a File node's size. Every other long in the corpus replaced a long, so none had been compared with a missing value, and J2CL's Long.equals(null) throws where the JVM's returns false.
+
+| | |
+| --- | --- |
+| **You** | nothing |
+| **They** | create `file:attachment`; set `item.count` to `7` |
+| **Policy** | `PreferLocal` |
+| **Result** | Merged. Nothing collided, so the policy decided nothing. |
+| **The model afterwards** | `item.count` is `7`; `file:attachment` is new |
+| **Left for you to commit** | nothing |

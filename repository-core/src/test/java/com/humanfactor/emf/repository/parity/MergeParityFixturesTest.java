@@ -70,6 +70,7 @@ class MergeParityFixturesTest {
     private static final ModelElementId SCHEDULE = ModelElementId.fromString("schedule");
     private static final ModelElementId DIALS = ModelElementId.fromString("dials");
     private static final ModelElementId TEXT = ModelElementId.fromString("text");
+    private static final ModelElementId ATTACHMENT = ModelElementId.fromString("file:attachment");
 
     /** One merge scenario. Suppliers hand out fresh instances so each run (determinism check) is independent. */
     private record Scenario(String name, String description, String policy,
@@ -305,7 +306,17 @@ class MergeParityFixturesTest {
                 "PreferLocal",
                 MergeParityFixturesTest::text,
                 () -> List.of(new AttributeOperation(TEXT, "editedLocal", "a", "a\"b")),
-                () -> List.of(new AttributeOperation(TEXT, "editedIncoming", "b", "a\\b")))
+                () -> List.of(new AttributeOperation(TEXT, "editedIncoming", "b", "a\\b"))),
+
+            new Scenario("create-with-long-attributes",
+                "Incoming creates an element holding long values, and sets a long that was unset — the shape of a "
+                    + "File node's size. Every other long in the corpus replaced a long, so none had been compared "
+                    + "with a missing value, and J2CL's Long.equals(null) throws where the JVM's returns false.",
+                "PreferLocal",
+                MergeParityFixturesTest::listWithItem,
+                () -> List.of(),
+                () -> List.of(new CreateDeleteOperation(attachment(), false),
+                        new AttributeOperation(ITEM, "count", null, 7L)))
         );
     }
 
@@ -318,6 +329,16 @@ class MergeParityFixturesTest {
         b.setAttribute("pages", pages);
         p.addElement(b);
         return p;
+    }
+
+    /** A created element with long values at the boundaries a double cannot hold, as a File node carries size. */
+    private static ModelElement attachment() {
+        ModelElement a = ModelElement.create(ATTACHMENT, "File");
+        a.setAttribute("name", "cover.png");
+        a.setAttribute("size", 12L);
+        a.setAttribute("largest", Long.MAX_VALUE);
+        a.setAttribute("smallest", Long.MIN_VALUE);
+        return a;
     }
 
     private static Project listWithItem() {
