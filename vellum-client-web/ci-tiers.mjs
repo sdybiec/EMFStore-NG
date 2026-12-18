@@ -246,7 +246,7 @@ function steps(text) {
     // `- run:` is a step with no name. The first version of this regex required `run:` to start the line, so
     // that form was invisible: the step did not exist as far as this scanner was concerned, and only the
     // per-workflow `minimum` floor would have noticed, and only if the loss crossed it. No gate workflow uses
-    // the form today (`release.yml:61` does, and it is not a gate), so widening it changes nothing about what
+    // the form today (`release.yml`'s verify job does, and it is not a gate), so widening it changes nothing about what
     // runs here -- which is exactly why it is worth doing before a gate workflow adopts it.
     const run = /^(\s*)(?:-\s*)?run:\s*(\|-?|>-?)?\s*(.*)$/.exec(raw);
     if (!run) continue;

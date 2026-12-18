@@ -1,23 +1,6 @@
-# `create-vellum-app` — does the thing we tell new users to run actually work? (12 checks)
-#
-# Scaffolds all three starter templates (React, Svelte, Vue) into a temp workspace, builds each with the engine
-# bundles emitted, typechecks it, and runs its own starter tests. Measured 32 s, behind a 21 s engine-bundle build
-# and the three example apps' installs.
-#
-# Its own workflow because it is the only tier whose subject is the *published starter experience* rather than the
-# product: it launches no browser and talks to no server, but it does need the transpiled engine bundle (the
-# scaffolded apps are built with it) and each example app's dependency tree, which the generated app borrows by
-# symlink so the dependency set is exact rather than approximate.
-#
-# `web-ci` already runs this package's `npm test` — the scaffolder's drift guards, which need nothing but a
-# checkout. That is a different claim: the guards check the templates against the examples they are derived from,
-# while this checks that what comes out actually builds and passes its own tests. Neither substitutes for the
-# other, and until now only the cheap half was gated.
+# Why: docs/design/ci.md, "starter-template.yml §1".
 
-# ON NOT RUNNING PER COMMIT. The `push:` trigger was removed on 2026-09-16, by decision, to stop spending
-# included Actions minutes on every commit. NOTE that this repository's default branch IS the working
-# branch and pull requests are not currently used, so "it still runs on PRs" means it does not run at all
-# until one exists. Dispatch it by hand, or open a pull request, before trusting a change.
+# Why: docs/design/ci.md, "starter-template.yml §2".
 name: starter-template
 
 on:
@@ -38,20 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # JDK 21 because this job's whole purpose is the J2CL bundle below, and
-      # org.kie.j2cl.tools:j2cl-maven-plugin:0.23.8 refuses to run on anything older:
-      #
-      #     Required Java version 21 is not met by current version: 17.0.20.1
-      #
-      # This said 17 and had never been executed, because the workflow's branch filter matched no branch here.
-      # The first run after that was fixed failed on this line, then failed seven more times downstream with
-      # "transpiled bundle not found" -- one cause wearing eight hats. Invisible locally, where the default JDK
-      # is 21 and nothing ever sets JAVA_HOME to 17; release.yml already pinned '21' and was the counter-example
-      # sitting in the tree the whole time.
-      #
-      # Only the TOOLCHAIN moves. maven.compiler.release stays 17, so the bytecode is unchanged and still loads
-      # on a 17 runtime -- the same arrangement repository-rcp documents for Tycho. The gates that exist to
-      # prove 17 compatibility (supply-chain, windows-build) deliberately keep their JDK 17 and both pass on it.
+      # Why: docs/design/ci.md, "starter-template.yml §3".
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:

@@ -1,60 +1,6 @@
-# The reactor, built and tested on Windows.
-#
-# WHY THIS EXISTS. The Java reactor was built in CI only on ubuntu-latest (the `supply-chain` workflow's
-# `mvn verify`). Every check was green for months while six real defects sat in the tree, because each one
-# is invisible on Linux by construction rather than by luck:
-#
-#   1. Guards filtered paths with `p.toString().contains("/src/main/")`. On a `\`-separated path that matches
-#      nothing, the walk yields nothing, and a check that finds nothing PASSES. Around a dozen docs guards were
-#      auditing empty sets; the manifest's subject check declared all 222 rows stale.
-#   2. A hidden-segment test asked the absolute path instead of the relative one, so a checkout under any dotted
-#      parent excluded the whole repository from its own scan.
-#   3. A relativized path compared against a `/`-spelled literal. A present document read as missing, and the two
-#      files SchemaSourceOfTruthTest exists to PERMIT read as violations of it.
-#   4. ChildProcessLauncher called Path.of on a value documented to accept a literal classpath. A real Windows
-#      classpath is `C:\a.jar;C:\b.jar`, where a colon outside position 1 is illegal and Path.of THROWS. On Linux
-#      the same string is `/a:/b`, a legal path, so the check fell through and returned the right answer for the
-#      wrong reason. Local Vellum could not start.
-#   5. The SSE subscription's read loop never consulted the flag its own close() sets, so an event arriving in
-#      the window between the flag and the socket close was still delivered — the workbench applying an update
-#      after the user switched Real-time Updates off. Timing-dependent, and the window is wider on Windows.
-#   6. ServerHandle.stop() issued a forcible kill and never waited on it, so "stopped" could return while the
-#      child was still dying. Harmless where deleting an open file is an ordinary unlink; an error on Windows.
-#
-# Four of the six were only ever going to be found by running here. Three were in production code, not tests.
-# That is the case for this workflow: not that Windows is a supported deployment target, but that it is a
-# supported DEVELOPMENT platform, and a platform nothing builds on is a platform that quietly stops working.
-#
-# WHAT IT DOES NOT DO. It does not sign, scan, publish, or build an image — `supply-chain` owns all of that and
-# duplicating it here would double the release surface for no extra signal. This runs the reactor and nothing
-# else, because the reactor is the part whose behaviour differs.
-#
-# ON LINE ENDINGS. No `core.autocrlf` step is needed and none should be added. The runner image sets
-# `core.autocrlf=true` globally, but `.gitattributes` pins `* text=auto eol=lf`, and the attribute beats the
-# config on checkout — verified, not assumed, by cloning with autocrlf=true and finding zero CRLF files.
-# WorkingTreeLineEndingsTest runs first in the reactor and fails loudly if that ever stops being true.
+# Why: docs/design/ci.md, "windows-build.yml §1".
 
-# ON NOT RUNNING PER COMMIT. This workflow lost its `push:` trigger on 2026-09-16, by decision, to stop
-# spending about twenty included Actions minutes on every commit — it bills at 2x on windows-latest and was
-# 43% of the cost of a push.
-#
-# WHAT THAT ACTUALLY COSTS, measured rather than assumed. It is narrower than it first looks, and the first
-# version of this comment got it wrong. `supply-chain`'s sbom-scan-sign job runs the SAME `mvn verify` over
-# the same reactor on ubuntu-latest, on every push. On 2fc3cdf both workflows went red for one cause —
-# BinaryVersionCodec could not encode a ReparentOperation — and the Linux job reported it six minutes
-# sooner. So what a push loses here is NOT the reactor: it is the reactor ON WINDOWS, which is only the
-# platform-specific class this file's header documents (a `\` separator that makes a path filter match
-# nothing, a literal classpath that Path.of rejects, a stop that does not wait). Those are the four defects
-# nothing else in the repository can see; the other two of the six were ordinary and Linux would have found
-# them.
-#
-# Still worth knowing: this tier has no local substitute at all (`ci-tiers.mjs` cannot run it — the whole
-# point is a windows-latest runner), and this repository's default branch IS the working branch, so "on PR"
-# is not the usual safety net. Until a pull request exists this does not run. Dispatch it by hand before a
-# release, which is when the platform-specific class actually matters.
-#
-# OFF PULL REQUESTS from 2026-12-11 and BACK ON 2026-12-12, by decision: it was taken off for its Actions minutes,
-# and the repository is now public, so pull requests run it at no cost.
+# Why: docs/design/ci.md, "windows-build.yml §2".
 name: windows-build
 on:
   pull_request:
@@ -63,10 +9,7 @@ on:
 permissions:
   contents: read
 
-# The other five gate workflows have carried this block since they were written; this one and `supply-chain` were
-# the two that did not, and the omission is worth more here than anywhere else in the tree. A superseded run on
-# windows-latest is billed at 2x, so every push that landed while the previous one was still building spent about
-# twenty included minutes answering a question about a commit nobody was waiting on any more.
+# Why: docs/design/ci.md, "windows-build.yml §3".
 concurrency:
   group: windows-build-${{ github.ref }}
   cancel-in-progress: true
@@ -74,16 +17,12 @@ concurrency:
 jobs:
   reactor:
     runs-on: windows-latest
-    # The reactor takes about ten minutes here. Without this the job inherits GitHub's 360-minute default, which
-    # on a 2x-billed runner is 720 included minutes from a single hang — more than a third of the monthly
-    # allowance, spent by one stuck job. 30 leaves room for a slow runner without leaving room for that.
+    # Why: docs/design/ci.md, "windows-build.yml §4".
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      # JDK 17 stays the default, so the reactor still proves it runs on 17. JDK 21 is listed too, so setup-java
-      # writes a toolchain for it: com.vellum.rcp.ui compiles with a JDK 21 toolchain. setup-java makes the LAST
-      # version listed the default, which is why 17 comes second.
+      # Why: docs/design/ci.md, "windows-build.yml §5".
       - name: Set up JDK 17, with a JDK 21 toolchain
         uses: actions/setup-java@v4
         with:
@@ -93,16 +32,11 @@ jobs:
             17
           cache: maven
 
-      # The same command a developer runs, and the same one `supply-chain` runs on Linux. Deliberately not
-      # narrowed to a subset: the defects above were spread across the docs guards, the client, the client-kit
-      # and the integration tests, so any subset chosen in advance would have missed some of them.
+      # Why: docs/design/ci.md, "windows-build.yml §6".
       - name: Build + test
         run: mvn -B -ntp -e verify
 
-      # The whole point of this job is to see failures that cannot be reproduced on the machine most of this
-      # is developed on. A red run whose only evidence is a truncated console line costs a round trip to
-      # somebody with a Windows box; the reports carry the stack traces and the standard output that go with
-      # them. `if: failure()` so a green run uploads nothing.
+      # Why: docs/design/ci.md, "windows-build.yml §7".
       - name: Upload surefire reports
         if: failure()
         uses: actions/upload-artifact@v4

@@ -1,21 +1,4 @@
-# Publish a release: the Maven artifacts to GitHub Packages, and the SDK p2 repository and both products as
-# release assets.
-#
-# THIS FILE IS WIRING. Everything a release *decides* lives in tools/ReleaseGate.java, which runs on every
-# ordinary build through supply-chain and has a --self-test that proves it detects what it claims to. The
-# reason is blunt: a GitHub Actions workflow cannot be run anywhere but GitHub, so logic written here is
-# logic nobody executes until the one commit where being wrong is least recoverable — a published version
-# number cannot be withdrawn.
-#
-# A TAG IS A CLAIM ABOUT A COMMIT, NOT AN INSTRUCTION TO MUTATE ONE. The gate refuses unless every place this
-# project states a version already says what the tag says. So a release is reproducible from its tag: check it
-# out, build it, and you get those artifacts. The alternative — a workflow that runs `versions:set` and commits
-# — publishes something that never existed in the history anybody reviewed.
-#
-# WHY IT BUILDS AND TESTS RATHER THAN TRUSTING A GREEN RUN. The full reactor runs here even though supply-chain
-# ran it on the same commit. A release asserts that these artifacts come from code that passes; reading that off
-# another workflow's history is reading a claim about a different invocation, on a different runner, possibly
-# with a different cache. It costs minutes once per release.
+# Why: docs/design/ci.md, "release.yml §1".
 name: release
 
 on:
@@ -26,9 +9,7 @@ on:
       tag:
         description: 'Tag to rehearse or release, e.g. v1.0.0'
         required: true
-      # Off, a dispatch is a rehearsal and publishes nothing. On, it is the release itself, for whoever cannot
-      # push a tag (an agent sandbox refuses tag pushes): the run creates the tag on the commit it checked out,
-      # after verify passes and before anything is published, and then does exactly what a tag push does.
+      # Why: docs/design/ci.md, "release.yml §2".
       publish:
         description: 'Release for real: create the tag on this commit and publish (main only)'
         type: boolean
@@ -56,9 +37,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Every stated version agrees with the tag
         run: java tools/ReleaseGate.java --tag "$TAG"
-      # A dispatched release names a commit by branch rather than by tag, so two things a tag push guarantees
-      # are checked here instead: the commit is main's (publishing from any other branch is the one thing this
-      # workflow must never do), and the tag does not exist yet (a version is released once).
+      # Why: docs/design/ci.md, "release.yml §3".
       - name: A dispatched release is of main, under a new tag
         if: env.CREATE_TAG == 'true'
         run: |
@@ -101,18 +80,11 @@ jobs:
           server-username: GITHUB_ACTOR
           server-password: GITHUB_TOKEN
 
-      # Reproducible jars: maven-archiver normalises every entry's timestamp to this, and the parent pins a
-      # constant for ordinary builds with a comment saying to bump it on release. This is that bump, taken from
-      # the commit rather than from a person — so rebuilding the tag produces byte-identical jars.
+      # Why: docs/design/ci.md, "release.yml §4".
       - name: Pin the archive timestamp to the tagged commit
         run: echo "SOURCE_TIMESTAMP=$(git log -1 --format=%cI)" >> "$GITHUB_ENV"
 
-      # Before the irreversible step, so a release is never published without its tag, and after verify, so
-      # a red build leaves no tag behind. Annotated, as RELEASING.md asks of a pushed tag.
-      #
-      # A tag pushed with the workflow's own token starts no other workflow, which is what keeps this run from
-      # starting a second release. It would also skip supply-chain's tag run (scan, sign, gate), so that is
-      # started explicitly: a dispatch is the one event that token may trigger.
+      # Why: docs/design/ci.md, "release.yml §5".
       - name: Create the tag on this commit, and start supply-chain on it
         if: env.CREATE_TAG == 'true'
         env:
@@ -132,23 +104,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: mvn -B -ntp -DskipTests -Dproject.build.outputTimestamp="$SOURCE_TIMESTAMP" deploy
 
-      # Tycho needs the SDK jars in ~/.m2 (the RCP bundles resolve them from there, not from the reactor), a
-      # reachable download.eclipse.org for the target platform, and JDK 21 for its osgi.ee. No display: the
-      # SWTBot tiers are rcp-resolve's job, and a release that reran them would be asserting the same thing twice.
+      # Why: docs/design/ci.md, "release.yml §6".
       - name: Build the SDK p2 repository and the products
         run: |
           mvn -B -ntp -DskipTests -Dproject.build.outputTimestamp="$SOURCE_TIMESTAMP" install
           mvn -B -ntp -DskipTests -Ptycho -Dproject.build.outputTimestamp="$SOURCE_TIMESTAMP" \
               -f repository-rcp/pom.xml verify
 
-      # Found by the first rehearsal, which is what a rehearsal is for. The original glob was `*.zip` with
-      # `|| true`, and it collected THREE assets: the p2 repository and two Windows products. Tycho archives
-      # linux and macOS as .tar.gz and only win32 as .zip, so a release would have published a Windows-only
-      # product set — and `|| true` meant that finding no products at all would also have passed.
-      #
-      # So the extensions are both, and the step ASSERTS what it collected rather than trusting a glob. A
-      # platform token is checked for rather than a total counted: the claim is "an archive per platform", and
-      # that is what is verified, so adding a fourth platform needs one line here and not a new arithmetic.
+      # Why: docs/design/ci.md, "release.yml §7".
       - name: Collect the assets
         run: |
           mkdir -p release-assets
@@ -169,20 +132,7 @@ jobs:
           fi
           echo "collected $(ls release-assets | wc -l) assets, covering every platform the target declares"
 
-      # AS A DRAFT, which is the one half of a release that can still be taken back. By the time this step
-      # runs the irreversible part has already happened -- the Maven artifacts are on GitHub Packages and a
-      # published version number cannot be withdrawn -- so the release object is the last point at which a
-      # person can look at what was built, read the asset list, correct the notes and decide. Published
-      # directly, that decision was made by a `git push origin <tag>` and nothing afterwards.
-      #
-      # It also makes the notes editable, which they otherwise are not: --notes below is a fixed string in a
-      # workflow file, identical for every version, and nothing in it can say what this release changed. A
-      # draft is where that gets written, by whoever knows.
-      #
-      # Nothing downstream reads a release as a signal, so draft costs nothing: the p2 repository is consumed
-      # by unzipping an attached asset, and a consumer who needs it before someone presses Publish can take
-      # the same zip from the workflow run. If that ever stops being true -- an updatesite served from the
-      # latest release, say -- this is the line to revisit.
+      # Why: docs/design/ci.md, "release.yml §8".
       - name: Create the release, as a draft for a person to publish
         if: env.DRY_RUN != 'true'
         env:

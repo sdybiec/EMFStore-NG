@@ -1,113 +1,8 @@
-# Hunt intermittent failures by repeating the reactor, where a soak can actually run.
-#
-# WHY THIS EXISTS. A full-reactor run failed once in
-# `HessianPortCompressionTest.aCheckoutIsCompressedAndRebuildsIdentically`:
-#
-#   Frame type(58) length(6648610) exceeds MAX_FRAME_SIZE(16384)
-#
-# That message is the JDK's HTTP/2 FramesDecoder — 16384 is HTTP/2's default SETTINGS_MAX_FRAME_SIZE — so the
-# client was framing a cleartext connection as HTTP/2, and the numbers are the response's own bytes read as a
-# frame header (length 0x656E62 is 'e','n','b'; type 0x3A is ':'). The h2c-upgrade hazard behind it was already
-# diagnosed once in HybridRepositoryClient and is now pinned for every cleartext route by CleartextHttpVersion.
-#
-# THAT FIX IS NOT PROVEN TO BE THE CAUSE, and this workflow exists because of the gap. The failure did not
-# reproduce in five full-module runs, eight runs of the class alone, three runs of the whole 191-test transport
-# package, or a forty-request probe that forced HTTP/2 onto that route directly and got 20/20 both ways. Against
-# roughly one occurrence in five full runs, a handful of repetitions proves nothing either way; a few dozen
-# starts to.
-#
-# WHY NOT A LOOP ON A DEV MACHINE. It was tried in the agent container it was requested from, three times, and
-# died three times without recording a single completed run. The container is suspended when the session goes
-# idle and resumed when something wakes it, so a background loop only runs while someone is actively working —
-# which is exactly when a competing full build should not be running. `uptime` reporting "up 1 min" after a
-# half-hour gap is what settled it. A soak needs a machine that stays awake, and that is CI.
-#
-# WHAT IT DOES. Repeats `mvn verify` in one job, counting passes and failures, and stops at the first failure so
-# the reports are the ones that matter. Manual by default with a chosen repeat count; the nightly schedule keeps
-# a small standing sample without anyone remembering to ask. It is deliberately NOT on push or pull_request:
-# nothing here gates a change, and a slow job that gates nothing trains people to ignore it.
-#
-# WHAT IT SOAKS, AND WHY THAT TOOK THREE DISPATCHES. The whole reactor, which is what the one observed occurrence
-# came from. It could not, at first: the first dispatch died in 36 seconds with
-#
-#   Could not find artifact com.humanfactor.emf:emf-codegen-maven-plugin:jar:4.2.0-SNAPSHOT
-#
-# because `vellum-sdk-emf-sample-editor` runs that plugin on every build and it was built from a sibling project
-# published to no remote. The soak was narrowed to `-pl repository-transport-hessian -am` to get any sample at
-# all, and 24 runs of that closure reproduced nothing — evidence, but against the wrong population, since a
-# trigger that depends on contention with the rest of the build could not appear in it.
-#
-# The plugin was then vendored, and is now ModelForge on Maven Central, so a clean runner builds the full reactor
-# and the soak samples what the failure was actually seen in. `module` still narrows it on demand — useful for
-# bisecting once something does reproduce.
-#
-# WHAT IT HAS CAUGHT SO FAR, which is not what it was built for. Not the Hessian framing failure above: that has
-# still never recurred. On two consecutive nights it failed instead on
-# `ClosedConnectionRetryTest.aRequestWhoseConnectionDiesBeforeAnyResponseIsSentAgain` — run 5 of 12, then run 2
-# of 12 — and the cause was a missing `Connection: close` in that test's own fake server, which left the client
-# pooling a socket the server had already closed. Unloaded it is invisible (300 of 300 pass either way); under
-# contention it cost 8 of 1200. See that class's javadoc for the measurement.
-#
-# And then a third, in `EventStreamBudgetTest.aStreamThatEndsReturnsItsPermitToTheBudget` — run 8 of 12, after
-# seven clean runs. It arrived as `NodeDrainingException: node is draining`, which the node could not have been:
-# that test never installs a NodeHealth, so both drain gates are unreachable. Every 503 wore that name until the
-# client learned to tell them apart, a day later. The real event was a load-shed 503 on a control call, the test
-# being deliberately configured with a one-permit shedder; measured at 4 in 200 attempts under CPU contention
-# and 0 in 120 idle, and fixed in the test, which was treating a correct answer as a defect.
-#
-# Worth recording because it is the argument for keeping this job. A nightly soak that reproduces nothing for
-# weeks looks like waste right up to the point where it hands you a defect nobody was looking for, in a test
-# whose own subject is flakiness. The red mail it sends is the product, not a fault in it.
-#
-# WHICH IS WHY THE TWO KINDS OF RED ARE NOW TOLD APART. Priming runs the same lifecycle the soak repeats, so an
-# ordinary breakage stops the job before a single repetition — and three of the first eight runs went red that
-# way, saying nothing about flakiness while looking exactly like the run that mattered. Both still fail, because
-# a silent green would be worse; what changed is that the annotation and the job summary now begin with WHICH
-# kind of red it is, and a reproduced flake carries the run number and the clean-run count that precede it. A
-# job whose red mail is usually somebody else's news is one people stop opening, which costs precisely the run
-# this exists for.
-#
-# ONE THING NOT EXPLAINED, while the schedule existed. It said 03:15 UTC from the day this file was written, but
-# the scheduled runs started between 07:57 and 08:43 UTC — consistently, never near 03:15. GitHub delays queued
-# schedules under load, though not usually by nearly five hours. Recorded rather than quietly assumed away,
-# because anyone reasoning about "what the tree looked like at 03:15" would be reasoning about a tree this job
-# did not test. It also matters for what replaces the schedule: whatever runs this next does not have to
-# reproduce a fire time that was never honoured.
-#
-# THE SCHEDULE IS GONE, AND THE REASON IS MINUTES RATHER THAN VALUE. Ten scheduled runs were measured from the
-# run history: the four full ones on consecutive nights took 89, 89, 72 and 85 minutes, and the longest on
-# record was 127. That is the single largest consumer of this account's 2,000 included Actions minutes a month —
-# roughly 85 a night against a budget the six gates already spend about 46 of per push. The job was switched off
-# at 90% of the month's allowance, with the gates needing what was left.
-#
-# This is a budget decision and NOT a judgement that the soak stopped earning its place. It has caught three
-# real defects, listed above, two of them invisible without contention. The argument for running it somewhere is
-# unchanged; the argument for running it HERE is that GitHub's runners are the machine that stays awake, and
-# that is now the expensive part rather than the free one.
-#
-# WHERE IT COULD RUN INSTEAD, with what is actually known about each:
-#
-#   - Manually, here, via workflow_dispatch — which is what this file still offers, and the reason the job is not
-#     deleted. `runs: 4` costs about 30 minutes and is affordable when a specific suspicion needs testing. This
-#     is the only option below that needs nothing built.
-#   - A self-hosted runner. Same workflow, no included-minutes charge at all (self-hosted minutes are free), and
-#     the `runs-on` line is the whole diff. It needs a machine that stays awake, which is the requirement the
-#     agent container fails.
-#   - A developer or lab machine running the soak loop directly. The loop is nine lines of shell; the job's value
-#     is in its reporting, not its mechanism. Note the measured obstacle below before choosing this.
-#   - Another CI account or provider with its own free tier.
-#
-# WHY NOT THIS AGENT CONTAINER, which is the option that looks free and is not. It was tried, three times, in the
-# container this job was requested from, and died three times without recording a single completed run: the
-# container is suspended when the session goes idle and resumed when something wakes it, so a background loop
-# only runs while someone is actively working — which is exactly when a competing full build should not be. That
-# measurement is why this became a CI job in the first place, and nothing about the minutes budget changes it.
+# Why: docs/design/ci.md, "flake-hunt.yml §1".
 
 name: flake-hunt
 on:
-  # Manual only. The nightly schedule was removed on 2026-09-16; see THE SCHEDULE IS GONE above for the budget
-  # arithmetic and for the alternatives. Restoring it is one `schedule:` block, and costs about 85 minutes a
-  # night at the default repeat count.
+  # Why: docs/design/ci.md, "flake-hunt.yml §2".
   workflow_dispatch:
     inputs:
       runs:
@@ -138,26 +33,7 @@ jobs:
           java-version: "17"
           cache: maven
 
-      # Warm the local repository once so the repetitions measure the tests rather than the downloads, and so a
-      # network blip mid-soak cannot be mistaken for the defect being hunted.
-      #
-      # It primes with `clean install` AND WITH TESTS, which is not belt-and-braces. The soak runs `mvn -o`, and
-      # offline means every plugin and every provider jar the run touches must already be in the local repository
-      # (the codegen plugin included, which is on Central like everything else). A first attempt
-      # primed with `-DskipTests install` and every one of the 24 repetitions died in 0.3 seconds:
-      #
-      #   Cannot access central in offline mode and the artifact
-      #   org.apache.maven.plugins:maven-clean-plugin:jar:3.2.0 has not been downloaded from it before
-      #
-      # -- because `install` alone never invokes `clean`. Skipping tests would leave the surefire provider
-      # unfetched in the same way, and that one would not surface until the first test actually ran. Priming with
-      # the identical lifecycle the soak repeats is the only version of this step that cannot be wrong, and it
-      # buys a free extra sample.
-      # WHAT IS BEING SOAKED, AND HOW OLD IT IS. A scheduled run tests the default branch's head AT FIRE TIME, so
-      # on an active branch the tree it samples is already behind by the time anyone reads the mail — one run
-      # here tested a commit that was twelve commits stale, and the defect it found had been fixed hours
-      # earlier. That is not a fault to correct in the trigger; it is a fact to state on the run, so nobody
-      # reconciles a red result against a tree it never saw.
+      # Why: docs/design/ci.md, "flake-hunt.yml §3".
       - name: Record what is being soaked
         id: tree
         run: |
@@ -188,14 +64,7 @@ jobs:
           }
           tail -5 prime.log
 
-      # A BROKEN TREE AND A REPRODUCED FLAKE ARE OPPOSITE RESULTS AND USED TO LOOK IDENTICAL. Priming runs the
-      # same lifecycle the soak repeats, so an ordinary breakage stops it before a single repetition — and the
-      # job then went red saying nothing about flakiness, which is the news the ordinary build already delivered.
-      # Three of this job's first eight runs failed that way. A job whose red mail is usually somebody else's
-      # news is one people stop opening, which costs exactly the run that matters.
-      #
-      # It still fails — a silent green would be worse, and the tree really is broken — but it says which kind of
-      # red it is, in the first line of the summary and of the annotation.
+      # Why: docs/design/ci.md, "flake-hunt.yml §4".
       - name: Verdict — the tree was already broken
         if: steps.prime.outcome == 'failure'
         run: |

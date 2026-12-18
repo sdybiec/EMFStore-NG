@@ -1,23 +1,6 @@
-# Supply-chain assurance for Vellum (production-readiness PROD-17).
-#
-# Generates an SBOM per build, scans dependencies for known vulnerabilities and GATES the release on
-# high/critical findings, and signs the artifacts (jar + container image) with keyless cosign, attaching the
-# SBOM as an attestation. Runs on pushes to the default branch and on tags (a release).
-#
-# Network is available in CI (unlike the offline local build), so the SBOM/scan tools are fetched here — the
-# SBOM generation lives in a CI-only Maven profile (-Pci) so `mvn -o` local builds are unaffected.
+# Why: docs/design/ci.md, "supply-chain.yml §1".
 
-# ON NOT RUNNING PER COMMIT. The branch half of the `push:` trigger was removed on 2026-09-16, by decision,
-# to stop spending included Actions minutes on every commit — this workflow runs the whole reactor and was
-# the most expensive of the Linux gates. NOTE that this repository's default branch IS the working branch
-# and pull requests are not currently used, so "it still runs on PRs" means it does not run at all until one
-# exists. Dispatch it by hand, or open a pull request, before trusting a change.
-#
-# THE TAG HALF STAYS, and keeping the two halves straight matters. `tags:` without `branches:` is not a
-# narrower branch filter — GitHub then fires the workflow on TAGS ONLY, which is what is wanted here (a
-# release must still be scanned, signed and gated) and is exactly the shape GateWorkflowTriggersTest flags
-# as a defect when a workflow means to gate branches. Deleting the `push:` block wholesale would also have
-# taken the release path with it, silently.
+# Why: docs/design/ci.md, "supply-chain.yml §2".
 name: supply-chain
 on:
   push:
@@ -30,10 +13,7 @@ permissions:
   id-token: write   # keyless cosign (OIDC)
   packages: write
 
-# cancel-in-progress is FALSE here, unlike the other gates, and the tag trigger above is the reason: a run that
-# reaches "Push image" or the cosign attestation is half-publishing, and cancelling it leaves a pushed image with
-# no signature. The group is still worth having — it serialises runs per ref so a burst of pushes cannot put four
-# `mvn verify` jobs on runners at once — but this workflow must finish what it starts.
+# Why: docs/design/ci.md, "supply-chain.yml §3".
 concurrency:
   group: supply-chain-${{ github.ref }}
   cancel-in-progress: false
@@ -47,9 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # JDK 17 stays the default, so the reactor still proves it runs on 17. JDK 21 is listed too, so setup-java
-      # writes a toolchain for it: com.vellum.rcp.ui compiles with a JDK 21 toolchain. setup-java makes the LAST
-      # version listed the default, which is why 17 comes second.
+      # Why: docs/design/ci.md, "supply-chain.yml §4".
       - name: Set up JDK 17, with a JDK 21 toolchain
         uses: actions/setup-java@v4
         with:
@@ -71,21 +49,7 @@ jobs:
           name: sbom
           path: target/bom.json
 
-      # --- Dependency / vulnerability scan, gating the release ---
-      # The pin carries its `v`. It used to read `@0.24.0`, and that tag has never existed: every release of
-      # this action is tagged `v0.24.0`, `v0.36.0`. GitHub resolves an action ref before running any step, so
-      # the job died in *Set up job* — before checkout, before the build, before the SBOM — with
-      # "unable to find version `0.24.0`". Nothing downstream of it has ever executed.
-      #
-      # It survived from 2026-08-30 to the first release because of the trigger three lines from the top of
-      # this file: `branches: [main]`, in a repository whose only branch is not named main. An unresolvable pin
-      # inside a workflow that never fires is undetectable by construction — the outer absence hides the inner
-      # one, and neither is visible to a reader of the YAML, where both look correct.
-      #
-      # v0.36.0 rather than v0.24.0, which is what the missing `v` was reaching for: this step has never run,
-      # so there is no behaviour to preserve by choosing the older one, and a two-year-old scanner is a worse
-      # default than a current one. All five inputs below exist at v0.36.0 and `scan-ref` still defaults to `.`,
-      # checked against that tag's action.yaml rather than assumed.
+      # Why: docs/design/ci.md, "supply-chain.yml §5".
       - name: Vulnerability scan (Trivy, gate on HIGH/CRITICAL)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -95,41 +59,18 @@ jobs:
           exit-code: "1"      # FAIL the build — this gates the release
           ignore-unfixed: true
 
-      # --- The image name, lowercased, in ONE place ---
-      # `ghcr.io/${{ github.repository }}` is not a valid image reference for this repository: the owner/name is
-      # `sdybiec/EMFStore-NG` and OCI requires a lowercase repository path, so `docker build -t` refused it with
-      #
-      #     invalid tag "ghcr.io/sdybiec/EMFStore-NG:<sha>": repository name must be lowercase
-      #
-      # That was true on the day the step was written and the step had never once run, so nothing said so. The
-      # comment below is about a gate being removed *so that the image would build on every commit* — it was
-      # removed, and the build still never happened, because the workflow's own branch filter matched no branch
-      # here. Two absences stacked: an ungated step inside a workflow that never fired, containing a tag that
-      # could never have been valid. `ContainerBuildTest` guards this step by asserting its body carries no
-      # `refs/tags/` — the shape, which was right, and not whether it works, which was not.
-      #
-      # Computed once into $IMAGE rather than lowercased at each of the four use sites, because four copies of
-      # the same incantation is four chances for one of them to be missed — which is the shape of the Jetty
-      # version that was stated five times, and of the six release version surfaces that need a script to stay
-      # in step.
+      # Why: docs/design/ci.md, "supply-chain.yml §6".
       - name: The image name, lowercased
         run: echo "IMAGE=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
 
-      # --- Build the container image on EVERY run ---
-      # This step used to be gated on `startsWith(github.ref, 'refs/tags/')`, so it ran only on a release tag.
-      # The Dockerfile then went stale through the reactor split and stayed broken: the one step that would
-      # have caught it was the one step that never ran on an ordinary commit, and it would have failed at the
-      # moment it mattered most. Building unconditionally is what stops that recurring — only *publishing* is
-      # release-gated below. ContainerBuildTest fails the suite if this gate comes back.
+      # Why: docs/design/ci.md, "supply-chain.yml §7".
       - name: Build image
         run: |
           docker build -f deploy/Dockerfile \
             --build-arg SOURCE_DATE_EPOCH="$(git log -1 --pretty=%ct)" \
             -t "$IMAGE:${{ github.sha }}" .
 
-      # Smoke-test what was built. An image that builds but cannot start is the next failure mode after one
-      # that cannot build — and with no configuration the server comes up as a single in-memory node, so
-      # /healthz is reachable without a database.
+      # Why: docs/design/ci.md, "supply-chain.yml §8".
       - name: Smoke-test image
         run: |
           docker run -d --name vellum-smoke -p 8080:8080 \
@@ -169,21 +110,7 @@ jobs:
           cosign sign --yes "$DIGEST"
           cosign attest --yes --predicate target/bom.json --type cyclonedx "$DIGEST"
 
-  # The PostgreSQL dialect gate. PostgresStoreIntegrationTest is disabled unless POSTGRES_URL is set, and for a long
-  # time nothing set it: the gate existed, was documented as the check on dialect-sensitive SQL, and had never run
-  # anywhere. Measured against a real PostgreSQL 16: 0.3 seconds for five tests.
-  #
-  # This job was added to fix that and did not: its own mvn line passed -DfailIfNoSpecifiedTests, which Surefire 3
-  # ignores (it reads -Dsurefire.failIfNoSpecifiedTests). With -am the reactor therefore failed on repository-core,
-  # the first module with no matching test, BEFORE reaching the test the job exists to run. A control that exists,
-  # is documented, and is unreachable -- one layer out from the code, in the command meant to invoke it.
-  # SurefirePropertyNamesTest now guards the property name.
-  #
-  # It is not redundant with the H2 suite, and that was established by falsification rather than argument. The ACL
-  # upsert is deliberately vendor-neutral (delete-then-insert). Replacing it with H2's `MERGE INTO acl KEY(...)` —
-  # the shortcut a developer working against H2 naturally reaches for — leaves JdbcAclStoreTest and
-  # JdbcAclStorePersistenceTest passing 6/6, and fails here with `PSQLException: syntax error`. Nothing else in
-  # the repository can see that class of defect.
+  # Why: docs/design/ci.md, "supply-chain.yml §9".
   postgres-dialect:
     runs-on: ubuntu-latest
     timeout-minutes: 15   # ~50s in practice, most of it waiting for the postgres service to report healthy
@@ -203,9 +130,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # JDK 17 stays the default, so the reactor still proves it runs on 17. JDK 21 is listed too, so setup-java
-      # writes a toolchain for it: com.vellum.rcp.ui compiles with a JDK 21 toolchain. setup-java makes the LAST
-      # version listed the default, which is why 17 comes second.
+      # Why: docs/design/ci.md, "supply-chain.yml §10".
       - name: Set up JDK 17, with a JDK 21 toolchain
         uses: actions/setup-java@v4
         with:
@@ -215,33 +140,16 @@ jobs:
             17
           cache: maven
 
-      # -Ppostgres-it supplies the PostgreSQL JDBC driver, which is not a default dependency (the offline local
-      # build must not need it). Without the profile the class still compiles — it imports no PostgreSQL type —
-      # and would fail at runtime on "No suitable driver", so the profile and the env var are a pair.
+      # Why: docs/design/ci.md, "supply-chain.yml §11".
       - name: 'Postgres: fleet-shared JDBC stores against a real PostgreSQL'
         env:
           POSTGRES_URL: jdbc:postgresql://localhost:5432/vellum
           POSTGRES_USER: vellum
           POSTGRES_PASSWORD: vellum
-        # BOTH classes, named. PostgresPartitionedReadIntegrationTest was added for partition-scoped reads,
-        # whose saving lives in `versions.data` — the one column whose storage class differs by dialect (BYTEA
-        # here, BLOB on H2) — and naming only the first class meant the second compiled, self-skipped nowhere,
-        # and simply never ran on this tier. A glob (`Postgres*IntegrationTest`) fixes that and breaks
-        # EnvGatedSuitesAreWiredTest, whose whole job is reading this `-Dtest=` list to check that a
-        # self-disabling suite is run by a step that sets its variable: it cannot expand a pattern, and said so
-        # by reporting its own scan as the suspect. So the list is explicit, and a third class forgotten here is
-        # caught by InvocationInventoryTest's count reconciliation against the verification map.
+        # Why: docs/design/ci.md, "supply-chain.yml §12".
         run: mvn -B -ntp -Ppostgres-it -pl repository-server -am -Dtest=PostgresStoreIntegrationTest,PostgresPartitionedReadIntegrationTest,PostgresCachedPartitionedReadIntegrationTest,PostgresVersionsStoreTest -Dsurefire.failIfNoSpecifiedTests=false test
 
-  # The replay tool's skip rule decides what NOT to run, so a bug in it is silent by construction: it can only
-  # cause a row to be skipped that should have been replayed, and the report then reads "skipped" rather than
-  # anything red. That is the one place in the falsification apparatus where being wrong looks exactly like
-  # being right, so it is checked directly. `--self-test` runs the rule against a real manifest row and against
-  # the one decay this manifest has on record (clientkit-validator-join at 6fad980); it runs no Maven and no
-  # tests, so it costs a checkout and a second.
-  #
-  # fetch-depth: 0 because the recorded-decay case reads two historical commits; it degrades to a reported skip
-  # rather than a failure when the history is not there, which a shallow checkout would silently turn into.
+  # Why: docs/design/ci.md, "supply-chain.yml §13".
   replay-skip-rule:
     runs-on: ubuntu-latest
     timeout-minutes: 10   # ~8s in practice; it runs no Maven and no tests
@@ -253,30 +161,7 @@ jobs:
       - name: 'Replay: the incremental skip rule decides correctly'
         run: python3 docs/design/tools/replay-falsifications.py --self-test
 
-  # The release gate, run on every ordinary build rather than only on release day.
-  #
-  # It answers one question — does every place this project states a version agree? — across four syntaxes and
-  # six kinds of file that no single tool owns: Maven poms, OSGi manifests, feature.xml, .product, and the target
-  # platform's hand-written copy of this project's own coordinates. Each is correct in isolation while
-  # disagreeing with the others, and nothing reconciles them, so drift here is invisible right up to the moment
-  # it is expensive: a p2 repository saying one number and Maven artifacts saying another, published together.
-  #
-  # Running it here rather than only in `release` is the whole point. A gate that first runs on release day
-  # reports its findings when the only remaining options are "ship it wrong" and "abandon the release", and it
-  # will have accumulated every drift since the last one. Here it fails on the pull request that caused it.
-  #
-  # --self-test second, for the reason the replay tool has one: this is a check made entirely of absences, and a
-  # parse that stops matching finds nothing and passes. It corrupts each surface in memory and asserts the rule
-  # notices — which caught a false rule on its first run, before that rule had ever been believed.
-  # The docs site (docs-site/), built strict, and its guards proved.
-  #
-  # One script, two halves: `mkdocs build --strict`, which fails on a broken link, a missing image or a code block
-  # that has drifted from the tested source it quotes; then the same build of a temporary copy with each of those
-  # faults injected, every one of which must fail it. The second half is the reason this is a script and not a
-  # `mkdocs build` step: the first run of those injections "passed" all three, because the builds ran with `-q`,
-  # which hides warnings, and a hidden warning does not fail a strict build. It is also the reason the local
-  # runner sees it at all: run-ci-tiers.mjs recognises `python3 <script>.py`, and a bare `mkdocs` step would run
-  # here and never there. build.py provisions its pinned MkDocs itself, outside the tree; see its docstring.
+  # Why: docs/design/ci.md, "supply-chain.yml §14".
   docs-site:
     runs-on: ubuntu-latest
     timeout-minutes: 10   # ~40s in practice, most of it the first pip install

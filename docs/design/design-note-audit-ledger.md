@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 110 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 107 design notes that leaves, **all 107 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
+what is still owed · **Coverage:** `docs/design/` holds 111 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 108 design notes that leaves, **all 108 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
 OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
@@ -48090,3 +48090,24 @@ not reached from those four, the client kits' JSON-LD layer, the testkit, both C
 not resolved individually.
 
 **Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 7 ledger entries ago.
+
+## 2026-12-18 — CI simplification, phase 1: the workflows' reasoning moves to ci.md
+
+The first phase of the plan the owner approved: take the history out of the YAML, change nothing that runs. Every
+YAML-level comment block of three or more lines in `.github/workflows/*.yml` moved, word for word, to
+[ci.md](ci.md), one section per block, and a one-line `# Why: docs/design/ci.md, "<file> §<n>".` pointer took its
+place. Shorter comments stayed. Comments inside `run:` scripts are shell, not YAML, and were not touched.
+
+**What shows nothing changed.** The script that moved them parsed every workflow before and after and required the
+two parses to be equal, so each file describes the same workflow to GitHub. `run-ci-tiers.mjs --list` printed the
+same output before and after, all 60 checks by name. The checks that read workflow files (`GateWorkflowTriggersTest`,
+`EnvGatedSuitesAreWiredTest`, `ContainerBuildTest`, `BrowserTierCountsTest`, `SupplyChainConfigTest`,
+`check-split-packages.py` and `ci-tiers.test.ts`) pass. The twelve files went from 2,190 lines to 1,298, and
+ci.md holds the 73 moved blocks. One code comment cited `release.yml:61`, which had already drifted to line 63; it
+now names the step instead.
+
+**What this cannot say.** Whether every moved block still reads well on its own: each is filed under the line it
+was written above, which is the context it had, and nothing was rewritten. ci.md is a design note for
+`LedgerCoverageTest`'s count, placed by this entry.
+
+**Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 8 ledger entries ago.

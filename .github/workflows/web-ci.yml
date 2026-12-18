@@ -1,26 +1,6 @@
-# Browser-tier (TypeScript) build + unit tests (ADR 0015).
-#
-# The Java reactor is built and tested in CI by the `supply-chain` workflow (`mvn verify`), but the whole
-# web/TypeScript tier — the offline-first `@vellum/client`, the React/Svelte/Vue framework adapters, the
-# `@vellum/desktop` sidecar host, the example SPAs, and the `create-vellum-app` starter template — had no CI at all. This workflow is that gate: it
-# typechecks and runs the vitest suites for every web package on a PR (and on a push to the default branch),
-# so a regression in the browser tier fails a check instead of only a developer's local run.
-#
-# What it does NOT run: the real-browser + live-server E2E exercises under `vellum-client-web/e2e`, and the native
-# installer build (`desktop-installers`, manual dispatch). This job is the fast unit-level gate: Node + vitest
-# only, no Java, no browser download.
-#
-# Six of those E2E tiers ARE gated per-PR now, in the `browser-e2e` workflow: the browser-storage and multi-process tiers (the transpiled
-# engine in real Chromium against a real server) and the four live conformance-contract bindings. They live in
-# their own workflow rather than here because they need a JDK, two Maven-built artifacts and a Chromium download,
-# which is a different shape of job from this one; keeping them separate is what lets this stay the fast gate.
-# The rest of `e2e/` — the SPA-through-the-UI exercises — is still run by hand; see
-# docs/design/verification-map.md.
+# Why: docs/design/ci.md, "web-ci.yml §1".
 
-# ON NOT RUNNING PER COMMIT. The `push:` trigger was removed on 2026-09-16, by decision, to stop spending
-# included Actions minutes on every commit. NOTE that this repository's default branch IS the working
-# branch and pull requests are not currently used, so "it still runs on PRs" means it does not run at all
-# until one exists. Dispatch it by hand, or open a pull request, before trusting a change.
+# Why: docs/design/ci.md, "web-ci.yml §2".
 name: web-ci
 
 on:
@@ -64,15 +44,7 @@ jobs:
             vellum-create-app/package-lock.json
             vellum-testkit-web/package-lock.json
 
-      # @vellum/client is the base package every other one links to via a `file:` dependency, and its exports
-      # resolve to dist/ — so it must be installed AND built before any consumer installs or tests.
-      #
-      # The e2e package is installed because several suites import `e2e/harness.mjs`, which loads `playwright`
-      # from e2e/node_modules. That installs the package only; no browser is downloaded.
-      #
-      # `test:no-artifacts` is the whole suite except the two files that need the built server dist, the engine
-      # bundle and a JDK, none of which this Node-only job has. browser-e2e runs them after building both, and
-      # freshness.test.ts checks that both halves stay in place.
+      # Why: docs/design/ci.md, "web-ci.yml §3".
       - name: '@vellum/client — install, build, typecheck, test'
         run: |
           npm --prefix vellum-client-web ci
@@ -98,10 +70,7 @@ jobs:
           npm --prefix vellum-react-web run typecheck
           npm --prefix vellum-react-web test
 
-      # The build is here for the example SPAs, not for this package: @vellum/svelte and @vellum/vue are
-      # consumed through `dist` (their `types` and `exports` both point there), and the two example steps
-      # below import them. Their own typecheck and test pass from source without it, which is why it was
-      # missing -- a build only a *dependant* needs is one nothing in this step would have noticed.
+      # Why: docs/design/ci.md, "web-ci.yml §4".
       - name: '@vellum/svelte — install, build, typecheck, test'
         run: |
           npm --prefix vellum-svelte-web ci
@@ -140,10 +109,7 @@ jobs:
           npm --prefix vellum-example-spa-vue run typecheck
           npm --prefix vellum-example-spa-vue test
 
-      # The starter template. `npm test` is the drift guards and the scaffolder's contract, which need nothing but
-      # this checkout. Its `npm run verify` — which scaffolds all three templates and really builds them — is NOT run
-      # here: it needs the example apps' installed node_modules and the Maven-built J2CL bundle, both of which put it
-      # in the same class as the e2e exercises this workflow deliberately leaves out.
+      # Why: docs/design/ci.md, "web-ci.yml §5".
       - name: 'create-vellum-app — install, test (drift guards)'
         run: |
           npm --prefix vellum-create-app ci
