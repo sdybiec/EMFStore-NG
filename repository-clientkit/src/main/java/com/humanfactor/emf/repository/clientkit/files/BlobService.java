@@ -3,6 +3,10 @@ package com.humanfactor.emf.repository.clientkit.files;
 import com.humanfactor.emf.repository.client.progress.Cancellation;
 import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.humanfactor.emf.repository.client.progress.SafePoint;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -35,18 +39,40 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>A node is "pending upload" (§9 badge) iff its bytes are in the local cache but not yet known on the server —
  * exactly the locally-created attachments a checkout never produces, so checked-out files are never mislabelled.
+ *
+ * <h2>In memory, or in a folder</h2>
+ * Built without a folder, the service keeps bytes in a {@link LocalBlobCache}: whole blobs in memory, and content
+ * attached but not yet uploaded is lost when the service is (a restart, or a second service for the same space).
+ * Built with a {@link LocalBlobFolder}, it keeps them on disk and streams them in and out: pending content survives
+ * a restart and is seen by every service over the same folder, and no operation holds a whole blob in memory when
+ * the streaming methods ({@link #attach(String, String, InputStream, String)}, {@link #openStream},
+ * {@link #replace(Attachment, InputStream)}) are used. An application with a durable workspace uses a folder.
  */
 public final class BlobService {
 
     private final FileNodeStore store;
     private final BlobTransport transport;
-    private final LocalBlobCache cache = new LocalBlobCache();
-    /** Hashes known to be present on the server (uploaded here, or fetched from there). */
+    /** The in-memory cache, or {@code null} when the bytes are in {@link #folder}. */
+    private final LocalBlobCache cache;
+    /** The folder that holds the bytes, or {@code null} when they are in {@link #cache}. */
+    private final LocalBlobFolder folder;
+    /** In memory: hashes known to be present on the server (uploaded here, or fetched from there). */
     private final Set<String> onServer = ConcurrentHashMap.newKeySet();
 
+    /** A service that keeps bytes in memory, for this service's life only. */
     public BlobService(FileNodeStore store, BlobTransport transport) {
         this.store = Objects.requireNonNull(store, "store");
         this.transport = Objects.requireNonNull(transport, "transport");
+        this.cache = new LocalBlobCache();
+        this.folder = null;
+    }
+
+    /** A service that keeps bytes in {@code folder}, streamed, and pending uploads across restarts. */
+    public BlobService(FileNodeStore store, BlobTransport transport, LocalBlobFolder folder) {
+        this.store = Objects.requireNonNull(store, "store");
+        this.transport = Objects.requireNonNull(transport, "transport");
+        this.cache = null;
+        this.folder = Objects.requireNonNull(folder, "folder");
     }
 
     /** Lowercase-hex SHA-256 — the same content address the {@code BlobStore} computes (offline-safe, dedup). */
@@ -65,9 +91,25 @@ public final class BlobService {
      */
     public Attachment attach(String folderPath, String name, byte[] bytes, String contentType) {
         Objects.requireNonNull(bytes, "bytes");
+        if (folder != null) {
+            return attach(folderPath, name, new ByteArrayInputStream(bytes), contentType);
+        }
         String hash = sha256(bytes);
         cache.put(hash, bytes);
         return store.addFile(folderPath, name, hash, bytes.length, contentType);
+    }
+
+    /**
+     * {@link #attach(String, String, byte[], String)} for content read from {@code content} to the end. With a
+     * {@link LocalBlobFolder} the content is streamed to disk while it is hashed; in memory it is read whole.
+     */
+    public Attachment attach(String folderPath, String name, InputStream content, String contentType) {
+        Objects.requireNonNull(content, "content");
+        if (folder == null) {
+            return attach(folderPath, name, readAll(content), contentType);
+        }
+        LocalBlobFolder.Stored stored = folder.addPending(content);
+        return store.addFile(folderPath, name, stored.hash(), stored.size(), contentType);
     }
 
     /**
@@ -77,6 +119,13 @@ public final class BlobService {
      */
     public byte[] open(Attachment attachment) {
         String hash = attachment.blobHash();
+        if (folder != null) {
+            try (InputStream in = openStream(attachment)) {
+                return in.readAllBytes();
+            } catch (IOException e) {
+                throw new UncheckedIOException("cannot read attachment " + hash, e);
+            }
+        }
         byte[] cached = cache.get(hash);
         if (cached != null) {
             return cached;
@@ -97,11 +146,49 @@ public final class BlobService {
      */
     public Attachment replace(Attachment attachment, byte[] bytes) {
         Objects.requireNonNull(bytes, "bytes");
+        if (folder != null) {
+            return replace(attachment, new ByteArrayInputStream(bytes));
+        }
         String hash = sha256(bytes);
         cache.put(hash, bytes);
         store.replace(attachment.id(), hash, bytes.length);
         return new Attachment(attachment.id(), attachment.name(), attachment.path(), hash, bytes.length,
                 attachment.contentType());
+    }
+
+    /** {@link #replace(Attachment, byte[])} for content read from {@code content}, streamed with a folder. */
+    public Attachment replace(Attachment attachment, InputStream content) {
+        Objects.requireNonNull(content, "content");
+        if (folder == null) {
+            return replace(attachment, readAll(content));
+        }
+        LocalBlobFolder.Stored stored = folder.addPending(content);
+        store.replace(attachment.id(), stored.hash(), stored.size());
+        return new Attachment(attachment.id(), attachment.name(), attachment.path(), stored.hash(), stored.size(),
+                attachment.contentType());
+    }
+
+    /**
+     * {@link #open(Attachment)} as a stream: from the folder when present, otherwise fetched once into it, so the
+     * blob is never held whole in memory. In memory, the cached or fetched bytes. The caller closes it.
+     */
+    public InputStream openStream(Attachment attachment) {
+        if (folder == null) {
+            return new ByteArrayInputStream(open(attachment));
+        }
+        String hash = attachment.blobHash();
+        InputStream local = folder.open(hash);
+        if (local != null) {
+            return local;
+        }
+        if (!folder.addFetched(hash, out -> transport.getBlob(hash, out))) {
+            throw new BlobUnavailableException(hash);
+        }
+        InputStream fetched = folder.open(hash);
+        if (fetched == null) {
+            throw new BlobUnavailableException(hash); // evicted between the fetch and the open
+        }
+        return fetched;
     }
 
     /** Removes {@code attachment}'s {@code File} node (a recorded delete). Content stays on the server until GC. */
@@ -116,6 +203,9 @@ public final class BlobService {
 
     /** The live footprint of the local attachment cache, in bytes — for storage accounting (ADR 0016 FO-1). */
     public long cacheBytes() {
+        if (folder != null) {
+            return folder.bytes();
+        }
         return cache.bytes();
     }
 
@@ -125,6 +215,10 @@ public final class BlobService {
      * cache-only are re-hashed from their source on the next attach/open. ADR 0016 FO-1 / phase 5.
      */
     public void clearCache() {
+        if (folder != null) {
+            folder.clearCache(); // pending content is the only copy: it stays
+            return;
+        }
         cache.clear();
     }
 
@@ -134,6 +228,9 @@ public final class BlobService {
      */
     public boolean isPendingUpload(Attachment attachment) {
         String hash = attachment.blobHash();
+        if (folder != null) {
+            return folder.isPending(hash);
+        }
         return cache.contains(hash) && !onServer.contains(hash);
     }
 
@@ -141,7 +238,7 @@ public final class BlobService {
     public int pendingUploadCount() {
         int pending = 0;
         for (String hash : store.referencedHashes()) {
-            if (cache.contains(hash) && !onServer.contains(hash)) {
+            if (folder != null ? folder.isPending(hash) : cache.contains(hash) && !onServer.contains(hash)) {
                 pending++;
             }
         }
@@ -194,6 +291,12 @@ public final class BlobService {
         Cancellation stopSignal = Cancellation.guarded(stop);
         List<String> pending = new ArrayList<>();
         for (String hash : store.referencedHashes()) {
+            if (folder != null) {
+                if (folder.isPending(hash)) {
+                    pending.add(hash);
+                }
+                continue;
+            }
             if (onServer.contains(hash)) {
                 continue;
             }
@@ -211,17 +314,34 @@ public final class BlobService {
         try {
             for (String hash : pending) {
                 stopSignal.stopIfRequested(SafePoint.BETWEEN_ATTACHMENT_UPLOADS);
-                byte[] bytes = cache.get(hash);
-                if (bytes == null) {
-                    continue; // evicted between the two passes — it was never ours to upload
+                String returned;
+                if (folder != null) {
+                    sink.step(shortHash(hash));
+                    try (InputStream in = folder.open(hash)) {
+                        if (in == null) {
+                            continue; // gone between the two passes
+                        }
+                        returned = transport.putBlob(in); // streamed, never whole in memory
+                    } catch (IOException e) {
+                        throw new UncheckedIOException("cannot read attachment content " + hash, e);
+                    }
+                } else {
+                    byte[] bytes = cache.get(hash);
+                    if (bytes == null) {
+                        continue; // evicted between the two passes — it was never ours to upload
+                    }
+                    sink.step(shortHash(hash));
+                    returned = transport.putBlob(bytes);
                 }
-                sink.step(shortHash(hash));
-                String returned = transport.putBlob(bytes);
                 if (!hash.equals(returned)) {
                     throw new IllegalStateException(
                             "blob hash mismatch on upload: computed " + hash + " but server returned " + returned);
                 }
-                onServer.add(hash);
+                if (folder != null) {
+                    folder.uploaded(hash);
+                } else {
+                    onServer.add(hash);
+                }
                 uploaded++;
                 sink.worked(1);
             }
@@ -231,6 +351,14 @@ public final class BlobService {
             sink.done();
         }
         return uploaded;
+    }
+
+    private static byte[] readAll(InputStream content) {
+        try {
+            return content.readAllBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot read attachment content", e);
+        }
     }
 
     /** Enough of a hash to tell two attachments apart in a status line, without filling it with hex. */

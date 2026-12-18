@@ -162,6 +162,66 @@ public class ServerCommitScenarioTest extends WorkbenchBotTest {
                 "the pending change was not committed"));
     }
 
+    /**
+     * Commit uploads what Attach attached. Before Commit and Sync shared Attach's {@code BlobService}
+     * ({@code BlobActions.serviceFor}), each built a fresh one with an empty cache, so attached content was never
+     * uploaded and the commit named a blob the server did not have. The content is also kept in the project's
+     * attachment folder, on disk, not in memory.
+     */
+    @Test
+    public void commitUploadsWhatAttachAttached() throws Exception {
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
+        Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
+
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("alice", "pw");
+        SessionManager sessions = new SessionManager(users);
+        SecuredRepositoryService secured = new SecuredRepositoryService(
+                new RepositoryService(new InMemoryPersistenceProvider()), sessions, new AclAuthorizationStrategy());
+        server = new RepositoryHttpServer(secured, sessions, 0).withWorkerThreads(16)
+                .withBlobStore(new com.humanfactor.emf.repository.blob.InMemoryBlobStore()).start();
+        RepositorySession session = RepositoryConnector.connect("localhost", server.port(), false, "alice", "pw");
+        onUiThread((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
+
+        String projectId = uniqueProjectId(workspace, "attach-then-commit");
+        provisionLocalModel(workspace, projectId);
+        ProjectSpaceView node = workspace.project(projectId).orElseThrow();
+        onUiThread((VoidResult) () ->
+                ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
+
+        byte[] content = "cover art".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        ProjectSpace space = node.open();
+        com.humanfactor.emf.repository.clientkit.files.BlobService blobs =
+                com.vellum.workbench.ui.actions.BlobActions.serviceFor(session, node, space);
+        com.humanfactor.emf.repository.clientkit.files.Attachment attached = blobs.attach("", "cover.txt",
+                new java.io.ByteArrayInputStream(content), "text/plain");
+        java.nio.file.Path folder = node.attachmentFolder().orElseThrow(
+                () -> new AssertionError("a filesystem workspace gives the project an attachment folder"));
+        assertTrue("the attached content waits on disk",
+                java.nio.file.Files.exists(folder.resolve("pending").resolve(attached.blobHash())));
+        assertTrue("it is pending before commit", blobs.isPendingUpload(attached));
+
+        SWTBotTree tree = showViewTree(MODEL_EXPLORER_ID);
+        bot.viewById(MODEL_EXPLORER_ID).show();
+        findProjectRow(tree, projectId).select();
+        UIThreadRunnable.asyncExec((VoidResult) () -> executeCommand("com.vellum.workbench.ui.commit"));
+        SWTBotShell commit = bot.shell("Commit Changes");
+        commit.activate();
+        onUiThread((VoidResult) () ->
+                setMultiLineText(org.eclipse.swt.widgets.Display.getCurrent().getActiveShell(), "Attach the cover"));
+        commit.bot().button("OK").click();
+        SWTBotShell done = bot.shell("Commit");
+        done.activate();
+        done.bot().button("OK").click();
+        bot.waitUntil(condition(
+                () -> !workspace.project(projectId).orElseThrow().open().hasPendingOperations(),
+                "the attachment was not committed"));
+
+        java.io.ByteArrayOutputStream onServer = new java.io.ByteArrayOutputStream();
+        session.client().getBlob(new com.humanfactor.emf.repository.api.BlobRef(attached.blobHash()), onServer);
+        org.junit.Assert.assertArrayEquals("Commit uploaded the attached content", content, onServer.toByteArray());
+        org.junit.Assert.assertFalse("nothing is left to upload", blobs.isPendingUpload(attached));
+    }
+
     private static void executeCommand(String commandId) {
         try {
             PlatformUI.getWorkbench().getService(org.eclipse.ui.handlers.IHandlerService.class)

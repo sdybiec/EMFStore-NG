@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.files.Attachment;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
 import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
+import com.humanfactor.emf.repository.clientkit.files.LocalBlobFolder;
 import com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore;
 import com.vellum.workbench.ui.ModelExplorerView;
 import com.vellum.workbench.ui.providers.StructuredEntry;
@@ -67,13 +68,28 @@ final public class BlobActions {
             MessageDialog.openInformation(shell, "Attachments", "Connect to a server first.");
             return null;
         }
+        return serviceFor(session, project, project.open());
+    }
+
+    /**
+     * The blob service for {@code project}'s open {@code space} in {@code session}: the one {@link #blobsFor} gives
+     * Attach and Open, so Commit and Sync upload what they attached. Over the project's attachment folder when it
+     * has one ({@link ProjectSpaceView#attachmentFolder()}), so its content is streamed, never held whole in memory,
+     * and what is attached but not yet uploaded survives a restart; in memory otherwise.
+     */
+    public static synchronized BlobService serviceFor(RepositorySession session, ProjectSpaceView project,
+            ProjectSpace space) {
         if (session != boundSession) {
             services.clear();
             boundSession = session;
         }
-        ProjectSpace space = project.open();
-        return services.computeIfAbsent(space,
-                s -> new BlobService(new ProjectSpaceFileNodeStore(s), new HttpBlobTransport(session.client())));
+        return services.computeIfAbsent(space, s -> {
+            ProjectSpaceFileNodeStore nodes = new ProjectSpaceFileNodeStore(s);
+            HttpBlobTransport transport = new HttpBlobTransport(session.client());
+            return project.attachmentFolder()
+                    .map(folder -> new BlobService(nodes, transport, new LocalBlobFolder(folder)))
+                    .orElseGet(() -> new BlobService(nodes, transport));
+        });
     }
 
     /** Per-space {@link BlobService} cache (see {@link #blobsFor}); cleared when {@link #boundSession} changes. */

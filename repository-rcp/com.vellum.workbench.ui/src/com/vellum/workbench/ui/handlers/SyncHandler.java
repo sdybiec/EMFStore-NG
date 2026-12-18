@@ -14,8 +14,6 @@ import com.humanfactor.emf.repository.client.workspace.UserSession;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
-import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
-import com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore;
 import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
@@ -100,8 +98,8 @@ public final class SyncHandler extends AbstractHandler {
             if (dialog.open() != Window.OK) {
                 return null;
             }
-            BlobService blobs = new BlobService(
-                    new ProjectSpaceFileNodeStore(space), new HttpBlobTransport(session.client()));
+            // The service Attach used, so what it attached is uploaded (BlobActions.serviceFor).
+            BlobService blobs = BlobActions.serviceFor(session, project, space);
             // This round already stood alone, and it is the one round of a Sync where stopping is free: the
             // uploads walk a set, and abandoning between two of them leaves the uploaded ones deduplicated on
             // the server and the rest pending. So its dialog offers Stop waiting. The commit-with-rebase below
