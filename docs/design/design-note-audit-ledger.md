@@ -48365,6 +48365,46 @@ of anything about the gate.
 
 **Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 6 ledger entries ago.
 
+## 2026-12-18 — Attachments in the browser: File nodes beside a Sapwood model, and longs on the wire
+
+Asked: Bindery's browser Vellum engine is adding attachment content (Bindery's SH-05), the way its desktop engine
+keeps it: one blob per digest, named by a `File` node beside the model (`file:` id, no folder), uploaded at Commit.
+Running `@vellum/sapwood` against the real engine over a project holding such a node found three defects.
+
+**The defects.**
+1. `@vellum/sapwood` wrote every element the workspace held into the Sapwood resource. A File node is no class of
+   the app's metamodel, so open, update and `differsFrom` threw `write-back: the metamodel has no class File`: no
+   project with an attachment could be opened in the browser.
+2. `@vellum/client`'s `createFileOps` and `replaceFileOps` wrote a File node's size as a JSON number, while the
+   engine's `WireCodec` carries a long as its decimal string; and `attachmentsIn` read a size only as a number, so a
+   size the engine returned read as 0. Its own tests ran against a fake engine, which kept the number.
+3. The transpiled engine threw on an incoming element created with a long value. `OverlayDiff.attributes` compared it
+   with the nothing the element had before through `Objects.equals`, and J2CL's boxed long is Closure's
+   `goog.math.Long`, whose `equals(null)` reads a field of null where the JVM's returns false. Every long in the
+   merge-parity corpus replaced another long, so none had met a missing value.
+
+**The fixes.** `writeBack`, `writeBackChanges` and `differsFrom` leave elements whose id starts with `file:` alone, as
+`EmfProjectWithFiles` does on the desktop (by id, not by type, since a domain may define its own class named File);
+`FILE_ID_PREFIX` and `isFileNode` are exported. The client writes a long as its decimal string and reads either form.
+`OverlayDiff`'s value comparisons go through `same`, which never asks a value whether it equals null. Other
+`Objects.equals` calls in the engine were not audited for the same case.
+
+**Checks.** A new merge-parity fixture, `create-with-long-attributes` (an incoming create holding `12`,
+`Long.MAX_VALUE` and `Long.MIN_VALUE`, and a long set where none was), regenerated from the JVM: the four parity gates
+pass 33/33 and 18/18, and the verification map now states 33. `repository-core`'s 461 tests pass, as do
+`vellum-client-web`'s 592 (no-artifacts), `vellum-testkit-web`'s 240, and `@vellum/sapwood`'s 8 with a new
+`test/file-nodes.test.ts`: a File node committed beside an edit reaches a second user's model without entering it, a
+fresh open over it compares equal and records nothing, and the size reads back as 12. Each fix taken out of the
+committed code makes a test fail: the whole write-back skip, or only `writeBackChanges`'s (`no class File`); the
+string read (size 0); `same` as `Objects.equals` (the parity gate and the new test, `reading 'low_'`).
+
+**What it does not say.** `@vellum/sapwood` is still in no workflow; the engine fix and its fixture are in CI's parity
+gates and the default reactor. The real server's default conformance records a root-level File node as an
+`unknown-type` finding rather than refusing it, which is what the new test runs under; a server set to refuse would
+refuse it, desktop or browser.
+
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 7 ledger entries ago.
+
 ## 2026-12-18 — CI: one Maven cache per job; and 1.1.0 is published
 
 **Two things since the last entry.** First, the owner published both halves the previous entry left open: the
@@ -48398,4 +48438,4 @@ visible from the second run of each job after this lands, since the first run of
 and downloads everything. It cannot prevent a 429 on a download that is really needed. The docs guards pass and the
 workflow runner still lists 60 checks.
 
-**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 7 ledger entries ago.
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 8 ledger entries ago.
