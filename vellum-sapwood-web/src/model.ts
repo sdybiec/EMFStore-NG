@@ -1,6 +1,10 @@
 import {
+  ECORE_NS_URI,
   EAttribute,
+  EDataType,
+  EEnum,
   EEnumLiteral,
+  type EFactory,
   EReference,
   isFeatureMapEntry,
   type EObject,
@@ -92,7 +96,7 @@ export function stored(owner: EObject, feature: EStructuralFeature): boolean {
   return !feature.transient && owner.eClass().eGroupOf(feature) === null;
 }
 
-/** A single attribute value in Vellum's typed wire form, for the data types the spike's metamodel uses. */
+/** A single attribute value in Vellum's typed wire form: the data types the spike's metamodel uses, and custom data types. */
 export function wireValue(feature: EStructuralFeature, value: unknown): unknown {
   if (value === null || value === undefined) return null;
   const type = feature.eType?.name;
@@ -108,8 +112,28 @@ export function wireValue(feature: EStructuralFeature, value: unknown): unknown 
     default:
       // An enum is stored by its literal's name, as the desktop's EmfEnums.toStorable stores it.
       if (value instanceof EEnumLiteral) return { k: "s", v: value.name };
+      // A data type of the app's own metamodel travels as its factory string, the text XMI stores, as the desktop's
+      // EmfEnums.toStorable sends it.
+      if (isCustomDataType(feature)) {
+        const dataType = feature.eType as EDataType;
+        return { k: "s", v: factoryOf(dataType).convertToString(dataType, value) };
+      }
       throw new Error(`the spike has no wire form for a value of ${type}`);
   }
+}
+
+/**
+ * Whether `feature` holds values of a data type the app's metamodel declares, not an enum and not one of Ecore's own:
+ * such a value travels as its factory string (`EFactory.convertToString`) and comes back through `createFromString`.
+ */
+export function isCustomDataType(feature: EStructuralFeature): boolean {
+  const type = feature.eType;
+  return type instanceof EDataType && !(type instanceof EEnum) && type.ePackage?.nsURI !== ECORE_NS_URI;
+}
+
+/** The factory of a data type's package, which converts its values to and from text. */
+export function factoryOf(dataType: EDataType): EFactory {
+  return dataType.ePackage!.eGet("eFactoryInstance") as EFactory;
 }
 
 /** A feature-map entry in Vellum's wire form: a reference by id, or a value. */
