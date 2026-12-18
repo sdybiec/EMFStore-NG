@@ -161,7 +161,7 @@ describe("AttachmentService", () => {
     expect(node.type).toBe(FILE_TYPE);
     const attributes = node.attributes as Record<string, { k: string; v: unknown }>;
     expect(attributes[BLOB_HASH]).toEqual({ k: "s", v: attached.blobHash });
-    expect(attributes[SIZE]).toEqual({ k: "l", v: 4 }); // `l`, because size is a Java long
+    expect(attributes[SIZE]).toEqual({ k: "l", v: "4" }); // `l` as a decimal string, because size is a Java long
     expect((node.references as Record<string, string[]>).container).toEqual(["folder-1"]);
   });
 
