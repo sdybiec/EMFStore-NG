@@ -44,7 +44,17 @@ jobs:
           java-version: |
             21
             17
-          cache: maven
+
+      # Why: docs/design/ci.md, "The Maven cache". One cache per job, so no job restores another's narrower set.
+      - name: Maven repository cache, this job's own
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/com/humanfactor
+          key: maven-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ github.job }}-
 
       - name: Build + test
         run: mvn -B -e verify
@@ -148,7 +158,17 @@ jobs:
           java-version: |
             21
             17
-          cache: maven
+
+      # Why: docs/design/ci.md, "The Maven cache". One cache per job, so no job restores another's narrower set.
+      - name: Maven repository cache, this job's own
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/com/humanfactor
+          key: maven-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ github.job }}-
 
       # Why: docs/design/ci.md, "supply-chain.yml §11".
       - name: 'Postgres: fleet-shared JDBC stores against a real PostgreSQL'
@@ -203,7 +223,17 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: maven
+
+      # Why: docs/design/ci.md, "The Maven cache". One cache per job, so no job restores another's narrower set.
+      - name: Maven repository cache, this job's own
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/com/humanfactor
+          key: maven-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ github.job }}-
 
       - name: Codegen module tests (templates, precompiled classes, sample regeneration, content types)
         if: ${{ !cancelled() }}
@@ -253,7 +283,17 @@ jobs:
           java-version: |
             21
             17
-          cache: maven
+
+      # Why: docs/design/ci.md, "The Maven cache". One cache per job, so no job restores another's narrower set.
+      - name: Maven repository cache, this job's own
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/com/humanfactor
+          key: maven-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ github.job }}-
 
       # Why: docs/design/ci.md, "windows-build.yml §6".
       - name: Build + test
@@ -378,7 +418,17 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: maven
+
+      # Why: docs/design/ci.md, "The Maven cache". One cache per job, so no job restores another's narrower set.
+      - name: Maven repository cache, this job's own
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/com/humanfactor
+          key: maven-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ github.job }}-
 
       - name: Set up Node 20
         uses: actions/setup-node@v4
