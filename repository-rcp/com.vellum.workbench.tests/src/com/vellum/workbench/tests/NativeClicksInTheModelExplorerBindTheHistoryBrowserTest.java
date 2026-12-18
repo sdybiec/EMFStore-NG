@@ -3,6 +3,7 @@ package com.vellum.workbench.tests;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertTrue;
 
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
@@ -147,43 +148,108 @@ public final class NativeClicksInTheModelExplorerBindTheHistoryBrowserTest exten
      * as the control under the pointer turns that case into a failure that says what is in the way, instead of a
      * click delivered to another application. That check now lives in {@link NativeInput}, shared with the three
      * other native-input classes.
+     *
+     * <h3>The row under the point is checked as the button is pressed</h3>
+     * On GitHub's Linux runner the click on the second project failed twice in a row on one pull request, with the
+     * selection still on the first project, the row clicked just before, while the same class passed on main and
+     * on another branch in the same class order. Clicking the first project binds the History Browser, and the
+     * Model Explorer may still be refreshing or scrolling then; a point measured on the second row before that
+     * settles can lie on the first row when pressed. <b>Inferred, not observed</b>: the failure kept no record of
+     * what lay under the point. So the row is found by its text, not a remembered index; it is measured until two
+     * measurements agree; and {@link NativeInput#clickIfStillAimed} presses only if the row at the point is still
+     * the one wanted, in the same turn of the event loop, measuring again otherwise. A failure now says which row
+     * lay where.
      */
     private void clickRowFor(Tree tree, String projectId) {
-        int index = onUiThread((Result<Integer>) () -> {
-            TreeItem[] items = tree.getItems();
-            for (int i = 0; i < items.length; i++) {
-                if (items[i].getText().contains(projectId)) {
-                    return i;
-                }
+        String what = "the Model Explorer row for '" + projectId + "'";
+        assertNotNull("no Model Explorer row mentions '" + projectId + "': rows are " + rowTexts(tree),
+                onUiThread((Result<TreeItem>) () -> rowFor(tree, projectId)));
+
+        org.eclipse.swt.graphics.Point[] clicked = {null};
+        for (int attempt = 1; ; attempt++) {
+            org.eclipse.swt.graphics.Point aim = aimAt(tree, projectId);
+            clicked[0] = aim;
+            org.eclipse.swt.graphics.Point at =
+                    onUiThread((Result<org.eclipse.swt.graphics.Point>) () -> tree.toDisplay(aim.x, aim.y));
+            if (NativeInput.clickIfStillAimed(tree, at, what, () -> isRowAt(tree, aim, projectId))) {
+                break;
             }
-            return -1;
-        });
-        assertEquals("no Model Explorer row mentions '" + projectId + "': rows are " + rowTexts(tree),
-                true, index >= 0);
-
-        // Scroll in one turn of the event loop and measure in a later one: GTK applies the scroll on its next
-        // layout pass, so bounds read in the same runnable are the pre-scroll ones. That was measured — the first
-        // version of this fix read them immediately and still found the row outside the visible area.
-        onUiThread((VoidResult) () -> tree.setTopItem(tree.getItem(index)));
-        bot.waitUntil(until(() -> rowCentreIfVisible(tree, index) != null,
-                () -> "the row for '" + projectId + "' is still not inside the Model Explorer's visible area after "
-                        + "scrolling to it, so a click at its bounds would land on something else: row "
-                        + onUiThread((Result<String>) () -> tree.getItem(index).getBounds() + ", visible area "
-                                + tree.getClientArea())), 5_000);
-        org.eclipse.swt.graphics.Point centre = rowCentreIfVisible(tree, index);
-        assertNotNull("the row for '" + projectId + "' scrolled back out of view between the wait and the click",
-                centre);
-        org.eclipse.swt.graphics.Point at =
-                onUiThread((Result<org.eclipse.swt.graphics.Point>) () -> tree.toDisplay(centre.x, centre.y));
-
-        NativeInput.click(tree, at, "the Model Explorer row for '" + projectId + "'");
+            assertTrue("the row for '" + projectId + "' kept moving away from where it was measured, " + attempt
+                    + " times, before the click could press it: " + rowsAt(tree, aim), attempt < 5);
+        }
 
         bot.waitUntil(until(() -> onUiThread((Result<Boolean>) () -> tree.getSelectionCount() == 1
                         && tree.getSelection()[0].getText().contains(projectId)),
                 () -> "a native click did not select the row for '" + projectId + "', so no real input is "
                         + "reaching the Model Explorer: selection is "
                         + onUiThread((Result<String>) () -> tree.getSelectionCount() == 0 ? "empty"
-                                : tree.getSelection()[0].getText())), PATIENCE_SECONDS * 1000);
+                                : tree.getSelection()[0].getText())
+                        + "; clicked " + rowsAt(tree, clicked[0])), PATIENCE_SECONDS * 1000);
+    }
+
+    /**
+     * Scrolls the row for {@code projectId} to the top and returns the point to click it at, in tree coordinates,
+     * once two measurements half a second apart agree and the row is the one at that point.
+     *
+     * <p>The row is found by its text each time, never by a remembered index or item: a refresh of the Model
+     * Explorer can reorder or replace its rows. Scrolling happens in one turn of the event loop and measuring in
+     * later ones, because GTK applies a scroll on its next layout pass (measured: bounds read in the same runnable
+     * are the pre-scroll ones). Two agreeing measurements let a scroll or refresh that is still being applied finish
+     * first.
+     */
+    private org.eclipse.swt.graphics.Point aimAt(Tree tree, String projectId) {
+        onUiThread((VoidResult) () -> {
+            TreeItem row = rowFor(tree, projectId);
+            if (row != null) {
+                tree.setTopItem(row);
+            }
+        });
+        org.eclipse.swt.graphics.Point[] last = {null};
+        bot.waitUntil(until(() -> {
+                    org.eclipse.swt.graphics.Point now = onUiThread((Result<org.eclipse.swt.graphics.Point>) () -> {
+                        TreeItem row = rowFor(tree, projectId);
+                        org.eclipse.swt.graphics.Point centre = row == null ? null : rowCentreIfVisible(tree, row);
+                        return centre != null && tree.getItem(centre) == row ? centre : null;
+                    });
+                    boolean steady = now != null && now.equals(last[0]);
+                    last[0] = now;
+                    return steady;
+                },
+                () -> "the row for '" + projectId + "' is not steadily the row at a visible point of the Model "
+                        + "Explorer after scrolling to it, so a click would land on something else: "
+                        + rowsAt(tree, last[0])), 5_000);
+        return last[0];
+    }
+
+    private static TreeItem rowFor(Tree tree, String projectId) {
+        for (TreeItem item : tree.getItems()) {
+            if (item.getText().contains(projectId)) {
+                return item;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isRowAt(Tree tree, org.eclipse.swt.graphics.Point aim, String projectId) {
+        TreeItem under = tree.getItem(aim);
+        return under != null && under.getText().contains(projectId);
+    }
+
+    /** For a failure: the row at {@code aim}, if any, the visible area, the scrollbars, and the rows. */
+    private static String rowsAt(Tree tree, org.eclipse.swt.graphics.Point aim) {
+        return onUiThread((Result<String>) () -> {
+            TreeItem under = aim == null ? null : tree.getItem(aim);
+            return "at " + aim + " is " + (under == null ? "no row" : "'" + under.getText() + "'")
+                    + ", visible area " + tree.getClientArea() + ", " + scrollbars(tree);
+        }) + "; " + rowTexts(tree);
+    }
+
+    /** Whether each scrollbar shows, and its size, as SWT reports them; on the UI thread. */
+    private static String scrollbars(Tree tree) {
+        org.eclipse.swt.widgets.ScrollBar across = tree.getHorizontalBar();
+        org.eclipse.swt.widgets.ScrollBar down = tree.getVerticalBar();
+        return "horizontal bar " + (across == null ? "none" : across.isVisible() + " " + across.getSize())
+                + ", vertical bar " + (down == null ? "none" : down.isVisible() + " " + down.getSize());
     }
 
     /**
@@ -196,14 +262,14 @@ public final class NativeClicksInTheModelExplorerBindTheHistoryBrowserTest exten
     private static final int OVERLAY_SCROLLBAR = 16;
 
     /**
-     * The point a click on row {@code index} should land on, in tree coordinates, or null while it is not visible.
+     * The point a click on {@code item} should land on, in tree coordinates, or null while it is not visible.
      * It is the row's middle, moved up if need be to keep it clear of the overlay scrollbars' strip; a row with no
      * pixel above that strip is not visible. {@code clickRowFor} scrolls the row to the top, so that only happens to
      * the last rows of a list that cannot scroll further.
      */
-    private static org.eclipse.swt.graphics.Point rowCentreIfVisible(Tree tree, int index) {
+    private static org.eclipse.swt.graphics.Point rowCentreIfVisible(Tree tree, TreeItem item) {
         return onUiThread((Result<org.eclipse.swt.graphics.Point>) () -> {
-            org.eclipse.swt.graphics.Rectangle row = tree.getItem(index).getBounds();
+            org.eclipse.swt.graphics.Rectangle row = item.getBounds();
             org.eclipse.swt.graphics.Rectangle area = tree.getClientArea();
             int x = row.x + Math.min(20, row.width / 2);
             int y = Math.min(row.y + row.height / 2, area.y + area.height - OVERLAY_SCROLLBAR - 1);
