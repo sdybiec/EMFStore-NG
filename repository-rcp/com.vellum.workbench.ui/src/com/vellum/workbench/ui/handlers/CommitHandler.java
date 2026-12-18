@@ -8,8 +8,6 @@ import com.humanfactor.emf.repository.client.progress.OperationAbandoned;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
-import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
-import com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore;
 import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
@@ -82,8 +80,8 @@ public final class CommitHandler extends AbstractHandler {
             }
             final String message = dialog.message();
             requestedMessage = message;
-            BlobService blobs = new BlobService(
-                    new ProjectSpaceFileNodeStore(space), new HttpBlobTransport(session.client()));
+            // The service Attach used, so what it attached is uploaded (BlobActions.serviceFor).
+            BlobService blobs = BlobActions.serviceFor(session, project, space);
             String base = space.baseVersion().value(); // the version this commit applies onto (M10 §5 range)
 
             // The whole server conversation runs off the display thread. A commit does not mutate the project

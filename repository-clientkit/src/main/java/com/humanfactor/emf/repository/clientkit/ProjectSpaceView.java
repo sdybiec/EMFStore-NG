@@ -6,6 +6,9 @@ import com.humanfactor.emf.repository.client.workspace.WorkspaceLocator;
 import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
 import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
 
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 
@@ -71,6 +74,25 @@ public final class ProjectSpaceView {
         sibling.projectSpace = this.projectSpace; // adopt the live space (may be null if never opened)
         sibling.directory = this.directory;
         return sibling;
+    }
+
+    /**
+     * The folder for this project's attachment bytes ({@code LocalBlobFolder}): {@code attachments} in the project's
+     * slot of a filesystem workspace, so it lives and is deleted with the project, and survives a restart. Empty for a
+     * store whose slots are not folders (a browser's), where attachment bytes stay in memory.
+     */
+    public java.util.Optional<Path> attachmentFolder() {
+        String slot = handle.stateKey();
+        if (slot == null) {
+            return java.util.Optional.empty();
+        }
+        try {
+            Path dir = Path.of(slot);
+            return dir.isAbsolute() && Files.isDirectory(dir) ? java.util.Optional.of(dir.resolve("attachments"))
+                    : java.util.Optional.empty();
+        } catch (InvalidPathException e) {
+            return java.util.Optional.empty();
+        }
     }
 
     /** True once the project space has been materialized. */

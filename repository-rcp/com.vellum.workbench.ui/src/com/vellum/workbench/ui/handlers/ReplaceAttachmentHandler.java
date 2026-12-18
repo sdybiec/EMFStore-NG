@@ -47,8 +47,9 @@ public final class ReplaceAttachmentHandler extends AbstractHandler {
             return null;
         }
         try {
-            byte[] bytes = Files.readAllBytes(Path.of(picked));
-            blobs.replace(attachment, bytes);
+            try (java.io.InputStream in = Files.newInputStream(Path.of(picked))) {
+                blobs.replace(attachment, in);
+            }
             BlobActions.refreshNavigator(event);
             MessageDialog.openInformation(shell, "Replace Attachment",
                     "Replaced " + attachment.name() + " — commit to upload.");

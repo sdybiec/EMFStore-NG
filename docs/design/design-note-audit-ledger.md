@@ -48194,3 +48194,45 @@ UI tests, which were last green on Windows at `5d391eea`.
 and the first one the single gate produced. `WindowsGapIsDerivedTest.LAST_GREEN` moves from `b6f0dd23` to `8777d1e3`.
 
 **Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 0 ledger entries ago.
+
+## 2026-12-18 — Attachments on disk, streamed, and uploaded by the workbench's Commit and Sync
+
+Asked from Bindery: its Vellum engine streams attachment content and keeps it in files, and its open question
+asked whether EMFStore-NG's `BlobService` should do the same — it read and cached whole blobs as `byte[]`, and
+attached content not yet uploaded lived only in a 64 MiB in-memory cache, gone on a restart.
+
+**What changed.** `BlobService` gains a second form, over a new `LocalBlobFolder`: attached content is hashed while
+it is streamed into `pending/`, uploaded by streaming it to `putBlob(InputStream)`, then moved to `cache/`; fetched
+content is streamed into `cache/` and checked against its hash before it is kept; the cache is evicted least
+recently opened first past a byte budget (1 GiB by default), and pending content is never evicted. `BlobTransport`
+gains streaming `putBlob(InputStream)` and `getBlob(hash, OutputStream)`, with defaults that read whole, so other
+transports keep working; `HttpBlobTransport` overrides both to stream. New streaming calls on the service —
+`attach` and `replace` taking an `InputStream`, and `openStream` — and the `byte[]` calls go through the folder.
+The in-memory form is unchanged, call for call. `ProjectSpaceView.attachmentFolder()` gives a project on a
+filesystem workspace `attachments/` in its own slot, which `deleteProject` already removes with the slot.
+
+**The bug found on the way.** The workbench's `CommitHandler` and `SyncHandler` each built a fresh `BlobService`,
+with an empty cache, while Attach and Open used the per-space one from `BlobActions.blobsFor`. So content attached
+in the workbench was never uploaded by Commit or Sync, and the commit named a blob the server did not have. Now all
+five handlers take the one service from `BlobActions.serviceFor`, over the project's attachment folder, and Attach,
+Replace and Open stream.
+
+**Tests.** `BlobServiceFolderTest`, 10 tests, with a transport whose `byte[]` methods fail, so only streaming can
+pass: attach streams to disk and opens offline; pending content survives the service and a new one uploads it; a
+fetch streams once and is cached; unavailable content; a fetch whose bytes do not match the hash is refused;
+`clearCache` keeps pending content; replace streams; content already uploaded is not pending again; the `byte[]`
+calls use the folder; the budget holds and leftover `.tmp` files go. `BlobServiceTest` (18) and
+`LocalBlobCacheTest` (6) unchanged and passing. In the workbench, `ServerCommitScenarioTest`
+`commitUploadsWhatAttachAttached` attaches through the shared service, commits through the dialog, and reads the
+content back from the server. The workbench scan tests (13) pass, including `DisplayThreadTransportCallsTest`:
+Open's download still runs inside `BackgroundWork.run`.
+
+**Falsified** (each by reverting one fix from HEAD and rerunning its test, then restoring): `CommitHandler` building
+its own service again fails `commitUploadsWhatAttachAttached`; `uploadPending` not streaming from the folder fails
+the folder tests that use the byte-refusing transport; `addFetched` not checking the hash fails the mismatch test.
+
+**What this cannot say.** No test holds a blob larger than the heap; streaming is shown by a transport that refuses
+`byte[]`, not by measuring memory. The CLI's checkouts are in-memory project spaces with nothing on disk, so it
+keeps the in-memory form. The Vellum web kit is untouched.
+
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 1 ledger entries ago.

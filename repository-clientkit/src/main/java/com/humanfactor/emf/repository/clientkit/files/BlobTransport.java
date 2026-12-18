@@ -18,4 +18,30 @@ public interface BlobTransport {
 
     /** Downloads a blob's bytes by hash, or {@code null} if the server has no such blob. */
     byte[] getBlob(String hash);
+
+    /**
+     * Uploads the content {@code in} supplies, read to the end, and returns the server's hash. The default reads it
+     * whole into memory; a transport that can stream, such as {@link HttpBlobTransport}, overrides it.
+     */
+    default String putBlob(java.io.InputStream in) {
+        try {
+            return putBlob(in.readAllBytes());
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException("cannot read attachment content", e);
+        }
+    }
+
+    /**
+     * Downloads a blob into {@code sink}; returns {@code false}, writing nothing, if the server has no such blob. The
+     * default reads it whole into memory; a transport that can stream, such as {@link HttpBlobTransport}, overrides
+     * it.
+     */
+    default boolean getBlob(String hash, java.io.OutputStream sink) throws java.io.IOException {
+        byte[] bytes = getBlob(hash);
+        if (bytes == null) {
+            return false;
+        }
+        sink.write(bytes);
+        return true;
+    }
 }
