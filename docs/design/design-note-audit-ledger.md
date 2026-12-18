@@ -48364,3 +48364,38 @@ was resolved from Central into an empty project, as was done for 1.0.1. The 429 
 of anything about the gate.
 
 **Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 6 ledger entries ago.
+
+## 2026-12-18 — CI: one Maven cache per job; and 1.1.0 is published
+
+**Two things since the last entry.** First, the owner published both halves the previous entry left open: the
+GitHub release `v1.1.0` (at 18:42 UTC, with its notes and 7 assets) and the Central deployment. Four artifacts,
+`repository-core`, `repository-client`, `repository-clientkit` and `vellum-sdk`, then resolved from Maven Central
+into an empty project with an empty local repository and no settings; the parent and `com.vellum.ui.host` came with
+them, all from Central. The client kit's jar holds `LocalBlobFolder`, so Central serves the API 1.1.0 added. That is
+one more library checked than at 1.0.1, and the one whose API changed.
+
+**Second, the Maven cache.** Three CI runs failed on 2026-12-18 with Maven Central answering HTTP 429, none on a test:
+the `v1.1.0` tag's `java` job (`maven-toolchains-plugin`), PR #51's `workbench` job (`maven-resources-plugin`,
+`maven-install-plugin`), and `main`'s `postgres` job at `2f0f0cf6` (the PostgreSQL driver's POM). The first two
+passed on their one re-run. The third's re-run never reached Maven: its checkout failed on GitHub answering 503 and
+then refusing connections, so `main`'s run stands red for a reason outside this repository.
+
+**The cause, as far as the logs show it.** Every Maven job in `ci.yml` used `setup-java`'s `cache: maven`, keyed on
+the OS and the POM hash only, so the four Linux jobs shared one key and the first to finish wrote the cache for all.
+The `postgres` job at `2f0f0cf6` restored that cache and still fetched the PostgreSQL driver, which only it uses: the
+cache had been written by a job that does not. And every version bump changes every `pom.xml`, so the day's three
+releases sent every job to Central at once. This is an inference from one log that shows the restore and the fetch
+together; there is no measurement of how often a job's set was short before today.
+
+**What changed.** `cache: maven` is gone from `ci.yml`'s five Maven jobs. Each has an `actions/cache` step keyed on
+the OS, the job's name and the POM hash, with `restore-keys` falling back to that job's newest cache, and with this
+project's own `com/humanfactor` artifacts excluded. `docs/design/ci.md` gains "The Maven cache". `release.yml`,
+`central.yml`, `desktop-installers.yml` and `flake-hunt.yml` still use `cache: maven`: they run on demand, and
+`release.yml`'s two jobs are the only pair sharing a key among them.
+
+**What it does not say.** Nothing here has run on GitHub yet: whether each job now restores a full set is only
+visible from the second run of each job after this lands, since the first run of each new key starts from nothing
+and downloads everything. It cannot prevent a 429 on a download that is really needed. The docs guards pass and the
+workflow runner still lists 60 checks.
+
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 7 ledger entries ago.
