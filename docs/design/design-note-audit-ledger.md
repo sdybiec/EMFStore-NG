@@ -48147,3 +48147,50 @@ the pull request for this is the first. Older design notes and ledger entries ke
 verification map, CLAUDE.md and ci.md carry the mapping from each old name to its job.
 
 **Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 9 ledger entries ago.
+
+## 2026-12-18 — CI simplification: the single gate ran on GitHub, on a pull request and on main
+
+The two entries before this one were written before `ci.yml` had run anywhere but the local runner. This records its
+first two runs on GitHub, which are the part those entries could not say.
+
+**On the pull request** (#44, head `abb59739`,
+[run 50206966978](https://github.com/sdybiec/EMFStore-NG/actions/runs/50206966978)): all seven jobs green.
+`windows` 12 min, `java` 11, `workbench` 7, `browser` 7, `web` 1, `postgres` and `checks` under a minute. The owner
+merged it as `8777d1e3`.
+
+**On main** ([run 50209101631](https://github.com/sdybiec/EMFStore-NG/actions/runs/50209101631), on `8777d1e3`):
+started by the push itself, the first time since 2026-09-16 that a commit landing on the default branch was tested
+without anyone dispatching anything. All seven jobs green: `windows` 14 min, `java` 10, `workbench` 7, `browser` 7,
+`web` 1, `checks` 1, `postgres` under a minute. The docs site was then published from the same commit.
+
+**What the timings say, and how little.** The last pull request under the old workflows (`70593926`) took 15 min on
+Windows, 11 on the Linux reactor, 8 on the workbench, 7 on `browser-e2e` and 2 on `transpiled-engine`. So the wait for
+a pull request is still set by Windows, as it was, and `browser` does what `transpiled-engine`, `browser-e2e` and
+`starter-template` did in about the time `browser-e2e` alone took, which is the build-once saving the plan predicted.
+That is one sample on each side, on shared runners, and by this file's own Timing rule no step or ratio between them is
+evidence; the shape (same longest job, one fewer build of the engine per run) is what is claimed, not a speed-up.
+
+**What this cannot say.** That a release tag runs as `supply-chain` did: the `java` job's signing steps run only on
+`refs/tags/`, and no tag has been pushed or created since the change. The next release is their first run; until
+then they are the same steps, moved as text, with the same condition.
+
+**Windows is green** — last green `b6f0dd23` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 10 ledger entries ago.
+
+## 2026-12-18 — Windows green at `8777d1e3`, the Maven reactor on GitHub's runner, tested
+
+Recorded at the owner's request. The `windows` job of `ci.yml` ran on the push of `8777d1e3`, the merge of pull
+request #44, and passed: [run 50209101631](https://github.com/sdybiec/EMFStore-NG/actions/runs/50209101631). It is the
+first Windows green from a push to `main` rather than from a pull request, and `8777d1e3` is `main` itself.
+
+**What it ran.** `mvn -B -ntp -e verify` on `windows-latest` (image `windows-2025-vs2026`), JDK 21.0.13: the plain
+Maven reactor, the step `windows-build.yml`'s job ran, moved into `ci.yml` unchanged. Its counts come from the run's
+own log, summed over the 21 per-module surefire summaries: 5101 tests run, 0 failures, 0 errors, 101 skipped, the
+same as at `b6f0dd23`. So this green is tested, not built.
+
+**What it does not cover.** The same scope as `b6f0dd23`, the anchor it replaces: no Tycho build, no workbench and no
+UI tests, which were last green on Windows at `5d391eea`.
+
+**Why the anchor moves.** `8777d1e3` is a descendant of `b6f0dd23` on `main` and the later green of the same scope,
+and the first one the single gate produced. `WindowsGapIsDerivedTest.LAST_GREEN` moves from `b6f0dd23` to `8777d1e3`.
+
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 0 ledger entries ago.

@@ -186,7 +186,12 @@ class WindowsGapIsDerivedTest {
      * 0 errors, 101 skipped, summed from the run's own log. The same scope as 7cbf501, so still narrower than
      * 5d391eea; recorded for the 1.0.0 release, whose tag names this tree.
      */
-    static final String LAST_GREEN = "`b6f0dd23`";
+    /*
+     * And then 8777d1e3, the merge of #44 on main: the windows job of ci.yml, run by the push itself, the same
+     * `mvn -B -ntp -e verify` windows-build ran, 5101 run, 0 failures, 0 errors, 101 skipped, summed from the run's
+     * own log. The same scope as b6f0dd23; the first Windows green from a push to main.
+     */
+    static final String LAST_GREEN = "`8777d1e3`";
 
     /** The heading of the entry that recorded the last green Windows run — the anchor the gap is measured from. */
     static final String ANCHOR = "Windows green at " + LAST_GREEN;
