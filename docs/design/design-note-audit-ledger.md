@@ -48518,3 +48518,28 @@ redirects `maven.pkg.github.com/sdybiec/EMFStore-NG` was not checked. Docs guard
 pass on this tree.
 
 **Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 11 ledger entries ago.
+
+## 2026-12-19 — `@vellum/sapwood` and the spike move to Sapwood 0.4.0
+
+**Why.** Sapwood published 0.4.0, whose XMI reader reads a reference whose opposite is transient again; every
+earlier release dropped it on load, so a book saved with its author came back without one. Bindery's browser
+packages are moving to 0.4.0, and Bindery's browser Vellum engine uses `@vellum/sapwood` beside them: with the binding
+still pinned at exactly 0.2.0, that engine would load two copies of Sapwood's core (ADR 0022 §11j). So the binding
+moves first again, and Bindery's pin follows it.
+
+**What changed.** `vellum-sapwood-web/package.json` and `vellum-sapwood-spike/package.json` depend on
+`@emf-sapwood/core` and `@emf-sapwood/xmi` at exactly `0.4.0`, with both lockfiles regenerated. Sapwood 0.3.0 made
+`EClass.eGroupOf` internal, and the binding's `stored` and its recorder used it, so its typecheck failed on 0.4.0 while
+its tests passed. `model.ts` now has `groupOf`, which reads the same extended metadata Sapwood reads: the feature map a
+feature's `group` names, or a mixed class's `:mixed` map for its element features. On the spike's metamodel it gives
+Sapwood's own answer for all 14 features, the one feature-map member included. The READMEs and ADR 0022 (§11m) say so.
+
+**What ran.** After building the merge engine and the client and testkit dists at this branch's base: the binding's
+typecheck, its 12 tests and its example, and the spike's typecheck and 40 gate tests, all against the published 0.4.0
+packages. All passed, as did the docs guards.
+
+**What it does not say.** Neither package is in any workflow or in the sweep, so no sweep was run for this change:
+none of its checks reads either package, and nothing else in the repository depends on Sapwood. The spike's
+measurements were not rerun.
+
+**Windows is green** — last green `8777d1e3` (default reactor on GitHub, tested; the workbench last at `5d391eea`), 12 ledger entries ago.

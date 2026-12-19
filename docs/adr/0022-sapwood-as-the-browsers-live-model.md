@@ -536,6 +536,19 @@ Sapwood's core can't mix their objects (the spike's §11j failure). Run against 
 typecheck, its four tests and its example pass, and so do the spike's typecheck and its 40 gate tests. The
 measurements were not rerun. This changes nothing that §11k decided.
 
+### 11m. Sapwood 0.4.0 (2026-12-19)
+
+Sapwood published 0.4.0, whose XMI reader again reads a reference whose opposite is transient (a book's `author`,
+with a writer's derived `books`), which every earlier release dropped on load. `@vellum/sapwood` and the spike moved
+from `@emf-sapwood/core` and `@emf-sapwood/xmi` at exactly `0.2.0` to exactly `0.4.0`, for the same reason as §11l:
+Bindery's browser packages move to it, and its browser Vellum engine uses this binding beside them. One change of code
+came with it: 0.3.0 made `EClass.eGroupOf`, which the binding used to tell a feature-map member from a stored feature,
+internal (Sapwood's ADR 0058), so the binding reads the same extended metadata itself, in `groupOf` in `model.ts`: the
+map a feature's `group` names, or a mixed class's `:mixed` map for its element features. On the spike's metamodel it
+gives Sapwood's answer for all 14 features. Run against the published packages: the binding's typecheck, its 12 tests
+and its example, and the spike's typecheck and its 40 gate tests, all pass. The measurements were not rerun. This
+changes nothing that §11k decided.
+
 ## 12. References
 
 - Sapwood: `README.md`, `docs/spec/sapwood-spec.md` (the vision, *Notifications, adapters and change recording*,
